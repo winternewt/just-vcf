@@ -761,7 +761,9 @@ class_not_carried`, unknown and still a row there, so the absence rule does not 
 indel-only facet's hom-ref insertion row at a panel SNV's position has the haplotypes REF and REF,
 both panel alleles, and read as zero copies of the panel's ALT. A facet whose classes were not counted
 (null) is read as before. `ancestry` counts such sites apart (`SiteDosages.n_class_not_carried`,
-`AncestryEstimate.n_sites_class_not_carried`).
+`AncestryEstimate.n_sites_class_not_carried`). Nor does a `ref` block of such a facet read as
+reference under `blocks`: the site is unknown, `absent` (a gVCF cut to its indels that kept its
+blocks; "A block of a facet that carries no allele of the class" under the consensus says why).
 
 `absence_is_reference(facet_row, variant_class, force=False)` is the rule in code, for just-vcf and
 for consumers that restore hom-ref themselves (just-prs, just-dna-lite). A position is absent when no
@@ -3342,7 +3344,9 @@ only, which is the hard comparison again.
 over the allele's REF that was not read because the facet carries no allele of the class
 (`class_not_carried`, above), a row there without the allele (`other_alleles`, also on `site`
 pairings), a `ref` or `no_call` block over the
-position (`ref_block`, `no_call_block`), else the facet's rule: `reference` when
+position (`ref_block`, `no_call_block`; a `ref` block of a facet that carries no allele of the class
+is `class_not_carried` too, RM302: see "A block of a facet that carries no allele of the class"
+under the consensus), else the facet's rule: `reference` when
 `absence_is_reference(facet, variant_class)` is True, `unknown` otherwise and on a contig the facet
 neither declared in its header nor wrote a row on. Never a negative (Decision 4). `absence` is null
 where both facets state the allele. A one-sided allele stays one-sided whatever the absence says:
@@ -3797,7 +3801,7 @@ each with the other parent silent or reading `other_span`. `normalize` both, or 
 |---|---|---|
 | `stated` | a row states the allele | its vector (`genotype_evidence`'s `gl`, under a flat prior, or `gq`) summed by copies; else its genotype, a point mass. A `gp` row is read as its genotype unless `gp_as = likelihood`; an `hq` row (CGI's allele scores, a VCF's FORMAT HQ) has no vector and is read as its genotype, its confidence placing it in a band (`CONSENSUS_VERSION` 3; 4 for a VCF's HQ) |
 | `site` | one row at the position over the same REF span, without the allele (a hom-ref record, another ALT), in a facet that carries the allele's class | zero copies, a point mass: its vector indexes other alleles |
-| `ref_block` | a `ref` block covers the position | by `block_grade` (above, "The block rule"): under the default, the block's likelihoods over `[REF, <*>]`, `<*>` read as this ALT; graded by its GQ, zero copies at `1 − 10^(−GQ/10)` and the rest spread evenly over the other copies, at the ploidy its likelihoods give, else the site's; lacking what the rule reads, zero copies |
+| `ref_block` | a `ref` block covers the position, in a facet that carries the allele's class | by `block_grade` (above, "The block rule"): under the default, the block's likelihoods over `[REF, <*>]`, `<*>` read as this ALT; graded by its GQ, zero copies at `1 − 10^(−GQ/10)` and the rest spread evenly over the other copies, at the ploidy its likelihoods give, else the site's; lacking what the rule reads, zero copies |
 | `absence` | nothing covers it and `absence_is_reference(facet, class, force=force)` is True on a contig the facet declared or wrote | zero copies |
 
 `gq_on_reference` reaches a row stating the allele, as `genotype_evidence` grades it; it does not
@@ -3824,6 +3828,24 @@ holds for any class (an SNV at the anchor of an indel-only facet's row). A facet
 not counted (`variant_classes` null: a genotype table whose REF was not read, or read on no row) is
 unknown, not a facet that lacks the class, and its row is read as `site` as before. A table whose REF
 `resolve_ref` read has its classes counted (RM301), and the rule reaches it.
+
+**A block of a facet that carries no allele of the class says nothing of it either**
+(`class_not_carried`, `CONSENSUS_VERSION` 7, RM302; in `concordance` and in `read_site_genotypes` too):
+a `ref` block over the position of an allele whose class the facet carries none of (`class_gate`, as
+above) is not read. Two shapes reach it from a loader. A GET-Evidence genome GFF writes each hom-ref
+site it lists as a one-base `ref` block (its `REF` rows), and its other rows are `SNP` sites, so its
+classes hold no indel: its block at the base an insertion is anchored on says reference at that listed
+base, not that no insertion follows it, and voted zero copies of the insertion. A gVCF cut to one
+class (`bcftools view -V indels`) keeps the blocks its caller wrote; the caller wrote no block over a
+variant it called, so the cut row leaves a gap
+(`tests/test_concordance.py::test_a_filtered_gvcf_leaves_a_gap_where_the_cut_row_was`), and a block
+over the position of an allele of the cut class is the caller's reference call there, true of that
+class too. The facet's classes cannot tell the two apart: the rows of a GFF that carries enough SNVs
+read `snv_only` as a cut gVCF's do. So the block is withheld for the class, as the
+facet's rows are, and the cut gVCF's true reference calls over the cut class go with it: silence,
+never a wrong negative (Decision 4). A gVCF whose rows carry no variant at all (`variant_classes`
+`[]`) carries no class, and its blocks say nothing of any; one whose classes were not counted (null)
+reads its blocks as before.
 
 A row whose source REF states no base (`ref_check = unstated`) and which spells a sequence ALT
 states no allele of the consensus (`CONSENSUS_VERSION` 5): `N` → `G` read beside the reference's `T`
@@ -4080,6 +4102,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-11-23, RM302, the blocks: a `ref` block of a facet that carries no
+  allele of the class is not read for it): no column changes. Rule changed (Decisions 4 and 6):
+  `concordance` reads such a block `absence = class_not_carried` where it read `ref_block`,
+  `consensus` is silent there as `class_not_carried` where the block voted zero copies
+  (`CONSENSUS_VERSION` 7), and `read_site_genotypes` reads a panel SNV inside one as `absent` where it
+  read `absent_as_reference`. **Values change**: a gVCF whose rows carry no variant (`variant_classes`
+  `[]`) reads none of its blocks; `method_atlas` counts such alleles one-sided but not
+  `one_sided_reference`; a consensus made before gets a new `facet_id`.
 
 - **No version change** (2026-11-23, RM302: the panel-site reading reads no row of a facet that
   carries no SNV): no column changes. Rule changed (Decision 4): `read_site_genotypes`, behind

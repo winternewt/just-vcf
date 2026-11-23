@@ -40,7 +40,12 @@ Per panel site, in this order:
    SNVs, a panel's sites (`callset.absence_is_reference(facet, "snv", force=True)`): a facet that wrote
    no SNV, or a genome cut to its indels (`content_filter = indel_only`), leaves it unknown. `force`
    is passed because a panel read has always read an SNV-only half's silence through its filter's
-   hold; a class the filter cut is not lifted by it.
+   hold; a class the filter cut is not lifted by it. Nor does a `ref` block of a facet that carries
+   no SNV (`Facet.snv_not_carried`) read as reference (RM302): its block says no more of a panel SNV
+   than its rows would, and the site is unknown, `absent`. A gVCF cut to its indels keeps the blocks
+   its caller wrote, true of SNVs too, but the facet's classes cannot tell such a block from one a
+   source that never looked for SNVs wrote, so it is withheld (docs/SCHEMA.md, "A block of a facet
+   that carries no allele of the class").
 
 The panel's first allele is taken as the reference allele; a panel whose first allele is not the
 assembly's REF would turn every absence into the wrong genotype. Panel loaders state where their
@@ -227,6 +232,9 @@ def _absent_as_reference(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> p
     if facet.absence_means == AbsenceMeans.WEAK_REFERENCE.value:
         return frame.select("_site", _reference=autosomal)
     if facet.absence_means == AbsenceMeans.BLOCKS.value:
+        if facet.snv_not_carried:
+            # A `ref` block of a facet that carries no SNV says no more of a panel SNV than its rows (RM302).
+            return frame.select("_site", _reference=pl.lit(False))
         covered = _inside_block(loaded, facet, sites, BlockKind.REF)
         return frame.join(covered, on="_site", how="left").select("_site", _reference=autosomal & pl.col("_covered").fill_null(False))
     if facet.absence_means == AbsenceMeans.REFERENCE.value:

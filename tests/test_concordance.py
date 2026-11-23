@@ -307,6 +307,46 @@ def test_a_facet_that_carries_the_class_is_read_as_before(tmp_path: Path, store:
     assert (read["key"], read["agreement"], read["absence"], read["b_copies"]) == ("site", "mismatch", "other_alleles", 0)
 
 
+def _ref_block(start: int, end: int) -> Record:
+    return ("2", start, base("2", start), "<*>", "0/0", {"END": str(end)})
+
+
+def test_a_ref_block_of_a_facet_that_carries_no_indel_says_nothing_of_an_insertion(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM302, RM299's rule reaching the blocks. A gVCF whose rows carry no indel has a `ref` block over
+    the base another facet's insertion is anchored on. The block read `ref_block`, the other side saying
+    reference (`method_atlas` counts it so); the facet carries no indel, so its block says no more of the
+    insertion than its rows would: `class_not_carried`, counted in the warning. An SNV inside the same
+    block is read `ref_block` as before, since the facet carries SNVs."""
+    insertion = _insertion(ANCHOR, "0/1")
+    wgs = facet(tmp_path, "wgs", [insertion, snv("2", 120, "0/1"), _deletion(500, "0/1")], store)
+    gvcf = facet(tmp_path, "snvs", [_ref_block(90, 150), snv("2", 300, "0/1"), snv("2", 700, "1/1")], store)
+    row = gvcf.facets.collect().row(0, named=True)
+    assert (row["absence_means"], {entry["variant_class"] for entry in row["variant_classes"]}) == ("blocks", {"snv"})
+    result = concordance(wgs, gvcf)
+    sites = result.sites.collect()
+    lone = _one_sided_side(sites, insertion[3])
+    assert (lone["variant_class"], lone["key"], lone["agreement"], lone["absence"], lone["b_copies"]) == ("indel", None, "only_a", "class_not_carried", None)
+    assert any("carries no allele of that class" in line and "indel" in line for line in result.warnings)
+    inside = sites.filter(pl.col("pos") == 120).row(0, named=True)
+    assert (inside["agreement"], inside["absence"]) == ("only_a", "ref_block")
+
+
+def test_a_filtered_gvcf_leaves_a_gap_where_the_cut_row_was(tmp_path: Path, store: ReferenceStore) -> None:
+    """The shape RM302 asked about: a gVCF cut to its SNVs (`.snp.`) keeps the blocks the caller wrote, and
+    the cut insertion row leaves a gap between two of them, since a caller's block stops where its
+    variant record starts. The insertion meets no block and no row there: `unknown`, before RM302 and
+    after it. A `ref` block of such a facet over an insertion's anchor is one the caller wrote with no
+    variant there, and is read `class_not_carried` all the same: the facet's classes cannot tell a cut
+    from a caller that never looked for the class."""
+    insertion = _insertion(ANCHOR, "0/1")
+    wgs = facet(tmp_path, "wgs", [insertion, snv("2", 120, "0/1"), _deletion(500, "0/1")], store)
+    cut = facet(tmp_path, "cut.snp", [_ref_block(90, ANCHOR - 1), _ref_block(ANCHOR + 1, 150), snv("2", 300, "0/1")], store)
+    assert cut.facets.collect().row(0, named=True)["content_filter"] == "snv_only"
+    sites = concordance(wgs, cut).sites.collect()
+    assert _one_sided_side(sites, insertion[3])["absence"] == "unknown"
+    assert sites.filter(pl.col("pos") == 120).row(0, named=True)["absence"] == "ref_block"
+
+
 @pytest.fixture
 def grch37(tmp_path: Path) -> ReferenceStore:
     """The same sequence under an asserted GRCh37 label, which an array export's REF is read against."""

@@ -34,9 +34,10 @@ and why. Disagreement is kept as rows, never resolved to a winner. The rules are
    renormalized to sum to 1. A likelihood is never compared with a posterior (Decision 3). Anything
    else is `hard`, and `p_same` is null: a hard call has no probability, and none is made up.
 5. **One-sided alleles** say what the silent facet's silence means: `class_not_carried` (its one row
-   there was not read, 2 above), `other_alleles` (rows at the position, none holding the allele), a
-   `ref` or `no_call` block over the position, else the facet's own rule (`absence_is_reference`:
-   `reference`, or `unknown`, never a negative).
+   there was not read, 2 above, or a `ref` block of it covers the position, which says no more of a
+   class the facet carries none of than its rows would, RM302), `other_alleles` (rows at the position,
+   none holding the allele), a `ref` or `no_call` block over the position, else the facet's own rule
+   (`absence_is_reference`: `reference`, or `unknown`, never a negative).
 6. **Structural variants meet by type and extent** (RM282), as truvari bench matches them
    (`SvMatching`, its defaults): a symbolic allele (`<DEL>`, `<DUP:TANDEM>`, `<CN0>`) pairs with at
    most one of the other facet's, of the same type (the ALT's name before any `:`), whose extent lies
@@ -143,7 +144,8 @@ class AbsenceReading(str, Enum):
     """It wrote one row at the position over the allele's REF, which would be read for copies (key
     `site`), but it carries no allele of the allele's class: none among its `variant_classes`, or the
     class cut by its `content_filter` (`callset.class_gate`). Its row says no more of the allele than its
-    silence would (RM299): an SNV-only facet's row at the base an insertion is anchored on."""
+    silence would (RM299): an SNV-only facet's row at the base an insertion is anchored on. Likewise a
+    `ref` block of such a facet over the position, which would read `ref_block` (RM302)."""
 
 
 class ComparisonBasis(str, Enum):
@@ -846,6 +848,17 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
         pl.when(single).then(pl.col("pos")).alias(f"{other_side}_pos"),
     )
     mine = _block_reading(mine, other)
+    # Nor a `ref` block of such a facet (RM302): a gVCF whose rows carry no indel, or a GET-Evidence
+    # GFF whose hom-ref sites are one-base blocks, wrote a block over the base an insertion is
+    # anchored on, which says reference there and nothing of the insertion. Its classes cannot tell a
+    # cut that left the caller's block (true of every class) from a source that never looked at the
+    # class, so the block is withheld for that class, as its rows are.
+    block_unsaid = ((pl.col("_block") == BlockKind.REF.value) & pl.col("variant_class").is_in(unsaid)).fill_null(False)
+    for cls, count in mine.filter(block_unsaid).group_by("variant_class").len().sort("variant_class").iter_rows():
+        warnings.append(
+            f"{count} {cls} alleles of facet {side} lie in a ref block of facet {other_side}, and facet {other_side} carries no allele "
+            "of that class (variant_classes, content_filter); not read against it (absence class_not_carried)"
+        )
     classes = {cls.value: absence_is_reference(other_facet, cls) for cls in VariantClass}
     reference_classes = [name for name, verdict in classes.items() if verdict is True]
     declared = _declared_contigs(other, other_facet)
@@ -853,7 +866,7 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
     if undeclared:
         warnings.append(f"{undeclared} alleles of facet {side} lie on contigs facet {other_side} neither declared nor called; its absence there is unknown")
     absence = (
-        pl.when(not_carried)
+        pl.when(not_carried | block_unsaid)
         .then(pl.lit(AbsenceReading.CLASS_NOT_CARRIED.value))
         .when(pl.col("_rows").is_not_null())
         .then(pl.lit(AbsenceReading.OTHER_ALLELES.value))

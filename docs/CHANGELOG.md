@@ -11,6 +11,27 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- A `ref` block of a facet that carries no allele of a class is no longer read for an allele of that
+  class (RM302, the blocks), in `concordance`, `consensus` and `read_site_genotypes` alike: RM299's
+  rule, which reached a facet's rows, now reaches its blocks. A GET-Evidence genome GFF writes each
+  hom-ref site it lists as a one-base `ref` block and its other rows are SNVs; its block at the base
+  another facet's insertion is anchored on read `ref_block` in `concordance` (counted by `method_atlas`
+  as the other side saying reference) and voted zero copies of the insertion in `consensus`, and an
+  indel-only gVCF's block over a panel SNV read as homozygous reference. Such a block is now
+  `class_not_carried` in `concordance` and `consensus` and leaves the panel site `absent`. A gVCF cut
+  to one class leaves a gap where the cut row was, so its cut alleles were never read from a block; a
+  block of it over an allele of the cut class is its caller's true reference call, and is withheld
+  all the same, since the facet's classes cannot tell it from a source that never looked at the class.
+  A gVCF whose rows carry no variant (`variant_classes` `[]`) reads none of its blocks now; null
+  classes read as before. `CONSENSUS_VERSION` 7, so a consensus facet made before gets a new
+  `facet_id`; no frame or schema changes. Minor. Tests:
+  `tests/test_concordance.py::test_a_ref_block_of_a_facet_that_carries_no_indel_says_nothing_of_an_insertion`,
+  `tests/test_consensus.py::test_a_ref_block_of_a_facet_that_carries_no_indel_says_nothing_of_an_insertion`
+  and `tests/test_site_genotypes.py::test_a_ref_block_of_a_facet_that_carries_no_snv_says_nothing_of_a_panel_snv`
+  fail on the old code; `tests/test_concordance.py::test_a_filtered_gvcf_leaves_a_gap_where_the_cut_row_was`
+  pins the gap, unchanged. Three consensus block tests whose gVCF wrote only blocks now give it an SNV
+  row elsewhere.
+
 - `read_site_genotypes`, the panel-site reading behind `relatedness` and `ancestry`, no longer reads a
   row of a facet that carries no SNV (RM302), the rule `concordance` and `consensus` took in RM299 and
   RM300. Only its absence reading asked the class gate: an indel-only facet's hom-ref insertion row at a

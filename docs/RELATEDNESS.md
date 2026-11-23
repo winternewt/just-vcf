@@ -23,8 +23,8 @@ not about who their people are.
   `variant_classes`, or its `content_filter` cut SNVs away, `callset.class_gate`), whose hom-ref
   insertion row at a panel site would otherwise read as zero copies: `class_not_carried`, RM302;
   an absent site is homozygous reference only where the facet's `absence_means` says so
-  (`weak_reference`, inside a `ref` block for `blocks`, outside every block for `reference`). An
-  array's silence stays unknown.
+  (`weak_reference`, inside a `ref` block for `blocks` where the facet carries SNVs, outside every
+  block for `reference`). An array's silence stays unknown.
 - **Kinship.** KING-robust (Manichaikul et al. 2010), the between-family form PLINK 2's `--make-king`
   uses, over the sites both facets have a genotype at. No allele frequencies, so it holds across
   ancestries better than an estimator that needs them. One person is 0.5, first degree 0.25, second

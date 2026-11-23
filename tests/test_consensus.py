@@ -329,12 +329,17 @@ def test_silence_reads_as_reference_only_where_absence_says_so(tmp_path: Path, s
     assert first["s_silent"] == 1
 
 
+CARRIES_SNVS = snv("2", 500, "0/1")
+"""An SNV row elsewhere, so a gVCF of blocks carries SNVs: a facet whose rows carry no SNV says nothing
+of one by its blocks either (RM302), and the tests below are about how a block speaks when it does."""
+
+
 def test_a_reference_block_speaks_with_its_likelihoods(tmp_path: Path, store: ReferenceStore) -> None:
     pls = [0, 30, 300]
     block = ("1", 90, base("1", 90), "<*>", "0/0", ".", {"END": "120", "PL": ",".join(map(str, pls))})
     plain = ("1", 150, base("1", 150), "<*>", "0/0", ".", {"END": "160"})
     x = facet(tmp_path, "x", "X", "1", [snv("1", 100, "0/1"), snv("1", 155, "0/1")], store)
-    y = facet(tmp_path, "y", "Y", "1", [block, plain], store)
+    y = facet(tmp_path, "y", "Y", "1", [block, plain, CARRIES_SNVS], store)
     rows = rows_of(consensus([x, y], atlas=TRIANGLE))
     rates = {r["caller"]: r for r in method_error_rates(TRIANGLE).filter(pl.col("variant_class") == "snv").iter_rows(named=True)}
     at = {row["pos"]: row for row in rows}
@@ -353,7 +358,7 @@ def test_every_overlapping_block_is_read(tmp_path: Path, store: ReferenceStore) 
     outer = ("1", 90, base("1", 90), "<*>", "0/0", ".", {"END": "300", "PL": ",".join(map(str, pls))})
     inner = ("1", 120, base("1", 120), "<*>", "./.", ".", {"END": "150"})
     x = facet(tmp_path, "x", "X", "1", [snv("1", 100, "0/1"), snv("1", 130, "0/1"), snv("1", 200, "0/1")], store)
-    y = facet(tmp_path, "y", "Y", "1", [outer, inner], store)
+    y = facet(tmp_path, "y", "Y", "1", [outer, inner, CARRIES_SNVS], store)
     at = {row["pos"]: row for row in rows_of(consensus([x, y], atlas=TRIANGLE))}
     rates = {r["caller"]: r for r in method_error_rates(TRIANGLE).filter(pl.col("variant_class") == "snv").iter_rows(named=True)}
     graded = posterior([hard(1, rates["X"]["genotype_error"]), tempered(flat(pls), rates["Y"]["silence_error"])])
@@ -372,7 +377,7 @@ def test_each_block_rule_is_how_a_reference_block_speaks(tmp_path: Path, store: 
         extra = {"END": str(start + 20)} | ({"GQ": str(gq)} if gq is not None else {}) | ({"PL": ",".join(map(str, pls))} if pls else {})
         records.append(("1", start, base("1", start), "<*>", "0/0", ".", extra))
     x = facet(tmp_path, "x", "X", "1", [snv("1", start + 10, "0/1") for start in blocks], store)
-    y = facet(tmp_path, "y", "Y", "1", records, store)
+    y = facet(tmp_path, "y", "Y", "1", [*records, CARRIES_SNVS], store)
     rates = {r["caller"]: r for r in method_error_rates(TRIANGLE).filter(pl.col("variant_class") == "snv").iter_rows(named=True)}
     e_x, s_y = rates["X"]["genotype_error"], rates["Y"]["silence_error"]
 
@@ -957,6 +962,26 @@ def test_a_facet_that_carries_the_class_is_read_as_before(tmp_path: Path, store:
         assert (read["s_supported"], read["s_contradicted"], read["s_silent"]) == (1, 1, 0)
         assert read["gp"] == pytest.approx(posterior([hard(1, E["X"]), hard(0, E["Y"])]), rel=1e-5)
         assert not any("class_not_carried" in line for line in result.warnings)
+
+
+def test_a_ref_block_of_a_facet_that_carries_no_indel_says_nothing_of_an_insertion(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM302, RM300's rule reaching the blocks. A gVCF whose rows carry no indel has a `ref` block over
+    the base another facet's insertion is anchored on; the block voted zero copies of the insertion
+    against the caller that saw it. The facet carries no indel, so its block says no more of the
+    insertion than its rows would: silent, `class_not_carried`. An SNV inside the same block is read
+    against it as before, since the facet carries SNVs."""
+    ins = insertion(ANCHOR, "0/1")
+    wgs = facet(tmp_path, "x", "X", "1", [ins, snv("1", 1020, "0/1"), deletion(1500, "0/1")], store)
+    block = ("1", 990, base("1", 990), "<*>", "0/0", ".", {"END": "1050"})
+    gvcf = facet(tmp_path, "y", "Y", "1", [block, snv("1", 1300, "0/1"), snv("1", 1700, "1/1")], store)
+    assert (classes_of(gvcf), gvcf.facets.collect()["absence_means"][0]) == ({"snv"}, "blocks")
+    result = consensus([wgs, gvcf], atlas=TRIANGLE)
+    lone = at_anchor(result, ins[3])
+    assert (lone["s_variant_class"], lone["s_supported"], lone["s_contradicted"], lone["s_silent"]) == ("indel", 1, 0, 1)
+    assert lone["gp"] == pytest.approx(posterior([hard(1, E["X"])]), rel=1e-5)
+    assert "class_not_carried 1" in silent_reasons(result, gvcf)
+    (inside,) = [row for row in rows_of(result) if row["pos"] == 1020]
+    assert (inside["s_supported"], inside["s_contradicted"], inside["s_silent"]) == (1, 1, 0)
 
 
 def test_a_genotype_tables_snv_row_says_nothing_of_an_insertion_anchored_on_it(tmp_path: Path) -> None:

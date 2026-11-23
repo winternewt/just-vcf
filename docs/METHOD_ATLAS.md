@@ -38,7 +38,8 @@ unfiltered. Discordant is `mismatch` over the alleles both sides called (`match 
 haploid call against the same allele's diploid homozygote is a match, its ploidy counted apart in
 `ploidy_differs` (F22). One-sided is over all carried alleles. Since RM299 (2026-11-23) an allele of a
 class one side carries none of (an indel against an array export or a genome cut to its SNVs) is
-one-sided, never called by both (docs/SCHEMA.md, `class_not_carried`). The tables here were built
+one-sided, never called by both (docs/SCHEMA.md, `class_not_carried`); since RM302 a `ref` block of
+that side over it is not read either, so the allele is no longer counted in `one_sided_reference`. The tables here were built
 before it and not rebuilt: their pairs are callers writing both SNVs and indels, where the rule reads
 nothing differently, but no facet's `variant_classes` was re-checked for it. The 95% Wilson intervals are within
 ±0.1 percentage point for every `all` and `easy` cell of the private pairs and are in the full table.

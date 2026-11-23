@@ -30,6 +30,7 @@ def vcf(path: Path, records: list[str]) -> Loaded:
     lines = [
         "##fileformat=VCFv4.2",
         f"##contig=<ID=1,length={length}>",
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
         "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"]),
         *records,
@@ -87,3 +88,24 @@ def test_a_facet_that_carries_snvs_or_was_not_counted_is_read_as_before(tmp_path
     uncounted = with_columns(vcf(tmp_path / "indels.vcf", [HOM_REF_INSERTION, *INDELS]), variant_classes=None)
     assert classes(uncounted) is None
     assert read(uncounted) == [(0, SiteBasis.OBSERVED.value), (None, SiteBasis.ABSENT.value)]
+
+
+REF_BLOCK = "1\t90\t.\tA\t<*>\t.\tPASS\tEND=150\tGT\t0/0"
+"""A gVCF reference block over the panel's site at 1:100."""
+
+
+def test_a_ref_block_of_a_facet_that_carries_no_snv_says_nothing_of_a_panel_snv(tmp_path: Path) -> None:
+    """RM302, the blocks. A gVCF whose rows carry no SNV (a caller's indel-only cut that kept its
+    blocks) has a `ref` block over a panel SNV's position. `absence_means = blocks` read the block as
+    homozygous reference, zero copies of the panel's ALT; the facet carries no SNV, so its block says no
+    more of the panel's SNV than its rows would (`class_gate`): unknown, as its silence is. A gVCF that
+    carries SNVs reads its block as before, and so does one whose classes were not counted."""
+    indels = vcf(tmp_path / "indels.g.vcf", [REF_BLOCK, *INDELS])
+    row = indels.facets.collect().row(0, named=True)
+    assert (row["absence_means"], classes(indels)) == ("blocks", {"indel"})
+    assert read(indels) == [(None, SiteBasis.ABSENT.value), (None, SiteBasis.ABSENT.value)]
+    mixed = vcf(tmp_path / "mixed.g.vcf", [REF_BLOCK, *INDELS, SNV_ELSEWHERE])
+    assert classes(mixed) == {"snv", "indel"}
+    assert read(mixed) == [(0, SiteBasis.ABSENT_AS_REFERENCE.value), (None, SiteBasis.ABSENT.value)]
+    uncounted = with_columns(indels, variant_classes=None)
+    assert read(uncounted) == [(0, SiteBasis.ABSENT_AS_REFERENCE.value), (None, SiteBasis.ABSENT.value)]

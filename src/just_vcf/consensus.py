@@ -15,7 +15,8 @@ are in docs/SCHEMA.md ("A consensus posterior"); in short:
    genotype); one row at the position over the same REF span without it (zero copies, `site`), unless
    the facet carries no allele of the allele's class (none among its `variant_classes`, or the class
    cut by its `content_filter`): then that row says nothing (`class_not_carried`, RM300); a
-   `ref` block over it (zero copies, graded by the block's likelihoods where it has them); its silence
+   `ref` block over it (zero copies, graded by the block's likelihoods where it has them), unless the
+   facet carries no allele of the class, when the block says nothing either (RM302); its silence
    where `absence_is_reference` says it reads as reference; otherwise nothing.
 3. **An error rate turns a statement into a likelihood.** A statement whose row's own confidence
    falls in a band the atlas measured for its method gets that band's rate `e_b`, the measured share
@@ -86,13 +87,14 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 6
+CONSENSUS_VERSION = 7
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
 REF states no base, `ref_check = unstated`, states no sequence ALT, and its genotype is not read for
 another facet's allele at its position, `ref_unstated`, F23; 6: the one row of a facet that carries
-no allele of an allele's class is not read for its copies, `class_not_carried`, RM300)."""
+no allele of an allele's class is not read for its copies, `class_not_carried`, RM300; 7: nor is a
+`ref` block of such a facet, RM302)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -678,7 +680,8 @@ silence is not read by a block or the absence rule either. `class_not_carried`: 
 position over the allele's REF would be read for copies (`site`), but the facet carries no allele of
 the allele's class (none among its `variant_classes`, or the class cut by its `content_filter`,
 `callset.class_gate`), so the row says no more of the allele than its silence would (RM300): an
-SNV-only facet's row at the base an insertion is anchored on."""
+SNV-only facet's row at the base an insertion is anchored on. Likewise a `ref` block of such a facet
+over the position, which would vote zero copies (RM302)."""
 
 
 def _passes(filters: pl.Expr) -> pl.Expr:
@@ -902,7 +905,13 @@ def _readings(
     usable = (gl.list.len().is_between(2, 3) & gl.list.eval(pl.element().is_finite() | (pl.element() == float("-inf"))).list.all() & gl.list.max().is_finite()).fill_null(False)
     weights = gl.list.eval(((pl.element() - pl.element().max()) * _LN10).exp())
     total = weights.list.sum()
-    is_ref = (pl.col("_kind") == "ref").fill_null(False)
+    # A `ref` block of a facet that carries no allele of this allele's class (RM302): a gVCF whose rows
+    # carry no indel, or a GET-Evidence GFF's one-base hom-ref block, over an insertion's anchor
+    # says reference at the base and nothing of the insertion. Its classes cannot tell a cut that left
+    # the caller's block from a source that never looked at the class, so the block is silent on that
+    # class, as the facet's rows are (`class_not_carried`).
+    ref_unsaid = ((pl.col("_kind") == "ref") & pl.col("variant_class").cast(pl.String).is_in(unsaid)).fill_null(False)
+    is_ref = (pl.col("_kind") == "ref").fill_null(False) & ~ref_unsaid
     # The block rule (`BlockGrade`), as `genotype_evidence` applies it; `gq_on_reference` speaks for
     # calls only here, so a block is graded by GQ only under the rule that says so.
     rule = _ref_block_grade(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)
@@ -912,6 +921,7 @@ def _readings(
         "_site",
         pl.when(pl.col("_covered")).then(pl.lit("covered"))
         .when(is_ref).then(pl.lit("ref_block"))
+        .when(ref_unsaid).then(pl.lit("class_not_carried"))
         .when(pl.col("_kind").is_not_null()).then(pl.lit("no_call_block"))
         .when(pl.col("variant_class").cast(pl.String).is_in(reads_reference)).then(pl.lit("absence"))
         .otherwise(pl.lit("unknown")).alias("_reading"),

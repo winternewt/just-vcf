@@ -46,12 +46,12 @@ Read marks, the last release read against this ledger:
 Fellow liaisons (the role's outbound step: poll them before a filing): none on this machine stands on
 polars-bio (checked 2026-11-16). just-prs and just-dna-lite lock it and run no seats; the seated
 repos with a liaison (just-dna-compiler, just-dna-registry, just-module-creator, the kit) do not
-lock it. So the five drafts on desk #161 go up alone.
+lock it. So the five drafts on desk #161 would have gone up alone; #161 closed unanswered on 2026-11-26 and nothing was posted.
 
 A report filed upstream opens with a line saying an AI agent wrote it and the account holder reviewed
 it before posting (the kit's liaison role, from its sysadmin role's "AI disclaimer in top, not
-bottom"). The drafts on desk #161 predate the rule; the line is added before they are posted, and the
-desk question says so (2026-11-16).
+bottom"). The drafts on desk #161 predate the rule; the line was to be added before posting, and the desk
+question said so (2026-11-16). #161 closed on its default (2026-11-26): none were posted.
 
 polars-bio reads VCF through two layers it does not own in-repo: `datafusion-bio-formats` (the table
 provider, same org) and a biodatageeks fork of `noodles` (the parser). An entry names the layer the
@@ -125,13 +125,13 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P12 multi-allelic ALT joined with `\|` | intended (dbf #252), documented only in the dbf README | polars-bio (docs), low |
 | P13 `write_vcf` drops undeclared columns | write-side twin of P1; answered by recipe in pb #351; related open pb #474 | polars-bio |
 | P14 fork after a polars-bio call hangs the child | inherent to native thread pools (plain Polars hangs too) | polars-bio (docs), low |
-| P15 haploid no-call GT `.` read as null (2026-10-22) | noodles maps `.` to missing before its GT parser; dbf writes null, same as no GT | datafusion-bio-formats |
-| P17 `depth()` wraps past 32,767 (2026-10-24) | an `i32` count cast `as i16` into an Int16 column | datafusion-bio-functions |
-| P18 `depth()` block mode drops a run that reaches a contig's last base, 1-based only (2026-10-24) | the end marker of a 1-based read lands one past the dense array | datafusion-bio-functions |
-| P19 `depth()` block mode builds every contig's batches before emitting (2026-10-24) | `merge_dense_results` fills one queue for the whole file | datafusion-bio-functions |
+| P15 haploid no-call GT `.` read as null (2026-10-22) | noodles maps `.` to missing before its GT parser; dbf writes null, same as no GT | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats if that changes |
+| P17 `depth()` wraps past 32,767 (2026-10-24) | an `i32` count cast `as i16` into an Int16 column | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-functions if that changes |
+| P18 `depth()` block mode drops a run that reaches a contig's last base, 1-based only (2026-10-24) | the end marker of a 1-based read lands one past the dense array | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-functions if that changes |
+| P19 `depth()` block mode builds every contig's batches before emitting (2026-10-24) | `merge_dense_results` fills one queue for the whole file | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-functions if that changes |
 | P20 an indexed BAM `depth()` reads the file twice (2026-10-24) | seen on real 30x BAMs, not reproduced on a 12 MB synthetic one | unconfirmed |
-| P21 a scalar INFO/FORMAT value that fails to parse is refused without its key (2026-10-25) | noodles parses scalars inside its iterator and drops the key with the error; dbf wraps it bare, while its list paths name the key | datafusion-bio-formats |
-| P22 an undeclared key's bad value fails the scan though the key is dropped; an unparsable GT fails it too (2026-10-26) | the first: noodles reads an undeclared reserved key by its reserved type, and dbf parses every key before it drops the undeclared ones; the second is dbf's stated choice | datafusion-bio-formats (the first, with P21); the second by design |
+| P21 a scalar INFO/FORMAT value that fails to parse is refused without its key (2026-10-25) | noodles parses scalars inside its iterator and drops the key with the error; dbf wraps it bare, while its list paths name the key | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats if that changes |
+| P22 an undeclared key's bad value fails the scan though the key is dropped; an unparsable GT fails it too (2026-10-26) | the first: noodles reads an undeclared reserved key by its reserved type, and dbf parses every key before it drops the undeclared ones; the second is dbf's stated choice | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats (the first, with P21) if that changes; the second by design |
 | P23 `replace` with a mapping holds every column of a streaming sink (2026-10-26) | polars, not polars-bio: `replace` and `replace_strict` run as a columnar function the streaming engine does not split; fixed in polars 2.2.0 (#30430), the lock on 2.1.0 | nothing to file; the #24393 comment is moot |
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | pola-rs/polars |
 
@@ -508,7 +508,7 @@ sample written as `.` alone would then read as a haploid no-call too. **File at
 datafusion-bio-formats**, citing the noodles ordering; the same one-line reorder in the biodatageeks fork
 or at zaeleus/noodles would fix it at the root.
 
-*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 2 repro re-run as drafted still reads `.` as null. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. The draft waits on desk #161 (desk #161's update says so); before posting, its version lines and code links move to the newest tags.
+*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 2 repro re-run as drafted still reads `.` as null. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
 ## P17 — `depth()` wraps a depth past 32,767
 
@@ -531,7 +531,7 @@ searched live for "depth", "coverage", "pileup" and "Int16"). The pileup source 
 datafusion-bio-functions main after `v0.22.2` (newest tag `v0.23.1`). **File at
 datafusion-bio-functions:** an `Int32` (or `UInt32`) coverage column, or at least a saturating cast.
 
-*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the repro re-run as drafted gives `-32766`. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. The draft waits on desk #161 (desk #161's update says so); before posting, its version lines and code links move to the newest tags.
+*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the repro re-run as drafted gives `-32766`. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
 ## P18 — `depth()` block mode drops a run that reaches a contig's last base (1-based)
 
@@ -559,7 +559,7 @@ Mitigation: just-vcf uses per-base mode and folds it into windows (`coverage.py`
 dense merge drops a contig whose batches fail to build without an error (`physical_exec.rs:420-430`,
 `if let Ok(...)`).
 
-*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the repro re-run as drafted still returns 3 rows in 1-based block mode, without `chrX 41-50` and `chrY 1-40`. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. The draft waits on desk #161 (desk #161's update says so); before posting, its version lines and code links move to the newest tags.
+*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the repro re-run as drafted still returns 3 rows in 1-based block mode, without `chrX 41-50` and `chrY 1-40`. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
 ## P19 — `depth()` block mode builds every contig's batches before emitting any
 
@@ -584,7 +584,7 @@ pileup crate (`datafusion/bio-function-pileup/`) is unchanged since `v0.22.2` bu
 The repros for P17 and P18 were rerun as written on 0.36.0 with synthetic BAMs, and the trackers were
 searched again: no duplicates. Nothing is posted until the person says so; record `Filed:` here then.
 
-*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): not re-runnable on a small file; the block branch of `physical_exec.rs` (v0.25.0 `:410-437`) still builds every contig's batches before emitting. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. The draft waits on desk #161 (desk #161's update says so); before posting, its version lines and code links move to the newest tags.
+*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): not re-runnable on a small file; the block branch of `physical_exec.rs` (v0.25.0 `:410-437`) still builds every contig's batches before emitting. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
 ## P20 — An indexed BAM `depth()` scan reads the file twice
 
@@ -624,7 +624,7 @@ on a good record, and name it as the list paths do. A noodles change (the key in
 would be the deeper fix, and could be mentioned. Goes well in one batch with P15, also
 datafusion-bio-formats.
 
-*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 1 repro re-run as drafted gives the same errors, scalar ones still without the key. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. The draft waits on desk #161 (desk #161's update says so); before posting, its version lines and code links move to the newest tags.
+*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 1 repro re-run as drafted gives the same errors, scalar ones still without the key. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
 ## P22 — An undeclared key's bad value fails the scan; so does one unparsable GT
 
@@ -679,7 +679,7 @@ option files it with them (P15's own question, desk #69, is unanswered). Code is
 written on 0.36.0 with synthetic VCFs, and the trackers searched again: no duplicates. P22(b), the GT
 `0/x` case, is named in the draft as not asked. Nothing is posted until the person says so.
 
-*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 1 repro re-run as drafted gives the same errors, and an undeclared `MQ` still fails the scan. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. The draft waits on desk #161 (desk #161's update says so); before posting, its version lines and code links move to the newest tags.
+*Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 1 repro re-run as drafted gives the same errors, and an undeclared `MQ` still fails the scan. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
 ## P23 — `replace` with a mapping holds every column of a streaming sink
 

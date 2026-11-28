@@ -387,3 +387,6 @@ status lines say what exists. Schema at 0.0.4.
   score silently. Next audit after six more merges. The CGI var builder's worktree is kept for its
   `data/output` runs (copied to main's `data/output/`).
 - **Flaky Privé test:** fixed in 71fe6fd (the inner join's row order); likely cause, failure message not kept.
+   2026-11-28 20:15 CET: load 21-23 again (DeepVariant's call_variants at ~1000 % CPU). RM307 left to a watcher in
+   the session (scratchpad rm307_watch.sh): waits for 1- and 5-min load under 2, then times the jackknife at default
+   and at one BLAS thread, gives up after 12 h. Nothing else buildable; audit 19 still at 5 of 6.

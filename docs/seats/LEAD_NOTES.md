@@ -131,6 +131,14 @@ each reset.
    re-measure (the profiling scripts in the session's scratchpad).
    RM306 merged eb0144b, merge 5 of 6 toward audit 19: 1.2 s at one BLAS thread on aadr_ho (64 s before); 9-14 s at
    default threads under load 31, RM307 (time it quiet, at night). RM308 spent (allocated after RM307 was hand-written).
+   2026-11-26: desk #160 ended on its default (extras reference/liftover kept, described unused), 827b731.
+   2026-11-28: CLAUDE.md tests at nice 18 (the person, 2026-11-27); the liaison's 3649d8b pushed. The desk
+   secretary's sweep: #170 #178 #180 #208 #209 #212 #213 #214 #332 all live, each given an **Update:** (#178: since
+   desk #88 somalier never runs here); the lead carries #332 again. RM307 still waits for a quiet machine (load was
+   19-22 at every look, 2026-11-26 01:34 and 2026-11-28 20:05); run `tests/test_ancestry_aadr.py -k real_release`
+   with the Krypton env (ANCESTRY_DIR=/mnt/krypton/Genomes/genomes/dataverse_66p1, SAMPLES_DIR=/mnt/krypton/Genomes/
+   genomes, TEST_REFERENCE_DIR=/data/just-dna-cache/reference/store) or the scratchpad's rm306_threads.py on the
+   panel in data/interim/rm306/ when load is low. Audit 19 at 5 of 6 (RM303, RM304, RM269 PAR, RM305, RM306).
 0. **2026-11-18: audit 17's findings** (8910d63..b5e1f94, the repo-prep copy, Sol via Codex, Grok via Cursor). Both
    models found the first four; Sol alone the fifth; all five confirmed by reading: `tab_fields` keeps a leading
    UTF-8 BOM on the first field (`scan_lines`, since RM288); coverage's row count sees a BOM-prefixed `#` line as a

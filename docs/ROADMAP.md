@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM307 — The jackknife at the default BLAS threads
-**State:** unattended (time it on a quiet machine, at night) · **Owner:** lead
+**State:** blocked: desk #501 · **Owner:** lead
 
 Severity: low · Status: open, 2026-11-25. After RM306 the `aadr_ho` jackknife takes 1.2 s at one BLAS
 thread but 9 to 14 s at the default threads, measured on a machine at load 31 of 16 cores. A profile of
@@ -20,6 +20,11 @@ the threaded run (RM306's builder, synthetic panel) puts most of it in `ref_aug_
 nothing to build. Still slow: capping BLAS threads around the replicates needs threadpoolctl in the
 `[ancestry]` extra or an environment variable set before numpy loads, a dependency question for the
 person with both costs named.
+
+2026-11-29: the machine was never quiet in a 12-hour wait (a DeepVariant job, load 19 to 22). Timed
+under that load: 6.2 and 8.4 s at the default 16 threads, 1.7 and 1.6 s at 4, 2.3 and 1.8 s at 1. Still slow, so
+desk #501 asks: threadpoolctl in `[ancestry]` capping the replicates to one thread (recommended), or a
+documentation line for `OPENBLAS_NUM_THREADS=1` (the default on silence).
 
 ## RM287 — Imputed facets read back
 **State:** blocked: desk #213, #214, #212 (the opt-in run is done; the lead kept six unmet rules as documented failures; #213 ALT for hom-ref chip rows, #214 code 25 written as X, #212 the A/T and C/G strand) · **Owner:** lead

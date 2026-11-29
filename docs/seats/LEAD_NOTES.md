@@ -390,3 +390,6 @@ status lines say what exists. Schema at 0.0.4.
    2026-11-28 20:15 CET: load 21-23 again (DeepVariant's call_variants at ~1000 % CPU). RM307 left to a watcher in
    the session (scratchpad rm307_watch.sh): waits for 1- and 5-min load under 2, then times the jackknife at default
    and at one BLAS thread, gives up after 12 h. Nothing else buildable; audit 19 still at 5 of 6.
+   2026-11-29: the RM307 watcher gave up after 12 h (load never under 2). Timed under load 21: default 6-8 s,
+   4 threads 1.6 s, 1 thread 1.8-2.3 s. Filed desk #501 (threadpoolctl in [ancestry], recommended; default on
+   silence a doc line for OPENBLAS_NUM_THREADS=1). RM307 blocked: desk #501. Nothing buildable now.

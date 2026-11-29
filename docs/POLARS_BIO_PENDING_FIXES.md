@@ -92,14 +92,14 @@ The mirror is under `data/interim/` (git-ignored), for grepping:
 
 | Path | What | Pinned at |
 |---|---|---|
-| `polars-bio/` | full clone, docs in `docs/` | `a1f724f` (2026-09-21) = released 0.36.0; `diff` against the installed wheel is clean |
-| `datafusion-bio-formats/` | full clone | tag `v1.13.1`, the one polars-bio 0.36.0 pins |
+| `polars-bio/` | full clone, docs in `docs/` | tag `0.37.0` (`d142e6b`, 2026-11-07), the release `uv.lock` pins; `diff` against the installed wheel is clean (moved from 0.36.0 on 2026-11-29) |
+| `datafusion-bio-formats/` | full clone | tag `v1.15.0` (`a754d55`), the one polars-bio 0.37.0 pins |
 | `noodles/` | biodatageeks fork, full history; remote `upstream` = zaeleus/noodles | `42a3c01`, the rev datafusion-bio-formats pins; 21 commits on `noodles-0.113.0` (`fe2b112`); moving it means re-extracting `READER_DEFINITIONS` (P22) |
 | `opendal/` | apache/opendal, full clone (remote reads: s3, gcs, azblob, http) | `1755db1`, the rev datafusion-bio-formats pins; main, 279 commits after `v0.55.0`, not a release |
 | `bigtools/` | biodatageeks fork; remote `upstream` = jackh726/bigtools | `0d7a572`, the rev polars-bio's `Cargo.lock` pins; 17 commits on upstream `b1fd283` |
-| `datafusion-bio-functions/` | full clone, LFS files left as pointers | tag `v0.22.2`, the one polars-bio 0.36.0 pins |
+| `datafusion-bio-functions/` | full clone, LFS files left as pointers | tag `v0.24.0` (`44435df`), the one polars-bio 0.37.0 pins |
 | `hts-specs/` | `VCFv4.2.tex`, `VCFv4.3.tex`, `VCFv4.5.tex` | samtools/hts-specs master |
-| `polars-bio-issues/*.json` | tracker dumps; `q.py '<regex>' [file…]` greps title and body | 2026-09-30 |
+| `polars-bio-issues/*.json` | tracker dumps; `q.py '<regex>' [file…]` greps title and body | 2026-11-29 |
 
 Refresh a dump with `gh issue list -R biodatageeks/polars-bio --state all --limit 1000 --json
 number,title,state,body,labels,closedAt,createdAt,url > issues.json` (likewise `gh pr list`, and the

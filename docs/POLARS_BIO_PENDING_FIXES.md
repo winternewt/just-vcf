@@ -133,7 +133,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P21 a scalar INFO/FORMAT value that fails to parse is refused without its key (2026-10-25) | noodles parses scalars inside its iterator and drops the key with the error; dbf wraps it bare, while its list paths name the key | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats if that changes |
 | P22 an undeclared key's bad value fails the scan though the key is dropped; an unparsable GT fails it too (2026-10-26) | the first: noodles reads an undeclared reserved key by its reserved type, and dbf parses every key before it drops the undeclared ones; the second is dbf's stated choice | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats (the first, with P21) if that changes; the second by design |
 | P23 `replace` with a mapping holds every column of a streaming sink (2026-10-26) | polars, not polars-bio: `replace` and `replace_strict` run as a columnar function the streaming engine does not split; fixed in polars 2.2.0 (#30430), the lock on 2.1.0 | nothing to file; the #24393 comment is moot |
-| P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | pola-rs/polars |
+| P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -168,7 +168,7 @@ another path is named.
 | P13 | warn or refuse when `write_vcf`/`sink_vcf` drop an undeclared column; see open pb #474 | polars-bio | nothing until we write VCF through polars-bio |
 | P21 | name the key in every INFO/FORMAT parse error, as the list-valued paths already do | datafusion-bio-formats | the retry without a named key (`loaders/vcf.py:262`, `:609`); a keyless refusal still refuses the file |
 | P23 | `replace` and `replace_strict` streamed batch by batch, as an elementwise map is | pola-rs/polars | `schema.canonical_chrom_expr` maps per batch (`map_batches(..., is_elementwise=True)`, `85dcebd`); `tests/test_spill_streams.py` flips when polars streams it, and does on 2.2.0 |
-| P24 | a grouped `median` over a column filtered by a `concat_list` mask must not panic when the list column is all null | pola-rs/polars | none yet: the lock stays on polars 2.1.0; `karyotype.measure` (`karyotype.py:951`, `sequence_alt`) panics on 2.2.0 |
+| P24 | a grouped `median` over a column filtered by a `concat_list` mask must not panic when the list column is all null | pola-rs/polars (#31086, another user's; fix #31088 open) | none yet: the lock stays on polars 2.1.0; `karyotype.measure` (`karyotype.py:951`, `sequence_alt`) panics on 2.2.0 |
 | P5 | document the `fmt_` rename, and that one sample gives flat columns while several give a `genotypes` struct | polars-bio (docs) | map columns by the header's own namespace (done) |
 | P11 | document that FILTER `.` reads as `""` | polars-bio (docs) | `""` → null (done, `:455`) |
 | P12 | document that multi-allelic ALT is joined with `\|` | polars-bio (docs) | split on `\|` (done, `:390`) |
@@ -754,6 +754,21 @@ this, or on `sequence_alt` built another way (the lead's).
 number of values", which finds only closed parquet and streaming cases, "concat_list group_by panic",
 "concat_list validity"). **File at pola-rs/polars:** the four-row repro, 2.1.0 against 2.2.0. Asked on
 desk #419 (2026-11-24); not filed until the person answers.
+
+*Upstream (2026-11-29).* Another user reported the same panic about five hours after the search above:
+pola-rs/polars #31086 (2026-11-24 23:44Z, open), a `concat_list` of two nested `list.eval` results in a
+lazy `select`, 2.2.0 against 2.1.0. Its fix is open and approved, not merged: #31088 "Use the stored
+length of scalar columns in concat_list" (`crates/polars-ops/src/series/ops/concat_list.rs`), whose
+reason is that `list.eval` on an all-null column returns a scalar column, and `concat_list` took its
+length from the column rather than the stored series, giving a one-bit validity mask for N rows. Read,
+not run. Our four-row repro re-run on 2.2.0 with `RUST_BACKTRACE=1` panics at the same place
+(`polars_compute::horizontal_concat_list::horizontal_concat_list_unchecked`, `list/mod.rs:88`, through
+`lst_concat`), reached from `concat_list` evaluated on groups, so the fault is in `concat_list`, not in
+`median`. Same panic site, different trigger (ours is a group-by, with a literal and a plain all-null
+column, theirs a `select`): likely one defect, not proven until a release carrying #31088 passes our
+repro. Desk #419 withdrawn as moot. **Next:** re-run the four-row repro and `tests/test_karyotype.py`
+on the first polars release after 2.2.0; if either still panics, file the repro at pola-rs/polars, a
+new ask on the desk.
 
 ## Harvested and closed without an entry (2026-09-30)
 

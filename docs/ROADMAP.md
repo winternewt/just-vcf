@@ -393,7 +393,7 @@ It does since 2026-10-23 (F19, docs/PREVIOUS_ISSUES.md): 40,099 left, all on `_f
 - Making store-chm13 the default test store, or adding CHM13 to `store`, is the lead's call.
 
 ## RM1 — Final shape and plan
-**State:** waits until 2026-12-01: the charter is signed when the person chooses; looked at again then · **Owner:** user
+**State:** waits until 2026-12-15: the charter is signed when the person chooses; looked at 2026-12-01, still a draft, looked at again then · **Owner:** user
 
 Severity: blocker · Status: charter drafted, not signed
 

@@ -83,6 +83,8 @@ none made: write the set's remaining rows unphased, which drops phase the source
 the set at the skipped row into two sets, which states a break the source did not; or refuse a set with
 a skipped member and count it, which loses rows `resolved_only` promises to write. Which of the three is
 a judgement on what a written set may claim.
+Desk #170 put the three to the person; it ended on its default on 2026-11-30: none is made, and the
+finding stays open as written.
 
 ## F34 — `rejoin_split` on a facet whose REF was read loses the joined rows' REF for good
 

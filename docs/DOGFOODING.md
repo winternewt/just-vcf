@@ -116,3 +116,21 @@ Repairs, none made:
 - Make `rejoin_split` refuse a facet whose REF was read, as `resolve_ref` refuses one twice, naming the
   order. The cheapest and the most honest, but a caller holding only a resolved facet (a store's) has no
   way back to the split rows' parent short of reloading the file.
+
+## F35 — The somalier wrapper passes `--unknown` to `somalier extract`, which does not take it
+
+Severity: low · Found 2026-10-31 by a merge audit's review; recorded as a finding 2026-12-03, when desk #178
+ended on its default.
+
+`just_vcf.somalier` appends `--unknown` ("a missing site matches the reference") to `somalier extract` for a
+facet whose `absence_means` is `weak_reference` and whose silent SNVs read as reference, so for a whole-genome
+facet the extract step would stop with an error. The flag belongs to `somalier relate`, where it applies to
+every sample of the run at once: a chip's absent site, or a site just-vcf withholds (an `N`-only REF), would
+there count as reference. Chip facets run as written. It has never run here on a real file: somalier is not
+installed (desk #88), and the wrapper is tested on synthetic files only.
+
+Repairs, none made (desk #178 ended on its default, 2026-12-03): hand somalier just-vcf's own genotype per
+panel site (branch `fix/audit14`, eb575f8, kept unmerged), which makes somalier read just-vcf's genotypes and no
+longer an independent check of them; or hand it the file's own rows with their depths and drop the flag, which
+keeps it independent but gives whole-genome files fewer known sites; or both behind a switch. Also unchecked:
+somalier's site list names `chr1` where just-vcf writes `1` for GRCh38.

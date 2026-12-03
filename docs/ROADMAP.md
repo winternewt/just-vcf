@@ -71,7 +71,7 @@ produced). What reading one back already does, checked 2026-11-03: `callset.impu
   probes at one position; stored contig names on a GRCh38 facet by default.
 
 ## RM274 — Relatedness and families
-**State:** blocked: desk #178 (somalier's input); a pedigree measured on real relatives also waits for data · **Owner:** lead
+**State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead
 
 Severity: medium · Status: in progress (shipped 2026-10-23: KING-robust relatedness, `same_person` as RM273's default check, the somalier wrapper and GA4GH Pedigree reading, merge 6dd3591; a pedigree checked against measured bands (`expected_kinship`, `check_pedigree`, `people(..., pedigree=...)`) and the Genos exome's offset settled as site selection (`variant_sites_only`), merge f43768e. Left: somalier is never run here: desk #88 ended on its default (2026-11-22), so its binary gets no docs/TRUST.md row and the wrapper ships untested on real files; the first-degree split by IBS0 (`parent_child`, `full_siblings`, KING's 0.005/0.008, `first_degree` when not told) shipped 2026-10-26, merge 323bf7f; a pedigree measured on real relatives waits for data, since docs/LIVE_SAMPLES.md names no related people, and with it the split's behaviour on real facets, whose error can read a parent and child as siblings)
 

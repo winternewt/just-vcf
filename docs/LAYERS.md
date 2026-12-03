@@ -165,7 +165,8 @@ Desk questions whose term ended unanswered; each default is now the decision.
   unpacks such a zip by hand. No new dependency.
 - **Layer 4, desk #88** (2026-11-22): somalier gets no row in docs/TRUST.md, so the wrapper (`just_vcf.somalier`)
   stays in the library and is never run here; relatedness uses just-vcf's own KING-robust estimate. Desk #178, on
-  what the wrapper hands somalier, stays open for the library's users.
+  what the wrapper hands somalier, ended on its default (2026-12-03): the wrapper stays as it is, its
+  whole-genome defect recorded as F35.
 - **Layer 3, desk #89** (2026-11-22): structural variants keep no VRS id (`sv_no_vrs_model`); no CopyNumber or
   Adjacency objects are minted (RM282).
 - **Layer 8, desk #90** (2026-11-22): CisPhasedBlocks stay whole phased stretches; one symbolic allele withholds its

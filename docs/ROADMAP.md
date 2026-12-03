@@ -40,8 +40,9 @@ for the lead's merge. Run 2026-11-06 on one PGP-HMS 23andMe export (GRCh37, `sto
 left `ref_unresolved`, strand forward; unmet: VCF 4.3, 23 contigs in one file, 21 records at a previous
 position, one sample, 4 multi-allelic, 490,696 (51%) with ALT `.` (desk #213); A/T and C/G written: 1,663
 hets, 1,498 hom-alt. The lead's call on the eight xfails: six documented, two on the desk. Desk #180
-(whether imputation itself belongs here; the lead recommends downstream) does not bear on what shipped,
-which is inside the charter under any answer.
+(whether imputation itself belongs here) ended on its default, 2026-12-03: downstream, in the app's engine or a
+package of its own; just-vcf writes the chip out and reads the imputed file back, nothing more, and the charter
+stands. What shipped is that read-back.
 
 Imputation runs elsewhere (the charter: imputation servers make the facets, just-vcf reads what they
 produced). What reading one back already does, checked 2026-11-03: `callset.imputation_marker` names a file

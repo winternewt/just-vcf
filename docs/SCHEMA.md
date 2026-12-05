@@ -1665,7 +1665,10 @@ alleles (P3), so the two must not share a name. The rule follows VCF 4.5's compu
      maximum, and a missing SVLEN is to be inferred from it); where the two disagree, END is followed
      and the records are counted in a warning. SVLEN first, as FORMAT `LEN` comes before END for a
      block, was set aside: END is a coordinate the writer stated, while `pos + abs(SVLEN)` depends on
-     POS being the base before the event, which a caller counting POS as the first base breaks;
+     POS being the base before the event, which a caller counting POS as the first base breaks. An
+     SVLEN past 2^31 - 1 is not read for the end either, as `svlen` leaves it out (audit 19): without
+     END the allele then ends at its anchor, since an extent from it would be written back as an END and
+     an SVLEN past a VCF Integer, a file polars-bio refuses;
    - `<INS>` and breakend alleles: the anchor, `pos`, whatever END says;
    - `<*>`: `pos + LEN - 1`, because a block includes POS, else END;
    - a sequence allele: `pos + len(source_ref) - 1`.
@@ -4280,7 +4283,8 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 - **No version change** (2026-12-05, audit 19: `svlen` capped at a VCF Integer): no column changes.
   Rule changed (Decision 6, `svlen`): a stated length past 2^31 - 1 is left out, counted, where 0.0.25
-  kept up to 2^32 - 1, which `write_vcf` wrote as a file that does not reload. **Values change** for
+  kept up to 2^32 - 1, which `write_vcf` wrote as a file that does not reload; `end_pos` reads no such
+  length either (without END the allele ends at its anchor, step 2 of `end_pos`). **Values change** for
   such a length only. `STATS_VERSION` 5.
 
 - **One calls column, landed in 0.0.25** (2026-12-05, RM282: each SV allele's stated length):

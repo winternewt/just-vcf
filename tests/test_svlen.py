@@ -130,15 +130,20 @@ def test_a_length_past_a_vcf_integer_is_left_out_and_counted(tmp_path: Path) -> 
         record(1000, "edge", "<INS>", f"SVTYPE=INS;SVLEN={2**31 - 1}"),
         record(1100, "over", "<INS>", f"SVTYPE=INS;SVLEN={2**31}"),
         record(1200, "huge", "<INS>", "SVTYPE=INS;SVLEN=3000000000"),
+        # No END: its extent would be POS + |SVLEN|, which neither END nor SVLEN can write back readable.
+        record(1300, "bigdel", "<DEL>", "SVTYPE=DEL;SVLEN=-3000000000"),
         RECORDS[2],
     ]
     text = v45_text(records).replace("##fileformat=VCFv4.5", "##fileformat=VCFv4.2").replace("ID=SVLEN,Number=A,Type=Integer", "ID=SVLEN,Number=A,Type=Float")
     path = tmp_path / "huge.vcf"
     path.write_text(text)
     loaded = load(path)
-    kept = {"edge": [2**31 - 1], "over": None, "huge": None, "ins": [250]}
-    assert {key: row["svlen"] for key, row in by_id(loaded).items()} == kept
-    assert any(w.startswith(f"2 INFO SVLEN length(s) past {SVLEN_MAX}") and "left out of svlen" in w for w in loaded.warnings), loaded.warnings
+    kept = {"edge": [2**31 - 1], "over": None, "huge": None, "bigdel": None, "ins": [250]}
+    rows = by_id(loaded)
+    assert {key: row["svlen"] for key, row in rows.items()} == kept
+    # Nor does `end_pos` read a length past the cap: with no END the deletion's extent is unknown, its anchor.
+    assert rows["bigdel"]["end_pos"] == rows["bigdel"]["pos"]
+    assert any(w.startswith(f"3 INFO SVLEN length(s) past {SVLEN_MAX}") and "left out of svlen" in w for w in loaded.warnings), loaded.warnings
     written = write_vcf(loaded, tmp_path / "out.vcf", compress=False)
     back = load(written.path)
     assert not any("SVLEN" in field for field in back.facets.collect().row(0, named=True)["dropped_fields"] or [])

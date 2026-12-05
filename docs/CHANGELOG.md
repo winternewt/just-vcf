@@ -35,7 +35,9 @@ which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entrie
   `Type=Integer`, signed 32-bit in the VCF spec: a length of 3,000,000,000 (it arrives only through a
   header declaring SVLEN Float) loaded, then wrote a file polars-bio refuses to read back. A length past
   2^31 - 1 (`loaders.vcf.SVLEN_MAX`) is now null at load, counted in the warning for lengths left out of
-  `svlen`, which names the reason. The column stays `u32`. **Values change** for such a length only;
+  `svlen`, which names the reason, and `end_pos` no longer reads it either: a `<DEL>` with such an
+  SVLEN and no END took `POS + |SVLEN|` as its extent and wrote it back as an END past a VCF Integer;
+  it now ends at its anchor. The column stays `u32`. **Values change** for such a length only;
   `STATS_VERSION` 5. Test: `tests/test_svlen.py::test_a_length_past_a_vcf_integer_is_left_out_and_counted`.
 
 - **Schema 0.0.25, a breaking change pre-1.0: `calls` gains `svlen`, each SV allele's stated length**

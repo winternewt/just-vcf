@@ -2164,9 +2164,11 @@ def _only_where(alts: pl.Expr, pattern: str) -> pl.Expr:
 
 
 def _svlen_end(alts: pl.Expr) -> pl.Expr:
-    """`POS + |SVLEN|`, the largest over the length-type SV alleles that have an SVLEN; null where none
-    has one."""
-    return pl.col("start").cast(pl.Int64) + (_only_where(alts, _SV_PATTERN) * _svlen_fitting(alts).list.eval(pl.element().abs())).list.max()
+    """`POS + |SVLEN|`, the largest over the length-type SV alleles that have an SVLEN within
+    `SVLEN_MAX`; null where none has one. A longer length is not read here either, as `svlen` leaves it
+    out: an extent from it would be written back as an END and an SVLEN past a VCF Integer."""
+    lengths = _svlen_fitting(alts).list.eval(pl.when(pl.element().abs() <= SVLEN_MAX).then(pl.element().abs()))
+    return pl.col("start").cast(pl.Int64) + (_only_where(alts, _SV_PATTERN) * lengths).list.max()
 
 
 SVLEN_MAX = 2**31 - 1

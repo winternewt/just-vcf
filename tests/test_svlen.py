@@ -121,16 +121,34 @@ def test_an_older_callers_svlen_declaration_is_read_the_same(tmp_path: Path, num
     assert {key: row["svlen"] for key, row in by_id(load(path)).items()} == {"del": [300], "ins": [250]}
 
 
-def test_a_length_past_u32_is_left_out_and_counted(tmp_path: Path) -> None:
-    """polars-bio refuses an Integer past i32 (the key is then not carried); a VCF 4.2 header declaring
-    SVLEN Float is read as text, every whole number kept (`_whole_numbers`), so a longer one arrives."""
-    text = v45_text([record(1000, "huge", "<INS>", f"SVTYPE=INS;SVLEN={SVLEN_MAX + 1}"), RECORDS[2]])
-    text = text.replace("##fileformat=VCFv4.5", "##fileformat=VCFv4.2").replace("ID=SVLEN,Number=A,Type=Integer", "ID=SVLEN,Number=A,Type=Float")
+def test_a_length_past_a_vcf_integer_is_left_out_and_counted(tmp_path: Path) -> None:
+    """VCF's Integer is signed 32-bit, and polars-bio refuses one past 2^31 - 1 (the key is then not
+    carried), so `write_vcf` could not write a longer length back readable. A VCF 4.2 header declaring
+    SVLEN Float is read as text, every whole number kept (`_whole_numbers`), so a longer one arrives: it
+    is left out at load, counted, and every length kept writes and reloads as it was."""
+    records = [
+        record(1000, "edge", "<INS>", f"SVTYPE=INS;SVLEN={2**31 - 1}"),
+        record(1100, "over", "<INS>", f"SVTYPE=INS;SVLEN={2**31}"),
+        record(1200, "huge", "<INS>", "SVTYPE=INS;SVLEN=3000000000"),
+        # No END: its extent would be POS + |SVLEN|, which neither END nor SVLEN can write back readable.
+        record(1300, "bigdel", "<DEL>", "SVTYPE=DEL;SVLEN=-3000000000"),
+        RECORDS[2],
+    ]
+    text = v45_text(records).replace("##fileformat=VCFv4.5", "##fileformat=VCFv4.2").replace("ID=SVLEN,Number=A,Type=Integer", "ID=SVLEN,Number=A,Type=Float")
     path = tmp_path / "huge.vcf"
     path.write_text(text)
     loaded = load(path)
-    assert {key: row["svlen"] for key, row in by_id(loaded).items()} == {"huge": None, "ins": [250]}
-    assert f"1 INFO SVLEN length(s) past {SVLEN_MAX} left out of svlen" in loaded.warnings
+    kept = {"edge": [2**31 - 1], "over": None, "huge": None, "bigdel": None, "ins": [250]}
+    rows = by_id(loaded)
+    assert {key: row["svlen"] for key, row in rows.items()} == kept
+    # Nor does `end_pos` read a length past the cap: with no END the deletion's extent is unknown, its anchor.
+    assert rows["bigdel"]["end_pos"] == rows["bigdel"]["pos"]
+    assert any(w.startswith(f"3 INFO SVLEN length(s) past {SVLEN_MAX}") and "left out of svlen" in w for w in loaded.warnings), loaded.warnings
+    written = write_vcf(loaded, tmp_path / "out.vcf", compress=False)
+    back = load(written.path)
+    assert not any("SVLEN" in field for field in back.facets.collect().row(0, named=True)["dropped_fields"] or [])
+    assert {key: row["svlen"] for key, row in by_id(back).items()} == kept
+    assert SVLEN_MAX == 2**31 - 1, "the cap is the largest VCF Integer"
 
 
 def test_svlen_round_trips_through_the_store(tmp_path: Path) -> None:
@@ -275,6 +293,54 @@ def test_the_pick_prefers_the_insertion_nearer_in_size(tmp_path: Path, store: Re
     rows, _ = size_rows(tmp_path, store, a, b)
     met = rows.filter(pl.col("key") == "extent")
     assert met["b_pos"].to_list() == [5050] and met["size_similarity"].to_list() == [1.0]
+
+
+CN_FORMAT = '##FORMAT=<ID=CN,Number=1,Type=Float,Description="Copy number">'
+
+
+def v45_facet(tmp_path: Path, name: str, records: list[str], store: ReferenceStore) -> Loaded:  # noqa: F811
+    path = tmp_path / f"{name}.vcf"
+    path.write_text(v45_text(records, (CN_FORMAT,)))
+    return resolve_ref(load(path), store)
+
+
+def with_cn(line: str, cn: str) -> str:
+    """`line` (from `record`) with FORMAT CN beside GT."""
+    fields = line.split("\t")
+    return "\t".join([*fields[:8], "GT:CN", f"{fields[9]}:{cn}"])
+
+
+SIBLING_CASES = {
+    # `dot`: the <DEL> states no length beside its <DUP>'s 200; END (6200) is the <DUP>'s end, not the <DEL>'s.
+    "dot": (record(6000, "a", "<DEL>,<DUP>", "END=6200;SVLEN=.,200", gt="1/2"), "<DEL>", 6200, None),
+    # One length-type ALT beside an <INS>: the extent is the <DEL>'s own.
+    "one_length_type": (record(5000, "a", "<DEL>,<INS>", "END=5100;SVLEN=.,40", gt="1/2"), "<DEL>", 5100, 1.0),
+    # Copy-number alleles alone share the segment (VCF 4.5).
+    "copy_number": (record(7000, "a", "<CN0>,<CN3>", "END=7200", gt="1/2"), "<CN0>", 7200, 1.0),
+    # <DEL> and <DUP> beside FORMAT CN share it too (VCF 4.5).
+    "format_cn": (with_cn(record(8000, "a", "<DEL>,<DUP>", "END=8200", gt="1/2"), "2"), "<DEL>", 8200, 1.0),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SIBLING_CASES))
+def test_an_allele_stating_no_length_is_sized_by_the_extent_only_where_it_is_its_own(tmp_path: Path, store: ReferenceStore, case: str) -> None:  # noqa: F811
+    """`end_pos` is the record's largest end, so `end_pos - pos` sizes an allele that states no SVLEN
+    only where that extent is its own, by `write_vcf`'s rule for writing SVLEN from END (one length-type
+    ALT; copy-number alleles alone; `<DEL>`/`<DUP>`/`<CNV>` beside FORMAT CN). `dot`'s `<DEL>` was sized
+    200, its `<DUP>`'s length: it now meets unsized, counted, as an `<INS>` without SVLEN does. The rule
+    reads the record whole; `normalize` leaves a symbolic multi-ALT record as written, so it reads the
+    same after `normalize`."""
+    a_record, alt, end, similarity = SIBLING_CASES[case]
+    pos = int(a_record.split("\t")[1])
+    a = v45_facet(tmp_path, "a", [a_record], store)
+    b = v45_facet(tmp_path, "b", [record(pos, "b", alt, f"END={end}")], store)
+    for name, side in (("as loaded", a), ("normalized", normalize(a, store))):
+        result = concordance(side, b)
+        met = result.sites.collect().filter((pl.col("key") == "extent") & (pl.col("alt") == alt))
+        assert met["b_alt"].to_list() == [alt], (name, met)
+        assert met["size_similarity"].to_list() == [similarity], name
+        unsized = any(w.startswith("1 SV pairs met without a size") for w in result.warnings)
+        assert unsized is (similarity is None), (name, result.warnings)
 
 
 # --- liftover ----------------------------------------------------------------------------------

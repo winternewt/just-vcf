@@ -11,6 +11,35 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **`concordance` no longer sizes an SV allele by a sibling's length** (audit 19). On a multi-ALT
+  record `end_pos` is the record's largest end, and an allele stating no SVLEN was sized `end_pos -
+  pos` whatever its siblings: `<DEL>,<DUP>` with `END=6200` and `SVLEN=.,200` sized the `<DEL>` 200, its
+  `<DUP>`'s length. The extent now sizes such an allele only where it is its own, by the rule
+  `write_vcf` writes SVLEN from END by, now shared as `writing.extent_is_each_alts_own` (one
+  length-type ALT; copy-number alleles alone; `<DEL>`/`<DUP>`/`<CNV>` beside FORMAT CN). Elsewhere it
+  meets unsized, counted in the existing warning. `normalize` leaves such records as written, so the
+  answer is the same after it. Test: `tests/test_svlen.py::test_an_allele_stating_no_length_is_sized_by_the_extent_only_where_it_is_its_own`
+  (the failing case and one still-sized case per clause of the rule, each as loaded and normalized).
+
+- **`query` reads a GET-Evidence GFF's one-base `REF` block for an SNV only** (audit 19, RM303's rule,
+  which `concordance` and `consensus` already applied). `Query.carries` never asked
+  `callset.blocks_per_probe`, so an insertion `1:2000 A>AT` at a GFF's listed `REF` base answered
+  `basis = ref_block`, `evidence_basis = ref_block`, as if the block had looked at it. Where only
+  one-base `ref` blocks of a probe-shaped facet reach the span of an insertion, a deletion or an MNV, the
+  answer is now `class_not_carried`, carried unknown, no evidence basis. An SNV there, a longer block and
+  a caller's gVCF blocks read as before. Tests: `tests/test_probe_class.py::test_query_reads_a_gff_one_base_block_only_for_an_snv`
+  and its control, `test_query_reads_a_callers_or_a_longer_block_for_every_class_as_before`.
+
+- **`svlen` keeps a length only up to 2^31 - 1, so every kept length writes back readable** (audit 19).
+  The loader kept stated SVLEN lengths up to `u32`'s 2^32 - 1, and `write_vcf` wrote them under
+  `Type=Integer`, signed 32-bit in the VCF spec: a length of 3,000,000,000 (it arrives only through a
+  header declaring SVLEN Float) loaded, then wrote a file polars-bio refuses to read back. A length past
+  2^31 - 1 (`loaders.vcf.SVLEN_MAX`) is now null at load, counted in the warning for lengths left out of
+  `svlen`, which names the reason, and `end_pos` no longer reads it either: a `<DEL>` with such an
+  SVLEN and no END took `POS + |SVLEN|` as its extent and wrote it back as an END past a VCF Integer;
+  it now ends at its anchor. The column stays `u32`. **Values change** for such a length only;
+  `STATS_VERSION` 5. Test: `tests/test_svlen.py::test_a_length_past_a_vcf_integer_is_left_out_and_counted`.
+
 - **Schema 0.0.25, a breaking change pre-1.0: `calls` gains `svlen`, each SV allele's stated length**
   (RM282). The loader folded INFO SVLEN into `end_pos` and kept nothing else, so an `<INS>`'s inserted
   length, each ALT's own length on a multi-ALT record and an SVLEN that disagreed with END were lost.

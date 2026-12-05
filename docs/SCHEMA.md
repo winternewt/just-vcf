@@ -774,9 +774,12 @@ as genotyped without it (`site_genotyped`, `carried=False` for an SNV), a facet 
 carries no allele of the asked class, or an array whose rows reaching the span all probe another
 class, answers `basis = class_not_carried`, `carried` unknown, still rows there, so no block or
 absence rule reads the position. A row that states the asked allele is read as it is, as
-`concordance` reads a matched allele. Blocks are read as before: a `ref` block answers only for an
-SNV, which a probe-shaped one-base block speaks for, and a caller's gVCF block cut to one class is
-still its reference call.
+`concordance` reads a matched allele. Blocks are read by RM303's rule ("A probe-shaped block speaks
+for an SNV at its base only", below): a `ref` block answers `carried=False` only for an SNV; a one-base
+`ref` block of a facet whose blocks are probe-shaped (`callset.blocks_per_probe`) is no block at all for
+an insertion, a deletion or an MNV, so where only such blocks reach the span the answer is
+`class_not_carried`, carried unknown, with no evidence basis (audit 19: `query` read them `ref_block`
+until then); a longer block, and a caller's gVCF block, even one cut to one class, is read as before.
 
 `absence_is_reference(facet_row, variant_class, force=False)` is the rule in code, for just-vcf and
 for consumers that restore hom-ref themselves (just-prs, just-dna-lite). A position is absent when no
@@ -1036,7 +1039,7 @@ With Decisions 1–5 as recommended:
 | `copy_number` | `f32` | the source wrote no FORMAT `CN`: this sample's copy number of the segment |
 | `alt_copy_numbers` | `list[f32]` | the source wrote no INFO `CN`, or not one value per ALT. Parallel to `alts`: VCF 4.5's copy number of each ALT allele; a VCF 4.2 INFO CN (`Number=1`, the copy number of the segment) is the one-ALT list |
 | `sv_claim` | `list[Enum]` | the source wrote no INFO `SVCLAIM`, or not one value per ALT; on a store migrated from before 0.0.24 whose load left SVCLAIM out (`dropped_fields`), not read. Parallel to `alts`: VCF 4.5's claim of each ALT allele, `D` (abundance: copy number changed, no junction claimed), `J` (a junction) or `DJ` (both), as written; an element null where the source wrote `.` or a value that is none of the three (counted). Never resolved from the allele's type (structural variants, below) |
-| `svlen` | `list[u32]` | the source stated no INFO `SVLEN` on any of the row's symbolic SV alleles, or not one value per ALT (counted); on a store migrated from before 0.0.25, not kept on a row holding such an allele. Parallel to `alts`: each ALT's own length as the source stated it, `abs(SVLEN)` (VCF 4.5 says to read a negative one as positive), on the alleles 4.5 defines SVLEN for (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<INS>`, subtypes, `<CNn>`); an element null on any other ALT (a sequence allele, a breakend), where the source wrote `.`, and past `u32` (counted). Never filled from END or `end_pos` (structural variants, below) |
+| `svlen` | `list[u32]` | the source stated no INFO `SVLEN` on any of the row's symbolic SV alleles, or not one value per ALT (counted); on a store migrated from before 0.0.25, not kept on a row holding such an allele. Parallel to `alts`: each ALT's own length as the source stated it, `abs(SVLEN)` (VCF 4.5 says to read a negative one as positive), on the alleles 4.5 defines SVLEN for (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<INS>`, subtypes, `<CNn>`); an element null on any other ALT (a sequence allele, a breakend), where the source wrote `.`, and past 2^31 - 1, the largest a VCF Integer holds, so that every length kept writes back readable (counted). Never filled from END or `end_pos` (structural variants, below) |
 
 **Imputation quality (`imputation_r2`, `imputation_empirical_r2`, 0.0.23, RM287).** An imputation
 server's output states, per site, how well it thinks it imputed: minimac (Michigan, TOPMed) writes INFO
@@ -1662,7 +1665,10 @@ alleles (P3), so the two must not share a name. The rule follows VCF 4.5's compu
      maximum, and a missing SVLEN is to be inferred from it); where the two disagree, END is followed
      and the records are counted in a warning. SVLEN first, as FORMAT `LEN` comes before END for a
      block, was set aside: END is a coordinate the writer stated, while `pos + abs(SVLEN)` depends on
-     POS being the base before the event, which a caller counting POS as the first base breaks;
+     POS being the base before the event, which a caller counting POS as the first base breaks. An
+     SVLEN past 2^31 - 1 is not read for the end either, as `svlen` leaves it out (audit 19): without
+     END the allele then ends at its anchor, since an extent from it would be written back as an END and
+     an SVLEN past a VCF Integer, a file polars-bio refuses;
    - `<INS>` and breakend alleles: the anchor, `pos`, whatever END says;
    - `<*>`: `pos + LEN - 1`, because a block includes POS, else END;
    - a sequence allele: `pos + len(source_ref) - 1`.
@@ -1731,7 +1737,7 @@ event goes to seven columns, each just-vcf's own shape (VRS has no Allele for th
   `abs(SVLEN)`, as VCF 4.5 says to read a negative one, on the alleles 4.5 defines SVLEN for: `<DEL>`,
   `<DUP>`, `<INV>`, `<CNV>` and `<INS>`, subtypes included, and the copy-number alleles `<CNn>` read as
   `<CNV>` is. An element is null on any other ALT (4.5 has a breakend and every other allele write
-  `.`), where the source wrote `.`, and past `u32` (counted); the list is null where no element is
+  `.`), where the source wrote `.`, and past 2^31 - 1 (counted); the list is null where no element is
   left, and where SVLEN is not one value per ALT (counted: neither `svlen` nor `end_pos` can match it
   to its alleles). An SVLEN on a sequence allele is not kept: the sequence is its length, and 4.5
   gives such an allele none. Measured 2026-12-05 on the five PGP-HMS SV and CNV files (aggregates):
@@ -1743,8 +1749,13 @@ event goes to seven columns, each just-vcf's own shape (VRS has no Allele for th
   from END or `end_pos` (the rule against filling a value from the source that checks it), so a
   `<DEL>` with END alone has none. Rejected: one length per record, which a multi-ALT record cannot
   hold (`<DEL>,<INS>` with `SVLEN=-100,40`); a signed value as written, which would keep VCF 4.3's
-  sign convention (negative for a deletion) beside 4.5's unsigned one in one column; and keeping
-  a sequence allele's SVLEN, which states twice what REF and ALT already say.
+  sign convention (negative for a deletion) beside 4.5's unsigned one in one column; keeping
+  a sequence allele's SVLEN, which states twice what REF and ALT already say; and keeping lengths up to
+  `u32`'s 2^32 - 1 (until audit 19), which `write_vcf` wrote under `Type=Integer`, signed 32-bit in the
+  spec, as a file polars-bio refuses to read back ("number too large to fit in target type"). The cap is
+  2^31 - 1 (`loaders.vcf.SVLEN_MAX`), and the column stays `u32`, as `pos` is: narrowing it to `i32`
+  would be a schema change for no length a contig holds. A longer length arrives only through a header
+  declaring SVLEN Float (polars-bio refuses an Integer past the cap on load).
 - `write_vcf` writes INFO `SVLEN` beside END (2026-10-26), since VCF 4.5 requires it on a symbolic SV
   allele. Where the row holds `svlen`, that list is written as stated, an `<INS>`'s length included,
   `.` where an element is null (a length-type ALT left so is counted in a warning). The fallback
@@ -3466,7 +3477,9 @@ the hom-ref sites it reports one base each (`REF` rows, loaded as one-base `ref`
 insertion anchored there, a deletion starting there or an MNV. A one-base `ref` block of a facet whose
 blocks are probe-shaped (`callset.blocks_per_probe`: an array, or a format in
 `callset.PROBE_BLOCK_FORMATS`, `get_evidence_gff` today) is read for an SNV allele as `ref_block` and
-for any other allele as `class_not_carried`, counted in a warning per class. The GFF's callset type is
+for any other allele as `class_not_carried`, counted in a warning per class; `consensus` reads it so
+(silent), and `query`'s `carries` too (`PresenceBasis.CLASS_NOT_CARRIED`, carried unknown, since audit
+19), which reads it over the asked span: an insertion, deletion or MNV that only such blocks reach. The GFF's callset type is
 null (the format declares no read evidence), so the rule is the format's, not the type's. A caller's
 blocks (a gVCF's, CGI's reference regions) are read for every class as before, whatever their
 length and whatever the facet's classes or filter: a caller that called a base reference looked for
@@ -3539,7 +3552,19 @@ the other does not compares the stated length with the other's extent, as truvar
 `<DEL>` whose SVLEN disagrees with its END is sized by the SVLEN. An `<INS>` has a size only where it
 states one. Where the record has several ALTs, its `end_pos` is the site's, the largest of its
 alleles' ends, while `svlen` is each ALT's own: truvari reads `SVLEN[0]` whatever the ALT, since it
-expects one ALT per record.
+expects one ALT per record. So `end_pos - pos` sizes an allele that states no SVLEN only where that
+extent is the allele's own, by the rule `write_vcf` writes SVLEN from END by
+(`writing.extent_is_each_alts_own`): the record has one length-type ALT, or its length-type ALTs are
+copy-number alleles alone, or `<DEL>`, `<DUP>` and `<CNV>` beside FORMAT CN, which VCF 4.5 says share
+one length. Elsewhere it has no size, met unsized and counted as an `<INS>` without SVLEN is (audit 19:
+`POS=6000`, `<DEL>,<DUP>`, `END=6200`, `SVLEN=.,200` sized the `<DEL>` 200, its `<DUP>`'s length).
+The rule reads the record whole, in `concordance._alleles` before its ALTs are taken one by one;
+`normalize` leaves a symbolic multi-ALT record as written, so no row it writes holds one ALT of such a
+record. Rejected: a column carrying the multi-ALT origin onto a split row, which no step that splits a
+symbolic record needs. A row a source split itself (`split_signal` set, END copied to each row as
+`bcftools norm -m-` does) is one ALT with its own END as far as the row says, and is read so, as
+`write_vcf` reads it. The extent itself (`[pos - 1, end_pos)`, the reciprocal overlap) is still the
+record's for each of its alleles.
 
 What differs from truvari, each with its reason:
 
@@ -4238,6 +4263,29 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-05, audit 19: `concordance` sizes no allele by a sibling's extent):
+  no column changes. Rule changed ("Structural variants", concordance): `end_pos - pos` sizes an SV
+  allele that states no SVLEN only where the record's extent is its own
+  (`writing.extent_is_each_alts_own`, the rule `write_vcf` writes SVLEN from END by). **Values
+  change**: such an allele of a multi-ALT record whose ALTs do not share one length was sized by the
+  record's largest end; it now meets unsized, `size_similarity` null, counted in the unsized warning.
+  `write_vcf` is unchanged (the rule is shared, not altered). No computed result is keyed by a
+  version here.
+
+- **No version change** (2026-12-05, audit 19: `query` reads RM303's probe-shaped blocks): no column
+  changes. Rule changed (Decision 4's blocks, as `query` reads them): `Query.carries` applies RM303's
+  rule, which `concordance` and `consensus` already did. **Values change**: an insertion, deletion or
+  MNV asked where only one-base `ref` blocks of a probe-shaped facet (`get_evidence_gff`, an array)
+  reach answered `basis = ref_block`, `evidence_basis = ref_block`, carried unknown; it now answers
+  `class_not_carried`, carried unknown, no evidence basis. An SNV, a longer block and a caller's blocks
+  are unchanged. No stored frame or computed result is keyed by a version here.
+
+- **No version change** (2026-12-05, audit 19: `svlen` capped at a VCF Integer): no column changes.
+  Rule changed (Decision 6, `svlen`): a stated length past 2^31 - 1 is left out, counted, where 0.0.25
+  kept up to 2^32 - 1, which `write_vcf` wrote as a file that does not reload; `end_pos` reads no such
+  length either (without END the allele ends at its anchor, step 2 of `end_pos`). **Values change** for
+  such a length only. `STATS_VERSION` 5.
 
 - **One calls column, landed in 0.0.25** (2026-12-05, RM282: each SV allele's stated length):
   `calls.svlen` (`list[u32]`, one per ALT, null where the source stated none), after `sv_claim`:

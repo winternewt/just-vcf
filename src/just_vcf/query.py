@@ -35,7 +35,7 @@ from typing import Annotated
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from just_vcf.callset import CLASS_UNSAID, absence_is_reference, class_gate, reads_per_probe, row_class_expr, variant_class_expr
+from just_vcf.callset import CLASS_UNSAID, absence_is_reference, blocks_per_probe, class_gate, reads_per_probe, row_class_expr, variant_class_expr
 from just_vcf.loading import Loaded, load
 from just_vcf.schema import (
     CONTIG_RANK,
@@ -290,9 +290,13 @@ class PresenceBasis(str, Enum):
     (`callset.reads_per_probe`), each row there probes another class (`callset.row_class_expr`). An
     indel-only facet's hom-ref insertion row, or a chip's `DD` insertion probe row, holds REF at the
     base without having looked at an SNV there. Still rows there, so no block or absence rule reads the
-    position: unknown."""
+    position: unknown. Also no row there, and the only blocks reaching the span are one-base `ref`
+    blocks of a facet whose blocks are probe-shaped (`callset.blocks_per_probe`: an array, a GET-Evidence
+    GFF's listed `REF` site), asked for an allele other than an SNV (RM303): such a block looked at its
+    base only, never at an insertion anchored there, a deletion or an MNV over it."""
     REF_BLOCK = "ref_block"
-    """A reference block covers the asked span."""
+    """A reference block covers the asked span, or reaches into it (carried unknown). A one-base block
+    of a probe-shaped facet answers so for an SNV only (`class_not_carried`)."""
     NO_CALL_BLOCK = "no_call_block"
     """A no-call block reaches into the asked span."""
     ABSENCE = "absence"
@@ -811,7 +815,17 @@ def _presence(facet: Mapping, calls: list[dict], blocks: list[dict], asked: _Ask
         return Presence(facet_id=facet_id, carried=None, basis=PresenceBasis.OVERLAPPING_CALL, rows=len(calls), absence_means=absence_means)
     if any(block["kind"] == "no_call" for block in blocks):
         return Presence(facet_id=facet_id, carried=None, basis=PresenceBasis.NO_CALL_BLOCK, absence_means=absence_means)
-    covering = [b for b in blocks if b["kind"] == "ref" and b["pos"] <= asked.pos and b["end_pos"] >= asked.span_end]
+    if not asked.snv and blocks_per_probe(facet):
+        # A one-base `ref` block of a facet whose blocks are probe-shaped (RM303, as `concordance` and
+        # `consensus` read it: an array, a GET-Evidence GFF's listed `REF` site) says the base is
+        # reference, which is all a probe of that base looked at, and nothing of an insertion anchored
+        # there, a deletion or an MNV over it. Where only such blocks reach the span, the class was not
+        # looked at; a longer block, and every block of a caller, is read as it is.
+        probes = [b for b in blocks if b["kind"] == "ref" and b["pos"] == b["end_pos"]]
+        if probes and len(probes) == len(blocks):
+            return Presence(facet_id=facet_id, carried=None, basis=PresenceBasis.CLASS_NOT_CARRIED, absence_means=absence_means)
+        blocks = [b for b in blocks if b not in probes]
+    covering =[b for b in blocks if b["kind"] == "ref" and b["pos"] <= asked.pos and b["end_pos"] >= asked.span_end]
     if covering:
         return Presence(
             facet_id=facet_id,

@@ -1036,7 +1036,7 @@ With Decisions 1–5 as recommended:
 | `copy_number` | `f32` | the source wrote no FORMAT `CN`: this sample's copy number of the segment |
 | `alt_copy_numbers` | `list[f32]` | the source wrote no INFO `CN`, or not one value per ALT. Parallel to `alts`: VCF 4.5's copy number of each ALT allele; a VCF 4.2 INFO CN (`Number=1`, the copy number of the segment) is the one-ALT list |
 | `sv_claim` | `list[Enum]` | the source wrote no INFO `SVCLAIM`, or not one value per ALT; on a store migrated from before 0.0.24 whose load left SVCLAIM out (`dropped_fields`), not read. Parallel to `alts`: VCF 4.5's claim of each ALT allele, `D` (abundance: copy number changed, no junction claimed), `J` (a junction) or `DJ` (both), as written; an element null where the source wrote `.` or a value that is none of the three (counted). Never resolved from the allele's type (structural variants, below) |
-| `svlen` | `list[u32]` | the source stated no INFO `SVLEN` on any of the row's symbolic SV alleles, or not one value per ALT (counted); on a store migrated from before 0.0.25, not kept on a row holding such an allele. Parallel to `alts`: each ALT's own length as the source stated it, `abs(SVLEN)` (VCF 4.5 says to read a negative one as positive), on the alleles 4.5 defines SVLEN for (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<INS>`, subtypes, `<CNn>`); an element null on any other ALT (a sequence allele, a breakend), where the source wrote `.`, and past `u32` (counted). Never filled from END or `end_pos` (structural variants, below) |
+| `svlen` | `list[u32]` | the source stated no INFO `SVLEN` on any of the row's symbolic SV alleles, or not one value per ALT (counted); on a store migrated from before 0.0.25, not kept on a row holding such an allele. Parallel to `alts`: each ALT's own length as the source stated it, `abs(SVLEN)` (VCF 4.5 says to read a negative one as positive), on the alleles 4.5 defines SVLEN for (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<INS>`, subtypes, `<CNn>`); an element null on any other ALT (a sequence allele, a breakend), where the source wrote `.`, and past 2^31 - 1, the largest a VCF Integer holds, so that every length kept writes back readable (counted). Never filled from END or `end_pos` (structural variants, below) |
 
 **Imputation quality (`imputation_r2`, `imputation_empirical_r2`, 0.0.23, RM287).** An imputation
 server's output states, per site, how well it thinks it imputed: minimac (Michigan, TOPMed) writes INFO
@@ -1731,7 +1731,7 @@ event goes to seven columns, each just-vcf's own shape (VRS has no Allele for th
   `abs(SVLEN)`, as VCF 4.5 says to read a negative one, on the alleles 4.5 defines SVLEN for: `<DEL>`,
   `<DUP>`, `<INV>`, `<CNV>` and `<INS>`, subtypes included, and the copy-number alleles `<CNn>` read as
   `<CNV>` is. An element is null on any other ALT (4.5 has a breakend and every other allele write
-  `.`), where the source wrote `.`, and past `u32` (counted); the list is null where no element is
+  `.`), where the source wrote `.`, and past 2^31 - 1 (counted); the list is null where no element is
   left, and where SVLEN is not one value per ALT (counted: neither `svlen` nor `end_pos` can match it
   to its alleles). An SVLEN on a sequence allele is not kept: the sequence is its length, and 4.5
   gives such an allele none. Measured 2026-12-05 on the five PGP-HMS SV and CNV files (aggregates):
@@ -1743,8 +1743,13 @@ event goes to seven columns, each just-vcf's own shape (VRS has no Allele for th
   from END or `end_pos` (the rule against filling a value from the source that checks it), so a
   `<DEL>` with END alone has none. Rejected: one length per record, which a multi-ALT record cannot
   hold (`<DEL>,<INS>` with `SVLEN=-100,40`); a signed value as written, which would keep VCF 4.3's
-  sign convention (negative for a deletion) beside 4.5's unsigned one in one column; and keeping
-  a sequence allele's SVLEN, which states twice what REF and ALT already say.
+  sign convention (negative for a deletion) beside 4.5's unsigned one in one column; keeping
+  a sequence allele's SVLEN, which states twice what REF and ALT already say; and keeping lengths up to
+  `u32`'s 2^32 - 1 (until audit 19), which `write_vcf` wrote under `Type=Integer`, signed 32-bit in the
+  spec, as a file polars-bio refuses to read back ("number too large to fit in target type"). The cap is
+  2^31 - 1 (`loaders.vcf.SVLEN_MAX`), and the column stays `u32`, as `pos` is: narrowing it to `i32`
+  would be a schema change for no length a contig holds. A longer length arrives only through a header
+  declaring SVLEN Float (polars-bio refuses an Integer past the cap on load).
 - `write_vcf` writes INFO `SVLEN` beside END (2026-10-26), since VCF 4.5 requires it on a symbolic SV
   allele. Where the row holds `svlen`, that list is written as stated, an `<INS>`'s length included,
   `.` where an element is null (a length-type ALT left so is counted in a warning). The fallback
@@ -4238,6 +4243,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-05, audit 19: `svlen` capped at a VCF Integer): no column changes.
+  Rule changed (Decision 6, `svlen`): a stated length past 2^31 - 1 is left out, counted, where 0.0.25
+  kept up to 2^32 - 1, which `write_vcf` wrote as a file that does not reload. **Values change** for
+  such a length only. `STATS_VERSION` 5.
 
 - **One calls column, landed in 0.0.25** (2026-12-05, RM282: each SV allele's stated length):
   `calls.svlen` (`list[u32]`, one per ALT, null where the source stated none), after `sv_claim`:

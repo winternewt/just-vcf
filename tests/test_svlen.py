@@ -121,16 +121,29 @@ def test_an_older_callers_svlen_declaration_is_read_the_same(tmp_path: Path, num
     assert {key: row["svlen"] for key, row in by_id(load(path)).items()} == {"del": [300], "ins": [250]}
 
 
-def test_a_length_past_u32_is_left_out_and_counted(tmp_path: Path) -> None:
-    """polars-bio refuses an Integer past i32 (the key is then not carried); a VCF 4.2 header declaring
-    SVLEN Float is read as text, every whole number kept (`_whole_numbers`), so a longer one arrives."""
-    text = v45_text([record(1000, "huge", "<INS>", f"SVTYPE=INS;SVLEN={SVLEN_MAX + 1}"), RECORDS[2]])
-    text = text.replace("##fileformat=VCFv4.5", "##fileformat=VCFv4.2").replace("ID=SVLEN,Number=A,Type=Integer", "ID=SVLEN,Number=A,Type=Float")
+def test_a_length_past_a_vcf_integer_is_left_out_and_counted(tmp_path: Path) -> None:
+    """VCF's Integer is signed 32-bit, and polars-bio refuses one past 2^31 - 1 (the key is then not
+    carried), so `write_vcf` could not write a longer length back readable. A VCF 4.2 header declaring
+    SVLEN Float is read as text, every whole number kept (`_whole_numbers`), so a longer one arrives: it
+    is left out at load, counted, and every length kept writes and reloads as it was."""
+    records = [
+        record(1000, "edge", "<INS>", f"SVTYPE=INS;SVLEN={2**31 - 1}"),
+        record(1100, "over", "<INS>", f"SVTYPE=INS;SVLEN={2**31}"),
+        record(1200, "huge", "<INS>", "SVTYPE=INS;SVLEN=3000000000"),
+        RECORDS[2],
+    ]
+    text = v45_text(records).replace("##fileformat=VCFv4.5", "##fileformat=VCFv4.2").replace("ID=SVLEN,Number=A,Type=Integer", "ID=SVLEN,Number=A,Type=Float")
     path = tmp_path / "huge.vcf"
     path.write_text(text)
     loaded = load(path)
-    assert {key: row["svlen"] for key, row in by_id(loaded).items()} == {"huge": None, "ins": [250]}
-    assert f"1 INFO SVLEN length(s) past {SVLEN_MAX} left out of svlen" in loaded.warnings
+    kept = {"edge": [2**31 - 1], "over": None, "huge": None, "ins": [250]}
+    assert {key: row["svlen"] for key, row in by_id(loaded).items()} == kept
+    assert any(w.startswith(f"2 INFO SVLEN length(s) past {SVLEN_MAX}") and "left out of svlen" in w for w in loaded.warnings), loaded.warnings
+    written = write_vcf(loaded, tmp_path / "out.vcf", compress=False)
+    back = load(written.path)
+    assert not any("SVLEN" in field for field in back.facets.collect().row(0, named=True)["dropped_fields"] or [])
+    assert {key: row["svlen"] for key, row in by_id(back).items()} == kept
+    assert SVLEN_MAX == 2**31 - 1, "the cap is the largest VCF Integer"
 
 
 def test_svlen_round_trips_through_the_store(tmp_path: Path) -> None:

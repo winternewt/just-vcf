@@ -1479,7 +1479,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
     return row
 
 
-STATS_VERSION = 4
+STATS_VERSION = 5
 """Bumped whenever `scan_stats` could return something else for the same file under the same request:
 its own expressions and helpers (`_hq_slots`, `_end_stats`, `_psl_stats`, `_fits`, `_alts_expr`,
 `past_alts`, `past_gt`…), how `read_records` shapes the records before the pass sees them
@@ -1488,7 +1488,8 @@ them. A key in the cached stats' manifest and in their key (`stats_key`), so a r
 computed is never read, and the sweep retires its entry. The source of this module and of
 `loaders/text.py` is in the key as well (`_STATS_CODE`): an edit that forgets the bump costs a pass,
 never a stale count. 2: the imputation quality keys' counts (`_imputation_quality_stats`, RM287).
-3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`)."""
+3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`).
+5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19)."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
@@ -1879,7 +1880,10 @@ def to_rows(
     if stats.get("unfit_info_SVLEN"):
         warnings.append(f"{stats['unfit_info_SVLEN']} INFO SVLEN value(s) not one per ALT set to null (neither svlen nor end_pos reads them)")
     if stats.get("over_info_SVLEN"):
-        warnings.append(f"{stats['over_info_SVLEN']} INFO SVLEN length(s) past {SVLEN_MAX} left out of svlen")
+        warnings.append(
+            f"{stats['over_info_SVLEN']} INFO SVLEN length(s) past {SVLEN_MAX}, the largest a VCF Integer holds, left out of svlen "
+            "(write_vcf could not write them back readable)"
+        )
     if stats.get("end_not_read"):
         warnings.append(
             f"{stats['end_not_read']} record(s) carry an INFO END that is not their extent (an <INS>, a breakend, "
@@ -2165,8 +2169,11 @@ def _svlen_end(alts: pl.Expr) -> pl.Expr:
     return pl.col("start").cast(pl.Int64) + (_only_where(alts, _SV_PATTERN) * _svlen_fitting(alts).list.eval(pl.element().abs())).list.max()
 
 
-SVLEN_MAX = 2**32 - 1
-"""The largest length `svlen` (`u32`, as `pos`) holds; a larger one is left out, counted."""
+SVLEN_MAX = 2**31 - 1
+"""The largest length `svlen` keeps: the largest a VCF `Type=Integer` holds (signed 32-bit, the spec;
+polars-bio refuses a file writing one past it). `svlen` is `u32`, as `pos`, and could hold up to 2^32 -
+1, but `write_vcf` writes SVLEN as Integer, so a longer length kept would write a file that does not
+reload. A larger one is left out, counted (audit 19)."""
 
 
 def _svlen_stated(alts: pl.Expr) -> pl.Expr:

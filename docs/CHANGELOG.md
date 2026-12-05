@@ -11,6 +11,14 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **`svlen` keeps a length only up to 2^31 - 1, so every kept length writes back readable** (audit 19).
+  The loader kept stated SVLEN lengths up to `u32`'s 2^32 - 1, and `write_vcf` wrote them under
+  `Type=Integer`, signed 32-bit in the VCF spec: a length of 3,000,000,000 (it arrives only through a
+  header declaring SVLEN Float) loaded, then wrote a file polars-bio refuses to read back. A length past
+  2^31 - 1 (`loaders.vcf.SVLEN_MAX`) is now null at load, counted in the warning for lengths left out of
+  `svlen`, which names the reason. The column stays `u32`. **Values change** for such a length only;
+  `STATS_VERSION` 5. Test: `tests/test_svlen.py::test_a_length_past_a_vcf_integer_is_left_out_and_counted`.
+
 - **Schema 0.0.25, a breaking change pre-1.0: `calls` gains `svlen`, each SV allele's stated length**
   (RM282). The loader folded INFO SVLEN into `end_pos` and kept nothing else, so an `<INS>`'s inserted
   length, each ALT's own length on a multi-ALT record and an SVLEN that disagreed with END were lost.

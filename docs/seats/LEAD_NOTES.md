@@ -402,3 +402,10 @@ status lines say what exists. Schema at 0.0.4.
    follows the release now), never end a report with cleanup lines (/seats-cleanup lists them), ~8-line reports.
    RM282's `svlen` merged as deb9264, merge 6 of 6 toward audit 19 (suite 2980 passed, 79 skipped, 8 xfailed on both
    majors); RM282 waits until 2027-01-04 for a real second SV caller's file. Audit 19 (55cb460..deb9264) next.
+   **2026-12-06: audit 19 done** (55cb460..deb9264, repo-prep copy, Grok and Sol via Cursor). Confirmed and fixed
+   (merge 0b32220, suite 2986 passed, 79 skipped, 8 xfailed on both majors): concordance sized an allele with no SVLEN
+   by a sibling's extent on a multi-ALT record (Grok); query read a probe-shaped one-base block for a non-SNV
+   (Sol); svlen past 2^31-1 written unreadable (Sol). Rejected: an uncarried class's overlapping row in query
+   (the row reaches the span; carried unknown either way). Pre-existing, filed as RM309: store readers during a
+   migration's swap. Audit 20 at 0 of 6. Desk #212/#213/#214 ended on defaults: RM6 and RM287 done. RM286's T2T
+   data found (1kGP on CHM13v2.0 carries DP); its calibration with a builder (branch rm286-calibrate).

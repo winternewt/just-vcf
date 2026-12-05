@@ -400,3 +400,5 @@ status lines say what exists. Schema at 0.0.4.
    #589 (wait cap on machine conditions) and #590 (push peers' trunk commits each committing turn), both go ahead
    after 3 days; kit #960 (double term-end notice). Habits from it, no question needed: use $BLUEPRINTS_KIT (it
    follows the release now), never end a report with cleanup lines (/seats-cleanup lists them), ~8-line reports.
+   RM282's `svlen` merged as deb9264, merge 6 of 6 toward audit 19 (suite 2980 passed, 79 skipped, 8 xfailed on both
+   majors); RM282 waits until 2027-01-04 for a real second SV caller's file. Audit 19 (55cb460..deb9264) next.

@@ -201,7 +201,7 @@ Forward/Design alleles (its manifest, HumanOmni2.5-8v1_A, is not on disk); exact
 real data (no PGP-HMS export's chip has its own manifest on disk).
 
 ## RM282 — Structural-variant facets
-**State:** building: `calls.svlen` (schema 0.0.25) built on branch `rm282-svlen`, merge pending the lead's review; desk #208 ended on its default (2026-12-05), copy-number alleles stay strict · **Owner:** lead
+**State:** waits until 2027-01-04: a DELLY, Sniffles or second breakend file of one person, to check the SV comparison against real callers, looked for again then (`calls.svlen` merged 2026-12-05, merge deb9264; desk #208 ended on its default, copy-number alleles stay strict) · **Owner:** lead
 
 Severity: low · Status: in progress (decided by the person in the Part 2 interview, 2026-10-23; loading and the `write_vcf` round trip shipped 2026-10-23, merge 04c5db3, schema 0.0.14; `concordance` compares symbolic SV alleles by type and extent under truvari's matching, 2026-10-26, merged; breakends in `concordance` by truvari's `bnd_match`, one row per adjacency, 2026-10-26, merge 43dd717; a symbolic `<DEL>`/`<DUP>`/`<INV>` meeting the breakends another caller writes for it, truvari's default `decompose`, the lead's judgement, 2026-11-05. Left: whether a copy-number allele (`<CN0>`, `<CN3>`) should meet a `<DEL>` or `<DUP>` as a loss or a gain, the person's call (below); a check against a DELLY or Sniffles file waits for one (none on disk, synthetic tests only); VRS 2 `CopyNumberCount`/`CopyNumberChange` and `Adjacency` are not minted: desk #89 ended on its default (2026-11-22), so a structural variant keeps no VRS id, withheld as `sv_no_vrs_model`)
 

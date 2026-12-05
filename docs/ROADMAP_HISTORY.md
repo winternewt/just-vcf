@@ -2,6 +2,449 @@
 Shipped roadmap items, moved here from [ROADMAP.md](ROADMAP.md) with their rationale. Nothing is
 deleted; it is relocated.
 
+## RM6 — Normalization and VCF writing
+**State:** done 2026-12-05: desk #212 ended on its default, A/T and C/G probes on an unknown strand stay unread (withheld, no allele-frequency guess); quality filters were settled by the charter on 2026-11-06, so nothing was left open · **Owner:** lead
+
+Severity: high · Status: done 2026-12-05 (shipped 2026-10-22: `write_vcf`, merge a1f3317; `normalize`, merge 9469c6b, and its follow-ups, merge 16277e8; `liftover` for SNVs, MNVs and indels through a chain, merge 047f0f2; the tabix index, gVCF output and minus-strand indels re-anchored, merge 8ca6f40; `normalize` re-aligning lifted rows, merge 6ce13b0, 2026-10-23. Since then: SV columns written back (RM282, merge 04c5db3), PSL/PSO/PSQ under VCF 4.5 (RM284, merge 8b72a46), a T2T-CHM13 lift through UCSC's hs1 chains (RM286, merge 795874f), INFO SVLEN in `write_vcf` as `end_pos - pos` per length-type SV allele (2026-10-26), and from `calls.svlen`, the source's own per ALT, an `<INS>`'s included, where the frame holds it (schema 0.0.25, RM282, 2026-12-05; docs/SCHEMA.md "Structural variants"), `blocks` in a lift, cut at every chain gap and edge, `LIFT_VERSION` 8, and symbolic SVs in a lift by both ends, `LIFT_VERSION` 9 (2026-10-26, docs/SCHEMA.md "Lifting blocks", "Lifting symbolic SVs"); breakends in a lift by their own position and each mate's, the mate's contig renamed inside ALT and the brackets turned per strand, `LIFT_VERSION` 11 (2026-10-26, merged; docs/SCHEMA.md "Lifting breakends"); copy-number rows whose REF is `N` lifted as `ref_check = unstated` (F23, schema 0.0.22, 2026-10-27). Chromosome naming on input is `schema.canonical_chrom` with F19's aliases. Sequence rows across a gap of one chain lifted, the change carried into the target's sequence there, gaps under `GAP_LIMIT` (50) bases, `LIFT_VERSION` 14 (2026-11-03, docs/SCHEMA.md "Lifting", step 2b; synthetic tests only, no real callset re-lifted yet). Strand resolution of A/T and C/G sites, which neither F13's `check_strand` nor RM281's probe-pair reading decides, is settled by withholding (desk #212's default, 2026-12-05). Not specified yet: quality filters, of which no code exists; what they should be beside graded evidence (charter) is a lead design call before it is buildable)
+
+Reimplement chromosome naming and quality filters (just-dna-lite's versions are AGPL and not the user's,
+so they are a behaviour reference, not a source) and port coordinate liftover from just-prs.
+New work: left-align, split multi-allelic sites, strand resolution (A/T and C/G), dedup, sort, and a
+writer that keeps FORMAT/GT (just-dna-lite's writer drops them).
+
+*Settled 2026-11-06 (the lead), quality filters:* not built as a filter. The charter's invariant 7 makes
+genotype evidence graded, with no public shape reducing it to a boolean, and a filter dropping rows
+below a GQ, DP or QUAL cut-off is that reduction; the port scope above predates the charter, which wins
+(CLAUDE.md §1). The grade already carries what a filter would read (`genotype_evidence`, docs/SCHEMA.md),
+and a consumer thresholds it for its own use. Rejected: a derived `filtered` facet (a lossy copy whose
+absences turn unknown, for a choice that belongs to the consumer), and a `passes` column (a boolean
+beside the grade). A threshold applied at the edge, in `write_vcf` for a tool that needs hard calls,
+is a new item when a consumer asks for one.
+
+When it splits multi-allelic sites, the writer must not use the convention RM270 found in pre-split
+input, where a split row's `0` can mean another ALT: it writes `.` for the other ALT, as vt, Glow,
+vcflib and `bcftools --multi-overlaps .` do (S2, from just-dna-lite). `rejoin_split` (RM270) re-joins
+such input today.
+
+**Shipped 2026-10-22: the writer** (`just_vcf.writing.write_vcf`; rules in its module docstring).
+One facet's `calls` out as a single-sample VCF 4.3, BGZF by default, through the repo's `BgzfWriter`.
+Round-tripped through `load` on a PGP-HMS upload (956,064 calls) and a local DeepVariant genome
+(6,436,476 calls) with 0 key mismatches, and checked by htslib (pysam, opt-in test). Decisions, each
+with what was rejected:
+
+- Our own text writer, not polars-bio's `sink_vcf`. Rejected: `sink_vcf`, which drops an undeclared
+  column silently (P13), wants polars-bio's genotype shape rather than `gt` + `phased`, and leaves float
+  and GT formatting, so byte determinism, to another library.
+- VCF 4.3. Rejected: 4.2, where GP is phred and `gp` holds probabilities; 4.4+, which our own loader
+  reads with the first haplotype's phase withheld (P4).
+- `gl` is written as GL. Rejected: PL by rounding `-10·gl`, since the frame does not remember whether
+  the source wrote PL, and a GL source would lose precision. `gl`, `gp` and `ad` are written only where
+  `source_alleles` is the written `[REF] + ALTs`; elsewhere they are left out and counted.
+- FORMAT is listed per row, keys with a value only. Rejected: one FORMAT string per file with `.` for
+  missing, which turns a GT the source left out into an uncalled `.` on reload.
+- REF is `ref`, else `source_ref`. Unwritable rows (no REF, a REF mismatch, no ALTs, an ALT that is
+  no VCF allele such as F12's `-`, a genotype not indexed or indexed past its ALTs) raise `UnwritableRowsError` with a count per reason, unless
+  `resolved_only=True`. Rejected: writing them with a placeholder REF, or quietly leaving them out.
+- Split-flagged rows (RM270) are written as held, tagged `INFO/JUST_VCF_SPLIT=<signal>`, with a
+  warning and the count. Rejected: refusing until `rejoin_split` runs, which would block exporting a
+  pre-split file as it came; and writing them untagged, which loses the marker signal (the marker INFO
+  key is not in the frame).
+- Blocks are counted in the result and the warnings, not written, unless `blocks=True` (the gVCF slice
+  below): a gVCF block record needs the REF base at its start, and the `blocks` frame holds none.
+- Contig names: `stored` (canonical), `chr` (a listed map, `MT` → `chrM`, nothing by pattern; other
+  contigs unchanged), or `source` (the facet's `contig_map`, and its `header_contigs` for a declared
+  contig with no rows; refused where the source spelled one contig two ways). Since 2026-10-26 (F30) a breakend's mate
+  contig inside ALT is written through the same naming, and declared. `##contig` lines are sorted in the rows' canonical order, so a tool that checks
+  records against the header's order (GATK) accepts the file. Rejected: the source header's order,
+  which can put `chrM` first while the rows put it after `Y`.
+- The header names `facet_id`, `source_sha256`, `format_id`, a derived facet's parent and relation, the
+  assembly label and the package version. It leaves out `source_path` and the source's `##SAMPLE` and
+  `##PEDIGREE` lines, which can carry a real name. The sample column is the facet's `sample`, else
+  the `facet_id` for a source that names none, or the caller's `sample=`.
+- Rows must arrive grouped by contig with positions ascending, as `load` emits them; otherwise
+  `UnsortedRowsError`, and nothing is left at the target path. Rejected: sorting inside the writer,
+  which holds the whole frame in memory on a genome.
+
+**Shipped 2026-10-22: normalization** (`just_vcf.normalize.normalize`; rules in docs/SCHEMA.md,
+"Normalizing"). A derived facet, `relation = normalized`, from a facet `resolve_ref` has read, with
+bases read from the same collection. Checked against `bcftools norm -m-any --multi-overlaps . -f`
+(htslib's, bundled in pysam) on a synthetic file of 64 records: the same rows, genotypes and AD, and
+the same GL wherever we keep one. Dogfooded on six PGP-HMS VCF uploads (GRCh37, 176 thousand to
+7.7 million rows, read from the Krypton share), chromosome 22 against bcftools: 235,911 of 236,425
+rows identical in position, REF, ALT and genotype; all 514 that differ, in two files, are rows the
+loader flagged as one record of a pre-split site, which `normalize` leaves for `rejoin_split`.
+`normalize` took 1–34 s per genome. Splits per genome ranged from 22 to 92,403 sites, trimmed rows
+up to 55,350; one upload holds 9,213 positions with two records of one allele (they
+differ in `ids`), kept side by side. Found on the way: F11, F12. Decisions, each with what was
+rejected:
+
+- Our own Polars pass, not a bcftools subprocess: the frame is the product, bcftools would need the
+  facet written out and read back, and it is not a core dependency. Splitting and rewriting are Polars
+  expressions; only the left-align loop runs in Python, on `(pos, REF, ALT)` scalars of the candidate
+  rows (building rows as Python dicts took 78 s on an 831-thousand-row genome, against 8 s now).
+  Reference bases are fetched in one batch per contig, 100 bases left of each indel, and again 16 times
+  wider for the rows a repeat carried further.
+- The other ALT is written `.`, not `0` (RM270's finding). Rejected: bcftools' default `0`, which reads
+  as a REF haplotype the person does not have.
+- Split rows carry `split_signal = marker`, as vt's output does once loaded, so `rejoin_split` can
+  join them. Rejected: a new `SplitSignal` value (a new Enum category changes the column's dtype, a
+  schema bump), and no flag at all (the row would not say it is one part of a site). In a written file
+  the tag is `write_vcf`'s `JUST_VCF_SPLIT`, and since 2026-10-22 the loader reads it back as a marker
+  (any value), so a written normalized facet keeps its flag. Rejected for reading it back: restoring
+  the signal the value names (`slot_pattern`, `all_zero_beside_alt`), since the loader finds those
+  patterns again from the rows and the file now carries a marker key. vt's `OLD_MULTIALLELIC` and
+  bcftools' `--old-rec-tag` were rejected for writing because their values are the original record,
+  which the frame does not keep per row.
+- `gl` on a split row only where no GT slot holds another ALT. Rejected: bcftools' slice on every row,
+  which on `1/2` leaves a `1/.` row whose likelihoods point at `0/0`. `gp` withheld on split rows.
+  Rejected: bcftools' unrescaled slice (it does not sum to 1, and the loader drops such GP, F10) and a
+  rescaled one (other values than the caller's).
+- On a moved or trimmed row, `source_ref`, `ref_check`, `source_gt` and the VRS ids are null and `ref`
+  carries the new REF. Rejected: `ref_check = match` on the new bases, which would compare the sequence
+  with itself; and keeping the old `source_ref`, which no longer describes the row's span.
+- Sites with a symbolic allele (`<DEL>`, breakends) are left as written. Since 2026-10-22 `<*>` beside
+  concrete ALTs (every variant record of a DeepVariant gVCF) is dropped from the split rows: the
+  concrete ALTs are split, the vectors sliced over the parent's alleles where exact, and a site left
+  with one ALT is an ordinary biallelic row with no split flag. A site whose genotype calls `<*>` stays
+  as written, counted. Dogfooded on a local DeepVariant gVCF: every one of its 6,079,801
+  variant records carried `<*>`, none remains after `normalize` (173 s), 82,113 sites with two
+  concrete ALTs split into 164,466 flagged rows, no genotype called `<*>`, and htslib reads all
+  6,162,154 rows of the export. Rejected: bcftools' own `0/.` row for `<*>`, which our loader would read back as
+  a reference block; dropping `<*>` where the genotype calls it, which loses a haplotype's stated
+  non-reference allele; and flagging every row of a `<*>` site, which would make each DeepVariant
+  variant record look pre-split, so a second `normalize` would hold it and `rejoin_split` would try to
+  join a lone row.
+- Only `ref_check = match` rows are aligned or trimmed. Rejected: trimming unchecked rows, which needs
+  no bases but rewrites a REF nobody has shown to be right.
+- A deletion written as ALT `-` (F12) is anchored by `normalize`, on the base before, once REF has
+  matched; the loader keeps it verbatim and counts it, and `write_vcf` refuses it as
+  `alt_not_an_allele`. Rejected: anchoring in `resolve_ref`, which fills slots of the same facet and
+  touches nothing the source wrote, while anchoring moves `pos` and rewrites REF and ALT; rewriting
+  it in the loader, which has no reference base to anchor on; and the loader refusing such rows,
+  which would drop calls whose REF matches the reference everywhere it was checked.
+- Pre-split input (RM270 flags) passes through. Rejected: aligning those rows, which would move one
+  row of a site away from the other and keep `rejoin_split` from finding it.
+- Exact duplicates are dropped; rows stating one allele with other values are all kept (charter 8).
+  Rejected: bcftools `-d`, which keeps the first. Since 2026-10-22 a duplicate is judged on what the
+  row states: the columns a move clears (`source_ref`, `ref_check`, `source_gt`, the VRS ids) are left
+  out of the comparison, so a moved indel and its unmoved twin are one row, the unmoved one kept.
+  Every other column still counts, `ids`, `filters` and `qual` included, so the upload whose 9,213
+  positions hold two records of one allele that differ in `ids` keeps both. Rejected: keying on
+  `(chrom, pos, ref, alts, gt, phased)` and the vectors alone, which would drop a row whose filters,
+  quality or ids differ and so lose what the source said.
+
+**Shipped 2026-10-22: liftover** (`just_vcf.liftover.liftover`, `read_chain`; rules in docs/SCHEMA.md,
+"Lifting"). A derived facet, `relation = liftover_to`, from a facet `resolve_ref` has read, through a
+UCSC chain file, with REF re-read from the target collection of the same store. It returns `Lifted`:
+the facet, and a report of every parent row with its target position, strand and swap, or the reason
+it stayed behind. Decisions, each with what was rejected:
+
+- Our own chain reader and block lookup in Polars (the axis cut at every block edge, two as-of joins
+  per row), in the core, no extra. Rejected: pyliftover per position, as just-prs does: one Python call
+  per row, and it does not say which block it used, so a span crossing a gap is only seen by lifting
+  both ends. pyliftover stays the test oracle.
+- The chain's own contig sizes are the assembly check (charter 3), both sides, against the store's
+  collections; a primary contig of another size refuses the lift, any other contig leaves its rows
+  unlifted. Rejected: trusting the chain's file name or the facet's label.
+- A span in more than one chain's block is unlifted (`multiple_targets`), not given the best-scoring
+  chain's target. Rejected: pyliftover's and just-prs's first hit, which picks a target the data does
+  not choose (charter 8).
+- A target REF equal to an ALT swaps it with the old REF in place and re-indexes `gt`; one equal to no
+  allele leaves the row unlifted (`ref_mismatch_after_lift`). Rejected: bcftools' SWAP=-1, which adds
+  the target REF as a new allele and shifts the genotype: a REF matching none of the alleles is also
+  how a wrong mapping looks, and nothing in the row tells the two apart.
+- A lifted row's `source_ref`, `ref_check` and `source_gt` are null, as on a row `normalize` moved.
+  Rejected: writing the parent's REF, carried across, as `source_ref` with `ref_check = match`; it
+  would let `normalize` re-align lifted indels, but no file wrote that REF, which the column means.
+  Since 2026-10-22 `normalize` re-aligns lifted rows anyway: a `liftover_to` facet read every row's REF
+  from its target collection, which is what `normalize` needs (SCHEMA "Normalizing", step 2). The gate
+  is the facet's relation (`REREADS_REF`). Rejected: a row-level gate (`ref` set and `ref_check` not
+  `mismatch`), which would also align array rows and a normalized facet's moved rows; equivalent on
+  lifted facets, but wider than the decision, and it would quietly start aligning any future row
+  kind whose `ref_check` is null for another reason. Since 2026-10-23 (the lead's decision) array rows
+  are aligned too, by a gate of the same kind: a facet read from a file (`derived_from` null), where
+  `resolve_ref` is the only writer of `ref`, aligns its rows with `ref` set and no `source_ref` (a split
+  Living DNA genotype, F4). Rejected again: the row-level gate, which would also take in a derived
+  facet's rows that another step wrote `ref` on; and `ref_check = match` alone, which left every array
+  indel as written.
+- Indels on minus-strand blocks were unlifted (`indel_minus_strand`) in this slice; since 2026-10-22
+  they are re-anchored, below.
+- The derived facet's `absence_means` is `unknown`. Rejected: the parent's `weak_reference`, which
+  would read every dropped row and every uncovered region as reference.
+- Its label is the target collection's, basis `inferred` (from that collection's lengths, which the
+  chain's target side matched). Rejected: `stated`, since no header stated it; and a new basis value,
+  a dtype change for one case.
+- The chain is recorded on the facet in a new column, `derivation_inputs` (schema 0.0.8), by file name
+  and sha256. Rejected: only inside the `facet_id` digest, which says a chain was used but not which;
+  and the chain's path, which is a label and can name a person.
+- A row lifted to another contig than its source's loses its phase sets (a PS set is keyed per
+  contig); VRS ids are not carried (re-mint with `mint_vrs_ids`, tested on lifted rows).
+
+Compared on anton (docs/LIVE_SAMPLES.md: one GRCh38 DeepVariant callset, 6,079,744 rows, lifted to
+GRCh37 by CrossMap 0.6.3 in two settings and by Picard with and without swap recovery; counts only).
+With the Ensembl chain CrossMap used, `liftover` lifted 5,578,476 rows in 281 s (plus 175 s for
+`resolve_ref`), swapped 13,098 and lifted 20,424 on minus-strand blocks. Every position it lifted is
+in CrossMap's first output; 5,561,478 rows have the same REF, ALT and genotype there. Against Picard
+with swap recovery, 5,578,457 of its rows are the same in position, REF, ALT and genotype, and 19 are
+ours only. The tools lifted 28,000 to 30,000 positions this did not; the slice withholds 108,776 rows
+under chains with different targets, 2,865 minus-strand indels and 342 REFs matching no allele (which
+rows the tools' extra positions came from cannot be told: their output keeps no source position).
+Unlifted: 271,958 in no block, 90,071 on contigs the chain does not name (unplaced GRCh38 contigs),
+26,244 whose target contig the GRCh37 collection lacks, 1,012 across a block edge. With UCSC's
+hg38ToHg19 chain it lifts 5,724,577 (UCSC's chain is netted, one target per base, so nothing is
+ambiguous; its chrM is hg19's, so MT is `target_contig_unmatched`). Found on the way: F14 (resolved).
+No bcftools on this machine, so the opt-in bcftools comparison was not run.
+
+**Shipped 2026-10-22: a tabix index beside the output** (`just_vcf.tabix`, `write_vcf(index=…)`). The
+writer hands each line's contig, interval and byte offsets to an indexer as it writes them, and
+`BgzfWriter` records where each compressed block starts, so the `.tbi` costs no second pass. Checked
+by htslib (pysam, opt-in): region queries through our index return the rows the frame says overlap
+each window (305 windows, every bin level, symbolic deletions found by their END), and htslib's own
+index of the same file has the same linear index and the same per-contig counts. Decisions, each with
+what was rejected:
+
+- Our own indexer, in the core. Rejected: `pysam.tabix_index` after the write, which needs the
+  `[reference]` extra (pysam, not on Windows) and reads the whole file again.
+- An interval runs to INFO `END` where the line writes one, else over REF, which is how htslib's VCF
+  preset reads the line back. Rejected: always the REF span, which would leave a gVCF block or a
+  symbolic deletion out of a query over its middle.
+- A window no record overlaps takes the next window's offset, and the end of a BGZF block is written as
+  the next block's start, both as htslib writes them (found by comparing with its index). Rejected:
+  the previous window's offset, valid but looser and not byte-equal to htslib's.
+- Not done: htslib's folding of small bins into their parents (`compress_binning`), which only makes
+  the index smaller; and CSI, for contigs past 2^29 bases, which the writer refuses to index (pass
+  `index=False`).
+- On by default for BGZF output. Rejected: off by default, which leaves the default export unqueryable
+  by region for a cost of one small file.
+
+**Shipped 2026-10-22: gVCF output** (`write_vcf(…, blocks=True, reference=…)`; rules in docs/SCHEMA.md,
+Decision 4, "Writing blocks back out"). The `blocks` frame goes out as reference blocks interleaved
+with the calls, REF read from the collection `resolve_ref` read, and `load` reads the file back to
+equal `blocks` and `calls` frames (synthetic gVCF with diploid, haploid and no-call blocks; htslib
+parses it and its index finds a block from inside its span). Decisions, each with what was rejected:
+
+- REF from the reference store, never from the frame or the source: the loader keeps no block REF.
+  A facet whose REF was not read is refused, and a block the collection cannot vouch for is counted
+  `block_ref_unread` (refused, or skipped under `resolved_only`). Rejected: `N` as REF, which htslib
+  accepts but which states a base nobody read.
+- ALT `<*>` by default, `<NON_REF>` on request (`BlockAllele`). Rejected: `<NON_REF>` only, GATK's
+  spelling, where VCF 4.3 defines `<*>`; `load` reads both alike.
+- GT `0/0` for a `ref` block and `./.` for `no_call`, at the ploidy the block's GL implies, else the
+  contig's calls'. The frame keeps no block GT and `load` reads only whether one called anything.
+  Rejected: always diploid, which writes a haploid X block of a male sample as `0/0` beside its
+  haploid calls.
+- FORMAT GT, GQ, MIN_DP and GL, the values the frame holds. Rejected: PL by rounding, for the reason
+  calls write GL; and DP, which the frame does not hold for a block (it keeps `MIN_DP`, Decision 4).
+- Blocks and calls merged one contig at a time, by position, calls first at a shared position, after
+  both frames' order is checked as a stream. Rejected: a global sort, which the writer already refuses
+  to do, and `merge_sorted` over the whole genome, which needs one key across contigs and a REF
+  lookup inside the lazy plan.
+
+Dogfooded on a local DeepVariant gVCF (counts only): 6,436,476 calls and 79,329,981 blocks written in
+461 s (947 MB, a 3.2 MB index), none refused. Reloaded, the `blocks` frame is equal to the input's,
+and every `calls` column is equal row by row except `ref` and `ref_check`, which a reload leaves
+unread until `resolve_ref` runs again. htslib's whole-contig fetch through the index returns the
+frames' count of records on all 182 contigs.
+
+**Shipped 2026-10-22: minus-strand indels in a lift** (rules in docs/SCHEMA.md, "Lifting", step 3).
+An indel on a minus-strand block whose alleles share their first base (VCF's padding base) is
+reverse-complemented, that base dropped from every allele (`alts`, `gt_alleles`, `source_alleles`)
+and the target's base before the lifted span put in front; REF is read over the span moved one base
+left and compared as for any row, so a swap still works. Tested on a synthetic chain against
+hand-computed alleles (an insertion, a two-base deletion, an indel at a block's edge) and against
+pyliftover's image of the source base after the span. `LIFT_VERSION` 2.
+
+On anton (the same callset and Ensembl chain as above, counts only): 2,894 indels land on minus-strand
+blocks; 2,855 lift (2,844 re-anchored, 11 with no shared first base complemented in place), 10 now
+fail as `ref_mismatch_after_lift`, 29 stay `target_contig_unmatched`, and none is `indel_minus_strand`
+(before: 2,865 of them). Against the tools' output at the 2,959 rows at those lifted positions:
+Picard with swap recovery has 794 with the same position, REF and ALT, and 2,151 more with an indel
+of the same lengths up to 50 bases to the left, which is what its left-alignment does to a shift
+that is rightmost on the target; CrossMap (variant A) has 105 identical, so it does not write these
+indels this way, and which representation it writes was not worked out. The lift takes 93 s. Not
+checked row by row: that each left-shifted Picard row is the same allele as ours.
+
+Decisions, each with what was rejected:
+
+- The new padding base is the target's base before the lifted span, wherever it lies, past the
+  block's edge included. Rejected: requiring it inside the block, which would leave behind indels the
+  block places exactly; the base is read from the target, so the record states the target's own
+  sequence there.
+- An indel whose alleles share no first base (`A>T,AG`, `AT>G`) lifts complemented in place, as an MNV
+  does: no allele is empty, so it needs no padding base. Rejected: leaving it unlifted, which drops a
+  representable row; and padding it on the left anyway, which changes a span no allele needs changed.
+- An indel that would land at a target contig's first base stays behind as `indel_minus_strand` (the
+  reason's meaning narrows; the name is kept). Rejected: anchoring on the base after the span, as VCF
+  allows at position 1, which no chain in hand needs and no test covers.
+- Not left-aligned on the target: the shift that was leftmost on the source is rightmost there.
+  Rejected: aligning inside `liftover`, which is `normalize`'s job; `normalize` does not realign
+  lifted rows today (`ref_check` is null), which stays open below.
+
+**Left in RM6:** SVLEN for symbolic
+SVs (the writer writes END, which the loader does not read for symbolic SVs yet, so their `end_pos`
+does not survive a reload); PSL phase sets (dropped and counted; 4.3 has no PSL, and no loader reads PSL yet, so no frame holds a `psl` set to write: reading it comes first); strand resolution;
+in a liftover, left-aligning lifted indels (`normalize` skips rows with no `ref_check`), blocks,
+symbolic SVs, anchoring across a small gap of one chain, and T2T (UCSC hs1 chains).
+*Corrected 2026-10-26:* three of these shipped, and the SVLEN item's reason is gone. The loader reads
+END and SVLEN for symbolic SVs (merge ec95596, 2026-10-22), and SV rows round-trip through `write_vcf`
+with their `end_pos` (RM282, merge 04c5db3); the writer writes SVLEN beside END since 2026-10-26, as
+`end_pos - pos`, and since schema 0.0.25 (2026-12-05) from `calls.svlen` where the source stated it
+(docs/SCHEMA.md, "Structural variants"). PSL sets are read and written back under
+VCF 4.5 (RM284, merge 8b72a46, 2026-10-23). `normalize` re-aligns a `liftover_to` facet's rows (merge
+6ce13b0, 2026-10-23; the liftover decisions above say so). The hs1 chains lift T2T-CHM13 to GRCh38
+(RM286, merge 795874f, tested in `tests/test_chm13.py`). Still open: strand, blocks and symbolic SVs in
+a lift, and anchoring across a small gap. *Corrected 2026-11-03:* anchoring across a small gap shipped (step 2b of SCHEMA's "Lifting", `LIFT_VERSION` 14).
+
+**Shipped 2026-10-26: blocks in a lift** (rules in docs/SCHEMA.md, "Lifting blocks"; `LIFT_VERSION`
+8). A block is cut on the same axis a row's span is judged on, each piece in one chain block with one
+target lifts with its evidence unchanged, and the rest is counted in bases (`Lifted.block_reasons`).
+Tested on the synthetic chain against the construction's own base-by-base mapping (a block across a
+source deletion, over a doubly mapped stretch, on the minus strand, before the first chain block, on
+a contig the chain lacks, to a target contig the collection lacks), by a `write_vcf(blocks=True)`
+round trip whose block REFs are the target's, and opt-in against pyliftover over 132 synthetic blocks
+on the GRCh37 autosomes through `hg19ToHg38` (148 lifted pieces, 247,177 bases behind). Not run on a
+real gVCF yet. Decisions, each with what was rejected:
+
+- Pieces that touch on the target stay separate blocks. Rejected: merging them, which would state a
+  block over target bases whose source bases were never adjacent (a source deletion's two sides).
+- Bases behind are counted per reason, not reported per block. Rejected: a per-block report beside
+  `Lifted.report`, which on a WGS gVCF is tens of millions of rows to say what the counts say.
+- `absence_means` stays `unknown`. Rejected: `blocks` when the parent's was `blocks`; it reads the same
+  through `absence_is_reference` (`None` either way), and one value for every lifted facet keeps the
+  earlier rule. Reversible: one line in `liftover`, and the facet's id would change with it.
+- Overlapping lifted blocks (two source regions sent to one target) are kept and counted. Rejected:
+  dropping one, which picks a winner the data does not choose (charter 8).
+
+*Dogfooded 2026-10-26 on two PGP-HMS gVCFs* (load, `resolve_ref`, `liftover`, `write_vcf(blocks=True)`,
+reload; counts only). hu80855C's Isaac gVCF, GRCh37 → 38 through `hg19ToHg38`: 138,019,217 blocks
+over 3,051,109,664 bases, 137,949,085 lifted whole, 28,685 cut at a gap or edge, 41,447 left behind;
+138,007,779 pieces over 2,815,814,544 bases lifted, and behind 234,693,206 bases in no chain block,
+590,351 onto target contigs the store lacks, 11,563 on MT (hg19's chrM); 45,007,744 of 45,242,155
+calls lifted (198,239 `split_flagged`). hu416394's bcftools gVCF (Sequencing.com, in a zip), GRCh38 →
+37 through `hg38ToHg19`: 9,473,303 blocks over 2,921,239,528 bases, 8,422,871 pieces over
+2,854,838,559 bases lifted, 51,718,007 bases in no chain block and 14,666,440 on contigs the chain does
+not name; 8,137,269 of 9,651,143 calls lifted (1,101,719 in no chain block, 263,271 on decoys and
+scaffolds, F25). On both, lifted plus left-behind bases equal the source's exactly; the written VCF
+reloads to the same blocks (chrom, pos, end, kind) as the lifted facet; 200 seeded source blocks of the
+Isaac file, mapped base by base through pyliftover, give 200 pieces, all found among the lifted blocks.
+Overlapping lifted blocks kept: 416,776 and 280,668. The reload of each written VCF flags 2,629 and
+3,568 rows as pre-split (RM270), which the lift's input did not carry into the output (its own flagged
+rows stayed behind); positions two source regions send to one place are the likely cause, not checked.
+Time, Isaac: `liftover` 422 s, `write_vcf` 338 s, `resolve_ref` 143 s, `load` 1,008 s. Memory,
+bcftools file per phase: `load` 7.7 GB, `resolve_ref`, `liftover` and `write_vcf` add nothing above it
+(F26).
+
+*Corrected 2026-10-26 (audit 9):* "Not run on a real gVCF yet", above, no longer holds: the dogfood
+paragraph just before this line ran the block lift on two real PGP-HMS gVCFs the same day.
+
+**Shipped 2026-10-26: symbolic SVs in a lift** (rules in docs/SCHEMA.md, "Lifting symbolic SVs";
+`LIFT_VERSION` 9). POS and `end_pos` lifted as two points; kept on one contig and strand, in order,
+length within 5%. Copy-number segments (`ALT .` with END and CN) take the same path; they had lifted
+with `end_pos` cut to their REF span. Tested on the synthetic chain (every reason, both strands, the
+5% boundary, intervals mirrored, a write and reload) and opt-in against pyliftover on 550 synthetic
+`<DEL>`s through `hg19ToHg38` (510 lifted, 39 POS in no chain block, 1 with its ends on two contigs or
+strands). Not run on a real SV file yet (the PGP-HMS Manta, Canvas and DRAGEN files in SCHEMA's
+"Structural variants" are the candidates). Decisions, each with what was rejected:
+
+- The tolerance is liftoverSV's, 5% of the source length, a constant. Rejected: Picard's whole-interval
+  lift at `LIFTOVER_MIN_MATCH` 1.0, which drops a large SV over any gap; CrossMap's, which never lifts
+  END; bcftools' `--lift-end`, which keeps an SV whose END failed, with END missing; and a keyword
+  argument, which the `facet_id` would then have to digest (an easy addition if a caller needs one).
+- A plus-strand SV whose padding base differs on the target stays behind (`ref_mismatch_after_lift`),
+  as liftoverSV and Picard drop it and as a sequence row does. Rejected: keeping it with the target's
+  base, which is defensible for an SV (gate 2 already catches a wrong mapping, and the anchor base is
+  not the event), but would make SVs the one row kind whose REF change passes silently. The person's
+  call if SV yield matters more; one line in `_place_sv`.
+- On a minus strand `cipos`/`ciend` are mirrored and swapped, a missing CIEND read as CIPOS (VCF 4.5).
+  Rejected: carrying them unchanged, which would put the old END's interval on the new POS reversed;
+  and withholding them, which drops what the caller said about precision.
+- Breakends stay behind, counted under their own reason (lifted since, "breakends in a lift" below). Rejected for this slice: lifting them, which
+  needs the mate lifted on any contig, its name rewritten inside ALT (the frame stores canonical names,
+  the ALT the source's spelling) and the brackets turned per strand, with both mate records agreeing.
+- `<INS>` lifts as a point at its anchor. The frame keeps no inserted length, so nothing else moves.
+
+*Dogfooded 2026-10-26 on the PGP-HMS SV and CNV files* (load, `resolve_ref`, `liftover`, `write_vcf`,
+reload; counts only). Manta files lift their symbolic SVs: hu1C1368 (GRCh37 → 38, `hg19ToHg38`)
+473 of 477 `<DEL>`, 236 of 236 `<DUP>`, 1,047 of 1,049 `<INS>`; hu416394 (GRCh38 → 37, `hg38ToHg19`)
+647 of 848 `<DEL>`, 387 of 558 `<DUP>`, 242 of 251 `<INS>`, most of the rest on decoys and scaffolds
+(`no_chain_block`, `ref_unread`); huBEF5E2's Veritas file 1,654 of 1,668 `<DEL>` and 206 of 216
+`<INV>`, its 3,730 BreakDancer `<ITX>`/`<CTX>` behind (3,721 as `allele_not_sequence`, 9 on MT as `ref_unread`). Every `sv_` reason fired
+on real rows (`sv_end_unlifted` 23, `sv_length_changed` 20, `sv_ends_apart` 6, `sv_ends_reversed`
+2); no real SV came near a contig end (`indel_minus_strand`), so that edge rests on the synthetic tests. Breakends (1,228, 2,040, 1,310 more unread) stay behind as designed. Checked against pyliftover's
+placing of both ends: 4,892 of 4,892 lifted SVs agree, 52 on minus-strand blocks and 74 whose span
+crosses a chain gap (lifted length changed within 5%). Reloaded, every lifted SV keeps its `end_pos`,
+`cipos` and `ciend`, with no END/SVLEN disagreement warned. A few seconds per file under 500 MB,
+except hu416394's decoy-heavy header (F24). **No CNV file lifts**: DRAGEN and Canvas write REF `N`,
+which `resolve_ref` read as a mismatch (F23), so 0 of 1,324 copy-number rows, segments included,
+had lifted on real data. *Resolved 2026-10-27* (F23, schema 0.0.22): such a REF is `ref_check =
+unstated` and lifts as a match, so 1,224 of the 1,324 lift (568, 538 and 118), the rest behind for chain
+reasons only.
+
+*Measured 2026-10-26, `rejoin_split`'s spill written in canonical order* (F27's repair carried over
+from `load`; library only, counts, timings and digests, a fresh cache per run, 40 GB cap, the 62 GB
+machine shared). hu416394's bcftools gVCF (PGP-HMS, 2,179 contigs with rows): 140,230 flagged rows,
+70,115 sites re-joined; the rejoined calls 9,581,028 rows on 2,057 contigs. Before → after: the calls'
+plan 2,179 scans and 2,179 sorts → one scan, no sort; `select(pl.len())` 17.2 s → under 0.01 s; the
+chr21 rows counted (154,916) 16.9 s → under 0.01 s; the calls collected whole 80.9 s at a 20.5 GB peak
+→ 0.75 s with no rise above `rejoin_split`'s own 11.0 GB. `rejoin_split` itself 9.9 s → 20.4 s, the
+one sort pass it now runs. The collected calls hash the same, row index included, with the same
+schema. `load` 130 s and 118 s at 7.6 GB, unchanged.
+
+*Measured 2026-10-26, `liftover` and `normalize` a group of contigs at a time* (F24,
+docs/PREVIOUS_ISSUES.md; same library-only bench, `hg38ToHg19`). hu416394's bcftools gVCF: `liftover`
+226.6 s → 65.7 s, report files 2,057 → 12, lifted call and block files 68 and 70 → 10 and 10, memory
+the old lift's within the noise; `normalize` 206.2 s → 71.9–75.7 s, 2,057 files → 12. Its Manta file:
+`liftover` 17–22 s → 3.0–3.3 s, `normalize` 12–33 s → 0.4 s. Every output hashes the same before and
+after (lifted calls and blocks, report, reasons, warnings, `contig_map`, normalized calls).
+
+**Built 2026-10-26: breakends in a lift** (merged 2026-10-26; rules and
+the strand table in docs/SCHEMA.md, "Lifting breakends"; `LIFT_VERSION` 11). POS lifts as one base,
+each ALT's mate through the same chain on whatever contig it names, the ALT rewritten with the mate
+as the target collection names it, and the form turned by each end's strand per VCF 4.3 §5.4.
+Decisions, each with what was rejected:
+
+- The mate lift, the rewrite and the same-contig checks (target contig, order, 5% distance) follow
+  liftoverSV, the one VCF lifter read that lifts a mate. Rejected: its strand handling, which drops
+  pyliftover's strand and so never turns a bracket (§5.4 contradicts it); its strand-blind order
+  check, which would drop every pair lifted correctly through one inverted block (here order is
+  checked only where both ends share a strand); and its silent anchor base (here compared, as for a
+  symbolic SV on a plus strand). bcftools +liftover, Picard and CrossMap lift no mate (SCHEMA cites
+  where).
+- The strand rule is derived from the four sentences as two sides per form, each flipped by its own
+  end's strand, not written as sixteen cases; the tests check it a second way, by the novel sequence
+  each ALT asserts on the source and on the target. Rejected: one flip for the record (bcftools'
+  accidental reversal of the whole string), which is right only when both ends share a strand.
+- No reason for "ends on two strands": every strand pair has a form that states the same join, so
+  nothing is inconsistent with one rewrite. A mate on the record's own contig that lands on the other
+  strand is kept when its distance holds. Rejected: `sv_ends_apart`'s "contigs or strands" for
+  breakends, which would drop joins the notation states exactly; new `breakend_*` reasons instead of
+  reusing the `sv_` ones, whose wording includes strands.
+- `cipos` mirrors with POS's strand, `ciend` with each mate's; no swap. Rejected: the SV rule's
+  swap, which exists because a minus strand turns POS into END; a breakend's POS stays its own.
+- The mate is named by the target collection's `Contig.name`. Rejected: the source's spelling with
+  `chr` added or dropped by pattern, which is the name-pattern rule F19 rejected. `write_vcf`'s
+  `contig_names` did not reach inside an ALT (F30; *corrected 2026-10-26*, merge 0bc11c1: the mate is
+  written as CHROM is, and every mate contig is declared).
+- No mate pairing step: the two records of an adjacency lift the same two points by the same rule,
+  so they stay mates (checked on 676 synthetic translocations through `hg19ToHg38`, every one).
+  Rejected: pairing by MATEID, which the frame does not keep.
+- `breakend_not_lifted` is kept, narrowed to what the lift cannot read. Rejected: dropping it, which
+  would leave an unparseable bracket ALT to `allele_not_sequence`, a reason about something else.
+
+*Dogfooded 2026-10-26 on the PGP-HMS Manta files* (counts only; SCHEMA has the breakdown). hu1C1368
+1,216 of 1,228 breakend records lift to GRCh38; hu416394 1,043 of 3,350 to GRCh37, the rest mostly on
+decoys or pointing at them (1,147 records on decoys and 691 mates on them, which UCSC's chain does not
+cover; F25's scaffold spelling 163 and 20). Every new reason fired on real rows except
+`breakend_ends_apart` (`breakend_distance_changed` 22, `breakend_ends_reversed` 4,
+`breakend_mate_not_lifted` 749). 11 POS and 11 mates landed on minus-strand blocks. Lifted back
+through the inverse chain, 1,213 of 1,215 and 1,030 of 1,038 return as their source record; every
+other one has an end pyliftover also sends elsewhere on the way back. `concordance` of the returned
+facets against the sources: 607 and 518 adjacencies `match`. Writing a lifted facet with
+`contig_names="chr"` leaves every mate contig undeclared in the header (F30, true of a loaded facet
+too). *Corrected 2026-10-26:* F30 is resolved, merge 0bc11c1; the same lifted hu1C1368 facet written
+with `chr` declares all 1,216 mates.
+
+
 ## RM278 — Coverage as a facet
 **State:** done 2026-12-05: desk #209 (whether a callset records the BAM it was called from) ended on its default, no change; pairing stays by build, the caller stating the pair where two measurements share one. Nothing else was open; the substrate findings are the upstream-liaison seat's P17–P20 · **Owner:** lead
 

@@ -199,20 +199,28 @@ def _svlen_count() -> pl.Expr:
     return pl.col("alts").list.eval(pl.element().str.contains(_SV_PATTERN)).list.sum().fill_null(0)
 
 
-def _svlen_writable() -> pl.Expr:
-    """True where `end_pos - pos` is each length-type SV ALT's own length, so SVLEN can be written
-    from it on a row whose `svlen` states none (the fallback, END restated).
+def extent_is_each_alts_own() -> pl.Expr:
+    """True where the record's extent, `end_pos - pos`, is the length of each of its length-type SV
+    ALTs (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>`); False where it may be only one of them's.
 
     `end_pos` is the record's extent, END or `POS + |SVLEN|`, the largest over its alleles. With one
     length-type ALT that is its length. With several it is each one's only where VCF 4.5 says they
     share it: copy-number alleles alone, or `<DEL>`, `<DUP>` and `<CNV>` beside FORMAT CN. Elsewhere
-    the ALTs' own lengths are not kept apart, and SVLEN is left out (counted) rather than written as a
-    length one of them may not have. REF must be the one padding base a symbolic record writes, so that
-    `end_pos` is the event's end and not REF's."""
+    the ALTs' own lengths are not kept apart. Read on the record whole, before its ALTs are taken one
+    by one: `write_vcf` writes SVLEN from the extent only where this holds (`_svlen_writable`), and
+    `concordance` sizes an allele that states no SVLEN by the extent only where it holds."""
     count = _svlen_count()
-    shared = (count == 1) | _all_alts(_COPY_NUMBER_ALLELE) | (pl.col("copy_number").is_not_null() & _all_alts(_SEGMENT_ALLELE))
+    return ((count == 1) | _all_alts(_COPY_NUMBER_ALLELE) | (pl.col("copy_number").is_not_null() & _all_alts(_SEGMENT_ALLELE))).fill_null(False)
+
+
+def _svlen_writable() -> pl.Expr:
+    """True where `end_pos - pos` is each length-type SV ALT's own length (`extent_is_each_alts_own`),
+    so SVLEN can be written from it on a row whose `svlen` states none (the fallback, END restated).
+    Elsewhere SVLEN is left out (counted) rather than written as a length one of the ALTs may not have.
+    REF must be the one padding base a symbolic record writes, so that `end_pos` is the event's end and
+    not REF's."""
     length = pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64)
-    return ((count > 0) & shared & (_written_ref().str.len_chars() == 1) & (length > 0)).fill_null(False)
+    return ((_svlen_count() > 0) & extent_is_each_alts_own() & (_written_ref().str.len_chars() == 1) & (length > 0)).fill_null(False)
 
 
 def _svlen_stated() -> pl.Expr:

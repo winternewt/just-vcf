@@ -11,6 +11,16 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **`concordance` no longer sizes an SV allele by a sibling's length** (audit 19). On a multi-ALT
+  record `end_pos` is the record's largest end, and an allele stating no SVLEN was sized `end_pos -
+  pos` whatever its siblings: `<DEL>,<DUP>` with `END=6200` and `SVLEN=.,200` sized the `<DEL>` 200, its
+  `<DUP>`'s length. The extent now sizes such an allele only where it is its own, by the rule
+  `write_vcf` writes SVLEN from END by, now shared as `writing.extent_is_each_alts_own` (one
+  length-type ALT; copy-number alleles alone; `<DEL>`/`<DUP>`/`<CNV>` beside FORMAT CN). Elsewhere it
+  meets unsized, counted in the existing warning. `normalize` leaves such records as written, so the
+  answer is the same after it. Test: `tests/test_svlen.py::test_an_allele_stating_no_length_is_sized_by_the_extent_only_where_it_is_its_own`
+  (the failing case and one still-sized case per clause of the rule, each as loaded and normalized).
+
 - **`query` reads a GET-Evidence GFF's one-base `REF` block for an SNV only** (audit 19, RM303's rule,
   which `concordance` and `consensus` already applied). `Query.carries` never asked
   `callset.blocks_per_probe`, so an insertion `1:2000 A>AT` at a GFF's listed `REF` base answered

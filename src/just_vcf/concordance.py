@@ -93,6 +93,7 @@ from just_vcf.loaders.vcf import version_tuple
 from just_vcf.loading import Loaded
 from just_vcf.reference import PRIMARY, ReferenceMismatchError, ReferenceStore, _store_for
 from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom, canonical_chrom_expr, enum_dtype, unstated_sequence_alt
+from just_vcf.writing import extent_is_each_alts_own
 
 logger = logging.getLogger(__name__)
 
@@ -352,9 +353,9 @@ def concordance(
     side_b = _alleles(b.calls, shared, region, excluded, "b")
     is_sv = pl.col("variant_class") == VariantClass.SV.value
     is_bnd = is_sv & pl.col("_form").is_not_null()
-    bnd_a, bnd_b = side_a.filter(is_bnd), side_b.filter(is_bnd)
+    bnd_a, bnd_b = (side.filter(is_bnd).drop(_EXTENT_OWN) for side in (side_a, side_b))
     sv_a, sv_b = (side.filter(is_sv & ~is_bnd).drop(_BND_INPUTS) for side in (side_a, side_b))
-    side_a, side_b = (side.filter(~is_sv).drop(*_SV_INPUTS, *_BND_INPUTS) for side in (side_a, side_b))
+    side_a, side_b = (side.filter(~is_sv).drop(*_SV_INPUTS, _EXTENT_OWN, *_BND_INPUTS) for side in (side_a, side_b))
     params = sv or SvMatching()
 
     pairs = _pair(side_a, side_b, warnings)
@@ -430,6 +431,8 @@ def _alleles(calls: pl.LazyFrame, shared: set[str] | None, region: pl.LazyFrame 
     rows = calls.select(
         "chrom", "pos", "ref", "source_ref", "alts", "vrs_allele_ids", "gt_alleles", "source_alleles", "gl", "gp", "filters", "gq", *_SV_INPUTS,
         unstated_sequence_alt().alias("_unstated"),
+        # Read on the record whole, before its ALTs are taken one by one (`_sv_side`'s size).
+        extent_is_each_alts_own().alias(_EXTENT_OWN),
     )  # fmt: skip
     rows = rows.with_row_index("_row")
     unread = rows.filter(pl.col("alts").is_null() & pl.col("gt_alleles").is_not_null()).select(pl.len()).collect().item()
@@ -972,11 +975,17 @@ def _declared_contigs(loaded: Loaded, facet: Mapping) -> set[str]:
 _SV_INPUTS = ("end_pos", "cipos", "ciend", "sv_type", "sv_claim", "svlen")
 """The `calls` columns only a structural-variant allele's comparison reads."""
 
+_EXTENT_OWN = "_extent_own"
+"""Whether the record's extent is each of its length-type SV ALTs' own length
+(`writing.extent_is_each_alts_own`), read by `_alleles` before the ALTs are taken one by one."""
+
 LENGTH_KINDS: frozenset[str] = frozenset({"DEL", "DUP", "INV", "CNV"})
 """SV types whose `end_pos` is the end of the event (docs/SCHEMA.md, `end_pos`), so that `end_pos -
 pos` is its size where the source stated no SVLEN (`svlen`), as truvari falls back to `end - start`;
-the copy-number alleles `<CN0>`, `<CN2>`… are too. Any other type has a size only where `svlen` states
-one (an `<INS>`'s inserted length), and none otherwise (Delly's `<TRA>`)."""
+the copy-number alleles `<CN0>`, `<CN2>`… are too. On a record of several such ALTs `end_pos` is the
+largest end, so it is each one's only where they share it (`writing.extent_is_each_alts_own`); an ALT
+of any other record that states no SVLEN has no size. Any other type has a size only where `svlen`
+states one (an `<INS>`'s inserted length), and none otherwise (Delly's `<TRA>`)."""
 
 _COPY_NUMBER_KIND = r"^CN\d+$"
 
@@ -984,7 +993,8 @@ _COPY_NUMBER_KIND = r"^CN\d+$"
 def _sv_side(side: pl.DataFrame, name: str) -> pl.DataFrame:
     """One facet's SV alleles with what matching reads, named for side `name` as `_pair` names them:
     the type, the size (the allele's own stated length, `svlen` at its ALT, as truvari reads SVLEN
-    first; else `end_pos - pos` for a length type; else none), the extent as truvari's half-open
+    first; else `end_pos - pos` for a length type where the record's extent is that allele's own,
+    `_EXTENT_OWN`; else none, met unsized), the extent as truvari's half-open
     `[pos - 1, end_pos)` (the anchor base and the event; the one place 1-based closed positions turn
     into it), and that extent widened by the allele's own CIPOS and CIEND (VCF 4.5: a missing CIEND is
     CIPOS)."""
@@ -993,7 +1003,7 @@ def _sv_side(side: pl.DataFrame, name: str) -> pl.DataFrame:
     kind = pl.col("alt").str.extract(r"^<([^:>]+)", 1)
     lo = pl.col("cipos").list.get(k2, null_on_oob=True)
     hi = pl.coalesce(pl.col("ciend").list.get(k2 + 1, null_on_oob=True), pl.col("cipos").list.get(k2 + 1, null_on_oob=True))
-    extent = pl.when(kind.is_in(sorted(LENGTH_KINDS)) | kind.str.contains(_COPY_NUMBER_KIND)).then(
+    extent = pl.when((kind.is_in(sorted(LENGTH_KINDS)) | kind.str.contains(_COPY_NUMBER_KIND)) & pl.col(_EXTENT_OWN)).then(
         pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64)
     )
     frame = side.with_columns(
@@ -1116,7 +1126,8 @@ def _sv_sites(
         unsized = extent.filter(pl.col("size_similarity").is_null()).height
         if unsized:
             warnings.append(
-                f"{unsized} SV pairs met without a size: one side or both states no length (an <INS> without SVLEN), so size similarity was not checked"
+                f"{unsized} SV pairs met without a size: one side or both states no length (an <INS> without SVLEN, or an allele "
+                "of a multi-ALT record whose extent may be a sibling's), so size similarity was not checked"
             )
         pieces.append(_sv_pair_rows(extent, PairKey.EXTENT))
     if junction.height:

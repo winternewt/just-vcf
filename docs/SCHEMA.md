@@ -3549,7 +3549,19 @@ the other does not compares the stated length with the other's extent, as truvar
 `<DEL>` whose SVLEN disagrees with its END is sized by the SVLEN. An `<INS>` has a size only where it
 states one. Where the record has several ALTs, its `end_pos` is the site's, the largest of its
 alleles' ends, while `svlen` is each ALT's own: truvari reads `SVLEN[0]` whatever the ALT, since it
-expects one ALT per record.
+expects one ALT per record. So `end_pos - pos` sizes an allele that states no SVLEN only where that
+extent is the allele's own, by the rule `write_vcf` writes SVLEN from END by
+(`writing.extent_is_each_alts_own`): the record has one length-type ALT, or its length-type ALTs are
+copy-number alleles alone, or `<DEL>`, `<DUP>` and `<CNV>` beside FORMAT CN, which VCF 4.5 says share
+one length. Elsewhere it has no size, met unsized and counted as an `<INS>` without SVLEN is (audit 19:
+`POS=6000`, `<DEL>,<DUP>`, `END=6200`, `SVLEN=.,200` sized the `<DEL>` 200, its `<DUP>`'s length).
+The rule reads the record whole, in `concordance._alleles` before its ALTs are taken one by one;
+`normalize` leaves a symbolic multi-ALT record as written, so no row it writes holds one ALT of such a
+record. Rejected: a column carrying the multi-ALT origin onto a split row, which no step that splits a
+symbolic record needs. A row a source split itself (`split_signal` set, END copied to each row as
+`bcftools norm -m-` does) is one ALT with its own END as far as the row says, and is read so, as
+`write_vcf` reads it. The extent itself (`[pos - 1, end_pos)`, the reciprocal overlap) is still the
+record's for each of its alleles.
 
 What differs from truvari, each with its reason:
 
@@ -4248,6 +4260,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-05, audit 19: `concordance` sizes no allele by a sibling's extent):
+  no column changes. Rule changed ("Structural variants", concordance): `end_pos - pos` sizes an SV
+  allele that states no SVLEN only where the record's extent is its own
+  (`writing.extent_is_each_alts_own`, the rule `write_vcf` writes SVLEN from END by). **Values
+  change**: such an allele of a multi-ALT record whose ALTs do not share one length was sized by the
+  record's largest end; it now meets unsized, `size_similarity` null, counted in the unsized warning.
+  `write_vcf` is unchanged (the rule is shared, not altered). No computed result is keyed by a
+  version here.
 
 - **No version change** (2026-12-05, audit 19: `query` reads RM303's probe-shaped blocks): no column
   changes. Rule changed (Decision 4's blocks, as `query` reads them): `Query.carries` applies RM303's

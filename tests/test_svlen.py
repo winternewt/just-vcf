@@ -290,6 +290,54 @@ def test_the_pick_prefers_the_insertion_nearer_in_size(tmp_path: Path, store: Re
     assert met["b_pos"].to_list() == [5050] and met["size_similarity"].to_list() == [1.0]
 
 
+CN_FORMAT = '##FORMAT=<ID=CN,Number=1,Type=Float,Description="Copy number">'
+
+
+def v45_facet(tmp_path: Path, name: str, records: list[str], store: ReferenceStore) -> Loaded:  # noqa: F811
+    path = tmp_path / f"{name}.vcf"
+    path.write_text(v45_text(records, (CN_FORMAT,)))
+    return resolve_ref(load(path), store)
+
+
+def with_cn(line: str, cn: str) -> str:
+    """`line` (from `record`) with FORMAT CN beside GT."""
+    fields = line.split("\t")
+    return "\t".join([*fields[:8], "GT:CN", f"{fields[9]}:{cn}"])
+
+
+SIBLING_CASES = {
+    # `dot`: the <DEL> states no length beside its <DUP>'s 200; END (6200) is the <DUP>'s end, not the <DEL>'s.
+    "dot": (record(6000, "a", "<DEL>,<DUP>", "END=6200;SVLEN=.,200", gt="1/2"), "<DEL>", 6200, None),
+    # One length-type ALT beside an <INS>: the extent is the <DEL>'s own.
+    "one_length_type": (record(5000, "a", "<DEL>,<INS>", "END=5100;SVLEN=.,40", gt="1/2"), "<DEL>", 5100, 1.0),
+    # Copy-number alleles alone share the segment (VCF 4.5).
+    "copy_number": (record(7000, "a", "<CN0>,<CN3>", "END=7200", gt="1/2"), "<CN0>", 7200, 1.0),
+    # <DEL> and <DUP> beside FORMAT CN share it too (VCF 4.5).
+    "format_cn": (with_cn(record(8000, "a", "<DEL>,<DUP>", "END=8200", gt="1/2"), "2"), "<DEL>", 8200, 1.0),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SIBLING_CASES))
+def test_an_allele_stating_no_length_is_sized_by_the_extent_only_where_it_is_its_own(tmp_path: Path, store: ReferenceStore, case: str) -> None:  # noqa: F811
+    """`end_pos` is the record's largest end, so `end_pos - pos` sizes an allele that states no SVLEN
+    only where that extent is its own, by `write_vcf`'s rule for writing SVLEN from END (one length-type
+    ALT; copy-number alleles alone; `<DEL>`/`<DUP>`/`<CNV>` beside FORMAT CN). `dot`'s `<DEL>` was sized
+    200, its `<DUP>`'s length: it now meets unsized, counted, as an `<INS>` without SVLEN does. The rule
+    reads the record whole; `normalize` leaves a symbolic multi-ALT record as written, so it reads the
+    same after `normalize`."""
+    a_record, alt, end, similarity = SIBLING_CASES[case]
+    pos = int(a_record.split("\t")[1])
+    a = v45_facet(tmp_path, "a", [a_record], store)
+    b = v45_facet(tmp_path, "b", [record(pos, "b", alt, f"END={end}")], store)
+    for name, side in (("as loaded", a), ("normalized", normalize(a, store))):
+        result = concordance(side, b)
+        met = result.sites.collect().filter((pl.col("key") == "extent") & (pl.col("alt") == alt))
+        assert met["b_alt"].to_list() == [alt], (name, met)
+        assert met["size_similarity"].to_list() == [similarity], name
+        unsized = any(w.startswith("1 SV pairs met without a size") for w in result.warnings)
+        assert unsized is (similarity is None), (name, result.warnings)
+
+
 # --- liftover ----------------------------------------------------------------------------------
 
 

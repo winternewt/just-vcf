@@ -8,6 +8,19 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM309 — Store readers during a migration's swap
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: open (2026-12-05, from merge audit 19, Sol's fourth finding; the mechanism predates the
+audited range, 4636460, October). `store._finish_migration` swaps under the store's lock in four moves: the old
+`facets/` to `.previous-<version>`, the staged `facets/` in, then the staged manifest over the live one (the
+commit). `Store.loaded` does not take that lock, so a reader that opens the store between the moves may find no
+`facets/`, or the new facets beside the old manifest: a `Loaded` stamped with the old schema version whose
+`calls` already hold the new columns (0.0.24's manifest over 0.0.25's `svlen`). Not reproduced yet. Left: show it
+with a test that interleaves a reader with the swap (or reason it impossible), then either make the reader take
+the lock (shared) or make the manifest name the facets directory it describes, so a reader always sees one
+consistent pair; say in docs/SCHEMA.md what a reader during a migration is promised.
+
 ## RM307 — The jackknife at the default BLAS threads
 **State:** blocked: desk #501 · **Owner:** lead
 

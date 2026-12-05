@@ -201,7 +201,7 @@ Forward/Design alleles (its manifest, HumanOmni2.5-8v1_A, is not on disk); exact
 real data (no PGP-HMS export's chip has its own manifest on disk).
 
 ## RM282 — Structural-variant facets
-**State:** unattended: an `svlen` per ALT in the frame, the gap the loaders exposed (the schema's v0.0.1 sign-off: "fix gaps in it as the loaders expose them"); desk #208 ended on its default (2026-12-05), copy-number alleles stay strict · **Owner:** lead
+**State:** building: `calls.svlen` (schema 0.0.25) built on branch `rm282-svlen`, merge pending the lead's review; desk #208 ended on its default (2026-12-05), copy-number alleles stay strict · **Owner:** lead
 
 Severity: low · Status: in progress (decided by the person in the Part 2 interview, 2026-10-23; loading and the `write_vcf` round trip shipped 2026-10-23, merge 04c5db3, schema 0.0.14; `concordance` compares symbolic SV alleles by type and extent under truvari's matching, 2026-10-26, merged; breakends in `concordance` by truvari's `bnd_match`, one row per adjacency, 2026-10-26, merge 43dd717; a symbolic `<DEL>`/`<DUP>`/`<INV>` meeting the breakends another caller writes for it, truvari's default `decompose`, the lead's judgement, 2026-11-05. Left: whether a copy-number allele (`<CN0>`, `<CN3>`) should meet a `<DEL>` or `<DUP>` as a loss or a gain, the person's call (below); a check against a DELLY or Sniffles file waits for one (none on disk, synthetic tests only); VRS 2 `CopyNumberCount`/`CopyNumberChange` and `Adjacency` are not minted: desk #89 ended on its default (2026-11-22), so a structural variant keeps no VRS id, withheld as `sv_no_vrs_model`)
 
@@ -265,7 +265,7 @@ copy-number allele should meet a deletion or duplication as a loss or a gain (it
 needs the expected copy number at the locus, which differs on X and Y, and is the person's call:
 built is the strict reading, type from the ALT's name, reversible by adding a mapping in
 `concordance._sv_side`); whether the frame should keep SVLEN, without which an `<INS>` pair meets by
-type and distance only (docs/SCHEMA.md, "Structural variants"); and the question whether VRS 2's
+type and distance only (*built 2026-12-05*, below); and the question whether VRS 2's
 `CopyNumberCount`/`CopyNumberChange` and `Adjacency` should be minted for CNVs and breakends, which
 the reason's name presumes away.
 
@@ -276,6 +276,18 @@ additive, nullable field filling a gap the loaders exposed, which the schema's v
 (an `<INS>`'s inserted length included), `concordance` sizing an `<INS>` pair by it under truvari's
 `pctsize`, `write_vcf` writing it where the frame holds it. After that RM282 waits only for a DELLY,
 Sniffles or second breakend file to check against.
+
+*Built 2026-12-05 (branch `rm282-svlen`, merge pending):* schema 0.0.25's `calls.svlen`, each ALT's
+`abs(SVLEN)` as stated on the alleles VCF 4.5 defines it for, never filled from END (docs/SCHEMA.md,
+"Structural variants"). `write_vcf` writes it, falling back to END restated where it is null;
+`write_vcf_zarr` writes `variant_SVLEN`; `concordance` sizes each side by it first, else by its
+extent, as truvari's `var_size` does; `liftover` carries an `<INS>`'s length and a length-type
+allele's only where the extent kept its length (withheld, counted, where it changed); `normalize`,
+`rejoin_split` and `migrate_store` follow. Found on the way: neither PGP-HMS Manta file states SVLEN
+on any `<INS>` (hu416394's 251, hu1C1368's 1,049; Manta leaves an imprecise insertion's length
+unstated), so on both public Manta facets insertions still meet unsized; the gap closes only for
+callers that state it (Sniffles, DELLY, VCF 4.5 writers). Not built: truvari's insertion inflation for `pctovl`
+(docs/SCHEMA.md, "Concordance between two facets").
 
 ## RM286 — T2T-CHM13
 **State:** waits until 2026-12-06 (look again for a public T2T callset of known karyotype carrying FORMAT DP, to calibrate the karyotype thresholds on; the test-store call is made: store-chm13 stays opt-in, 2026-11-06) · **Owner:** lead
@@ -1076,7 +1088,7 @@ target's `assembly_label`, so lifting first is the path; the ancestry functions 
 ## RM6 — Normalization and VCF writing
 **State:** blocked: desk #212 (A/T and C/G strand; default left unread, since F13 measured that no manifest strand column predicts a vendor's flips); quality filters settled by the charter, 2026-11-06, below · **Owner:** lead
 
-Severity: high · Status: in progress (shipped 2026-10-22: `write_vcf`, merge a1f3317; `normalize`, merge 9469c6b, and its follow-ups, merge 16277e8; `liftover` for SNVs, MNVs and indels through a chain, merge 047f0f2; the tabix index, gVCF output and minus-strand indels re-anchored, merge 8ca6f40; `normalize` re-aligning lifted rows, merge 6ce13b0, 2026-10-23. Since then: SV columns written back (RM282, merge 04c5db3), PSL/PSO/PSQ under VCF 4.5 (RM284, merge 8b72a46), a T2T-CHM13 lift through UCSC's hs1 chains (RM286, merge 795874f), INFO SVLEN in `write_vcf` as `end_pos - pos` per length-type SV allele (2026-10-26; the frame keeps no SVLEN of its own, so an `<INS>` length is not written; whether to keep one is the person's call, docs/SCHEMA.md "Structural variants"), `blocks` in a lift, cut at every chain gap and edge, `LIFT_VERSION` 8, and symbolic SVs in a lift by both ends, `LIFT_VERSION` 9 (2026-10-26, docs/SCHEMA.md "Lifting blocks", "Lifting symbolic SVs"); breakends in a lift by their own position and each mate's, the mate's contig renamed inside ALT and the brackets turned per strand, `LIFT_VERSION` 11 (2026-10-26, merged; docs/SCHEMA.md "Lifting breakends"); copy-number rows whose REF is `N` lifted as `ref_check = unstated` (F23, schema 0.0.22, 2026-10-27). Chromosome naming on input is `schema.canonical_chrom` with F19's aliases. Sequence rows across a gap of one chain lifted, the change carried into the target's sequence there, gaps under `GAP_LIMIT` (50) bases, `LIFT_VERSION` 14 (2026-11-03, docs/SCHEMA.md "Lifting", step 2b; synthetic tests only, no real callset re-lifted yet). Left, buildable now: strand resolution of A/T and C/G sites, which neither F13's `check_strand` nor RM281's probe-pair reading decides. Not specified yet: quality filters, of which no code exists; what they should be beside graded evidence (charter) is a lead design call before it is buildable)
+Severity: high · Status: in progress (shipped 2026-10-22: `write_vcf`, merge a1f3317; `normalize`, merge 9469c6b, and its follow-ups, merge 16277e8; `liftover` for SNVs, MNVs and indels through a chain, merge 047f0f2; the tabix index, gVCF output and minus-strand indels re-anchored, merge 8ca6f40; `normalize` re-aligning lifted rows, merge 6ce13b0, 2026-10-23. Since then: SV columns written back (RM282, merge 04c5db3), PSL/PSO/PSQ under VCF 4.5 (RM284, merge 8b72a46), a T2T-CHM13 lift through UCSC's hs1 chains (RM286, merge 795874f), INFO SVLEN in `write_vcf` as `end_pos - pos` per length-type SV allele (2026-10-26), and from `calls.svlen`, the source's own per ALT, an `<INS>`'s included, where the frame holds it (schema 0.0.25, RM282, 2026-12-05; docs/SCHEMA.md "Structural variants"), `blocks` in a lift, cut at every chain gap and edge, `LIFT_VERSION` 8, and symbolic SVs in a lift by both ends, `LIFT_VERSION` 9 (2026-10-26, docs/SCHEMA.md "Lifting blocks", "Lifting symbolic SVs"); breakends in a lift by their own position and each mate's, the mate's contig renamed inside ALT and the brackets turned per strand, `LIFT_VERSION` 11 (2026-10-26, merged; docs/SCHEMA.md "Lifting breakends"); copy-number rows whose REF is `N` lifted as `ref_check = unstated` (F23, schema 0.0.22, 2026-10-27). Chromosome naming on input is `schema.canonical_chrom` with F19's aliases. Sequence rows across a gap of one chain lifted, the change carried into the target's sequence there, gaps under `GAP_LIMIT` (50) bases, `LIFT_VERSION` 14 (2026-11-03, docs/SCHEMA.md "Lifting", step 2b; synthetic tests only, no real callset re-lifted yet). Left, buildable now: strand resolution of A/T and C/G sites, which neither F13's `check_strand` nor RM281's probe-pair reading decides. Not specified yet: quality filters, of which no code exists; what they should be beside graded evidence (charter) is a lead design call before it is buildable)
 
 Reimplement chromosome naming and quality filters (just-dna-lite's versions are AGPL and not the user's,
 so they are a behaviour reference, not a source) and port coordinate liftover from just-prs.
@@ -1359,7 +1371,8 @@ symbolic SVs, anchoring across a small gap of one chain, and T2T (UCSC hs1 chain
 *Corrected 2026-10-26:* three of these shipped, and the SVLEN item's reason is gone. The loader reads
 END and SVLEN for symbolic SVs (merge ec95596, 2026-10-22), and SV rows round-trip through `write_vcf`
 with their `end_pos` (RM282, merge 04c5db3); the writer writes SVLEN beside END since 2026-10-26, as
-`end_pos - pos` (docs/SCHEMA.md, "Structural variants"). PSL sets are read and written back under
+`end_pos - pos`, and since schema 0.0.25 (2026-12-05) from `calls.svlen` where the source stated it
+(docs/SCHEMA.md, "Structural variants"). PSL sets are read and written back under
 VCF 4.5 (RM284, merge 8b72a46, 2026-10-23). `normalize` re-aligns a `liftover_to` facet's rows (merge
 6ce13b0, 2026-10-23; the liftover decisions above say so). The hs1 chains lift T2T-CHM13 to GRCh38
 (RM286, merge 795874f, tested in `tests/test_chm13.py`). Still open: strand, blocks and symbolic SVs in

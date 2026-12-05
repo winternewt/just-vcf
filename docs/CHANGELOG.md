@@ -6,10 +6,38 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 The first release. It loads 32 formats (consumer array and table exports, VCF, BCF and gVCF, and the
 older sequencing outputs PGP-HMS carries) into the facets, calls, blocks and links frames (schema
-0.0.24), with build, callset type, vendor, caller and chip described per facet; reads REF from a refget
+0.0.25), with build, callset type, vendor, caller and chip described per facet; reads REF from a refget
 store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; compares facets
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
+
+- **Schema 0.0.25, a breaking change pre-1.0: `calls` gains `svlen`, each SV allele's stated length**
+  (RM282). The loader folded INFO SVLEN into `end_pos` and kept nothing else, so an `<INS>`'s inserted
+  length, each ALT's own length on a multi-ALT record and an SVLEN that disagreed with END were lost.
+  `svlen` (`list[u32]`, one per ALT) now holds `abs(SVLEN)` as stated on the alleles VCF 4.5 defines it
+  for (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<INS>`, subtypes, `<CNn>`); a null element on any other ALT,
+  where the source wrote `.`, and past `u32` (counted); null where SVLEN is not one per ALT (now counted
+  in a warning; `end_pos` already left it unread). Never filled from END: where the two disagree both
+  are kept, `end_pos` following END as before. `write_vcf` writes SVLEN from `svlen` where the row holds
+  it, an `<INS>`'s included, and falls back to END restated only where it is null; a reload of that
+  fallback reads it as a stated length equal to the extent. `write_vcf_zarr` writes it as
+  `variant_SVLEN` on `alt_alleles`. `concordance` sizes each side by its stated length first, else its
+  extent, as truvari's `var_size` does, so two `<INS>` stating SVLEN meet only within `pctsize` 0.7 and
+  the pick prefers the nearer in size; an `<INS>` without SVLEN still meets unsized, counted (truvari
+  reads `SVLEN[0]` per record; here each ALT's own). `liftover` carries an `<INS>`'s length, and a
+  length-type allele's only where the lift kept the extent's length, withholding it, counted, where the
+  length changed within `SV_LENGTH_TOLERANCE` (a stated deletion length counts source reference bases;
+  rejected: carrying it, which would size a lifted deletion by a span the target lacks). `normalize`
+  splits it with its ALT, `rejoin_split` joins it. `NORMALIZE_VERSION` 12, `REJOIN_VERSION` 8,
+  `LIFT_VERSION` 18, `STATS_VERSION` 4. `migrate_store` adds the column null to a 0.0.24 store and names
+  the facets holding a symbolic SV row, whose lengths were not kept. On the five PGP-HMS SV and CNV
+  files (aggregates): the two Manta files state SVLEN on 1,406 and 713 symbolic records, now kept, and
+  on none of their 251 and 1,049 `<INS>`, so their insertions still meet unsized; the Veritas and
+  `.cnv.` files state none. `write_vcf` counts a row whose `svlen` holds no length for one of its
+  length-type ALTs (`.` written there, never filled from END).
+  Tests: `tests/test_svlen.py` (an opt-in one over the PGP-HMS `.sv.` uploads), the SVLEN expectations
+  of `tests/test_load_sv.py` changed on purpose (an `<INS>`'s and each ALT's own length now written),
+  `tests/test_store_migration.py::test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept`.
 
 - The PCA jackknife's replicates no longer copy the panel's sites matrix (RM306). Each leave-one-chromosome-out
   replicate formed the kept sites' loadings (`U[keep]`, 177,000 x 80 on `aadr_ho`), their Gram matrix and

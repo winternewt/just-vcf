@@ -19,13 +19,14 @@ from just_vcf.links import SPLIT_REJOINED, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_parts
 from just_vcf.schema import CALLS, SCHEMA_VERSION, EvidenceBasis, RefCheck, unstated_sequence_alt
 
-REJOIN_VERSION = 7
+REJOIN_VERSION = 8
 """Part of the derived `facet_id`: bumped whenever the join rule changes what it emits (2: the SV
 columns kept, RM282; 3: schema 0.0.15's `phase_set_ordinals` and `phase_set_qualities` kept where
 the split rows agree; 4: schema 0.0.19's `hq` kept where they agree; 5: `hq` joined per GT slot, so
 the rows `normalize` splits, which keep a score only on their own slots, give it back; 6: a group
 with a sequence ALT spelled against a source REF of only `N`, `ref_check = unstated`, kept as written;
-7: schema 0.0.24's per-ALT `sv_claim` joined in `alts` order)."""
+7: schema 0.0.24's per-ALT `sv_claim` joined in `alts` order; 8: schema 0.0.25's per-ALT `svlen`
+joined in `alts` order, a row stating none read as a null per ALT)."""
 
 RELATION = SPLIT_REJOINED
 """The derived facet's `relation`."""
@@ -200,6 +201,11 @@ def _join(rows: list[dict]) -> dict | str:
     joined["hq"] = _per_slot_hq(rows, gt)
     for name, width in _PER_ALT.items():
         joined[name] = _per_alt(rows, extended, alts, name, width)
+    # `svlen` is null on a row whose ALT states no length (a sequence allele, VCF 4.5's `.`), which is
+    # a value per ALT, not a list left unstated: that ALT's element is null, the list null if all are.
+    stated = [row if row["svlen"] is not None else {**row, "svlen": [None] * len(row_alts or ())} for row, row_alts in zip(rows, extended)]
+    svlen = _per_alt(stated, extended, alts, "svlen", 1)
+    joined["svlen"] = svlen if svlen is not None and any(value is not None for value in svlen) else None
     return joined
 
 

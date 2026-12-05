@@ -673,8 +673,12 @@ def test_symbolic_sv_end_pos_reads_end_then_svlen(tmp_path: Path, version: str) 
     ends = dict(zip(calls["pos"].to_list(), calls["end_pos"].to_list(), strict=True))
     assert ends == {200: 230, 300: 312, 400: 450, 500: 600, 700: 700, 800: 800, 900: 910, 1100: 1103}
     assert blocks["end_pos"].to_list() == [1050]
-    assert "1 symbolic SV record(s) whose INFO END disagrees with POS + |SVLEN|: end_pos follows END" in warnings
+    assert "1 symbolic SV record(s) whose INFO END disagrees with POS + |SVLEN|: end_pos follows END, svlen keeps the SVLEN as stated" in warnings
     assert any(w.startswith("2 record(s) carry an INFO END that is not their extent") for w in warnings), warnings
+    # svlen keeps each ALT's SVLEN as stated, never END restated: the disagreeing <CNV> keeps 101, the
+    # <INS> its 60, and a <DEL> with END alone states none.
+    svlen = dict(zip(calls["pos"].to_list(), calls["svlen"].to_list(), strict=True))
+    assert svlen == {200: None, 300: [12], 400: [50], 500: [101], 700: [60], 800: None, 900: [10, 4], 1100: None}
 
 
 @pytest.mark.parametrize("number", ["1", "."])

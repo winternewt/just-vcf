@@ -156,7 +156,7 @@ INFO_KEYS: dict[str, tuple[str, str]] = {
     "DR2": ("A", "Float"),
 }
 """INFO keys the loader reads, with the Number and Type VCF 4.5 gives them: END and SVLEN for
-`end_pos`, and the structural-variant keys the SV columns carry (RM282). VCF 4.5 deprecates SVTYPE
+`end_pos`, SVLEN also kept per ALT as stated (`svlen`, schema 0.0.25), and the structural-variant keys the SV columns carry (RM282). VCF 4.5 deprecates SVTYPE
 as redundant with ALT; it is read because callers write a type ALT does not say (DRAGEN's `CNV` on a
 `<DEL>`, Canvas's `LOH`). VCF 4.5's SVCLAIM, each ALT's abundance or adjacency claim, is read into
 `sv_claim` (it decides whether `concordance` decomposes a `<DEL>` or `<DUP>` into breakends; a VCF 4.3
@@ -278,6 +278,11 @@ this contig to END, as `<CNV>` is."""
 
 _SV_PATTERN = rf"^<({'|'.join(_SV_LENGTH_TYPES)})(:[^>]*)?>$"
 """An ALT of one of `_SV_LENGTH_TYPES`, subtypes included (`<DUP:TANDEM>`, `<DEL:ME:ALU>`)."""
+
+_SVLEN_PATTERN = rf"^<({'|'.join((*_SV_LENGTH_TYPES, 'INS'))})(:[^>]*)?>$"
+"""An ALT VCF 4.5 defines SVLEN for: a length-type SV allele or an `<INS>`, subtypes included
+(`<INS:ME:ALU>`). The spec has every other ALT, a breakend included, write `.`: an SVLEN a caller writes
+on a sequence allele (Manta's sequence-written indels) is not kept, the sequence being its length."""
 
 _REGISTRATION_LOCK = Lock()
 _REGISTERED: set[str] = set()
@@ -1435,6 +1440,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
         ],
         (pl.col("info_CN").is_not_null() & _per_alt("info_CN", alts).is_null()).sum().alias("unfit_info_CN"),
         *_sv_claim_stats(alts),
+        *_svlen_stats(alts),
         *_imputation_quality_stats(),
         alts.list.eval(~pl.element().str.contains(_VCF_ALLELE_OR_DASH)).list.any().sum().alias("not_allele_alts"),
         pl.col("fmt_GP").cast(pl.List(pl.Float64), strict=False).is_not_null().sum().alias("gp_rows"),
@@ -1473,7 +1479,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
     return row
 
 
-STATS_VERSION = 3
+STATS_VERSION = 4
 """Bumped whenever `scan_stats` could return something else for the same file under the same request:
 its own expressions and helpers (`_hq_slots`, `_end_stats`, `_psl_stats`, `_fits`, `_alts_expr`,
 `past_alts`, `past_gt`…), how `read_records` shapes the records before the pass sees them
@@ -1482,7 +1488,7 @@ them. A key in the cached stats' manifest and in their key (`stats_key`), so a r
 computed is never read, and the sweep retires its entry. The source of this module and of
 `loaders/text.py` is in the key as well (`_STATS_CODE`): an edit that forgets the bump costs a pass,
 never a stale count. 2: the imputation quality keys' counts (`_imputation_quality_stats`, RM287).
-3: SVCLAIM's counts (`_sv_claim_stats`)."""
+3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`)."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
@@ -1866,7 +1872,14 @@ def to_rows(
     if stats.get("not_number_HQ"):
         warnings.append(f"{stats['not_number_HQ']} HQ value(s) not a number left out")
     if stats.get("sv_end_disagrees"):
-        warnings.append(f"{stats['sv_end_disagrees']} symbolic SV record(s) whose INFO END disagrees with POS + |SVLEN|: end_pos follows END")
+        warnings.append(
+            f"{stats['sv_end_disagrees']} symbolic SV record(s) whose INFO END disagrees with POS + |SVLEN|: end_pos follows END, "
+            "svlen keeps the SVLEN as stated"
+        )
+    if stats.get("unfit_info_SVLEN"):
+        warnings.append(f"{stats['unfit_info_SVLEN']} INFO SVLEN value(s) not one per ALT set to null (neither svlen nor end_pos reads them)")
+    if stats.get("over_info_SVLEN"):
+        warnings.append(f"{stats['over_info_SVLEN']} INFO SVLEN length(s) past {SVLEN_MAX} left out of svlen")
     if stats.get("end_not_read"):
         warnings.append(
             f"{stats['end_not_read']} record(s) carry an INFO END that is not their extent (an <INS>, a breakend, "
@@ -1989,6 +2002,7 @@ def to_rows(
         pl.col("fmt_CN").cast(pl.Float32, strict=False).alias("copy_number"),
         _per_alt("info_CN", pl.col("alts")).alias("alt_copy_numbers"),
         _sv_claims(pl.col("alts")).alias("sv_claim"),
+        _svlens(pl.col("alts")).alias("svlen"),
     )
     full_vector = pl.any_horizontal(pl.col("gl").is_not_null(), pl.col("gp").is_not_null(), pl.col("ad").is_not_null())
     rows = rows.with_columns(
@@ -2133,13 +2147,51 @@ def _has_sv(alts: pl.Expr) -> pl.Expr:
     return alts.list.eval(pl.element().str.contains(_SV_PATTERN)).list.any()
 
 
+def _svlen_fitting(alts: pl.Expr) -> pl.Expr:
+    """INFO SVLEN as Int64, null where it is not one value per ALT: such a list cannot be matched to its
+    alleles, so neither `end_pos` nor `svlen` reads it (counted, `unfit_info_SVLEN`)."""
+    svlen = pl.col("info_SVLEN").cast(pl.List(pl.Int64), strict=False)
+    return pl.when(svlen.list.len() == alts.list.len()).then(svlen).otherwise(None)
+
+
+def _only_where(alts: pl.Expr, pattern: str) -> pl.Expr:
+    """Per ALT, 1 where it matches `pattern` and null elsewhere, to mask a per-ALT list by multiplying."""
+    return alts.list.eval(pl.when(pl.element().str.contains(pattern)).then(pl.lit(1, dtype=pl.Int64)).otherwise(None))
+
+
 def _svlen_end(alts: pl.Expr) -> pl.Expr:
     """`POS + |SVLEN|`, the largest over the length-type SV alleles that have an SVLEN; null where none
-    has one. An SVLEN that is not one value per ALT cannot be matched to its alleles and is not read."""
-    svlen = pl.col("info_SVLEN").cast(pl.List(pl.Int64), strict=False)
-    fitting = pl.when(svlen.list.len() == alts.list.len()).then(svlen).otherwise(None)
-    is_sv = alts.list.eval(pl.when(pl.element().str.contains(_SV_PATTERN)).then(pl.lit(1, dtype=pl.Int64)).otherwise(None))
-    return pl.col("start").cast(pl.Int64) + (is_sv * fitting.list.eval(pl.element().abs())).list.max()
+    has one."""
+    return pl.col("start").cast(pl.Int64) + (_only_where(alts, _SV_PATTERN) * _svlen_fitting(alts).list.eval(pl.element().abs())).list.max()
+
+
+SVLEN_MAX = 2**32 - 1
+"""The largest length `svlen` (`u32`, as `pos`) holds; a larger one is left out, counted."""
+
+
+def _svlen_stated(alts: pl.Expr) -> pl.Expr:
+    """Per ALT, `|SVLEN|` on an allele VCF 4.5 defines SVLEN for (`_SVLEN_PATTERN`), null on any other."""
+    return _only_where(alts, _SVLEN_PATTERN) * _svlen_fitting(alts).list.eval(pl.element().abs())
+
+
+def _svlens(alts: pl.Expr) -> pl.Expr:
+    """`svlen`: each ALT's own length as the source stated it in INFO SVLEN, its absolute value (VCF
+    4.5: read a negative SVLEN as positive), on the alleles VCF 4.5 defines SVLEN for (`<DEL>`, `<DUP>`,
+    `<INV>`, `<CNV>`, `<INS>`, subtypes included, and the copy-number alleles `<CNn>`); a null element on
+    any other ALT (a breakend, a sequence allele: 4.5 has them write `.`), where the source wrote `.`,
+    and past `SVLEN_MAX` (counted). Null where no element is left, and where SVLEN is not one value per
+    ALT (counted). Never filled from END or `end_pos`: where the two disagree both are kept as stated."""
+    kept = _svlen_stated(alts).list.eval(pl.when(pl.element() <= SVLEN_MAX).then(pl.element())).cast(pl.List(pl.UInt32))
+    return pl.when(kept.list.drop_nulls().list.len() > 0).then(kept)
+
+
+def _svlen_stats(alts: pl.Expr) -> list[pl.Expr]:
+    """`scan_stats`' counts behind SVLEN's warnings: records not writing one value per ALT, and lengths
+    `svlen` cannot hold."""
+    return [
+        (pl.col("info_SVLEN").is_not_null() & _svlen_fitting(alts).is_null()).sum().alias("unfit_info_SVLEN"),
+        _svlen_stated(alts).list.eval((pl.element() > SVLEN_MAX).cast(pl.UInt32)).list.sum().fill_null(0).sum().alias("over_info_SVLEN"),
+    ]
 
 
 def _end_pos(alts: pl.Expr, ref: pl.Expr) -> pl.Expr:

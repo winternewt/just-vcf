@@ -185,14 +185,15 @@ def info_of(text: str) -> dict[str, dict[str, str]]:
 MIXED = [
     "1\t14000\tdelins\tT\t<DEL>,<INS>\t.\tPASS\tSVTYPE=DEL;END=14100;SVLEN=-100,40\tGT\t1/2",
     "1\t15000\tdeldup\tT\t<DEL>,<DUP>\t.\tPASS\tEND=15200;SVLEN=-150,200\tGT\t1/2",
+    "1\t15500\tdeldupnone\tT\t<DEL>,<DUP>\t.\tPASS\tEND=15700\tGT\t1/2",
     "1\t16000\tdeldupcn\tT\t<DEL>,<DUP>\t.\tPASS\tEND=16300\tGT:CN\t1/2:2",
 ]
 
 
 def test_svlen_is_written_as_vcf_43_states_it(tmp_path: Path) -> None:
-    """SVLEN on each length-type SV allele, `end_pos - pos`, negative for a deletion (VCF 4.3's
-    examples), `.` on any other ALT. Where the source wrote SVLEN for a one-SV-allele record, the
-    value written is the source's; an <INS>'s inserted length is not in the frame and is not made up."""
+    """SVLEN negative for a deletion (VCF 4.3's examples), `.` on an ALT with none: the source's own
+    lengths where the frame holds them (`svlen`, an <INS>'s included, each ALT's own on a multi-ALT
+    record), else `end_pos - pos` on each length-type SV allele where that is its own length."""
     no_block = [r for r in RECORDS if "12000" not in r]
     first = load(sv_vcf(tmp_path, [*no_block, *MIXED]))
     written = write_vcf(first, tmp_path / "out.vcf", compress=False)
@@ -204,11 +205,12 @@ def test_svlen_is_written_as_vcf_43_states_it(tmp_path: Path) -> None:
         "del1": "-300", "dup1": "100", "inv1": "500", "cnv1": "-999", "bad": "-50",
         # Copy-number alleles share the segment's length (VCF 4.5); a copy-neutral segment has no ALT.
         "canvas1": "999,999", "canvas3": "999", "canvas2": None,
-        # An <INS> and a breakend have no length in the frame.
-        "ins1": None, "bnd1": None, "bnd2": None,
-        "delins": "-100,.",
-        # <DEL>,<DUP> lengths are not kept apart in the frame: left out, counted.
-        "deldup": None,
+        # An <INS>'s inserted length as the source stated it (svlen); a breakend has none.
+        "ins1": "250", "bnd1": None, "bnd2": None,
+        # Each ALT's own stated length (svlen), the <INS>'s included.
+        "delins": "-100,40", "deldup": "-150,200",
+        # No SVLEN and lengths END cannot tell apart: left out, counted ...
+        "deldupnone": None,
         # ... unless FORMAT CN says they share one (VCF 4.5).
         "deldupcn": "-300,300",
     }  # fmt: skip
@@ -216,6 +218,12 @@ def test_svlen_is_written_as_vcf_43_states_it(tmp_path: Path) -> None:
 
     back = load(written.path)
     assert back.calls.collect().select(SV_COLUMNS).equals(first.calls.collect().select(SV_COLUMNS))
+    # A stated length comes back as stated; an END-restated one reads back as stated, equal to the extent.
+    restated = {key for key, value in svlen.items() if value is not None} - {key for key, row in by_id(first.calls.collect()).items() if row["svlen"]}
+    for key, row in by_id(back.calls.collect()).items():
+        original = by_id(first.calls.collect())[key]
+        want = [row["end_pos"] - row["pos"]] * len(row["alts"]) if key in restated else original["svlen"]
+        assert row["svlen"] == want, key
     # END and the SVLEN written beside it agree, so the reload counts no disagreement.
     assert not any("disagrees with POS + |SVLEN|" in w for w in back.warnings), back.warnings
 
@@ -255,7 +263,7 @@ def test_svlen_is_written_unsigned_per_alt_under_vcf_45(tmp_path: Path) -> None:
     assert "##fileformat=VCFv4.5\n" in text
     assert '##INFO=<ID=SVLEN,Number=A,Type=Integer,' in text
     svlen = {key: info.get("SVLEN") for key, info in info_of(text).items()}
-    assert svlen == {"snv": None, "cnv": "30,30", "del": "300", "ins": None}
+    assert svlen == {"snv": None, "cnv": "30,30", "del": "300", "ins": "40"}
     back = load(written.path)
     assert back.calls.collect().select(SV_COLUMNS).equals(first.calls.collect().select(SV_COLUMNS))
 

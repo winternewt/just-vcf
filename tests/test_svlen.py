@@ -159,6 +159,8 @@ def test_a_vcf_43_export_writes_the_stated_lengths_signed(tmp_path: Path) -> Non
         "seq": None, "bnd": None,
     }  # fmt: skip
     assert any(w.startswith("2 row(s) with SV alleles whose own lengths the frame does not keep apart") for w in written.warnings), written.warnings
+    # `dot`'s <DEL> states no length beside its <DUP>'s 200: `.` there, counted, not END restated.
+    assert any(w.startswith("1 row(s) whose svlen states no length for one of their deletions") for w in written.warnings), written.warnings
 
     back = by_id(load(written.path))
     for key, row in rows.items():
@@ -333,7 +335,8 @@ def test_a_lifted_svs_stated_length_carries_where_its_extent_kept_its_length(tmp
 
 
 def test_sv_uploads_on_pgp_hms_keep_their_stated_lengths(tmp_path: Path, pgp_participants: Path) -> None:
-    """Opt-in, aggregates only: every `.sv.` VCF upload on disk (Manta's GenerateSVCandidates, Veritas).
+    """Opt-in, aggregates only: every `.sv.` VCF upload on disk (Manta's GenerateSVCandidates, Veritas;
+    hu416394's Manta file sits inside a zip and is not globbed here).
     Each held length is one an allele VCF 4.5 defines SVLEN for; a one-ALT length-type row whose END
     states the same extent holds that length; and a `write_vcf` round trip gives every held length back.
     Skips without the PGP-HMS tree (`JUST_VCF_SAMPLES_DIR`)."""

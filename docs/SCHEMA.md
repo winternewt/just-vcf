@@ -1734,11 +1734,11 @@ event goes to seven columns, each just-vcf's own shape (VRS has no Allele for th
   `.`), where the source wrote `.`, and past `u32` (counted); the list is null where no element is
   left, and where SVLEN is not one value per ALT (counted: neither `svlen` nor `end_pos` can match it
   to its alleles). An SVLEN on a sequence allele is not kept: the sequence is its length, and 4.5
-  gives such an allele none. Measured 2026-12-05 on the PGP-HMS `.sv.` uploads (aggregates):
-  hu1C1368's Manta file writes SVLEN on 4,256 sequence-written records (not kept) and on 713 symbolic
-  ones (kept), and none on its 1,049 `<INS>` (Manta leaves an imprecise insertion's length unstated),
-  so on that file an `<INS>` pair still meets by type and distance only; the Veritas files and the
-  `.cnv.` files write no SVLEN. Where SVLEN and END disagree, both are kept as stated: `end_pos`
+  gives such an allele none. Measured 2026-12-05 on the five PGP-HMS SV and CNV files (aggregates):
+  the two Manta files write SVLEN on sequence-written records (hu416394 4,366, hu1C1368 4,256; not
+  kept) and on symbolic ones (1,406 and 713; kept), and on none of their `<INS>` (251 and 1,049:
+  Manta leaves an imprecise insertion's length unstated), so on both an `<INS>` pair still meets by
+  type and distance only; the Veritas file, the Canvas, DRAGEN and Veritas `.cnv.` files write no SVLEN. Where SVLEN and END disagree, both are kept as stated: `end_pos`
   follows END, as above, and the load's warning says `svlen` keeps the SVLEN. `svlen` is never filled
   from END or `end_pos` (the rule against filling a value from the source that checks it), so a
   `<DEL>` with END alone has none. Rejected: one length per record, which a multi-ALT record cannot
@@ -1747,7 +1747,8 @@ event goes to seven columns, each just-vcf's own shape (VRS has no Allele for th
   a sequence allele's SVLEN, which states twice what REF and ALT already say.
 - `write_vcf` writes INFO `SVLEN` beside END (2026-10-26), since VCF 4.5 requires it on a symbolic SV
   allele. Where the row holds `svlen`, that list is written as stated, an `<INS>`'s length included,
-  `.` where an element is null. Where `svlen` is null, the END-restated rule written before 0.0.25:
+  `.` where an element is null (a length-type ALT left so is counted in a warning). The fallback
+  below applies per row, not per ALT. Where `svlen` is null, the END-restated rule written before 0.0.25:
   `end_pos - pos` on each length-type allele (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>`), `.` on
   the record's other ALTs, and on a record with several length-type ALTs only where VCF 4.5 says they
   share one length (copy-number alleles alone, or `<DEL>`/`<DUP>`/`<CNV>` beside FORMAT CN); elsewhere
@@ -3549,7 +3550,7 @@ What differs from truvari, each with its reason:
   `DUP` (truvari also drops subtypes); a copy-number allele keeps its number (`CN0`), so a loss of
   both copies does not meet a loss of one.
 - **No size where none is stated.** truvari takes SVLEN, else `end - start`. An `<INS>` that states
-  no SVLEN (Manta's imprecise insertions, the PGP-HMS Manta file's every one), and any type whose
+  no SVLEN (Manta's imprecise insertions: every one in both PGP-HMS Manta files), and any type whose
   `end_pos` is its anchor (Delly's `<TRA>`), has no size: where either side of a pair has none,
   `size_similarity` is null, the size threshold is not checked, and the pair is counted in a warning.
   truvari without SVLEN sizes an insertion by its `end - start`, one base, so any two insertions are

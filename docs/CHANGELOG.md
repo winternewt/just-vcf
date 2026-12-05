@@ -30,9 +30,11 @@ which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entrie
   rejected: carrying it, which would size a lifted deletion by a span the target lacks). `normalize`
   splits it with its ALT, `rejoin_split` joins it. `NORMALIZE_VERSION` 12, `REJOIN_VERSION` 8,
   `LIFT_VERSION` 18, `STATS_VERSION` 4. `migrate_store` adds the column null to a 0.0.24 store and names
-  the facets holding a symbolic SV row, whose lengths were not kept. On the PGP-HMS uploads
-  (aggregates): hu1C1368's Manta file states SVLEN on 713 symbolic records, now kept, and on none of
-  its 1,049 `<INS>`, so its insertions still meet unsized; the Veritas and `.cnv.` files state none.
+  the facets holding a symbolic SV row, whose lengths were not kept. On the five PGP-HMS SV and CNV
+  files (aggregates): the two Manta files state SVLEN on 1,406 and 713 symbolic records, now kept, and
+  on none of their 251 and 1,049 `<INS>`, so their insertions still meet unsized; the Veritas and
+  `.cnv.` files state none. `write_vcf` counts a row whose `svlen` holds no length for one of its
+  length-type ALTs (`.` written there, never filled from END).
   Tests: `tests/test_svlen.py` (an opt-in one over the PGP-HMS `.sv.` uploads), the SVLEN expectations
   of `tests/test_load_sv.py` changed on purpose (an `<INS>`'s and each ALT's own length now written),
   `tests/test_store_migration.py::test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept`.

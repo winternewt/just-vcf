@@ -283,10 +283,10 @@ Sniffles or second breakend file to check against.
 `write_vcf_zarr` writes `variant_SVLEN`; `concordance` sizes each side by it first, else by its
 extent, as truvari's `var_size` does; `liftover` carries an `<INS>`'s length and a length-type
 allele's only where the extent kept its length (withheld, counted, where it changed); `normalize`,
-`rejoin_split` and `migrate_store` follow. Found on the way: hu1C1368's Manta file states no SVLEN on
-any of its 1,049 `<INS>` (Manta leaves an imprecise insertion's length unstated), so on the one public
-Manta facet checked insertions still meet unsized; the gap closes only for callers that state it
-(Sniffles, DELLY, VCF 4.5 writers). Not built: truvari's insertion inflation for `pctovl`
+`rejoin_split` and `migrate_store` follow. Found on the way: neither PGP-HMS Manta file states SVLEN
+on any `<INS>` (hu416394's 251, hu1C1368's 1,049; Manta leaves an imprecise insertion's length
+unstated), so on both public Manta facets insertions still meet unsized; the gap closes only for
+callers that state it (Sniffles, DELLY, VCF 4.5 writers). Not built: truvari's insertion inflation for `pctovl`
 (docs/SCHEMA.md, "Concordance between two facets").
 
 ## RM286 — T2T-CHM13

@@ -221,6 +221,15 @@ def _svlen_stated() -> pl.Expr:
     return pl.when(pl.col("svlen").list.len() == pl.col("alts").list.len()).then(pl.col("svlen").cast(pl.List(pl.Int64)))
 
 
+def _svlen_partial() -> pl.Expr:
+    """True where `svlen` is written as stated but holds no length for a length-type SV ALT (the source
+    wrote `.` there, or a lift withheld it): that ALT's SVLEN is `.`, counted (`n_svlen_partial`)."""
+    missing = pl.col("alts").list.eval(pl.element().str.contains(_SV_PATTERN).cast(pl.Int64)) * _svlen_stated().list.eval(
+        pl.element().is_null().cast(pl.Int64)
+    )
+    return (_svlen_stated().is_not_null() & (missing.list.sum() > 0)).fill_null(False)
+
+
 def _svlen_text(v45: bool) -> pl.Expr:
     """SVLEN per ALT. Where the frame holds the source's lengths (`svlen`), those, each ALT's own, `.`
     where it holds none (an `<INS>`'s inserted length included). Elsewhere `end_pos - pos` on a
@@ -460,6 +469,11 @@ def write_vcf(
         warnings.append(
             f"{stats['n_svlen_withheld']} row(s) with SV alleles whose own lengths the frame does not keep apart "
             "(no svlen, and END alone cannot tell them); SVLEN left out, INFO END states the record's extent"
+        )
+    if stats["n_svlen_partial"]:
+        warnings.append(
+            f"{stats['n_svlen_partial']} row(s) whose svlen states no length for one of their deletions, duplications, "
+            "inversions or copy-number alleles; SVLEN written as stated, `.` there (never filled from END)"
         )
     if stats["n_sv_claim_unwritten"]:
         warnings.append(
@@ -781,6 +795,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             .sum()
             .alias("n_cn_fractional"),
             ((_svlen_count() > 0) & _svlen_stated().is_null() & ~_svlen_writable() & pl.col("_unwritable").is_null()).sum().alias("n_svlen_withheld"),
+            (_svlen_partial() & pl.col("_unwritable").is_null()).sum().alias("n_svlen_partial"),
             (pl.lit(not v45) & _has_claim() & pl.col("_unwritable").is_null()).sum().alias("n_sv_claim_unwritten"),
             pl.col("split_signal").is_not_null().sum().alias("n_split"),
             (pl.col("end_pos").cast(pl.Int64) != ref_span_end).fill_null(False).any().alias("has_END"),

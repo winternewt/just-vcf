@@ -39,51 +39,6 @@ under that load: 6.2 and 8.4 s at the default 16 threads, 1.7 and 1.6 s at 4, 2.
 desk #501 asks: threadpoolctl in `[ancestry]` capping the replicates to one thread (recommended), or a
 documentation line for `OPENBLAS_NUM_THREADS=1` (the default on silence).
 
-## RM287 — Imputed facets read back
-**State:** blocked: desk #213, #214 (the opt-in run is done; the lead kept six unmet rules as documented failures; #213 ALT for hom-ref chip rows, #214 code 25 written as X; #212 ended on its default 2026-12-05, A/T and C/G stay unread) · **Owner:** lead
-
-Severity: low · Status: read-back shipped 2026-11-05 on a builder's branch, for the lead's merge: schema
-0.0.23's `calls.imputation_r2` (minimac R2 or Beagle DR2) and `calls.imputation_empirical_r2`
-(minimac ER2), read by no grade (the lead's decision, for the person's veto), with the store migration
-step; and `imputed_from`, a one-parent lineage relation the caller states with `state_imputed_from`
-(tool and panel in the link's provenance), which `person_karyotype`, `Person` and `consensus` read as
-one callset. docs/SCHEMA.md Decision 6 "Imputation quality" and Decision 12 "A stated lineage" hold the
-builder's calls for veto. The server-rules test (third bullet) built 2026-11-05 on a builder's branch,
-for the lead's merge. Run 2026-11-06 on one PGP-HMS 23andMe export (GRCh37, `store`; counts only): 953,411 written, 7,202
-left `ref_unresolved`, strand forward; unmet: VCF 4.3, 23 contigs in one file, 21 records at a previous
-position, one sample, 4 multi-allelic, 490,696 (51%) with ALT `.` (desk #213); A/T and C/G written: 1,663
-hets, 1,498 hom-alt. The lead's call on the eight xfails: six documented, two on the desk. Desk #180
-(whether imputation itself belongs here) ended on its default, 2026-12-03: downstream, in the app's engine or a
-package of its own; just-vcf writes the chip out and reads the imputed file back, nothing more, and the charter
-stands. What shipped is that read-back.
-
-Imputation runs elsewhere (the charter: imputation servers make the facets, just-vcf reads what they
-produced). What reading one back already does, checked 2026-11-03: `callset.imputation_marker` names a file
-`imputed` from its header (minimac's R2/ER2/IMPUTED/TYPED, Beagle's DR2/IMP, a `##source` naming
-`loimpute`), and `absence_means` follows; `evidence.genotype_evidence` grades a row by GP first and by DS
-(`dosage`, `GradeBasis.DOSAGE`) when nothing richer is there. What it does not do:
-
-- *Shipped 2026-11-05 (schema 0.0.23).* **Per-site imputation quality is not kept.** INFO R2, ER2 and DR2 are read only as header markers; the
-  rows carry no per-site value, so a site imputed at R2 0.2 grades as its GP says, the same as one at 0.99.
-  Wanted: the value on the row (a column of its own, named for what it holds, null where the file writes
-  none), and a decision, the lead's, on whether the grade reads it.
-- *Shipped 2026-11-05 (`state_imputed_from`).* **No lineage link says an imputed facet came from a chip facet.** `links.LINEAGE_RELATIONS` holds only
-  just-vcf's own steps (liftover, normalize, split-rejoin, merge, consensus), each written by the step
-  itself. Wanted: a relation a caller states for a step that ran outside the library (`imputed_from`, with
-  the tool and panel in provenance), so `same_person` and `consensus` do not read the imputed facet and its
-  chip as two independent witnesses of the same typed sites.
-- *Built 2026-11-05 (tests only, `tests/test_imputation_server.py`).* **The way out is not checked
-  against an imputation server's rules.** `resolve_ref`, `liftover` and `write_vcf` write a chip as a
-  GRCh38 VCF with REF from the reference; A/T and C/G sites stay strand ambiguous (RM6). *Corrected
-  2026-11-05:* the servers do not refuse or flip them: the QC code read (`complicatedGenotypes`) counts
-  them and keeps them unflipped. Wanted: a test that writes a PGP-HMS chip export and checks it against
-  a server's published input checks, and the strand gap named where it bites. Built on a synthetic
-  export, with an opt-in test for a real one; docs/SCHEMA.md "What an imputation server checks" has the
-  rules and outcomes. Not met, each a strict xfail: every contig in one file; array code 25 written as
-  contig `XY`, which the servers refuse; one sample against a minimum of 20; VCF 4.3 against TOPMed's
-  4.2; hom-ref calls written ALT `.`, which the QC drops as invalid alleles; two-ALT array calls; two
-  probes at one position; stored contig names on a GRCh38 facet by default.
-
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead
 

@@ -58,7 +58,11 @@ short:
    image is reversed: a padded SV's new POS is the target's base before the image of END, a segment's
    the image of END itself. REF (one base) is read from the target there, and on a plus-strand block
    must equal the source's. The ALTs stay as written; `cipos` and `ciend` carry, mirrored and swapped
-   on a minus-strand block.
+   on a minus-strand block. `svlen` carries on an `<INS>` (inserted bases, which no reference holds)
+   and on every allele where the lifted extent kept its length; where the length changed (inside the
+   tolerance) a deletion's, duplication's, inversion's or copy-number allele's stated length counted
+   source reference bases the target does not span, and is withheld, counted, never recomputed from the
+   lifted `end_pos`.
 6. **Breakends** (`t[p[`, `t]p]`, `]p]t`, `[p[t`, single `t.`/`.t`): POS lifts as one base and the
    mate position inside each ALT through the same chain, on whatever contig it names; the ALT is
    rewritten with the mate as the target collection names it. An end landing on a minus-strand block
@@ -79,9 +83,9 @@ A lifted row's `source_ref`, `ref_check`, `source_gt` and VRS ids are null, and 
 `cipos` and `ciend`: they described the source's representation on the source assembly (an SV's
 intervals are about its two ends, which step 5 places, so they carry). `gl`, `gp` and `ad` stay indexed over
 `source_alleles`, never reordered (SCHEMA.md Decision 2); a swapped row's `dosage` is withheld, since it
-counted the other allele, and so are its `alt_copy_numbers` (INFO CN, one per ALT) and its `sv_claim`
-(INFO SVCLAIM, one per ALT): the swapped ALT's slot now holds the old REF, whose copy number and claim
-the source did not state. Re-mint ids on the target with `mint_vrs_ids`.
+counted the other allele, and so are its `alt_copy_numbers` (INFO CN, one per ALT), its `sv_claim`
+(INFO SVCLAIM, one per ALT) and its `svlen` (INFO SVLEN, one per ALT): the swapped ALT's slot now holds
+the old REF, whose copy number, claim and length the source did not state. Re-mint ids on the target with `mint_vrs_ids`.
 
 Coordinates: `pos` is 1-based; chains and the store are 0-based half-open. `reference._span` converts
 a row to the store's range and `_to_pos` converts a lifted start back, the only two places (charter 13).
@@ -91,6 +95,7 @@ import gzip
 import hashlib
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import Callable
 from itertools import pairwise
@@ -110,7 +115,7 @@ from just_vcf.schema import BLOCKS, CALLS, FACETS, SCHEMA_VERSION, AbsenceMeans,
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 17
+LIFT_VERSION = 18
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -126,7 +131,9 @@ row judged by the chains that hold each piece of its span, not by the one block 
 so a chain repeating only part of another's blocks no longer leaves it `split_across_chains`; 16: schema
 0.0.24's `sv_claim` carried, withheld on a swapped row as `alt_copy_numbers` is; 17: a chain holds a
 span's piece when its abutting or overlapping blocks of the mapping cover it together, so blocks split
-by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16)."""
+by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16; 18: schema 0.0.25's
+`svlen` carried on an `<INS>` and where the lift kept an SV's extent length, withheld on its other alleles
+where it changed, and on a swapped row)."""
 
 RELATION = LIFTOVER_TO
 """The derived facet's `relation`: the Cat-VRS term, verbatim (charter, GA4GH from the start)."""
@@ -1263,6 +1270,25 @@ def _mirrored(values: list[int | None] | None) -> list[int | None] | None:
     return out
 
 
+_INSERTION = r"^<INS(:[^>]*)?>$"
+"""An `<INS>`, any subtype: its SVLEN counts the inserted bases, which are the sample's, not the reference's."""
+
+
+def _lifted_svlen(alts: list[str], svlen: list[int | None] | None, kept_length: bool, counts: Counter[str]) -> list[int | None] | None:
+    """A lifted SV row's `svlen` (SCHEMA.md "Lifting symbolic SVs", step 4). An `<INS>`'s stated length
+    counts inserted bases, which no reference holds, so it carries. A `<DEL>`, `<DUP>`, `<INV>`, `<CNV>`
+    or `<CNn>`'s counts the source reference's bases the event spans: it carries where the lift kept the
+    extent's length (`end_pos - pos`), and is withheld (null, counted) where the length changed inside
+    `SV_LENGTH_TOLERANCE`, since it then states a span the target's reference does not have. It is never
+    recomputed from the lifted `end_pos`, the value it would be checked against."""
+    if svlen is None or kept_length:
+        return svlen
+    out = [value if value is None or re.match(_INSERTION, allele) else None for allele, value in zip(alts, svlen, strict=True)]
+    if out != svlen:
+        counts["svlen_withheld"] += 1
+    return out if any(value is not None for value in out) else None
+
+
 def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: Counter[str]) -> pl.DataFrame:
     """The lifted `calls` rows of SVs and segments: placed by both ends, REF read at the new POS, the
     ALTs as written. Few rows, so the per-row lists are rebuilt in plain Python."""
@@ -1274,13 +1300,17 @@ def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts
     counts["sv_minus"] += int(work["_minus"].sum())
     counts["other_contig"] += int(work.select(moved_contig.sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
-    columns: dict[str, list] = {name: [] for name in ("gt_alleles", "source_alleles", "cipos", "ciend")}
-    for old, new, minus, gt_alleles, source_alleles, cipos, ciend in work.select(
-        pl.col("ref").str.to_uppercase(), "_t_ref", "_minus", "gt_alleles", "source_alleles", "cipos", "ciend"
+    columns: dict[str, list] = {name: [] for name in ("gt_alleles", "source_alleles", "cipos", "ciend", "svlen")}
+    source_length = pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64)
+    lifted_length = pl.col("_new_end").cast(pl.Int64) - (pl.col("_q0") + 1)
+    for old, new, minus, gt_alleles, source_alleles, cipos, ciend, alts, svlen, kept_length in work.select(
+        pl.col("ref").str.to_uppercase(), "_t_ref", "_minus", "gt_alleles", "source_alleles", "cipos", "ciend", "alts", "svlen",
+        (lifted_length == source_length).alias("_kept_length"),
     ).iter_rows():
         # Every allele that is not one of the ALTs is the padding base REF, now the target's.
         for name, alleles in (("gt_alleles", gt_alleles), ("source_alleles", source_alleles)):
             columns[name].append(None if alleles is None else [new if allele is not None and allele.upper() == old else allele for allele in alleles])
+        columns["svlen"].append(_lifted_svlen(alts, svlen, kept_length, counts))
         if minus:
             # The new POS is the image of the old END and the reverse: a missing CIEND is CIPOS (VCF 4.5).
             columns["cipos"].append(_mirrored(ciend if ciend is not None else cipos))
@@ -1715,6 +1745,7 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
     counts["dosage_withheld"] += int(work.select((pl.col("_swap") & pl.col("dosage").is_not_null()).sum()).item())
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
+    counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
     out = work.with_columns(
         pl.lit(facet_id).alias("facet_id"),
@@ -1741,6 +1772,7 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("dosage")).alias("dosage"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("alt_copy_numbers")).alias("alt_copy_numbers"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("sv_claim")).alias("sv_claim"),
+        pl.when(pl.col("_swap")).then(None).otherwise(pl.col("svlen")).alias("svlen"),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
@@ -1821,6 +1853,14 @@ def _warnings(
         lines.append(f"{counts['copy_numbers_withheld']} swapped row(s): alt_copy_numbers withheld (the swapped ALT's slot now holds the old REF)")
     if counts["sv_claims_withheld"]:
         lines.append(f"{counts['sv_claims_withheld']} swapped row(s): sv_claim withheld (the swapped ALT's slot now holds the old REF)")
+    if counts["svlen_withheld"]:
+        lines.append(
+            f"{counts['svlen_withheld']} lifted row(s): svlen withheld on their deletions, duplications, inversions and copy-number "
+            "alleles, whose extent changed length in the lift (the stated length counted the source reference's bases); "
+            "an <INS>'s carries"
+        )
+    if counts["svlen_swapped"]:
+        lines.append(f"{counts['svlen_swapped']} swapped row(s): svlen withheld (the swapped ALT's slot now holds the old REF)")
     if counts["other_contig"]:
         lines.append(f"{counts['other_contig']} row(s) lifted to another contig than their source's; phase sets cleared on {counts['phase_cleared']}")
     for reason, count in reasons.items():

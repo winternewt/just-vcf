@@ -969,31 +969,36 @@ def _declared_contigs(loaded: Loaded, facet: Mapping) -> set[str]:
     return declared
 
 
-_SV_INPUTS = ("end_pos", "cipos", "ciend", "sv_type", "sv_claim")
+_SV_INPUTS = ("end_pos", "cipos", "ciend", "sv_type", "sv_claim", "svlen")
 """The `calls` columns only a structural-variant allele's comparison reads."""
 
 LENGTH_KINDS: frozenset[str] = frozenset({"DEL", "DUP", "INV", "CNV"})
 """SV types whose `end_pos` is the end of the event (docs/SCHEMA.md, `end_pos`), so that `end_pos -
-pos` is its size, as `write_vcf` writes SVLEN; the copy-number alleles `<CN0>`, `<CN2>`… are too. Any
-other type (`<INS>`, whose length the frame does not keep; Delly's `<TRA>`) has no size."""
+pos` is its size where the source stated no SVLEN (`svlen`), as truvari falls back to `end - start`;
+the copy-number alleles `<CN0>`, `<CN2>`… are too. Any other type has a size only where `svlen` states
+one (an `<INS>`'s inserted length), and none otherwise (Delly's `<TRA>`)."""
 
 _COPY_NUMBER_KIND = r"^CN\d+$"
 
 
 def _sv_side(side: pl.DataFrame, name: str) -> pl.DataFrame:
     """One facet's SV alleles with what matching reads, named for side `name` as `_pair` names them:
-    the type, the size, the extent as truvari's half-open `[pos - 1, end_pos)` (the anchor base and the
-    event; the one place 1-based closed positions turn into it), and that extent widened by the
-    allele's own CIPOS and CIEND (VCF 4.5: a missing CIEND is CIPOS)."""
-    k2 = pl.col("_k").cast(pl.Int64) * 2
+    the type, the size (the allele's own stated length, `svlen` at its ALT, as truvari reads SVLEN
+    first; else `end_pos - pos` for a length type; else none), the extent as truvari's half-open
+    `[pos - 1, end_pos)` (the anchor base and the event; the one place 1-based closed positions turn
+    into it), and that extent widened by the allele's own CIPOS and CIEND (VCF 4.5: a missing CIEND is
+    CIPOS)."""
+    k = pl.col("_k").cast(pl.Int64)
+    k2 = k * 2
     kind = pl.col("alt").str.extract(r"^<([^:>]+)", 1)
     lo = pl.col("cipos").list.get(k2, null_on_oob=True)
     hi = pl.coalesce(pl.col("ciend").list.get(k2 + 1, null_on_oob=True), pl.col("cipos").list.get(k2 + 1, null_on_oob=True))
+    extent = pl.when(kind.is_in(sorted(LENGTH_KINDS)) | kind.str.contains(_COPY_NUMBER_KIND)).then(
+        pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64)
+    )
     frame = side.with_columns(
         kind.alias("_kind"),
-        pl.when(kind.is_in(sorted(LENGTH_KINDS)) | kind.str.contains(_COPY_NUMBER_KIND))
-        .then(pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64))
-        .alias("_size"),
+        pl.coalesce(pl.col("svlen").list.get(k, null_on_oob=True).cast(pl.Int64), extent).alias("_size"),
         (pl.col("pos").cast(pl.Int64) - 1).alias("_s"),
         pl.col("end_pos").cast(pl.Int64).alias("_e"),
     ).with_columns(
@@ -1111,7 +1116,7 @@ def _sv_sites(
         unsized = extent.filter(pl.col("size_similarity").is_null()).height
         if unsized:
             warnings.append(
-                f"{unsized} SV pairs met without a size: the frame keeps no length for their type (an <INS> has no SVLEN), so size similarity was not checked"
+                f"{unsized} SV pairs met without a size: one side or both states no length (an <INS> without SVLEN), so size similarity was not checked"
             )
         pieces.append(_sv_pair_rows(extent, PairKey.EXTENT))
     if junction.height:

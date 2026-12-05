@@ -17,7 +17,7 @@ import polars as pl
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.24"
+SCHEMA_VERSION = "0.0.25"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -329,6 +329,7 @@ CALLS = pl.Schema(
         "copy_number": pl.Float32,
         "alt_copy_numbers": pl.List(pl.Float32),
         "sv_claim": pl.List(enum_dtype(SvClaim)),
+        "svlen": pl.List(pl.UInt32),
     }
 )
 """One row per site per facet (SCHEMA.md Decision 6)."""

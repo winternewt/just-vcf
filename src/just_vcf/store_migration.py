@@ -164,6 +164,8 @@ _PHASE_SET_KINDS_0017 = pl.List(pl.Enum(["ps", "psl", "cgi_haplink"]))
 _GL_SOURCE_0018 = pl.Enum(["gl", "pl", "gl_over_pl"])
 _SV_CLAIM_0024 = pl.List(pl.Enum(["D", "J", "DJ"]))
 _REF_CHECK_0022 = pl.Enum(["not_run", "match", "mismatch", "unstated"])
+_SVLEN_ALLELE_0025 = pl.col("alts").list.eval(pl.element().str.contains(r"^<(DEL|DUP|INV|CNV|CN\d+|INS)(:[^>]*)?>$")).list.any().fill_null(False)
+"""A row holding an ALT VCF 4.5 defines SVLEN for, as 0.0.25's loader reads it (`loaders.vcf._SVLEN_PATTERN`)."""
 
 _RELOAD = "load the source again to read them"
 _READ = pl.col("ref_seqcol_digest").is_not_null()
@@ -352,6 +354,26 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
                 "the load left out INFO SVCLAIM (in dropped_fields), which 0.0.24 reads as each ALT's abundance or "
                 "adjacency claim: sv_claim null here means not read, and concordance does not decompose a <DEL> or <DUP> "
                 f"there into breakends, counting it as a claim not read; {_RELOAD}",
+            ),
+        ),
+    ),
+    MigrationStep(
+        "0.0.24",
+        "0.0.25",
+        "each structural-variant allele's stated length: calls.svlen",
+        frames={"calls": _add_after("sv_claim", {"svlen": pl.List(pl.UInt32)})},
+        added=("calls.svlen",),
+        caveats=(
+            Caveat(
+                "calls",
+                ("svlen",),
+                pl.lit(True),
+                "INFO SVLEN was read into end_pos before 0.0.25 and not kept: svlen null on these facets' symbolic "
+                "<DEL>, <DUP>, <INV>, <CNV>, <CNn> and <INS> rows means not known (a length the source stated was not "
+                "kept), not 'the source stated none', so "
+                "concordance sizes an <INS> pair by type and distance only and write_vcf writes no <INS> SVLEN; "
+                f"{_RELOAD}",
+                rows=_SVLEN_ALLELE_0025,
             ),
         ),
     ),

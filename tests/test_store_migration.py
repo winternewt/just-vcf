@@ -36,11 +36,13 @@ from test_person import _array_file
 from test_store import GVCF, SUBJECT, _files, _resolved_cgi
 from test_sv_claim import LOADED_RECORDS as SV_CLAIM_RECORDS
 from test_sv_claim import v45 as sv_claim_vcf
+from test_svlen import RECORDS as SVLEN_RECORDS
+from test_svlen import v45 as svlen_vcf
 from test_unstated_ref import RECORDS
 from test_unstated_ref import vcf as unstated_vcf
 from test_unstated_ref import write_fasta as unstated_fasta
 
-VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24")
+VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25")
 """Every schema version a store can have been written under: the store shipped under 0.0.14 (merge
 6830fb7, 2026-10-23, between 0.0.14's merge 04c5db3 and 0.0.15's 8b72a46)."""
 
@@ -53,6 +55,7 @@ ADDED: dict[str, dict[str, tuple[str, ...]]] = {
     "0.0.21": {"facets": ("resolve_inputs",)},
     "0.0.23": {"calls": ("imputation_r2", "imputation_empirical_r2")},
     "0.0.24": {"calls": ("sv_claim",)},
+    "0.0.25": {"calls": ("svlen",)},
 }
 """The columns each bump since the store shipped added (SCHEMA.md "Changes since sign-off")."""
 
@@ -322,8 +325,10 @@ def test_a_facet_with_an_all_n_ref_migrated_to_0022_keeps_mismatch_and_is_named(
 
     report = migrate_store(root)
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
-        ("0.0.22", "calls", ("ref_check",), (facet_id,))
-    ], "the CGI facet holds no all-N REF, so it is not named"
+        ("0.0.22", "calls", ("ref_check",), (facet_id,)),
+        # Its copy-number rows are symbolic SVs, whose lengths no store before 0.0.25 kept.
+        ("0.0.25", "calls", ("svlen",), (facet_id,)),
+    ], "the CGI facet holds no all-N REF and no SV, so it is not named"
     got = Store.open(root).loaded().calls.filter(pl.col("facet_id") == facet_id).collect()
     assert got["ref_check"].dtype == CALLS["ref_check"]
     assert got.filter(all_n & (pl.col("ref_check") == "mismatch")).height == left_mismatch, "kept, not rewritten"
@@ -371,14 +376,40 @@ def test_an_sv_facet_migrated_to_0024_has_its_claims_named_not_read(tmp_path: Pa
     facet_id = claims.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.24"]
+    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25"]
+    # Its <DEL> and <DUP> rows are named again by the step to 0.0.25: svlen was not kept before it.
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
-        ("0.0.24", "calls", ("sv_claim",), (facet_id,))
+        ("0.0.24", "calls", ("sv_claim",), (facet_id,)),
+        ("0.0.25", "calls", ("svlen",), (facet_id,)),
     ]
     got = _read_back(Store.open(root))
     assert all(got[name].equals(expected[name]) for name in FRAMES)
     assert got["calls"].schema["sv_claim"] == CALLS["sv_claim"]
     assert got["calls"]["sv_claim"].is_null().all(), "not read, never invented"
+
+
+def test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept(tmp_path: Path) -> None:
+    """Before 0.0.25 the loader read INFO SVLEN into `end_pos` and kept nothing else: the step adds
+    `svlen` null and names the facets holding a symbolic SV row (a length the source stated was not
+    kept), and only those; a facet of sequence rows loses nothing."""
+    lengths = load(svlen_vcf(tmp_path, "lengths", SVLEN_RECORDS), subject=SUBJECT)
+    assert lengths.calls.select(pl.col("svlen").is_not_null().sum()).collect().item() > 0
+    plain = load(write_vcf_text(tmp_path, vcf_text(PHASED, fmt=("GT", "PS")), "phased.vcf"), subject=SUBJECT)
+    root = tmp_path / "store"
+    expected = _old_store(root, "0.0.24", [lengths, plain])
+    facet_id = lengths.facets.collect()["facet_id"].item()
+
+    report = migrate_store(root)
+    assert [step.to_version for step in report.steps] == ["0.0.25"]
+    assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
+        ("0.0.25", "calls", ("svlen",), (facet_id,))
+    ]
+    got = _read_back(Store.open(root))
+    assert all(got[name].equals(expected[name]) for name in FRAMES)
+    assert got["calls"].schema["svlen"] == CALLS["svlen"]
+    assert got["calls"]["svlen"].is_null().all(), "not kept, never invented"
+    with pytest.raises(StoreConflictError, match=f"held with other rows: {facet_id}"):
+        Store.open(root).add(lengths)
 
 
 def test_a_newer_store_is_refused_never_downgraded(tmp_path: Path) -> None:

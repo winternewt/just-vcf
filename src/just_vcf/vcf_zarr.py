@@ -37,7 +37,9 @@ What is written:
   `call_PS` (PS-kind phase sets, as integers), `call_FT`, `call_CN`; and the INFO fields any row has:
   `variant_SVTYPE`, `variant_CIPOS` and `variant_CIEND` (`cipos`, `ciend`: two offsets per ALT, on a
   dimension of their own, `CIPOS_dim` and `CIEND_dim`), `variant_CN` (`alt_copy_numbers`, on
-  `alt_alleles`), `variant_JUST_VCF_SPLIT`. An interval holding an offset of -1 or -2, which an integer
+  `alt_alleles`), `variant_SVLEN` (`svlen`, the source's own lengths, unsigned as VCF 4.5 writes them,
+  on `alt_alleles`; unlike `write_vcf`, no END-restated fallback, since `variant_length` holds the
+  extent), `variant_JUST_VCF_SPLIT`. An interval holding an offset of -1 or -2, which an integer
   array can only read as missing or fill, is written missing on that row and counted. `call_AD`,
   `call_GL` and `call_GP` are written only where they are indexed over the written REF and ALTs, as
   in `write_vcf`. A fractional copy number is written as it is: `write_vcf`'s VCF 4.3 leaves it out
@@ -289,6 +291,7 @@ def _columns() -> list[pl.Expr]:
         ],
         *[_sentinel_offset(name).alias(f"_{name}_sentinel") for name in ("cipos", "ciend")],
         pl.col("alt_copy_numbers"),
+        pl.col("svlen"),
         pl.col("split_signal").is_not_null().alias("_split"),
     ]
 
@@ -438,6 +441,19 @@ def _write_store(
             lambda part: _padded(part["alt_copy_numbers"], alleles - 1),
             "NaN",
             "Copy number of each ALT allele, as the source wrote it",
+        )
+    # SVLEN as `svlen` holds it, the source's own lengths, one per ALT on `alt_alleles` (VCF 4.5's
+    # unsigned `Number=A`); never END restated, which `variant_length` already states.
+    if rows["svlen"].list.len().max():
+        svlen_max = rows["svlen"].list.max().max() or 0
+        array_of(
+            "variant_SVLEN",
+            ["variants", "alt_alleles"],
+            "<i4" if svlen_max < 2**31 else "<i8",
+            (alleles - 1,),
+            lambda part: _padded(part["svlen"], alleles - 1),
+            _INT_FILL,
+            "Length of each structural variant allele, as the source stated it",
         )
     if rows["_split"].any():
         array_of(f"variant_{SPLIT_INFO_KEY}", ["variants"], "|b1", (), lambda part: part["_split"].to_list(), None)

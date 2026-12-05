@@ -47,12 +47,15 @@ What is written, and the rules it follows:
   VCF 4.5 file `SVCLAIM` from `sv_claim` (4.3 has no SVCLAIM: left out there, counted, the light choice
   over writing 4.5 for it; a reload then holds no claim) (FORMAT
   `CN` is `copy_number`; a copy number that is not whole cannot be written as 4.3's Integer CN and
-  is left out, counted), `SVLEN` on a length-type SV allele (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`,
-  `<CNn>`) as `end_pos - pos`, `.` on the record's other ALTs: the frame keeps no SVLEN of its own,
-  so this is END restated in the spelling VCF 4.5 asks for, never the source's SVLEN. VCF 4.3 has it
-  `Number=.` and negative for a deletion, as its examples do; 4.5 `Number=A` and unsigned. A record
-  with several length-type ALTs gets it only where VCF 4.5 says they share one length (copy-number
-  alleles alone, or `<DEL>`/`<DUP>`/`<CNV>` beside FORMAT CN); elsewhere it is left out, counted. And
+  is left out, counted), `SVLEN` from `svlen` where the row holds the source's lengths (each ALT's own,
+  an `<INS>`'s included, `.` where it holds none: the list is written as stated, never mixed with a
+  length derived from END); on a row whose `svlen` is null, on a length-type SV allele (`<DEL>`,
+  `<DUP>`, `<INV>`, `<CNV>`, `<CNn>`) as `end_pos - pos`, `.` on the record's other ALTs, END restated
+  in the spelling VCF 4.5 asks for (a reload reads that back as a stated `svlen`, equal to the extent).
+  VCF 4.3 has it `Number=.` and negative for a deletion, as its examples do; 4.5 `Number=A` and
+  unsigned. The END-restated fallback, on a record with several length-type ALTs, is written only where
+  VCF 4.5 says they share one length (copy-number alleles alone, or `<DEL>`/`<DUP>`/`<CNV>` beside
+  FORMAT CN); elsewhere it is left out, counted. And
   `JUST_VCF_SPLIT` on rows flagged as one record of a split multi-allelic site (`split_signal`:
   `normalize`'s split rows, and rows RM270 flagged). Those rows are written as the frame holds them,
   with a warning and the tag, so a reader is told that a `0` there may mean another ALT. `load` reads
@@ -110,7 +113,7 @@ from pydantic import BaseModel, ConfigDict
 
 from just_vcf.bgzf import BgzfWriter
 from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_renamed
-from just_vcf.loaders.vcf import _SV_PATTERN, FORMAT_KEYS, INFO_KEYS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
+from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
 from just_vcf.loading import Loaded
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _store_for
 from just_vcf.schema import CONTIG_RANK, EMPTY_ALLELE, SCHEMA_VERSION, BlockKind, PhaseSetKind, RefCheck, canonical_chrom, unstated_sequence_alt
@@ -146,7 +149,7 @@ loader's `FORMAT_KEYS`, so a written file declares each key the way the loader r
 _NO_STRINGS = pl.lit([], dtype=pl.List(pl.String))
 
 _SV_INFO = {
-    "SVLEN": (".", "Integer", "Length of the structural variant, END minus POS; under VCF 4.3 negative for a deletion"),
+    "SVLEN": (".", "Integer", "Length of the structural variant as the source stated it, else END minus POS; under VCF 4.3 negative for a deletion"),
     "SVTYPE": ("1", "String", "Type of structural variant, as the source wrote it"),
     "CIPOS": (".", "Integer", "Confidence interval around POS, two values per ALT"),
     "CIEND": (".", "Integer", "Confidence interval around END, two values per ALT"),
@@ -197,34 +200,51 @@ def _svlen_count() -> pl.Expr:
 
 
 def _svlen_writable() -> pl.Expr:
-    """True where `end_pos - pos` is each length-type SV ALT's own length, so SVLEN can be written.
+    """True where `end_pos - pos` is each length-type SV ALT's own length, so SVLEN can be written
+    from it on a row whose `svlen` states none (the fallback, END restated).
 
-    The frame keeps no SVLEN: `end_pos` is the record's extent, END or `POS + |SVLEN|`, the largest
-    over its alleles. With one length-type ALT that is its length. With several it is each one's only
-    where VCF 4.5 says they share it: copy-number alleles alone, or `<DEL>`, `<DUP>` and `<CNV>` beside
-    FORMAT CN. Elsewhere the ALTs' own lengths are not kept apart, and SVLEN is left out (counted)
-    rather than written as a length one of them may not have. REF must be the one padding base a
-    symbolic record writes, so that `end_pos` is the event's end and not REF's."""
+    `end_pos` is the record's extent, END or `POS + |SVLEN|`, the largest over its alleles. With one
+    length-type ALT that is its length. With several it is each one's only where VCF 4.5 says they
+    share it: copy-number alleles alone, or `<DEL>`, `<DUP>` and `<CNV>` beside FORMAT CN. Elsewhere
+    the ALTs' own lengths are not kept apart, and SVLEN is left out (counted) rather than written as a
+    length one of them may not have. REF must be the one padding base a symbolic record writes, so that
+    `end_pos` is the event's end and not REF's."""
     count = _svlen_count()
     shared = (count == 1) | _all_alts(_COPY_NUMBER_ALLELE) | (pl.col("copy_number").is_not_null() & _all_alts(_SEGMENT_ALLELE))
     length = pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64)
     return ((count > 0) & shared & (_written_ref().str.len_chars() == 1) & (length > 0)).fill_null(False)
 
 
+def _svlen_stated() -> pl.Expr:
+    """`svlen` where it holds one value per ALT, as every loader writes it; null otherwise (a frame built
+    or edited elsewhere), so the row falls back to the END-restated rule."""
+    return pl.when(pl.col("svlen").list.len() == pl.col("alts").list.len()).then(pl.col("svlen").cast(pl.List(pl.Int64)))
+
+
 def _svlen_text(v45: bool) -> pl.Expr:
-    """SVLEN per ALT: `end_pos - pos` on a length-type SV allele, `.` on any other (`<INS>`, a breakend,
-    a sequence allele: VCF 4.5's missing value there, and the frame keeps no inserted length). VCF 4.3
-    signs it as its own examples do, negative for a deletion; 4.5 writes it unsigned."""
+    """SVLEN per ALT. Where the frame holds the source's lengths (`svlen`), those, each ALT's own, `.`
+    where it holds none (an `<INS>`'s inserted length included). Elsewhere `end_pos - pos` on a
+    length-type SV allele where `_svlen_writable`, `.` on any other ALT (`<INS>`, a breakend, a sequence
+    allele: VCF 4.5's missing value there). VCF 4.3 signs it as its own examples do, negative for a
+    deletion; 4.5 writes it unsigned."""
     deletion = 1 if v45 else -1
-    signs = pl.col("alts").list.eval(
-        pl.when(pl.element().str.contains(_DELETION_ALLELE))
-        .then(pl.lit(deletion, dtype=pl.Int64))
-        .when(pl.element().str.contains(_SV_PATTERN))
-        .then(pl.lit(1, dtype=pl.Int64))
-        .otherwise(None)
-    )
-    values = signs * (pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64))
-    return pl.when(_svlen_writable()).then(values.list.eval(pl.element().cast(pl.String).fill_null(".")).list.join(","))
+
+    def signed(pattern: str) -> pl.Expr:
+        return pl.col("alts").list.eval(
+            pl.when(pl.element().str.contains(_DELETION_ALLELE))
+            .then(pl.lit(deletion, dtype=pl.Int64))
+            .when(pl.element().str.contains(pattern))
+            .then(pl.lit(1, dtype=pl.Int64))
+            .otherwise(None)
+        )
+
+    stated = signed(_SVLEN_PATTERN) * _svlen_stated()
+    restated = signed(_SV_PATTERN) * (pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64))
+
+    def text(values: pl.Expr) -> pl.Expr:
+        return values.list.eval(pl.element().cast(pl.String).fill_null(".")).list.join(",")
+
+    return pl.when(_svlen_stated().is_not_null()).then(text(stated)).when(_svlen_writable()).then(text(restated))
 
 
 def _sv_info_values(v45: bool = False) -> dict[str, pl.Expr]:
@@ -438,8 +458,8 @@ def write_vcf(
         )
     if stats["n_svlen_withheld"]:
         warnings.append(
-            f"{stats['n_svlen_withheld']} row(s) with SV alleles whose own lengths the frame does not keep apart; "
-            "SVLEN left out, INFO END states the record's extent"
+            f"{stats['n_svlen_withheld']} row(s) with SV alleles whose own lengths the frame does not keep apart "
+            "(no svlen, and END alone cannot tell them); SVLEN left out, INFO END states the record's extent"
         )
     if stats["n_sv_claim_unwritten"]:
         warnings.append(
@@ -760,7 +780,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             )
             .sum()
             .alias("n_cn_fractional"),
-            ((_svlen_count() > 0) & ~_svlen_writable() & pl.col("_unwritable").is_null()).sum().alias("n_svlen_withheld"),
+            ((_svlen_count() > 0) & _svlen_stated().is_null() & ~_svlen_writable() & pl.col("_unwritable").is_null()).sum().alias("n_svlen_withheld"),
             (pl.lit(not v45) & _has_claim() & pl.col("_unwritable").is_null()).sum().alias("n_sv_claim_unwritten"),
             pl.col("split_signal").is_not_null().sum().alias("n_split"),
             (pl.col("end_pos").cast(pl.Int64) != ref_span_end).fill_null(False).any().alias("has_END"),

@@ -173,7 +173,8 @@ def test_types_match_by_the_alt_and_subtypes_are_ignored(tmp_path: Path, store: 
 
 
 def test_insertions_meet_by_distance_and_their_size_is_unknown(tmp_path: Path, store: ReferenceStore) -> None:
-    # The frame keeps no SVLEN, so an `<INS>` has no size: its similarity is withheld, never 1.
+    # These `<INS>` state no SVLEN, so they have no size: the similarity is withheld, never 1
+    # (tests/test_svlen.py sizes them where they state one).
     for b_pos, meets in ((5300, True), (5500, True), (5501, False)):
         assert within_refdist(span(5000, 5000), span(b_pos, b_pos)) is meets
         result = concordance(facet(tmp_path / str(b_pos), "a", [sv(5000, "<INS>")], store), facet(tmp_path / str(b_pos), "b", [sv(b_pos, "<INS>")], store))

@@ -258,7 +258,7 @@ callers that state it (Sniffles, DELLY, VCF 4.5 writers). Not built: truvari's i
 (docs/SCHEMA.md, "Concordance between two facets").
 
 ## RM286 — T2T-CHM13
-**State:** waits until 2026-12-06 (look again for a public T2T callset of known karyotype carrying FORMAT DP, to calibrate the karyotype thresholds on; the test-store call is made: store-chm13 stays opt-in, 2026-11-06) · **Owner:** lead
+**State:** building: calibrating the karyotype thresholds on the 1000 Genomes calls recalled on T2T-CHM13v2.0 (found 2026-12-06, FORMAT DP present; the test-store call is made: store-chm13 stays opt-in, 2026-11-06) · **Owner:** lead
 
 Severity: low · Status: in progress (shipped 2026-10-23, merge 795874f, with the UCSC scaffold aliases it met as F19, merge cec1831. Left: calibrating the karyotype thresholds on T2T callsets of known karyotype carrying FORMAT DP, which waits for data (GIAB's HG002 benchmark has no DP), and then `ESTIMATE_BUILDS` takes T2T-CHM13; making store-chm13 the default test store or adding CHM13 to `store` is the lead's own call, no desk; made 2026-11-06: neither, store-chm13 stays its own opt-in store, since the default suite reads no store and `store` serves the GRCh37 and GRCh38 files nearly every input is)
 
@@ -314,6 +314,13 @@ It does since 2026-10-23 (F19, docs/PREVIOUS_ISSUES.md): 40,099 left, all on `_f
 - Calibrating the karyotype thresholds on T2T callsets of known karyotype with FORMAT DP (the HG002
   benchmark has none); then `ESTIMATE_BUILDS` takes T2T-CHM13.
 - Making store-chm13 the default test store, or adding CHM13 to `store`, is the lead's call.
+
+*2026-12-06, looked again:* the 1000 Genomes Project's 3,202 high-coverage samples, joint-called again on
+T2T-CHM13v2.0 (GATK HaplotypeCaller, GenomicsDB, VQSR), are public on the human-pangenomics S3 bucket under
+`T2T/CHM13/assemblies/variants/1000_Genomes_Project/chm13v2.0/`, one VCF per chromosome (chrX 54 GB, chrY 0.86 GB,
+chr21 25 GB), with FORMAT `GT:AD:DP:GQ:MIN_DP:PL:RGQ:SB`. Each sample's reported sex (the project's pedigree)
+gives callsets of known XX and XY karyotype carrying DP, which is what the calibration waited for. Consented
+public data, so aggregates and per-sample figures may be shown.
 
 ## RM1 — Final shape and plan
 **State:** waits until 2026-12-15: the charter is signed when the person chooses; looked at 2026-12-01, still a draft, looked at again then · **Owner:** user

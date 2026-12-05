@@ -2705,7 +2705,7 @@ Rejected, each with its cost:
   base are not a call, and `absence_means = blocks` would then read depth as reference.
 - Keeping `depth()`'s run-length blocks as they come: 498 million runs on a 27 GB BAM (RM278), where
   windows with exact bounds answer the same questions. `alignment_coverage` reads `depth()`'s
-  per-base mode, which peaks lower than its block mode (docs/ROADMAP.md RM278).
+  per-base mode, which peaks lower than its block mode (docs/ROADMAP_HISTORY.md RM278).
 
 ## Graded genotype evidence: computed on demand, not stored (layer 7, charter 7)
 

@@ -287,7 +287,7 @@ COVERAGE_MIN_EVEN_SHARE = 0.75
 """Share of chr20's described bases (gaps left out) whose interval mean lies between half and twice
 the chr20 median. A whole genome sits near 1; an exome or panel, deep on target and shallow off it,
 sits far under, and its medians say nothing about copies. The 0.75 echoes RM4's whole-genome breadth
-rule; the measured BAMs are in docs/ROADMAP.md RM278."""
+rule; the measured BAMs are in docs/ROADMAP_HISTORY.md RM278."""
 
 MIN_COVERAGE_BASES = 1_000_000
 """Bases a coverage line needs in each region (chr20, non-PAR X, and the X-degenerate Y, which holds

@@ -19,6 +19,7 @@ from just_vcf import ReferenceStore, load, resolve_ref
 from just_vcf.concordance import concordance
 from just_vcf.consensus import consensus
 from just_vcf.loading import Loaded
+from just_vcf.schema import EvidenceBasis
 from just_vcf.query import PresenceBasis, query
 from just_vcf.site_genotypes import facet_of, panel_sites, read_site_genotypes
 from test_consensus import E, TRIANGLE, hard, posterior, rows_of
@@ -296,11 +297,12 @@ BLOCK_AT = 2000
 it, a deletion starting at it, or an SNV at it."""
 
 
-def gff(tmp_path: Path, store: ReferenceStore, blocks: list[int], snvs: list[tuple[int, int]]) -> Loaded:
-    """A GET-Evidence genome GFF on GRCh37: a `REF` row (a one-base `ref` block) at each of `blocks`, an
-    `SNP` row stating REF at each `(pos, copies)` of `snvs`. Its callset type is not an array (null: the
-    format declares no read evidence)."""
-    rows = [f"chr1\tCGI\tREF\t{pos}\t{pos}\t.\t+\t.\t." for pos in blocks]
+def gff(tmp_path: Path, store: ReferenceStore, blocks: list[int | tuple[int, int]], snvs: list[tuple[int, int]]) -> Loaded:
+    """A GET-Evidence genome GFF on GRCh37: a `REF` row (a one-base `ref` block) at each of `blocks`, or
+    over each `(start, end)` given, an `SNP` row stating REF at each `(pos, copies)` of `snvs`. Its
+    callset type is not an array (null: the format declares no read evidence)."""
+    spans = [block if isinstance(block, tuple) else (block, block) for block in blocks]
+    rows = [f"chr1\tCGI\tREF\t{start}\t{end}\t.\t+\t.\t." for start, end in spans]
     for pos, copies in snvs:
         ref = CONTIG[pos - 1]
         alleles = "/".join([ref] * (2 - copies) + [other(ref)] * copies) if copies < 2 else other(ref)
@@ -311,7 +313,7 @@ def gff(tmp_path: Path, store: ReferenceStore, blocks: list[int], snvs: list[tup
     resolved = resolve_ref(load(path), store)
     facet = resolved.facets.collect().row(0, named=True)
     assert (facet["format_id"], facet["callset_type"], facet["absence_means"]) == ("get_evidence_gff", None, "blocks")
-    assert resolved.blocks.collect().select("pos", "end_pos", "kind").rows() == [(pos, pos, "ref") for pos in blocks]
+    assert resolved.blocks.collect().select("pos", "end_pos", "kind").rows() == [(start, end, "ref") for start, end in spans]
     return resolved
 
 
@@ -403,3 +405,43 @@ def test_a_gff_one_base_block_at_a_panel_snv_is_read_as_before(tmp_path: Path, g
     listed = gff(tmp_path, grch37_store, [BLOCK_AT], [(1700, 1)])
     read = read_site_genotypes(listed, facet_of(listed), _panel(1700, BLOCK_AT, BLOCK_AT + 5))
     assert read.select("count", "basis").rows() == [(1, "observed"), (0, "absent_as_reference"), (None, "absent")]
+
+
+def _asked_at_block() -> dict[str, tuple[str, str]]:
+    """An allele of each class starting at BLOCK_AT, as `query` asks it: `(ref, alt)`."""
+    one, two = CONTIG[BLOCK_AT - 1], CONTIG[BLOCK_AT - 1 : BLOCK_AT + 1]
+    return {
+        "insertion": (one, one + other(CONTIG[BLOCK_AT]) * 2),
+        "deletion": (two, two[0]),
+        "mnv": (two, other(two[0]) + other(two[1])),
+        "snv": (one, other(one)),
+    }
+
+
+def _presence_at(loaded: Loaded, ref: str, alt: str) -> tuple[bool | None, PresenceBasis, EvidenceBasis | None]:
+    (answer,) = query(loaded).carries(chrom="1", pos=BLOCK_AT, ref=ref, alt=alt)
+    return answer.carried, answer.basis, answer.evidence_basis
+
+
+def test_query_reads_a_gff_one_base_block_only_for_an_snv(tmp_path: Path, grch37_store: ReferenceStore) -> None:
+    """RM303 in `query` (audit 19): the GFF lists BLOCK_AT and the base after it as `REF`, one base each.
+    Each block speaks for an SNV at its base: the SNV reads `ref_block`, zero copies. An insertion
+    anchored there, a deletion or an MNV starting there read `ref_block` though no block looked at them;
+    each is `class_not_carried`, carried unknown, no evidence basis."""
+    listed = gff(tmp_path, grch37_store, [BLOCK_AT, BLOCK_AT + 1], [(1700, 1)])
+    asked = _asked_at_block()
+    for kind in ("insertion", "deletion", "mnv"):
+        assert _presence_at(listed, *asked[kind]) == (None, PresenceBasis.CLASS_NOT_CARRIED, None), kind
+    assert _presence_at(listed, *asked["snv"]) == (False, PresenceBasis.REF_BLOCK, EvidenceBasis.REF_BLOCK)
+
+
+def test_query_reads_a_callers_or_a_longer_block_for_every_class_as_before(tmp_path: Path, grch37_store: ReferenceStore) -> None:
+    """The controls: a caller's one-base gVCF blocks over the same bases, and a GFF `REF` row longer
+    than a base, are read for every class as before, `ref_block` (zero copies for the SNV only)."""
+    asked = _asked_at_block()
+    caller = gvcf(tmp_path, grch37_store, [BLOCK_AT, BLOCK_AT + 1], [(1700, 1)])
+    longer = gff(tmp_path, grch37_store, [(BLOCK_AT - 5, BLOCK_AT + 5)], [(1700, 1)])
+    for loaded in (caller, longer):
+        for kind in ("insertion", "deletion", "mnv"):
+            assert _presence_at(loaded, *asked[kind]) == (None, PresenceBasis.REF_BLOCK, EvidenceBasis.REF_BLOCK), kind
+        assert _presence_at(loaded, *asked["snv"]) == (False, PresenceBasis.REF_BLOCK, EvidenceBasis.REF_BLOCK)

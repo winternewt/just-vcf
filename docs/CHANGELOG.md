@@ -11,6 +11,15 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **`query` reads a GET-Evidence GFF's one-base `REF` block for an SNV only** (audit 19, RM303's rule,
+  which `concordance` and `consensus` already applied). `Query.carries` never asked
+  `callset.blocks_per_probe`, so an insertion `1:2000 A>AT` at a GFF's listed `REF` base answered
+  `basis = ref_block`, `evidence_basis = ref_block`, as if the block had looked at it. Where only
+  one-base `ref` blocks of a probe-shaped facet reach the span of an insertion, a deletion or an MNV, the
+  answer is now `class_not_carried`, carried unknown, no evidence basis. An SNV there, a longer block and
+  a caller's gVCF blocks read as before. Tests: `tests/test_probe_class.py::test_query_reads_a_gff_one_base_block_only_for_an_snv`
+  and its control, `test_query_reads_a_callers_or_a_longer_block_for_every_class_as_before`.
+
 - **`svlen` keeps a length only up to 2^31 - 1, so every kept length writes back readable** (audit 19).
   The loader kept stated SVLEN lengths up to `u32`'s 2^32 - 1, and `write_vcf` wrote them under
   `Type=Integer`, signed 32-bit in the VCF spec: a length of 3,000,000,000 (it arrives only through a

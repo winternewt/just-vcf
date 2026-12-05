@@ -774,9 +774,12 @@ as genotyped without it (`site_genotyped`, `carried=False` for an SNV), a facet 
 carries no allele of the asked class, or an array whose rows reaching the span all probe another
 class, answers `basis = class_not_carried`, `carried` unknown, still rows there, so no block or
 absence rule reads the position. A row that states the asked allele is read as it is, as
-`concordance` reads a matched allele. Blocks are read as before: a `ref` block answers only for an
-SNV, which a probe-shaped one-base block speaks for, and a caller's gVCF block cut to one class is
-still its reference call.
+`concordance` reads a matched allele. Blocks are read by RM303's rule ("A probe-shaped block speaks
+for an SNV at its base only", below): a `ref` block answers `carried=False` only for an SNV; a one-base
+`ref` block of a facet whose blocks are probe-shaped (`callset.blocks_per_probe`) is no block at all for
+an insertion, a deletion or an MNV, so where only such blocks reach the span the answer is
+`class_not_carried`, carried unknown, with no evidence basis (audit 19: `query` read them `ref_block`
+until then); a longer block, and a caller's gVCF block, even one cut to one class, is read as before.
 
 `absence_is_reference(facet_row, variant_class, force=False)` is the rule in code, for just-vcf and
 for consumers that restore hom-ref themselves (just-prs, just-dna-lite). A position is absent when no
@@ -3471,7 +3474,9 @@ the hom-ref sites it reports one base each (`REF` rows, loaded as one-base `ref`
 insertion anchored there, a deletion starting there or an MNV. A one-base `ref` block of a facet whose
 blocks are probe-shaped (`callset.blocks_per_probe`: an array, or a format in
 `callset.PROBE_BLOCK_FORMATS`, `get_evidence_gff` today) is read for an SNV allele as `ref_block` and
-for any other allele as `class_not_carried`, counted in a warning per class. The GFF's callset type is
+for any other allele as `class_not_carried`, counted in a warning per class; `consensus` reads it so
+(silent), and `query`'s `carries` too (`PresenceBasis.CLASS_NOT_CARRIED`, carried unknown, since audit
+19), which reads it over the asked span: an insertion, deletion or MNV that only such blocks reach. The GFF's callset type is
 null (the format declares no read evidence), so the rule is the format's, not the type's. A caller's
 blocks (a gVCF's, CGI's reference regions) are read for every class as before, whatever their
 length and whatever the facet's classes or filter: a caller that called a base reference looked for
@@ -4243,6 +4248,14 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-05, audit 19: `query` reads RM303's probe-shaped blocks): no column
+  changes. Rule changed (Decision 4's blocks, as `query` reads them): `Query.carries` applies RM303's
+  rule, which `concordance` and `consensus` already did. **Values change**: an insertion, deletion or
+  MNV asked where only one-base `ref` blocks of a probe-shaped facet (`get_evidence_gff`, an array)
+  reach answered `basis = ref_block`, `evidence_basis = ref_block`, carried unknown; it now answers
+  `class_not_carried`, carried unknown, no evidence basis. An SNV, a longer block and a caller's blocks
+  are unchanged. No stored frame or computed result is keyed by a version here.
 
 - **No version change** (2026-12-05, audit 19: `svlen` capped at a VCF Integer): no column changes.
   Rule changed (Decision 6, `svlen`): a stated length past 2^31 - 1 is left out, counted, where 0.0.25

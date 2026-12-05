@@ -3,6 +3,8 @@
 State as of 2026-10-19, after the first seating (2026-10-18 to 19). Rewritten to the present before
 each reset.
 
+Diary: LEAD_DIARY.md (one line a day, written by the retro).
+
 ## Open
 
 0. **Two polars majors (2026-11-17, CLAUDE.md §4):** every merge runs the full suite on the lock (polars 2.x) and on
@@ -393,3 +395,8 @@ status lines say what exists. Schema at 0.0.4.
    2026-11-29: the RM307 watcher gave up after 12 h (load never under 2). Timed under load 21: default 6-8 s,
    4 threads 1.6 s, 1 thread 1.8-2.3 s. Filed desk #501 (threadpoolctl in [ancestry], recommended; default on
    silence a doc line for OPENBLAS_NUM_THREADS=1). RM307 blocked: desk #501. Nothing buildable now.
+   2026-12-05: desk #208/#209 ended on their defaults: RM278 done (73db18d); RM282 unattended, its `svlen` column
+   with a builder (branch rm282-svlen; audit 19's 6th merge once it lands). Retro of 11-27..29 filed: epic #588,
+   #589 (wait cap on machine conditions) and #590 (push peers' trunk commits each committing turn), both go ahead
+   after 3 days; kit #960 (double term-end notice). Habits from it, no question needed: use $BLUEPRINTS_KIT (it
+   follows the release now), never end a report with cleanup lines (/seats-cleanup lists them), ~8-line reports.

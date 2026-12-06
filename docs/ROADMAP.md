@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM307 — The jackknife at the default BLAS threads
-**State:** blocked: desk #501 · **Owner:** lead
+**State:** building: desk #501 answered 2026-12-06, option 1 (threadpoolctl in `[ancestry]`), after first weighing a lazy numpy import with the thread variable preset · **Owner:** lead
 
 Severity: low · Status: open, 2026-11-25. After RM306 the `aadr_ho` jackknife takes 1.2 s at one BLAS
 thread but 9 to 14 s at the default threads, measured on a machine at load 31 of 16 cores. A profile of
@@ -25,6 +25,10 @@ person with both costs named.
 under that load: 6.2 and 8.4 s at the default 16 threads, 1.7 and 1.6 s at 4, 2.3 and 1.8 s at 1. Still slow, so
 desk #501 asks: threadpoolctl in `[ancestry]` capping the replicates to one thread (recommended), or a
 documentation line for `OPENBLAS_NUM_THREADS=1` (the default on silence).
+
+2026-12-06, desk #501 answered: "1 before going 1 consider numpy lazyload (yes, exception of topside import
+rule) with env preset, if feasible - that way". So: if a lazy numpy import with the thread variable preset can
+cap the jackknife without a dependency, that; else threadpoolctl in `[ancestry]`.
 
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead

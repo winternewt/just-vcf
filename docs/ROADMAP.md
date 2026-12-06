@@ -8,47 +8,6 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM307 — The jackknife at the default BLAS threads
-**State:** done (2026-12-06, branch worktree-agent-a608e71302baaa4c4, merge pending) · **Owner:** lead
-
-Severity: low · Status: open, 2026-11-25. After RM306 the `aadr_ho` jackknife takes 1.2 s at one BLAS
-thread but 9 to 14 s at the default threads, measured on a machine at load 31 of 16 cores. A profile of
-the threaded run (RM306's builder, synthetic panel) puts most of it in `ref_aug_procrustes`'s small SVDs
-(40 x 40, 80 x 80), each tens of milliseconds, which is contended BLAS threads, not work:
-`procrustes_diffdim` stops after about six iterations. Left: time it with
-`tests/test_ancestry_aadr.py`'s opt-in build test on a quiet machine. Near one thread's figure: closed,
-nothing to build. Still slow: capping BLAS threads around the replicates needs threadpoolctl in the
-`[ancestry]` extra or an environment variable set before numpy loads, a dependency question for the
-person with both costs named.
-
-2026-11-29: the machine was never quiet in a 12-hour wait (a DeepVariant job, load 19 to 22). Timed
-under that load: 6.2 and 8.4 s at the default 16 threads, 1.7 and 1.6 s at 4, 2.3 and 1.8 s at 1. Still slow, so
-desk #501 asks: threadpoolctl in `[ancestry]` capping the replicates to one thread (recommended), or a
-documentation line for `OPENBLAS_NUM_THREADS=1` (the default on silence).
-
-2026-12-06, desk #501 answered: "1 before going 1 consider numpy lazyload (yes, exception of topside import
-rule) with env preset, if feasible - that way". So: if a lazy numpy import with the thread variable preset can
-cap the jackknife without a dependency, that; else threadpoolctl in `[ancestry]`.
-
-2026-12-06, built (option 1). The lazy route is not feasible, measured: numpy is not a core dependency
-(`uv tree --invert --package numpy` shows only the `[ancestry]` extra), but `import polars_bio` imports
-datafusion, which imports pyarrow, whose `pyarrow.lib` imports numpy whenever it is installed. So
-`import just_vcf` has numpy and its OpenBLAS loaded (`'numpy' in sys.modules` is True after it) before
-any ancestry code runs, and OpenBLAS reads `OPENBLAS_NUM_THREADS` only as it loads: set in `os.environ`
-after `import just_vcf`, threadpoolctl still reads 16 threads after an SVD; set in the shell before
-start, 1. The only place early enough would be `just_vcf/__init__.py` before polars-bio, which caps every
-user's whole process, ancestry or not, and still does nothing for a caller (just-prs, a notebook) that
-imported numpy or pyarrow first. threadpoolctl (3.8.0, BSD-3, pure Python; docs/TRUST.md row) caps
-BLAS to one thread around the replicates alone and gives the caller's setting back, as the person's
-option 1 asked; `>=3.8` for its one controlling thread on a shared OpenBLAS pool (3.6 and 3.7 lack it).
-Timed with the panel RM306 built (`data/interim/rm306/`) and PGP-HMS hu6ABACE, `infer_ancestry` with
-the jackknife: 2.1, 8.7, 7.0, 4.1, 2.2 s before, and 9.6, 3.2, 1.9 in an earlier set (load 7.6 to 12.2 on
-16 cores, partly the script's own load of the genome); after, 4.5, 1.2, 1.2, 1.1, 1.3 s and 1.7, 1.1, 1.2,
-1.1, 1.2 s (load 6.1 to 6.7; a profile of a first run found nothing slow outside the replicates, 1.4 s),
-against 1.05 to 1.24 s with `OPENBLAS_NUM_THREADS=1` for the whole run (load 10.3 to 11.9). The
-synthetic `synth22` test went from 2.60 to 0.93 s. The opt-in `aadr_ho` build test, after only (it builds its own
-panel, 339 s): placed again in 0.3 s without the jackknife, 1.1 s with it (load 5.1 at start, 6.2 at end).
-
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead
 
@@ -1143,7 +1102,7 @@ indel half now included, though they were measured on unsplit genomes. A genotyp
 not counted.
 
 ## RM5 — Population inference
-**State:** after RM307 (the jackknife timed on `aadr_ho`: 1.2 s at one BLAS thread since RM306, the default threads RM307); desks #154 and #155 ended 2026-11-25 on their defaults (AADR's names kept as written, Xinjiang stays Eastern Asia); desk #73's term ended 2026-11-21 on its default, so Privé's files stay local and their tests opt-in; a worldwide reference-PCA panel waits for data; `aadr_ho`'s overlapping regions are closed as the panel's geography, shown per estimate (the lead's call, 2026-11-07) · **Owner:** lead
+**State:** waits until 2026-12-13: a 1000 Genomes or HGDP reference-PCA panel (the inputs of just-prs's `1000g`/`hgdp_1kg` builds), looked for again then; RM307 done 2026-12-06 (merge 3eecaf8, the jackknife's replicates at one BLAS thread); desks #154 and #155 ended 2026-11-25 on their defaults (AADR's names kept as written, Xinjiang stays Eastern Asia); desk #73's term ended 2026-11-21 on its default, so Privé's files stay local and their tests opt-in; a worldwide reference-PCA panel waits for data; `aadr_ho`'s overlapping regions are closed as the panel's geography, shown per estimate (the lead's call, 2026-11-07) · **Owner:** lead
 
 Severity: medium · Status: in progress (PCA projection, neighbour vote, centroid proportions, consensus and Privé's 21-group proportions shipped 2026-10-22 as `just_vcf.ancestry`, merge 4c6c9c1; panels in docs/ANCESTRY_PANELS.md. The AADR Human Origins builder (`build_aadr_panel`, from just-prs `aadr.py`, `eigenstrat.py`) shipped 2026-10-26 merged 2026-10-26: the first real reference-PCA panel, `aadr_ho` (2,556 present-day West Eurasians, 184,833 sites, built in under a minute from the Krypton files; hu6ABACE placed in Europe, population GBR). Rule 5 keeps AADR's numbered sub-groups (the person's decision) since 2026-10-26, merge 6eed88a: 2,567 individuals, 184,882 sites. `consensus` takes one panel's methods as one witness since 2026-11-03: the mean inside a witness, a product only across panels the caller declares disjoint (docs/SCHEMA.md "Combining ancestry estimates"; disjointness declared, never inferred, is the lead's call for veto). The PCA path reports a leave-one-chromosome-out jackknife since 2026-11-06 (docs/SCHEMA.md "The PCA path's uncertainty"). The jackknife timed on `aadr_ho` 2026-11-25: 43.9 s against 0.6 s without it, nine times the synthetic figure, 1.2 s at one BLAS thread since RM306 (merge eb0144b). Left: `aadr_ho`'s regions overlap along clines (Eastern Asia 0/32 in leave-one-out, the first Central Asian sample placed in Europe); `test_ancestry_panels.py`'s own-sample check now accepts a sample on its region's border with one other (the person's option 1, 2026-10-26, merge 6eed88a), and still fails a label-shuffled copy. Waiting for data: a 1000 Genomes or HGDP reference-PCA panel (a just-prs `1000g`/`hgdp_1kg` build), none on this machine. Waiting on the person: desk #73, whether Privé's files may be a fixture)
 

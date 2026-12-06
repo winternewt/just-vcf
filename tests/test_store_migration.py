@@ -494,15 +494,14 @@ def test_a_migration_that_fails_its_check_or_raises_leaves_the_store_as_it_was(
 def test_a_migration_cut_off_after_its_check_finishes_on_the_next_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, call: str
 ) -> None:
-    """Cut off between parking the old facets and moving the new ones in (`rename`), or before the
-    manifest is committed (`replace`): the store refuses reads at the old version until the next
-    `migrate_store` finishes the swap."""
+    """Cut off as the new facets move in (`rename`), or before the manifest is committed (`replace`):
+    the store refuses reads at the old version until the next `migrate_store` finishes the swap."""
     root = tmp_path / "store"
     expected = _old_store(root, STORE_FIRST_VERSION, _sources(tmp_path))
     real = getattr(os, call)
 
     def cut(source: object, target: object, *args: object, **kwargs: object) -> None:
-        moving_in = call == "rename" and Path(str(target)) == root / "facets"
+        moving_in = call == "rename" and Path(str(target)) == root / f"facets-{SCHEMA_VERSION}"
         committing = call == "replace" and Path(str(target)) == root / "manifest.json"
         if moving_in or committing:
             raise OSError("cut off")
@@ -583,3 +582,202 @@ def test_an_empty_old_store_migrates(tmp_path: Path) -> None:
     assert report.facets == () and report.filled_unknown == () and len(report.steps) == len(MIGRATIONS)
     got = _read_back(Store.open(root))
     assert all(got[name].height == 0 and got[name].schema == SCHEMAS[name] for name in FRAMES)
+
+
+def _read_as(root: Path, version: str) -> str:
+    """What a just-vcf whose `SCHEMA_VERSION` is `version` gets from `Store.loaded()` at this moment,
+    collected at once: refused, the frames in the shape the version it is stamped with names, or
+    something else (files missing, or frames of another version under the stamp)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store_module, "SCHEMA_VERSION", version)
+        try:
+            loaded = Store(root).loaded()
+        except StoreVersionError:
+            return "refused"
+    try:
+        frames = pl.collect_all([loaded.facets, loaded.calls, loaded.blocks, loaded.links])
+    except (OSError, pl.exceptions.PolarsError):
+        return f"stamped {loaded.schema_version}, files missing"
+    shapes = {name: _shaped(name, pl.DataFrame(schema=SCHEMAS[name]), loaded.schema_version).schema for name in FRAMES}
+    if all(frame.schema == shapes[name] for name, frame in zip(FRAMES, frames)):
+        return "consistent"
+    return f"stamped {loaded.schema_version}, frames of another version"
+
+
+def _migrated_before(root: Path, version: str) -> None:
+    """Turn the layout-1 store at `root`, at `version`, into what a migration to `version` left: its
+    facets under `facets-<version>/`, which its manifest names at layout 2."""
+    os.rename(root / "facets", root / f"facets-{version}")
+    manifest = root / "manifest.json"
+    raw = json.loads(manifest.read_text())
+    manifest.write_text(json.dumps({**raw, "store_layout": 2, "facets_dir": f"facets-{version}"}))
+
+
+def _old_store_at(root: Path, version: str, layout: str, sources: list[Loaded]) -> dict[str, pl.DataFrame]:
+    """`_old_store`, at layout 1 (`first`: never migrated) or 2 (`again`: migrated once before)."""
+    expected = _old_store(root, version, sources)
+    if layout == "again":
+        _migrated_before(root, version)
+    return expected
+
+
+@pytest.mark.parametrize("layout", ["first", "again"])
+def test_a_reader_during_the_swap_sees_one_version_or_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str
+) -> None:
+    """RM309: `loaded()` takes no lock, so a reader may open the store between any two moves of a
+    migration's swap. Every move (a rename, the manifest's replace, a removal) is interleaved with two
+    readers, one of the old version and one of this, each reading the store at once before and after
+    it: each is refused, or reads frames in the shape of the version its `Loaded` is stamped with.
+    Before the fix the old version's reader found no facets after the old ones were parked, and this
+    version's facets under its own stamp once they were moved in."""
+    root = tmp_path / "store"
+    old = VERSIONS[-2]
+    expected = _old_store_at(root, old, layout, _sources(tmp_path))
+    seen: list[tuple[str, str, str, str]] = []
+
+    def observe(when: str, move: str) -> None:
+        if list(root.glob(".migrating-*/READY")):
+            seen.extend((when, move, version, _read_as(root, version)) for version in (old, SCHEMA_VERSION))
+
+    def interleaved(name: str, real: Callable[..., object]) -> Callable[..., object]:
+        def move(source: object, *args: object, **kwargs: object) -> object:
+            target = f" -> {Path(str(args[0])).relative_to(root)}" if args and not callable(args[0]) else ""
+            label = f"{name} {Path(str(source)).relative_to(root)}{target}"
+            observe("before", label)
+            result = real(source, *args, **kwargs)
+            observe("after", label)
+            return result
+
+        return move
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", interleaved("rename", os.rename))
+        patch.setattr(os, "replace", interleaved("replace", os.replace))
+        patch.setattr(store_module.shutil, "rmtree", interleaved("rmtree", shutil.rmtree))
+        migrate_store(root)
+
+    moves = {move for _, move, _, _ in seen}
+    assert any(move.startswith("replace .migrating-") and move.endswith("-> manifest.json") for move in moves), "the commit"
+    assert any(move.startswith("rename .migrating-") for move in moves), "the new facets moving in"
+    broken = [f"{when} {move}: a {version} reader got {got}" for when, move, version, got in seen if got not in ("refused", "consistent")]
+    assert not broken, "\n".join(broken)
+    assert _read_as(root, SCHEMA_VERSION) == "consistent" and _read_as(root, old) == "refused"
+    got = _read_back(Store(root))
+    assert all(got[name].equals(expected[name]) for name in FRAMES)
+
+
+@pytest.mark.parametrize("keep_previous", [False, True])
+def test_a_frame_read_before_a_migration_fails_never_reads_the_new_versions_files(tmp_path: Path, keep_previous: bool) -> None:
+    """RM309: a `Loaded` is lazy, so a frame an older just-vcf read before a migration is read from disk
+    when it is collected. After the migration its files are gone (removed, or kept under
+    `.previous-*`), so it fails; before the fix it read the new version's files under the old stamp."""
+    root = tmp_path / "store"
+    old = VERSIONS[-2]
+    _old_store(root, old, _sources(tmp_path))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store_module, "SCHEMA_VERSION", old)
+        before = Store(root).loaded()
+    migrate_store(root, keep_previous=keep_previous)
+    with pytest.raises((OSError, pl.exceptions.PolarsError)):
+        before.calls.collect()
+
+
+def test_a_store_migrated_before_migrates_again_into_a_new_directory(tmp_path: Path) -> None:
+    """RM309: every migration after a store's first starts from layout 2, its facets under the
+    directory the last one wrote. The next moves them to its own and removes the old one; the store
+    takes adds there."""
+    root = tmp_path / "store"
+    sources = _sources(tmp_path)
+    old = VERSIONS[-3]
+    expected = _old_store_at(root, old, "again", sources)
+    report = migrate_store(root)
+    assert (report.from_version, report.to_version) == (old, SCHEMA_VERSION)
+    store = Store.open(root)
+    assert (store.manifest.store_layout, store.manifest.facets_dir) == (2, f"facets-{SCHEMA_VERSION}")
+    assert sorted(child.name for child in root.iterdir()) == [".lock", f"facets-{SCHEMA_VERSION}", "manifest.json"]
+    got = _read_back(store)
+    assert all(got[name].equals(expected[name]) for name in FRAMES)
+    added = store.add(load(write_vcf_text(tmp_path, vcf_text(PHASED[:2], fmt=("GT", "PS")), "added.vcf"), subject=SUBJECT))
+    assert added.added and (root / f"facets-{SCHEMA_VERSION}" / added.added[0]).is_dir()
+    assert store.facet_ids == tuple(sorted((*report.facets, *added.added)))
+
+
+def test_a_store_created_now_stays_at_layout_1_until_migrated(tmp_path: Path) -> None:
+    """A store no migration moved keeps `facets/` and layout 1, so every just-vcf of its schema version
+    reads it; a migration's commit writes layout 2, which a just-vcf reading only layout 1 refuses."""
+    root = tmp_path / "store"
+    _old_store(root, STORE_FIRST_VERSION, _sources(tmp_path))
+    raw = json.loads((root / "manifest.json").read_text())
+    assert (raw["store_layout"], raw["facets_dir"]) == (1, "facets")
+    migrate_store(root)
+    raw = json.loads((root / "manifest.json").read_text())
+    assert (raw["store_layout"], raw["facets_dir"]) == (2, f"facets-{SCHEMA_VERSION}")
+    assert not (root / "facets").exists()
+
+
+@pytest.mark.parametrize("layout", ["first", "again"])
+def test_a_migration_cut_off_after_its_commit_moves_the_old_directory_on_the_next_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str
+) -> None:
+    """Cut off after the commit, before the old facets directory is parked: the live manifest no longer
+    names it, so the next call finds it from the migration's marker and removes it."""
+    root = tmp_path / "store"
+    old = VERSIONS[-2]
+    expected = _old_store_at(root, old, layout, _sources(tmp_path))
+    old_dir = "facets" if layout == "first" else f"facets-{old}"
+    real = os.rename
+
+    def cut(source: object, target: object, *args: object, **kwargs: object) -> None:
+        if Path(str(source)) == root / old_dir:
+            raise OSError("cut off")
+        real(source, target, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", cut)
+        with pytest.raises(OSError):
+            migrate_store(root)
+    assert Store(root).schema_version == SCHEMA_VERSION and (root / old_dir).is_dir()
+    report = migrate_store(root)
+    assert (report.from_version, report.to_version) == (old, SCHEMA_VERSION)
+    assert sorted(child.name for child in root.iterdir()) == [".lock", f"facets-{SCHEMA_VERSION}", "manifest.json"]
+    got = _read_back(Store(root))
+    assert all(got[name].equals(expected[name]) for name in FRAMES)
+
+
+def test_a_migration_made_ready_before_rm309_finishes_into_a_directory_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A migration a just-vcf before RM309 made ready and was cut off in: its marker names no old
+    directory and its staged manifest no facets directory, since it meant to move the new facets into
+    `facets/`. This call moves them to `facets-<version>/` instead, so no reader of the old manifest
+    meets them."""
+    root = tmp_path / "store"
+    expected = _old_store(root, STORE_FIRST_VERSION, _sources(tmp_path))
+    real = os.rename
+
+    def cut(source: object, target: object, *args: object, **kwargs: object) -> None:
+        if Path(str(target)) == root / f"facets-{SCHEMA_VERSION}":
+            raise OSError("cut off")
+        real(source, target, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rename", cut)
+        with pytest.raises(OSError):
+            migrate_store(root)
+    (stage,) = root.glob(".migrating-*")
+    marker = json.loads((stage / "READY").read_text())
+    (stage / "READY").write_text(json.dumps({key: value for key, value in marker.items() if key != "from_dir"}))
+    staged = json.loads((stage / "manifest.json").read_text())
+    pre = {key: value for key, value in staged.items() if key != "facets_dir"}
+    (stage / "manifest.json").write_text(json.dumps({**pre, "store_layout": 1}))
+
+    report = migrate_store(root)
+    assert (report.from_version, report.to_version) == (STORE_FIRST_VERSION, SCHEMA_VERSION)
+    store = Store.open(root)
+    assert (store.manifest.store_layout, store.manifest.facets_dir) == (2, f"facets-{SCHEMA_VERSION}")
+    assert sorted(child.name for child in root.iterdir()) == [".lock", f"facets-{SCHEMA_VERSION}", "manifest.json"]
+    got = _read_back(store)
+    assert all(got[name].equals(expected[name]) for name in FRAMES)
+
+

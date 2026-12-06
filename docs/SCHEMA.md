@@ -3059,7 +3059,13 @@ layout (charter 2): GA4GH defines no on-disk store for a person's callsets.
 <dir>/.lock                            the OS file lock every add and migration holds (just_vcf.cache's)
 ```
 
-The manifest also lists the store's migrations (`migrations`, below), empty until one runs.
+The manifest also lists the store's migrations (`migrations`, below), empty until one runs, and names
+the directory its facets are under (`facets_dir`). A store is created at `store_layout` 1, its facets
+under `facets/`, and stays there until a migration commits: from then on it is at layout 2, its facets
+under `facets-<schema version>/` (RM309, "Store migration" below). A store no migration moved is
+therefore read by every just-vcf of its schema version; a just-vcf that reads only layout 1 refuses a
+migrated one, since it would look under `facets/` and its next add would rewrite the manifest without
+the directory's name. A manifest naming any other directory than its layout gives is refused.
 
 The manifest's warnings are redacted as `query` returns them (`FacetRedactor`: the facets' sample,
 source path and member, and anything shaped like a path): it is the store's one plain-text file, and
@@ -3123,7 +3129,9 @@ a load warning may quote a sample or a file name.
 - **Lazy reads.** `loaded()` returns one `Loaded` over every facet, scans of its files in `facet_id`
   order (the canonical order, Decision 11), the links each once, and the facets' warnings each once,
   then one line per set of values a migration filled unknown (below); an empty store gives empty frames. `person(check=...)` is `Person.of` over it; an empty store has
-  no person (`StoreError`). A frame read from a store keeps working after later adds.
+  no person (`StoreError`). A frame read from a store keeps working after later adds. A read takes no
+  lock and never waits, during an add or a migration alike (what it is promised during a migration is
+  under "Store migration").
 - **Deterministic (charter 12).** The same `Loaded` sinks to the same parquet bytes under one polars
   release. The manifest holds times and differs between two stores of one input.
 
@@ -3178,18 +3186,40 @@ step: a store keeps the values its load gave until the source is loaded again.
   `.migrating-<pid>-<random>/facets/<facet_id>/`, with the same sink as `add`, and checked against its
   old files: this version's schema exactly, the same row count, and the old columns' values unchanged
   (a digest of every row, the new files cast back to the old dtypes). Only then are the new manifest
-  and a `READY` marker written. The swap: the old manifest is copied and the old `facets/` moved to
-  `.previous-<old version>/`, the new `facets/` moved in, and the new manifest moved over the old, which
-  commits it; then `.previous-*` is removed (kept with `keep_previous=True`) and the migration's
-  directory last. A reader meanwhile reads the manifest's version, which is the old one until the
-  commit, and is refused as before.
+  and a `READY` marker written; the marker names the old facets directory. The swap: the old manifest
+  is copied to `.previous-<old version>/`, the new facets moved to `facets-<new version>/`, a directory
+  no manifest of the store named before (a store migrates to a version once), and the new manifest,
+  which names it, moved over the old: that one atomic replace commits the migration. Only then is the
+  old facets directory moved to `.previous-<old version>/`, which is removed (kept with
+  `keep_previous=True`), and the migration's directory last.
+- **A reader during a migration (RM309).** A reader takes no lock and is never kept waiting. It reads
+  the manifest once, and every directory a manifest names holds that manifest's files for as long as
+  the manifest is live: the old one until the commit, the new one from the commit on. So `loaded()`
+  gives the old version's manifest beside its files, which a just-vcf of the new version refuses by
+  their version (an older just-vcf, of the old version, reads them), or the new manifest beside the new
+  files; never a manifest beside files of another version, and never a manifest whose files are not
+  there. A frame is read lazily, when it is collected: one read before the commit and collected after
+  the old files went fails with polars' file error, kept or not (`keep_previous` moves them under
+  `.previous-*`); it never reads the new files under the old version's stamp. Shown by
+  `tests/test_store_migration.py`, which reads the store as both versions before and after every move
+  of the swap. Before RM309 the swap moved the old `facets/` aside and the new one in before the commit,
+  so an old version's reader found no facets between the two moves and the new version's facets under
+  its own manifest after the second, and a frame read before a migration read the new files after it.
+  Rejected: a shared lock for readers. `loaded()` returns lazy scans, so a lock held while it builds
+  them is released before any file is read and protects nothing a later collect reads; the readers that
+  met the race run earlier releases, which would never take it; an add holds the store's lock for a
+  whole sink, so a reader would wait on adds it never needed to wait on, or give up after a timeout;
+  and the lock on Windows is `msvcrt.locking`, which has no shared mode.
 - **Cut off, finished or undone on the next call.** A migration directory without `READY` is a
   migration cut off before every facet was checked; the store is as it was, and the next
   `migrate_store` removes it. One with `READY` is finished by the next `migrate_store`, each move
   skipped where it is already done; one cut off after its commit, with only the cleanup left, is
   cleaned up and its record, read from the committed manifest's `migrations`, is what that call
-  returns, so the call does not read as nothing applied. `open` reports a `.migrating-*` or `.previous-*` directory with a
-  warning. Rejected: renaming the old `facets/` aside and relying on a crash never landing between the
+  returns, so the call does not read as nothing applied; the old facets directory, which the committed
+  manifest no longer names, is found from the marker. A migration a just-vcf before RM309 made ready
+  (its marker names no old directory, its staged manifest no facets directory) is finished the same
+  way, its new facets moved to `facets-<new version>/` rather than into `facets/`. `open` reports a
+  `.migrating-*` or `.previous-*` directory with a warning. Rejected: renaming the old `facets/` aside and relying on a crash never landing between the
   two renames; parking old facet directories under `facets/`, where an add would take them for a dead
   writer's and remove them.
 

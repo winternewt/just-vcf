@@ -416,3 +416,9 @@ unreadable as published); the polars-bio duplicate-ID header refusal handed to u
 whether T2T may answer `x_copies` from X depth alone (default no; then RM286 waits until 2027-03-06). RM309 merged
 (e8f198e): the manifest names its facets directory, store layout 2, a reader during a migration sees one version.
 Audit 20 at 2 of 6. 27 GB of RM286 data under /data/just-dna-cache/t2t-1kgp/ (`run/`, 16 GB, feeds the opt-in test).
+
+**Merge steps, from the retro of 2026-11-30 (desk #603):** after `git merge --no-ff`, when the merge changed
+`uv.lock`, run `uv sync --all-extras` before the suite (RM307's new extra failed collection without it). Before
+each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its merge sha. A changelog conflict
+between two same-day branches: keep both, the later merge's entry on top. A closing report names counts, never
+an unmoved item, and has no "nothing to build" closer.

@@ -11,6 +11,19 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **T2T-CHM13's karyotype lines measured on the 1000 Genomes T2T callset; T2T stays `uncalibrated_build`**
+  (RM286). 201 samples of the 3,202 joint-called on T2T-CHM13v2.0 (100 reported men, 100 women over the
+  five superpopulations, and HG02300, which the two sample sheets disagree on), read with `load` and
+  `sex_chromosome_evidence`: X depth ratio 0.419-0.484 in the men against 0.774-1.000 in the women, a
+  clean gap; X het share 0.464-0.791 in the women; X-degenerate Y depth ratio 0.424-0.500 in the men,
+  all under the GRCh37/38 present edge of 0.52. The callset calls men's X haploid and chrY in men only,
+  as SGDP's and HPRC_PLUS's T2T calls do, so the Y line has no two-X side and `ESTIMATE_BUILDS` does not
+  take T2T-CHM13; nothing in the library's behaviour changed. HG02300 reads two X and no Y by depth
+  though the pipeline called it as a man; NA18963's X depth (0.774) is the women's lowest. The callset
+  could not be read as published (F36, docs/DOGFOODING.md): `scripts/t2t_1kgp_karyotype.py` cuts windows
+  through the `.tbi` and writes one VCF per sample. Tests: `tests/test_t2t_karyotype.py`, opt-in through
+  the new `JUST_VCF_T2T_1KGP_DIR`.
+
 - **Schema 0.0.25, a breaking change pre-1.0: `calls` gains `svlen`, each SV allele's stated length**
   (RM282). The loader folded INFO SVLEN into `end_pos` and kept nothing else, so an `<INS>`'s inserted
   length, each ALT's own length on a multi-ALT record and an SVLEN that disagreed with END were lost.

@@ -134,3 +134,43 @@ panel site (branch `fix/audit14`, eb575f8, kept unmerged), which makes somalier 
 longer an independent check of them; or hand it the file's own rows with their depths and drop the flag, which
 keeps it independent but gives whole-genome files fewer known sites; or both behind a switch. Also unchecked:
 somalier's site list names `chr1` where just-vcf writes `1` for GRCh38.
+
+## F36 — A sample of a large cohort VCF costs a pass over every sample, and a per-chromosome callset is no one facet
+
+Severity: medium · Found 2026-12-06 calibrating the karyotype lines on the 1000 Genomes T2T-CHM13 callset (RM286).
+
+The callset is 3,202 samples joint-called, one BGZF VCF per chromosome (chrX 54 GB, chr20 36 GB). Three
+things kept the library from reading it as it is:
+
+- **`load(path, sample=…)` costs a pass over every sample's bytes.** The loader hands polars-bio the one
+  sample (P7's mitigation), but a load's cost follows the file, not the sample. On a 200 kb chr20 window
+  of 8,950 records (113 MB BGZF, 784 MB of text): 9.2 s cold and 1.8 s warm for one sample out of 3,202,
+  against 0.6 s and 0.3 s for the same records cut to that one sample. Measuring N samples is N passes;
+  at the cold rate chrX alone is over an hour per sample.
+- **The structural copy holds every sample.** The files carry two `##GATKCommandLine=<ID=ApplyVQSR,…>`
+  lines (VQSR run for indels, then for SNPs), and polars-bio refuses a header with two such lines
+  sharing an ID (`IO error: invalid record value`; either line alone reads, checked on the one-sample
+  cut). The loader then reads a structural copy (P8's mitigation), which it writes with every sample:
+  167 MB for the 113 MB window, so on the whole chrX file a copy larger than the 54 GB source before
+  the first read. This half is independent of the sample count (the one-sample cut is refused too) and
+  is polars-bio's to fix; it is not yet in docs/POLARS_BIO_PENDING_FIXES.md (the upstream-liaison
+  seat's file).
+- **The karyotype needs chr20, X and Y in one facet**, and a facet is one file: the library has no way
+  to read a callset split by chromosome as one, so its sex chromosomes cannot be measured without
+  joining files outside it.
+
+What RM286 did instead: `scripts/t2t_1kgp_karyotype.py` cuts windows from the remote files through
+their `.tbi` (HTTP range reads, records byte for byte as published), writes one single-sample VCF per
+chosen sample in one pass over each window (the nine fixed columns and that sample's own, as
+`bcftools view -s` without recomputing INFO does), and loads each with `just_vcf.load`. Candidate
+repairs, none made here, and why each is not right for this item:
+
+- *`load` taking several samples in one pass, one result each:* a new public surface with a cache
+  identity per sample out of one read; out of proportion to a measurement RM286 needs once.
+- *A structural copy cut to the selected sample:* the copy is keyed by source and shared by every
+  sample's load; cut per sample, the cache grows by a full pass and a copy per sample loaded, and the
+  pass over the whole file stays.
+- *A `region=` argument read through the `.tbi`:* it changes what a facet is, a whole callset or an
+  extract, which `callset_type` cannot tell from a panel (RM4); a decision for the lead, not a side
+  effect of a calibration.
+- *Loading several files as one facet:* the same question for files, plus how their headers combine.

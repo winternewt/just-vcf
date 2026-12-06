@@ -13,6 +13,7 @@ OPT_IN = (
     "JUST_VCF_MANIFESTS_DIR",
     "JUST_VCF_TEST_REFERENCE_DIR",
     "JUST_VCF_TEST_CHAIN_DIR",
+    "JUST_VCF_T2T_1KGP_DIR",
 )
 """The variables that point tests at private genomes and real reference data. Each is empty unless the
 shell running pytest sets it: a repo `.env` never opts a run in (the CLI's `load_dotenv` keeps a value
@@ -90,6 +91,13 @@ def test_reference_dir() -> Path:
 def test_chain_dir() -> Path:
     """`JUST_VCF_TEST_CHAIN_DIR`, a directory of public UCSC chain files, read like `samples_dir`."""
     return _opt_in_dir("JUST_VCF_TEST_CHAIN_DIR")
+
+
+@pytest.fixture(scope="session")
+def t2t_1kgp_dir() -> Path:
+    """`JUST_VCF_T2T_1KGP_DIR`, the per-sample cuts of the 1000 Genomes T2T-CHM13 callset that
+    `scripts/t2t_1kgp_karyotype.py` writes (RM286), read like `samples_dir`."""
+    return _opt_in_dir("JUST_VCF_T2T_1KGP_DIR")
 
 
 @pytest.fixture(scope="session")

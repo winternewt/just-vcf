@@ -46,7 +46,8 @@ the jackknife: 2.1, 8.7, 7.0, 4.1, 2.2 s before, and 9.6, 3.2, 1.9 in an earlier
 16 cores, partly the script's own load of the genome); after, 4.5, 1.2, 1.2, 1.1, 1.3 s and 1.7, 1.1, 1.2,
 1.1, 1.2 s (load 6.1 to 6.7; a profile of a first run found nothing slow outside the replicates, 1.4 s),
 against 1.05 to 1.24 s with `OPENBLAS_NUM_THREADS=1` for the whole run (load 10.3 to 11.9). The
-synthetic `synth22` test went from 2.60 to 0.93 s.
+synthetic `synth22` test went from 2.60 to 0.93 s. The opt-in `aadr_ho` build test, after only (it builds its own
+panel, 339 s): placed again in 0.3 s without the jackknife, 1.1 s with it (load 5.1 at start, 6.2 at end).
 
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead

@@ -480,7 +480,9 @@ def chromosome_jackknife(
     The replicates run at one BLAS thread (threadpoolctl's `threadpool_limits`), and the caller's own
     setting comes back when they are done. The cap is the BLAS library's, so for as long as it holds it
     is the whole process's: numpy's OpenBLAS keeps one thread pool for every thread, and while another
-    thread holds its own threadpoolctl limit this one leaves it as it is. The
+    thread holds its own threadpoolctl limit this one leaves it as it is. Where threadpoolctl finds no
+    BLAS library it controls (Apple's Accelerate, which numpy's macOS arm64 wheels use), nothing is
+    capped. The
     replicates measure how much the placement rests on any one chromosome's sites; they do not measure
     how well the panel's groups stand for the person's ancestry.
     """

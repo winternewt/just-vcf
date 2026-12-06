@@ -13,10 +13,11 @@ which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entrie
 
 - **The ancestry jackknife's replicates run at one BLAS thread** (RM307, desk #501). Their SVDs and
   products are small (80 x 80 on aadr_ho), and at the default threads they waited on each other:
-  `infer_ancestry` with the jackknife on aadr_ho took 2.1 to 9.6 s at 16 threads, 1.1 to 1.7 s now in nine runs of ten
+  `infer_ancestry` with the jackknife on aadr_ho took 1.9 to 9.6 s at 16 threads, 1.1 to 1.7 s now in nine runs of ten
   (one 4.5 s; load 6 to 12 on 16 cores). `chromosome_jackknife` holds threadpoolctl's `threadpool_limits(1)` around
   the replicates alone and the caller's own BLAS setting comes back after; while it holds, the cap is
-  the whole process's (one OpenBLAS pool). threadpoolctl joins the `[ancestry]` extra and
+  the whole process's (one OpenBLAS pool). It does nothing where threadpoolctl finds no BLAS it controls
+  (Apple's Accelerate, which numpy's macOS arm64 wheels use) or another thread already holds a limit. threadpoolctl joins the `[ancestry]` extra and
   `just_vcf.ancestry` refuses to import without it, as without numpy. Rejected: presetting
   `OPENBLAS_NUM_THREADS` before numpy loads, without a dependency (measured: pyarrow, under polars-bio,
   imports numpy at `import just_vcf` wherever numpy is installed, and OpenBLAS reads the variable only

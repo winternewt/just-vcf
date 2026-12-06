@@ -55,7 +55,7 @@ uv add just-vcf
 
 Python 3.13 or later. Ancestry estimation (`just_vcf.ancestry`: PCA projection onto a reference
 panel, and `consensus` across several estimates, where one panel's methods count as one witness)
-needs numpy, which comes with the `ancestry` extra:
+needs numpy and threadpoolctl, which come with the `ancestry` extra:
 
 ```bash
 pip install "just-vcf[ancestry]"

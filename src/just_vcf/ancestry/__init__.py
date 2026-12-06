@@ -1,6 +1,7 @@
 """Population inference: where a facet's genotypes lie against a reference panel (RM5).
 
-Behind the `[ancestry]` extra (numpy). `just_vcf` itself never imports this package; import it as
+Behind the `[ancestry]` extra (numpy, and threadpoolctl to run the jackknife's replicates at one BLAS
+thread). `just_vcf` itself never imports this package; import it as
 `just_vcf.ancestry`. Every function takes a `Loaded` and answers with an `AncestryEstimate`, which is
 an estimate with its uncertainty and its site counts, or unknown with a reason. A facet is matched to a
 panel on its own `assembly_label`; a facet without one, or on another assembly, is never matched on an
@@ -16,6 +17,13 @@ try:
 except ImportError as error:
     raise ImportError(
         "just_vcf.ancestry needs numpy, which comes with the `ancestry` extra: "
+        "`uv add 'just-vcf[ancestry]'` or `pip install 'just-vcf[ancestry]'`"
+    ) from error
+try:
+    import threadpoolctl  # noqa: F401
+except ImportError as error:
+    raise ImportError(
+        "just_vcf.ancestry needs threadpoolctl, which comes with the `ancestry` extra: "
         "`uv add 'just-vcf[ancestry]'` or `pip install 'just-vcf[ancestry]'`"
     ) from error
 

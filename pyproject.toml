@@ -44,9 +44,11 @@ reference = [
 liftover = [
     "pyliftover>=0.4.1",
 ]
-# numpy for the ancestry PCA projection and KNN.
+# numpy for the ancestry PCA projection and KNN; threadpoolctl caps BLAS to one thread while the
+# jackknife's replicates run (RM307; 3.8 for its one controlling thread on a shared OpenBLAS pool).
 ancestry = [
     "numpy>=2.5,<3",
+    "threadpoolctl>=3.8,<4",
 ]
 
 [build-system]

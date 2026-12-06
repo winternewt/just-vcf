@@ -18,6 +18,8 @@ import pytest
 
 np = pytest.importorskip("numpy")
 
+from threadpoolctl import threadpool_info, threadpool_limits  # noqa: E402
+
 from just_vcf import FACETS, Loaded, load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     ANCESTRY_REASONS,
@@ -36,6 +38,7 @@ from just_vcf.ancestry import (  # noqa: E402
     panel_assemblies,
     prive_proportions,
 )
+import just_vcf.ancestry.pca as pca_module  # noqa: E402
 from just_vcf.ancestry._projection import (  # noqa: E402
     DEFAULT_MISSING,
     RESIDUAL_TOLERANCE,
@@ -508,6 +511,40 @@ def test_the_jackknife_needs_its_minimum_of_autosomes(autosome_panel, tmp_path: 
     else:
         assert result.jackknife_reason is None and result.error_method == "chromosome_jackknife"
         assert len(result.pc_errors) == len(result.pc_coords) and result.vote_stability is not None
+
+
+def _blas_threads() -> list[int]:
+    """The thread count of every BLAS library loaded in the process, as threadpoolctl reads it."""
+    return [pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"]
+
+
+def test_the_replicates_run_at_one_blas_thread_and_the_callers_setting_comes_back(
+    autosome_panel, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RM307: every replicate runs at one BLAS thread, and the caller's own setting, neither one nor the
+    default here, is what it was before the call and after it. The replicates' BLAS threads are read
+    inside each one, through the real `project_restricted`."""
+    if not _blas_threads():
+        pytest.skip("no BLAS library loaded for threadpoolctl to read")
+    panel_dir, sites, freqs = autosome_panel
+    loaded = _autosome_vcf(tmp_path / "p.vcf", sites, person(freqs, "EUR", seed=25))
+    real = pca_module.project_restricted
+    inside: list[list[int]] = []
+
+    def observed(*args, **kwargs):
+        inside.append(_blas_threads())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pca_module, "project_restricted", observed)
+    outside = _blas_threads()
+    with threadpool_limits(limits=2, user_api="blas"):
+        assert set(_blas_threads()) == {2}
+        result = infer_ancestry(loaded, panel_dir, "synth22")
+        assert set(_blas_threads()) == {2}
+    assert _blas_threads() == outside
+    assert result.n_jackknife_blocks == len(AUTOSOME_LAYOUT) and result.pc_errors is not None
+    assert len(inside) == len(AUTOSOME_LAYOUT)
+    assert all(set(threads) == {1} for threads in inside), inside
 
 
 def test_a_replicate_that_keeps_every_site_is_the_full_projection(autosome_panel) -> None:

@@ -11,6 +11,18 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **The ancestry jackknife's replicates run at one BLAS thread** (RM307, desk #501). Their SVDs and
+  products are small (80 x 80 on aadr_ho), and at the default threads they waited on each other:
+  `infer_ancestry` with the jackknife on aadr_ho took 1.9 to 9.6 s at 16 threads, 1.1 to 1.7 s now in nine runs of ten
+  (one 4.5 s; load 6 to 12 on 16 cores). `chromosome_jackknife` holds threadpoolctl's `threadpool_limits(1)` around
+  the replicates alone and the caller's own BLAS setting comes back after; while it holds, the cap is
+  the whole process's (one OpenBLAS pool). It does nothing where threadpoolctl finds no BLAS it controls
+  (Apple's Accelerate, which numpy's macOS arm64 wheels use) or another thread already holds a limit. threadpoolctl joins the `[ancestry]` extra and
+  `just_vcf.ancestry` refuses to import without it, as without numpy. Rejected: presetting
+  `OPENBLAS_NUM_THREADS` before numpy loads, without a dependency (measured: pyarrow, under polars-bio,
+  imports numpy at `import just_vcf` wherever numpy is installed, and OpenBLAS reads the variable only
+  as it loads). Test: `tests/test_ancestry.py::test_the_replicates_run_at_one_blas_thread_and_the_callers_setting_comes_back`.
+
 - **A store read during a migration gives one version's manifest beside that version's files**
   (RM309, from audit 19). `migrate_store` moved the old `facets/` aside and the new one in before it
   replaced the manifest, and `Store.loaded()` takes no lock, so a reader running the old version found

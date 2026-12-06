@@ -28,8 +28,10 @@ role, "Why it exists").
   Triage keeps the loop itself: the inbox, the history, the runbook, the `S<n>` ids.
 - **The watcher tables in `.blueprints.toml`** (`[seat.<name>.watch.<label>]`): their commands and
   skip patterns. Which seats exist and who may wake them is the seat-builder's.
-- **The leak gate's install**: `core.hooksPath`, pointed at the pinned kit copy's `.githooks/`. That
-  path is versioned, so each kit move re-points it in the same sitting. The list itself
+- **The leak gate's install**: the kit's `bin/leak-gate install` shims in `.git/hooks/`, which run the
+  gate of the kit copy named in `.git/kit-gate`; `bin/move-to-tag.py` keeps that file current, and
+  `bin/leak-gate status` says on, off or broken. `core.hooksPath` stays unset: set, git would skip the
+  shims (found 2026-12-06: this line still named `core.hooksPath`, which the kit's install replaced). The list itself
   (`.leak_words`, git-ignored) is the person's: what names it carries was their call, made with the
   lead; this seat never reads it out, prints it or commits it.
   The forge gate checks every session's gh writes, seated or not: `[repo] forge_gate_unseated = true`.

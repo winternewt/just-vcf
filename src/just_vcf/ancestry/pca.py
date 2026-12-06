@@ -27,6 +27,7 @@ from typing import NamedTuple
 import numpy as np
 import polars as pl
 from pydantic import BaseModel, ConfigDict
+from threadpoolctl import threadpool_limits
 
 from just_vcf.ancestry._projection import (
     DEFAULT_MISSING,
@@ -474,7 +475,12 @@ def chromosome_jackknife(
     Fewer than `min_blocks` blocks: nothing is projected and `jackknife_reason = too_few_blocks`. A
     replicate that would keep no more panel sites than the panel's `dim_online`: nothing is projected
     either, and `jackknife_reason = too_few_sites_per_block` (OADP cannot augment loadings that already
-    span every kept site; `_projection.svd_online`). The
+    span every kept site; `_projection.svd_online`).
+
+    The replicates run at one BLAS thread (threadpoolctl's `threadpool_limits`), and the caller's own
+    setting comes back when they are done. The cap is the BLAS library's, so for as long as it holds it
+    is the whole process's: numpy's OpenBLAS keeps one thread pool for every thread, and while another
+    thread holds its own threadpoolctl limit this one leaves it as it is. The
     replicates measure how much the placement rests on any one chromosome's sites; they do not measure
     how well the panel's groups stand for the person's ancestry.
     """
@@ -497,11 +503,14 @@ def chromosome_jackknife(
     replicate_pcs = []
     replicate_weights = []
     same_vote = 0
-    for chrom, _ in blocks:
-        replicate = project_restricted(model.pca, w, chroms != chrom, sums)
-        replicate_pcs.append(replicate)
-        replicate_weights.append(simplex_lstsq(centroids, replicate))
-        same_vote += knn_vote(model.pca.pcs_ref, labels, replicate, model.knn_k)[0] == leader
+    # One BLAS thread while the replicates run (RM307): their SVDs and products are small, and at the
+    # default threads they wait on each other, 2 to 9 s on aadr_ho against about 1 s at one.
+    with threadpool_limits(limits=1, user_api="blas"):
+        for chrom, _ in blocks:
+            replicate = project_restricted(model.pca, w, chroms != chrom, sums)
+            replicate_pcs.append(replicate)
+            replicate_weights.append(simplex_lstsq(centroids, replicate))
+            same_vote += knn_vote(model.pca.pcs_ref, labels, replicate, model.knn_k)[0] == leader
     sizes = [size for _, size in blocks]
     pc_errors = tuple(
         weighted_block_jackknife(float(pcs[i]), [float(r[i]) for r in replicate_pcs], sizes)[1] for i in range(pcs.size)

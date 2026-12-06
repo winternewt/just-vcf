@@ -689,7 +689,8 @@ def _finish_migration(where: Path) -> StoreMigration | None:
                 finished = live.migrations[-1]
         if old_dir != _read_manifest(where).facets_dir and (where / old_dir).is_dir():
             previous.mkdir(exist_ok=True)
-            os.rename(where / old_dir, previous / _FACETS_DIR)
+            # Under its own name, so a kept `.previous-*` reads as the old store did: the manifest copy names it.
+            os.rename(where / old_dir, previous / old_dir)
             _fsync_dir(previous)
         if not ready["keep_previous"]:
             shutil.rmtree(previous, ignore_errors=True)

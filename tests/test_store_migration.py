@@ -560,16 +560,22 @@ def test_a_migration_cut_off_after_its_commit_reports_it_on_the_next_call(
     assert (again.from_version, again.migrated) == (SCHEMA_VERSION, None)
 
 
-def test_keep_previous_keeps_the_old_versions_files(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize("layout", ["first", "again"])
+def test_keep_previous_keeps_the_old_versions_files(tmp_path: Path, caplog: pytest.LogCaptureFixture, layout: str) -> None:
+    """The kept `.previous-*` holds the old manifest and the old facets under the directory that
+    manifest names, so it reads as the old store did (RM309)."""
     root = tmp_path / "store"
-    _old_store(root, STORE_FIRST_VERSION, _sources(tmp_path))
-    old_files, old_manifest = _snapshot(root)
+    old = VERSIONS[-2]
+    _old_store_at(root, old, layout, _sources(tmp_path))
+
+    def files(base: Path) -> dict[str, bytes]:
+        return {path.relative_to(base).as_posix(): path.read_bytes() for path in sorted(base.rglob("*")) if path.is_file()}
+
+    old_files = {name: data for name, data in files(root).items() if name != ".lock"}
     migrate_store(root, keep_previous=True)
-    previous = root / f".previous-{STORE_FIRST_VERSION}"
-    assert {name: digest for name, (digest, _) in _files(previous).items()} == {
-        name: digest for name, (digest, _) in old_files.items()
-    }
-    assert (previous / "manifest.json").read_bytes() == old_manifest
+    previous = root / f".previous-{old}"
+    assert files(previous) == old_files
+    assert _read_as(previous, old) == "consistent"
     with caplog.at_level(logging.WARNING, logger="just_vcf.store"):
         Store.open(root)
     assert "kept" in caplog.text

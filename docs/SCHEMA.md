@@ -3190,8 +3190,9 @@ step: a store keeps the values its load gave until the source is loaded again.
   is copied to `.previous-<old version>/`, the new facets moved to `facets-<new version>/`, a directory
   no manifest of the store named before (a store migrates to a version once), and the new manifest,
   which names it, moved over the old: that one atomic replace commits the migration. Only then is the
-  old facets directory moved to `.previous-<old version>/`, which is removed (kept with
-  `keep_previous=True`), and the migration's directory last.
+  old facets directory moved to `.previous-<old version>/` under its own name, so a kept copy reads as
+  the old store did, which is removed (kept with `keep_previous=True`), and the migration's directory
+  last.
 - **A reader during a migration (RM309).** A reader takes no lock and is never kept waiting. It reads
   the manifest once, and every directory a manifest names holds that manifest's files for as long as
   the manifest is live: the old one until the commit, the new one from the commit on. So `loaded()`
@@ -4293,6 +4294,16 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-06, RM309: a store read during a migration): no column changes. The
+  store's manifest gains `facets_dir` and a second `store_layout` ("The durable store"): a store is
+  created at layout 1, `facets/`, as before, and a migration's commit writes layout 2, its facets
+  under `facets-<schema version>/`. **Behaviour changes**: a reader during a migration gets one
+  version's manifest beside that version's files, where an older just-vcf's reader could find no
+  facets or the new version's under the old manifest; a lazy frame read before a migration fails when
+  collected after it, where it read the new files. A just-vcf before this one refuses a migrated store
+  (layout 2), which it would have misread: breaking for that pairing only. No stored frame or computed
+  result is keyed by a version here.
 
 - **No version change** (2026-12-05, audit 19: `concordance` sizes no allele by a sibling's extent):
   no column changes. Rule changed ("Structural variants", concordance): `end_pos - pos` sizes an SV

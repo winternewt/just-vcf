@@ -409,3 +409,10 @@ status lines say what exists. Schema at 0.0.4.
    (the row reaches the span; carried unknown either way). Pre-existing, filed as RM309: store readers during a
    migration's swap. Audit 20 at 0 of 6. Desk #212/#213/#214 ended on defaults: RM6 and RM287 done. RM286's T2T
    data found (1kGP on CHM13v2.0 carries DP); its calibration with a builder (branch rm286-calibrate).
+
+**2026-12-06, later:** RM286 merged (e9e4469): T2T measured on 201 1kGP samples, X depth separates (gap 0.29),
+the Y line has no two-X side in any T2T callset with DP, so T2T stays `uncalibrated_build`; F36 filed (the callset
+unreadable as published); the polars-bio duplicate-ID header refusal handed to upstream-liaison. Desk #597 asks
+whether T2T may answer `x_copies` from X depth alone (default no; then RM286 waits until 2027-03-06). RM309 merged
+(e8f198e): the manifest names its facets directory, store layout 2, a reader during a migration sees one version.
+Audit 20 at 2 of 6. 27 GB of RM286 data under /data/just-dna-cache/t2t-1kgp/ (`run/`, 16 GB, feeds the opt-in test).

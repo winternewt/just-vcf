@@ -8,31 +8,6 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM309 — Store readers during a migration's swap
-**State:** done (2026-12-06, branch worktree-agent-a6fa3e0c0a2991663, merge pending) · **Owner:** lead
-
-Severity: low · Status: open (2026-12-05, from merge audit 19, Sol's fourth finding; the mechanism predates the
-audited range, 4636460, October). `store._finish_migration` swaps under the store's lock in four moves: the old
-`facets/` to `.previous-<version>`, the staged `facets/` in, then the staged manifest over the live one (the
-commit). `Store.loaded` does not take that lock, so a reader that opens the store between the moves may find no
-`facets/`, or the new facets beside the old manifest: a `Loaded` stamped with the old schema version whose
-`calls` already hold the new columns (0.0.24's manifest over 0.0.25's `svlen`). Not reproduced yet. Left: show it
-with a test that interleaves a reader with the swap (or reason it impossible), then either make the reader take
-the lock (shared) or make the manifest name the facets directory it describes, so a reader always sees one
-consistent pair; say in docs/SCHEMA.md what a reader during a migration is promised.
-
-2026-12-06, built. Reproduced first: a test reads the store as the old version (0.0.24) and as this one
-before and after every move of the swap. On the old code this version's reader was always refused or
-consistent (it refuses the old manifest by version), but the old version's reader got no facets after
-the old `facets/` was parked and before the new one moved in, and 0.0.25's frames (`svlen`) under its
-0.0.24 manifest from then to the commit; and a lazy frame it read before the migration read 0.0.25's
-files when collected after. Fixed by the second candidate: the new facets move to `facets-<version>/`,
-named by the manifest (`facets_dir`, `store_layout` 2), the manifest's replace alone commits, and the old
-directory goes after; a store is created at layout 1 and stays readable by earlier releases until
-migrated. The shared lock was rejected: `loaded()` is lazy, so the lock is gone before any file is
-read; the readers that met the race are earlier releases; adds would block readers; and Windows'
-`msvcrt.locking` has no shared mode. docs/SCHEMA.md "Store migration" says what a reader is promised.
-
 ## RM307 — The jackknife at the default BLAS threads
 **State:** blocked: desk #501 · **Owner:** lead
 

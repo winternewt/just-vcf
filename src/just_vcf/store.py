@@ -9,6 +9,9 @@ everything in it back, lazily. The layout (docs/SCHEMA.md, "The durable store"):
     <path>/facets/<facet_id>/facets.parquet, calls.parquet, blocks.parquet, links.parquet
     <path>/.lock                         the OS file lock every add and migration holds
 
+`facets/` is layout 1's name; a migration moves the facets to `facets-<version>/`, which the manifest
+names (layout 2, `StoreManifest.facets_dir`).
+
 The rules, each from the charter or the item:
 
 - **Facets accumulate (charter 5).** A facet's directory is written once, never rewritten or removed.
@@ -26,13 +29,15 @@ The rules, each from the charter or the item:
   another version is refused, and so is reading a store of another version, with `StoreVersionError`:
   frames of two versions are never mixed, and nothing is migrated on read. `migrate_store(path)`
   rewrites an older store to this version, by the steps in `just_vcf.store_migration`: every facet's
-  files are written anew beside the old ones, checked against them, and swapped in under the lock,
-  the manifest committing the swap; the old version's files go once it is committed. A store of a
-  later version is refused (no downgrade), and so is one of a version no store was written under.
-  This is the one rewrite of a facet's files: the facets and their rows stay what they were.
+  files are written anew beside the old ones, checked against them, and moved in under the lock to a
+  directory no manifest named before, which the new manifest names: replacing the manifest commits the
+  migration in one atomic step, so a reader finds either manifest beside the files it describes
+  (RM309). The old version's files go once it is committed. A store of a later version is refused (no
+  downgrade), and so is one of a version no store was written under. This is the one rewrite of a
+  facet's files: the facets and their rows stay what they were, and no old file is overwritten in place.
 - **Atomic per facet, safe under concurrent adds.** An add holds the store's lock from its check of
   what is present to its last manifest write. Each facet is sunk into a staging directory, synced, and
-  renamed to `facets/<facet_id>/`; the manifest written after the rename is the commit. A staging
+  renamed to `<facets_dir>/<facet_id>/`; the manifest written after the rename is the commit. A staging
   directory, or a facet directory the manifest does not name, found under the lock can only be a
   writer's that died (the lock is held for the whole add), so the next add removes it. `open` reports
   one without the lock, so it may be an add still running.
@@ -72,8 +77,13 @@ from just_vcf.store_migration import (
 
 logger = logging.getLogger(__name__)
 
-STORE_LAYOUT = 1
-"""The store's own layout, recorded in its manifest. A store of a later layout is refused."""
+STORE_LAYOUT = 2
+"""The latest store layout this just-vcf reads, recorded in each manifest; a store of a later one is
+refused. Layout 1 keeps every facet under `facets/`. Layout 2's manifest names the directory
+(`StoreManifest.facets_dir`), and a migration's commit moves the store to a new one (RM309). A store is
+created at layout 1, which every just-vcf of its schema version reads, and stays there until a
+migration commits layout 2, which a just-vcf reading only layout 1 refuses: it would look for the
+facets under `facets/`, and its next add would rewrite the manifest without the directory's name."""
 
 FRAMES = ("facets", "calls", "blocks", "links")
 """The parquet files each facet's directory holds, one per frame."""
@@ -133,7 +143,8 @@ class StoreManifest(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    store_layout: int = STORE_LAYOUT
+    store_layout: int = 1
+    """1 for a store no migration moved, 2 once one did (`STORE_LAYOUT`)."""
     schema_version: str
     subject: str
     """The caller's label for the person, as `facets.subject` holds it."""
@@ -142,6 +153,10 @@ class StoreManifest(BaseModel):
     """In `facet_id` order."""
     migrations: tuple[StoreMigration, ...] = ()
     """Every migration the store went through, oldest first, with what each filled unknown."""
+    facets_dir: str = _FACETS_DIR
+    """The directory in the store that holds one directory per facet: `facets` at layout 1, and at
+    layout 2 `facets-<schema_version>`, the one the last migration moved the facets to. A directory one
+    manifest named never holds another version's files (RM309)."""
 
 
 class StoreAdded(BaseModel):
@@ -159,7 +174,9 @@ class Store:
     """One person's facets in a directory: `open`, `add`, `loaded`, `person`.
 
     Every read goes to the manifest on disk, so a store another process added to answers with what it
-    holds now. A frame `loaded` returned keeps working: no file it reads is ever rewritten or removed.
+    holds now. A frame `loaded` returned keeps working after later adds: an add never rewrites or
+    removes a file. A migration removes the old version's files once it commits, so a frame read
+    before it fails when collected after it; it never reads the new version's files (RM309).
     """
 
     def __init__(self, path: Path) -> None:
@@ -277,13 +294,13 @@ class Store:
             held = {entry.facet_id for entry in manifest.facets}
             again = sorted(held & set(ids))
             # REF first: its message names the cause, where the rows' says only which frames differ.
-            self._check_ref_state(facets.filter(pl.col("facet_id").is_in(again)))
-            self._check_rows(loaded, links, again)
+            self._check_ref_state(manifest, facets.filter(pl.col("facet_id").is_in(again)))
+            self._check_rows(manifest, loaded, links, again)
             for facet_id in sorted(ids):
                 if facet_id in held:
                     present.append(facet_id)
                     continue
-                self._write_facet(loaded, facet_id, _links_of(links, facet_id))
+                self._write_facet(manifest, loaded, facet_id, _links_of(links, facet_id))
                 entry = StoredFacet(facet_id=facet_id, added=_now(), warnings=warnings)
                 manifest = manifest.model_copy(
                     update={"facets": tuple(sorted((*manifest.facets, entry), key=lambda stored: stored.facet_id))}
@@ -297,10 +314,13 @@ class Store:
         the links of all of them, each link once (Decision 12's order). `warnings` are the facets'
         own, in facet order, each line once, then one line for each set of values a migration of the
         store filled unknown (`StoreMigration.filled_unknown`), so a null a migration left is not read
-        as one a load wrote. An empty store gives empty frames."""
+        as one a load wrote. An empty store gives empty frames.
+
+        It takes no lock and never waits: the manifest is read once, and the directory it names holds
+        the files of its version until a later migration has committed another manifest (RM309)."""
         manifest = self.manifest
         _check_version(manifest.schema_version, SCHEMA_VERSION, "this just-vcf")
-        directories = [self.path / _FACETS_DIR / entry.facet_id for entry in manifest.facets]
+        directories = [self.path / manifest.facets_dir / entry.facet_id for entry in manifest.facets]
         frames = {
             name: pl.concat([pl.scan_parquet(directory / f"{name}.parquet") for directory in directories], how="vertical")
             if directories
@@ -326,11 +346,11 @@ class Store:
             raise StoreError("the store holds no facets yet")
         return Person.of(self.loaded(), check=check)
 
-    def _check_ref_state(self, given: pl.DataFrame) -> None:
+    def _check_ref_state(self, manifest: StoreManifest, given: pl.DataFrame) -> None:
         """Refuse `given`, facet rows the store holds, where one's REF state is not the held one's."""
         if given.is_empty():
             return
-        files = [self.path / _FACETS_DIR / facet_id / "facets.parquet" for facet_id in sorted(given["facet_id"].to_list())]
+        files = [self.path / manifest.facets_dir / facet_id / "facets.parquet" for facet_id in sorted(given["facet_id"].to_list())]
         held = pl.read_parquet(files, columns=["facet_id", *REF_STATE])
         differ = []
         for row in given.select("facet_id", *REF_STATE).sort("facet_id").iter_rows(named=True):
@@ -343,7 +363,7 @@ class Store:
                 "(resolve_ref keeps its facet_id); add these to a new store, or keep the held rows"
             )
 
-    def _check_rows(self, loaded: Loaded, links: pl.DataFrame, facet_ids: list[str]) -> None:
+    def _check_rows(self, manifest: StoreManifest, loaded: Loaded, links: pl.DataFrame, facet_ids: list[str]) -> None:
         """Refuse `facet_ids`, facets the store holds, where one's four frames as `_write_facet` would
         write them are not the held files' rows.
 
@@ -359,7 +379,8 @@ class Store:
             given = _facet_frames(loaded, facet_id, _links_of(links, facet_id))
             for name in FRAMES:
                 columns = _compared(name)
-                plans += [_digest(pl.scan_parquet(self.path / _FACETS_DIR / facet_id / f"{name}.parquet"), columns), _digest(given[name], columns)]
+                held = pl.scan_parquet(self.path / manifest.facets_dir / facet_id / f"{name}.parquet")
+                plans += [_digest(held, columns), _digest(given[name], columns)]
         digests = iter(pl.collect_all(plans))
         differ = []
         for facet_id in facet_ids:
@@ -377,13 +398,13 @@ class Store:
                 "id); add these to a new store, or keep the held rows"
             )
 
-    def _write_facet(self, loaded: Loaded, facet_id: str, links: pl.DataFrame) -> None:
+    def _write_facet(self, manifest: StoreManifest, loaded: Loaded, facet_id: str, links: pl.DataFrame) -> None:
         """Sink one facet's four frames into a staging directory, sync them, and rename it into place."""
         stage = self.path / f"{_STAGING}{os.getpid()}-{os.urandom(4).hex()}"
         stage.mkdir()
         try:
             _sink_facet(stage, _facet_frames(loaded, facet_id, links))
-            target = self.path / _FACETS_DIR / facet_id
+            target = self.path / manifest.facets_dir / facet_id
             target.parent.mkdir(exist_ok=True)
             os.rename(stage, target)
             _fsync_dir(target.parent)
@@ -395,9 +416,9 @@ class Store:
         """Staging directories, and facet directories the manifest does not name, relative to the store."""
         held = {entry.facet_id for entry in manifest.facets}
         found = sorted(child.name for child in self.path.glob(f"{_STAGING}*"))
-        facets_dir = self.path / _FACETS_DIR
+        facets_dir = self.path / manifest.facets_dir
         if facets_dir.is_dir():
-            found += sorted(f"{_FACETS_DIR}/{child.name}" for child in facets_dir.iterdir() if child.name not in held)
+            found += sorted(f"{manifest.facets_dir}/{child.name}" for child in facets_dir.iterdir() if child.name not in held)
         return found
 
 
@@ -493,11 +514,16 @@ def migrate_store(path: Path | str, keep_previous: bool = False) -> StoreMigrati
     `SCHEMA_VERSION`, to every facet's four frames. Under the store's lock, each facet is written anew
     into a `.migrating-*` directory beside the old files and checked against them (this version's
     shape, the same rows, the old columns' values unchanged); only when every facet passes is the
-    migration marked ready and swapped in: the old `facets/` and manifest move to `.previous-<version>`,
-    the new ones move in, and the new manifest, written last, commits it. The old files are then
-    removed, or kept with `keep_previous=True`. A migration cut off before it was ready leaves the store
-    as it was, and the next call removes what it wrote; one cut off after finishes on the next call. A
-    reader meanwhile is refused, by the version its manifest names, as before.
+    migration marked ready and swapped in: the new facets move to `facets-<this version>/`, a directory
+    no manifest named before, and the new manifest, naming it, replaces the old one, which commits the
+    migration. Only then do the old manifest and facets go to `.previous-<version>`, to be removed, or
+    kept with `keep_previous=True`. A migration cut off before it was ready leaves the store as it was,
+    and the next call removes what it wrote; one cut off after finishes on the next call.
+
+    A reader meanwhile takes no lock and is never kept waiting (RM309): until the commit it reads the
+    old manifest beside the old files, which this just-vcf refuses by their version, and after it the
+    new manifest beside the new files. A frame read before the commit and collected after the old files
+    went fails; it never reads the new files under the old version.
 
     Returns what was done, also recorded in the manifest's `migrations`: the steps, the facets, and
     every value filled unknown (`FilledUnknown`), which `Store.loaded()` repeats as warnings. A call
@@ -531,10 +557,18 @@ def migrate_store(path: Path | str, keep_previous: bool = False) -> StoreMigrati
             _fsync_dir(stage / _FACETS_DIR)
             _write_manifest(
                 stage,
-                manifest.model_copy(update={"schema_version": SCHEMA_VERSION, "migrations": (*manifest.migrations, record)}),
+                manifest.model_copy(
+                    update={
+                        "schema_version": SCHEMA_VERSION,
+                        "migrations": (*manifest.migrations, record),
+                        "store_layout": STORE_LAYOUT,
+                        "facets_dir": _versioned_dir(SCHEMA_VERSION),
+                    }
+                ),
             )
             marker = stage / _READY
-            marker.write_text(json.dumps({"from_version": manifest.schema_version, "keep_previous": keep_previous}) + "\n")
+            ready = {"from_version": manifest.schema_version, "from_dir": manifest.facets_dir, "keep_previous": keep_previous}
+            marker.write_text(json.dumps(ready) + "\n")
             _fsync(marker)
             _fsync_dir(stage)
         except BaseException:
@@ -550,7 +584,7 @@ def _migrate_facets(where: Path, stage: Path, manifest: StoreManifest, chain: tu
     files. Returns what the steps filled unknown, step by step, on the facets each applies to."""
     applies: dict[tuple[int, int], list[str]] = {}
     for entry in manifest.facets:
-        old = {name: pl.scan_parquet(where / _FACETS_DIR / entry.facet_id / f"{name}.parquet") for name in FRAMES}
+        old = {name: pl.scan_parquet(where / manifest.facets_dir / entry.facet_id / f"{name}.parquet") for name in FRAMES}
         frames = dict(old)
         for at, step in enumerate(chain):
             # A caveat reads the facet row as the step finds it.
@@ -611,9 +645,12 @@ def _finish_migration(where: Path) -> StoreMigration | None:
     one an earlier call committed (the live manifest's last) when only its cleanup was left; else None.
 
     Each move is skipped when it is already done, so a call cut off anywhere finishes on the next. The
-    order: the old manifest copied to `.previous-<version>`, the old `facets/` moved there, the new
-    `facets/` moved in, the new manifest moved over the old (the commit), then the old files removed
-    unless kept, and the migration's directory last, so its marker outlives every step.
+    order: the old manifest copied to `.previous-<version>`, the new facets moved to the directory the
+    new manifest names, the new manifest moved over the old (the commit), the old facets directory moved
+    to `.previous-<version>`, which is then removed unless kept, and the migration's directory last, so
+    its marker outlives every step. Until the commit a reader finds the old manifest beside the old
+    files, and after it the new manifest beside the new ones: no directory either manifest names
+    changes what it holds (RM309).
     """
     finished: StoreMigration | None = None
     for stage in sorted(where.glob(f"{_MIGRATING}*")):
@@ -623,22 +660,26 @@ def _finish_migration(where: Path) -> StoreMigration | None:
             shutil.rmtree(stage, ignore_errors=True)
             continue
         ready = json.loads(marker.read_text())
+        # A marker written before RM309 names no directory: its store was at layout 1.
+        old_dir = ready.get("from_dir", _FACETS_DIR)
         previous = where / f"{_PREVIOUS}{ready['from_version']}"
         staged_manifest = stage / _MANIFEST
+        staged_facets = stage / _FACETS_DIR
         if staged_manifest.is_file():
             previous.mkdir(exist_ok=True)
             if not (previous / _MANIFEST).is_file():
                 shutil.copy2(where / _MANIFEST, previous / _MANIFEST)
                 _fsync(previous / _MANIFEST)
-            staged_facets = stage / _FACETS_DIR
+            staged = _read_manifest(stage)
+            if staged.facets_dir == old_dir and staged_facets.is_dir():
+                # Staged before RM309, to replace the old facets in place: give the new ones a
+                # directory of their own, so no directory the old manifest names changes what it holds.
+                staged = staged.model_copy(update={"store_layout": STORE_LAYOUT, "facets_dir": _versioned_dir(staged.schema_version)})
+                _write_manifest(stage, staged)
             if staged_facets.is_dir():
-                live = where / _FACETS_DIR
-                if live.is_dir():
-                    os.rename(live, previous / _FACETS_DIR)
-                    _fsync_dir(previous)
-                os.rename(staged_facets, live)
+                os.rename(staged_facets, where / staged.facets_dir)
                 _fsync_dir(where)
-            finished = _read_manifest(stage).migrations[-1]
+            finished = staged.migrations[-1]
             os.replace(staged_manifest, where / _MANIFEST)
             _fsync_dir(where)
         else:
@@ -646,10 +687,21 @@ def _finish_migration(where: Path) -> StoreMigration | None:
             live = _read_manifest(where)
             if live.migrations and live.migrations[-1].from_version == ready["from_version"]:
                 finished = live.migrations[-1]
+        if old_dir != _read_manifest(where).facets_dir and (where / old_dir).is_dir():
+            previous.mkdir(exist_ok=True)
+            # Under its own name, so a kept `.previous-*` reads as the old store did: the manifest copy names it.
+            os.rename(where / old_dir, previous / old_dir)
+            _fsync_dir(previous)
         if not ready["keep_previous"]:
             shutil.rmtree(previous, ignore_errors=True)
         shutil.rmtree(stage, ignore_errors=True)
     return finished
+
+
+def _versioned_dir(version: str) -> str:
+    """The facets directory a migration to `version` moves the facets to. A store migrates to a version
+    at most once (it never goes back), so no manifest of the store named it before."""
+    return f"{_FACETS_DIR}-{version}"
 
 
 class _locked:
@@ -676,8 +728,10 @@ def _read_manifest(path: Path) -> StoreManifest:
         raise StoreVersionError(
             f"the store's manifest is not one this just-vcf reads ({err.error_count()} error(s)); a later layout?"
         ) from err
-    if manifest.store_layout != STORE_LAYOUT:
-        raise StoreVersionError(f"the store has layout {manifest.store_layout}; this just-vcf reads layout {STORE_LAYOUT}")
+    if manifest.store_layout not in (1, STORE_LAYOUT):
+        raise StoreVersionError(f"the store has layout {manifest.store_layout}; this just-vcf reads layouts 1 to {STORE_LAYOUT}")
+    if manifest.facets_dir != (_FACETS_DIR if manifest.store_layout == 1 else _versioned_dir(manifest.schema_version)):
+        raise StoreError(f"the store's manifest names facets directory {manifest.facets_dir!r}, not the one its layout gives")
     return manifest
 
 

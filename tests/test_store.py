@@ -350,8 +350,24 @@ def test_another_schema_version_is_refused_never_mixed(tmp_path: Path) -> None:
 def test_a_later_store_layout_is_refused(tmp_path: Path) -> None:
     Store.open(tmp_path / "store", subject=SUBJECT)
     manifest = tmp_path / "store" / "manifest.json"
-    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "store_layout": 2}))
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "store_layout": 3}))
     with pytest.raises(StoreVersionError):
+        Store.open(tmp_path / "store")
+
+
+@pytest.mark.parametrize(
+    ("layout", "facets_dir"),
+    [(1, f"facets-{SCHEMA_VERSION}"), (2, "facets"), (2, "facets-0.0.14"), (2, f"../facets-{SCHEMA_VERSION}")],
+)
+def test_a_manifest_naming_another_facets_directory_than_its_layouts_is_refused(
+    tmp_path: Path, layout: int, facets_dir: str
+) -> None:
+    """RM309: layout 1 keeps the facets under `facets/`, layout 2 under the `facets-<version>/` its
+    migration wrote. A manifest naming anything else, a path out of the store included, is refused."""
+    Store.open(tmp_path / "store", subject=SUBJECT)
+    manifest = tmp_path / "store" / "manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "store_layout": layout, "facets_dir": facets_dir}))
+    with pytest.raises(StoreError, match="facets directory"):
         Store.open(tmp_path / "store")
 
 

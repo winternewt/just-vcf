@@ -11,6 +11,22 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **A store read during a migration gives one version's manifest beside that version's files**
+  (RM309, from audit 19). `migrate_store` moved the old `facets/` aside and the new one in before it
+  replaced the manifest, and `Store.loaded()` takes no lock, so a reader running the old version found
+  no facets between the two moves and the new version's facets under the old manifest after them; a
+  lazy frame read before a migration read the new files when collected after it. Both shown by the new
+  tests on the old code. The migration now moves the new facets to `facets-<version>/`, which its
+  manifest names (`StoreManifest.facets_dir`), and commits by replacing the manifest alone; the old
+  directory goes after. A reader still takes no lock and never waits; a frame held across a migration
+  fails at collect instead of mixing versions. The store layout gains a version: a store is created at
+  `store_layout` 1 (`facets/`, readable by every just-vcf of its schema version, as before) and a
+  migration's commit writes 2, which a just-vcf before this one refuses. A migration made ready by an
+  earlier just-vcf and cut off finishes into the new directory. Rejected: a shared lock for readers
+  (released before a lazy frame reads anything; no shared mode in the Windows lock). Tests:
+  `tests/test_store_migration.py::test_a_reader_during_the_swap_sees_one_version_or_is_refused` and
+  the RM309 tests after it, `tests/test_store.py::test_a_manifest_naming_another_facets_directory_than_its_layouts_is_refused`.
+
 - **T2T-CHM13's karyotype lines measured on the 1000 Genomes T2T callset; T2T stays `uncalibrated_build`**
   (RM286). 201 samples of the 3,202 joint-called on T2T-CHM13v2.0 (100 reported men, 100 women over the
   five superpopulations, and HG02300, which the two sample sheets disagree on), read with `load` and

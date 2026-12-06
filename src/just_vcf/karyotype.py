@@ -310,7 +310,9 @@ ESTIMATE_BUILDS = frozenset({"GRCh37", "GRCh38"})
 """Builds the thresholds were measured on, and so the only ones estimated. T2T-CHM13 is measured and
 reported, but its estimate waits for T2T callsets of known karyotype: its X-degenerate Y is another
 region set, and no T2T genome was among the calibration files. Rejected: applying the GRCh37/38 bands
-to it unmeasured. A GRCh36 genome is measured and reported likewise: its X-degenerate Y is GRCh37's lifted, but
+to it unmeasured. Measured since on 201 samples of the 1000 Genomes T2T callset (RM286): the X depth
+separates the reported sexes, but the callset calls chrY in men only, so the Y line has no two-X side
+to place an edge against, and its men read 0.424-0.500, all under `Y_PRESENT_MIN_DEPTH_RATIO`. A GRCh36 genome is measured and reported likewise: its X-degenerate Y is GRCh37's lifted, but
 no NCBI36 genome was measured."""
 
 ARRAY_ESTIMATE_BUILDS = ESTIMATE_BUILDS | {"GRCh36"}

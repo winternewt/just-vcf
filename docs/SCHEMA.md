@@ -2375,6 +2375,13 @@ with none of these (NCBI35, or one a caller wrote) answers unknown (`unsupported
 thresholds were measured on GRCh37 and GRCh38 genomes only, so a T2T-CHM13 facet, or a GRCh36 one
 that is not an array, is grouped and measured, and its estimate withheld (`uncalibrated_build`, RM286, RM269) until callsets of known
 karyotype on it are measured. A coverage facet on such a build is set aside with the same reason.
+T2T-CHM13 was measured on 201 samples of the 1000 Genomes T2T-CHM13v2.0 callset (2026-12-06, RM286):
+the calls' X depth ratio read 0.419-0.484 in 100 reported men and 0.774-1.000 in 101 reported women,
+the X het share 0.464-0.791 in the women (the men's X is written haploid), and the X-degenerate Y
+depth ratio 0.424-0.500 in 99 men, every one under the GRCh37/38 present edge of 0.52. The callset
+calls chrY in men only, as every T2T callset with DP found does, so the Y line has no two-X side to
+place an edge against and the estimate stays withheld. The samples and the full distributions are
+in docs/ROADMAP.md RM286.
 A whole genome whose `content_filter` cut its SNVs away (`indel_only`, which reads `wgs` since RM4,
 Decision 5; or `sv_only`) is measured and reported the same way, its estimate withheld as
 `filtered_content` (2026-11-06): the het share and the call-site depths were calibrated on unsplit

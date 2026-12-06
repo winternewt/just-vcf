@@ -245,7 +245,7 @@ additive, nullable field filling a gap the loaders exposed, which the schema's v
 `pctsize`, `write_vcf` writing it where the frame holds it. After that RM282 waits only for a DELLY,
 Sniffles or second breakend file to check against.
 
-*Built 2026-12-05 (branch `rm282-svlen`, merge pending):* schema 0.0.25's `calls.svlen`, each ALT's
+*Built 2026-12-05 (branch `rm282-svlen`, merge deb9264):* schema 0.0.25's `calls.svlen`, each ALT's
 `abs(SVLEN)` as stated on the alleles VCF 4.5 defines it for, never filled from END (docs/SCHEMA.md,
 "Structural variants"). `write_vcf` writes it, falling back to END restated where it is null;
 `write_vcf_zarr` writes `variant_SVLEN`; `concordance` sizes each side by it first, else by its
@@ -258,9 +258,9 @@ callers that state it (Sniffles, DELLY, VCF 4.5 writers). Not built: truvari's i
 (docs/SCHEMA.md, "Concordance between two facets").
 
 ## RM286 — T2T-CHM13
-**State:** building: calibrating the karyotype thresholds on the 1000 Genomes calls recalled on T2T-CHM13v2.0 (found 2026-12-06, FORMAT DP present; the test-store call is made: store-chm13 stays opt-in, 2026-11-06) · **Owner:** lead
+**State:** blocked: desk #597 (may a T2T facet answer `x_copies` from its X depth line alone, Y withheld; default no, and then the item waits until 2027-03-06 for a public T2T-CHM13 callset with FORMAT DP that calls chrY in two-X genomes too: 1000 Genomes, SGDP and HPRC_PLUS all skip it for reported women). Measured on 1000 Genomes 2026-12-06, merged: T2T stays `uncalibrated_build` · **Owner:** lead
 
-Severity: low · Status: in progress (shipped 2026-10-23, merge 795874f, with the UCSC scaffold aliases it met as F19, merge cec1831. Left: calibrating the karyotype thresholds on T2T callsets of known karyotype carrying FORMAT DP, which waits for data (GIAB's HG002 benchmark has no DP), and then `ESTIMATE_BUILDS` takes T2T-CHM13; making store-chm13 the default test store or adding CHM13 to `store` is the lead's own call, no desk; made 2026-11-06: neither, store-chm13 stays its own opt-in store, since the default suite reads no store and `store` serves the GRCh37 and GRCh38 files nearly every input is)
+Severity: low · Status: in progress (shipped 2026-10-23, merge 795874f, with the UCSC scaffold aliases it met as F19, merge cec1831. Measured 2026-12-06 on 201 samples of the 1000 Genomes T2T callset (merged 2026-12-06): the X depth separates the reported sexes, the Y line has no two-X side to calibrate against, so `ESTIMATE_BUILDS` does not take T2T-CHM13. Left: a T2T callset whose two-X genomes have chrY rows with DP; an X-only T2T estimate, desk #597; making store-chm13 the default test store or adding CHM13 to `store` is the lead's own call, no desk; made 2026-11-06: neither, store-chm13 stays its own opt-in store, since the default suite reads no store and `store` serves the GRCh37 and GRCh38 files nearly every input is)
 
 The person chose after GRCh37/38 (E10): CHM13 in the reference store, the assembly table, liftover chains and the sex-chromosome regions.
 
@@ -310,9 +310,110 @@ names `KI270706.1` or does not hold (patches). The rows are counted, not lost si
 lift onto an Ensembl-named GRCh38 store. A UCSC↔GenBank scaffold alias table would fix the first kind.
 It does since 2026-10-23 (F19, docs/PREVIOUS_ISSUES.md): 40,099 left, all on `_fix` patches.
 
+**Measured 2026-12-06: the karyotype lines on the 1000 Genomes T2T callset** (merged 2026-12-06). The data: the 1000 Genomes Project's 3,202 high-coverage samples joint-called on
+T2T-CHM13v2.0 by the T2T consortium (the header records GATK 4.1.9.0 GenomicsDBImport, SelectVariants and ApplyVQSR, then bcftools 1.9 `view -f PASS`), one
+VCF per chromosome at `human-pangenomics.s3.amazonaws.com/T2T/CHM13/assemblies/variants/1000_Genomes_Project/chm13v2.0/all_samples_3202/`,
+FORMAT `GT:AD:DP:GQ:MIN_DP:PL:RGQ:SB`. Sex and population from the high-coverage release's
+`1kGP.3202_samples.pedigree_info.txt` and `20130606_g1k_3202_samples_ped_population.txt` (IGSR FTP,
+`data_collections/1000G_2504_high_coverage/`).
+
+**What the callset can calibrate.** Its pipeline is sex-aware by the reported sex, as Byrska-Bishop et
+al. 2022 (Cell, the high-coverage release) describe for the GRCh38 calls and the T2T files show: X
+diploid in women and in men's PARs, haploid in men's non-PAR X, chrY called haploid in men and skipped
+in women (the chrY file has 1,599 columns, chrX's 3,202). So of the three lines:
+
+- the X depth ratio is measured in both groups;
+- the X het share only in the two-X group: a man's X is written haploid, which the share sets aside
+  (the caller's assertion, never evidence);
+- the X-degenerate Y depth only in the one-X group: no woman has a chrY row. SGDP's T2T calls in the
+  same bucket (279 samples on chrX, 175 on chrY, the 175 exactly those written haploid on X) and
+  HPRC_PLUS's (8 and 5, likewise) are split the same way, and the CHM13 self-calls there are on
+  v0.9/v1.0, which have no Y.
+
+**The calibration set** (`scripts/t2t_1kgp_karyotype.py select --per-group 20 --add HG02300`): 20
+founders (no parent in the pedigree sheet) per reported sex and superpopulation, the first by SHA-256 of
+the sample id: 100 men and 100 women over AFR, AMR, EAS, EUR and SAS, plus HG02300 (PEL), the one sample
+the two sheets disagree on (the 2013 sheet says male, the high-coverage pedigree sheet female; the T2T
+pipeline called it as a man). The list is the script's `samples.tsv`, reproducible from the two sheets.
+
+**How it was read.** The library cannot read the callset as published (docs/DOGFOODING.md F36: one
+sample of a 3,202-sample file costs a pass over every sample, a header refusal makes a full-size
+structural copy, and chr20, X and Y sit in three files), so the script cuts windows through each
+file's `.tbi` with HTTP range reads through curl, records byte for byte: chr20 eight 0.5 Mb windows (4 Mb), chrX
+twelve 1 Mb windows between the PARs, off the centromere (12 Mb), chrY whole; 6.9 GB downloaded. One
+pass per window writes each sample's single-sample VCF (the nine fixed columns and its own, picked by
+name in each file's `#CHROM` line, under the chrX file's header). Each is then loaded with `load` and
+read with `sex_chromosome_evidence`. The cut is three chromosomes, so the facet is no genome
+(`callset_type` null, `reason = not_wgs`); the measurements are reported all the same, and the same
+measurement estimated as the whole genome the source is answers `uncalibrated_build`. Per sample:
+5,432-9,958 chr20 ALT calls with DP (1,000 needed), 6,298-19,663 X ALT calls with DP (1,000),
+256-1,733 X-degenerate Y ALT calls with DP in men (300). A split-half check, the odd and the even
+windows of chr20 and X measured alone, moved a sample's X depth ratio by 0.032 at the median and 0.100
+at most, and a man's Y depth ratio (chrY whole in both, over either half's chr20 median) by 0.016 at
+most: over either half alone the men's Y ratios still lie within 0.424-0.500.
+
+**Measured** (`scripts/t2t_1kgp_karyotype.py summary`; the GRCh37/38 calibration beside it):
+
+| Line | One X (100 reported men) | Two X (101 reported women, HG02300 among them) | GRCh37/38 (RM269) |
+|---|---|---|---|
+| X depth ratio | 0.419-0.484 (median 0.455) | 0.774-1.000 (median 0.933) | 0.42-0.50 against 0.89-1.00 |
+| X het share | none: written haploid | 0.464-0.791 (median 0.671, 100; HG02300 written haploid) | 0.009-0.115 against 0.580-0.626 |
+| X-degenerate Y depth ratio | 0.424-0.500 (median 0.467, 99) | none: no chrY rows | one X 0.56-0.82 (local), 0.433-1.970 (PGP-HMS men); two X 0.35-0.40 (local), 0.125 and 0.222 (PGP-HMS women) |
+
+By superpopulation the X depth ratio sits alike: men 0.441-0.469 (AFR), 0.433-0.469 (AMR), 0.438-0.484
+(EAS), 0.419-0.471 (EUR), 0.438-0.484 (SAS); women 0.897-0.969, 0.844-1.000, 0.774-0.968, 0.889-0.968,
+0.900-0.969. The extremes: men HG01694 (IBS, X 0.419) and NA18745 (CHB, 0.484); women NA18963 (JPT,
+0.774) and HG01968 (PEL, 0.844) at the low end. Y: NA20787 (TSI) lowest at 0.424; HG01130 (CLM) has 256
+Y sites, under the 300 a ratio needs.
+
+**Samples that read off their group** (measurements, not karyotypes):
+
+- **HG02300** (PEL): written haploid on X and given a chrY column, as a man, but its X depth ratio is
+  0.909 (odd windows 0.939, even 0.879), inside the two-X group and 0.42 above every man, and its chrY
+  column holds 79 X-degenerate Y ALT calls with DP at a median DP of 4 against chr20's 33 (every man:
+  256-1,733 sites at a median DP of 13-23). Its depth shows two X, and no Y is shown (call-site depth
+  never shows a Y absent; 79 sites at DP 4, under a third of any man's depth there, fit mismapped reads): the
+  high-coverage sheet's female fits, and the callset's male calls for it are the pipeline's, made by
+  the 2013 sheet.
+  Its X het share cannot be read: the caller wrote every X call haploid.
+- **NA18963** (JPT, a woman): X depth ratio 0.774 in both halves and het share 0.464, each the lowest
+  of the women. On GRCh38's bands it would sit in the unknown X depth band (0.60-0.79), its het share
+  0.004 above the two-X edge. It fits part of the cell line having lost one X (Byrska-Bishop et al.
+  report allosome aneuploidy in 0.94% of the 3,202 lymphoblastoid lines, without naming the samples in
+  the text); nothing here shows that it is so. No other sample read off its group, and no sex
+  chromosome aneuploidy is named.
+
+**Decision: T2T-CHM13 stays out of `ESTIMATE_BUILDS`** (`uncalibrated_build`). The X depth ratio
+separates as cleanly as on GRCh38: a gap of 0.290 (0.484-0.774) against GRCh38's 0.39 (0.50-0.89), 0.360
+without NA18963. By RM269's rule its bands would be the gap's central half: one X at most 0.557, two
+X from 0.702, which puts NA18963 at the two-X edge; or, with NA18963 left out as a probable mosaic,
+one X at most 0.574 and two from 0.754, which leaves it in the unknown band. The het share has no
+one-X side here (the men are written haploid), so only the depth line could be banded. But the Y line, which every named karyotype needs, cannot be placed by that
+rule: its two-X side is in no T2T callset with DP this item found. And the one-X side it does show
+sits wholly under GRCh37/38's present edge of 0.52 (0.424-0.500, the top 0.020 under it, about one DP
+unit of a chr20 median near 31; the same over either split half), so those bands applied unmeasured
+would answer every T2T man `y_not_shown`; the T2T men's Y ratios lie where one GRCh37 GATK man read
+0.433 and the local two-X genomes 0.35-0.40. Rejected: a T2T Y edge placed off the men alone (nothing
+on the two-X side checks it); the GRCh37/38 edge (measured on another region set, every T2T man under
+it); an X-only estimate built here (`uncalibrated_build` withholds both lines today, and splitting it
+is a rule the lead has not made, put to the lead in the State line).
+
+Tests: `tests/test_t2t_karyotype.py`, opt-in through `JUST_VCF_T2T_1KGP_DIR` (the script's output
+directory), on the first two samples of each reported sex and superpopulation plus HG02300: the cut
+is labelled `T2T-CHM13` and set aside as `not_wgs`; as a genome it answers `uncalibrated_build` with
+its measurements; the X depth ratio separates the reported sexes; men are written haploid and women
+diploid on X; women have no Y rows; HG02300's X depth sits with the women's despite its haploid X, and its Y sites and Y depth are under every man's.
+Every expectation is a relation between the groups, computed from the files (about 15 minutes). No band code changed,
+so no default-suite test was added.
+
 **Left:**
-- Calibrating the karyotype thresholds on T2T callsets of known karyotype with FORMAT DP (the HG002
-  benchmark has none); then `ESTIMATE_BUILDS` takes T2T-CHM13.
+- A T2T callset with FORMAT DP whose two-X genomes carry chrY rows (one not split by the reported sex:
+  a per-sample DeepVariant or DRAGEN run on CHM13v2.0, for instance), to place the Y edge by RM269's
+  rule; then `ESTIMATE_BUILDS` takes T2T-CHM13 with its own bands.
+- The lead's call on estimating `x_copies` on T2T from the X depth line alone, the Y line withheld,
+  on one of the two band pairs above (with NA18963, 0.557/0.702; without, 0.574/0.754): for it,
+  just-prs gets X dosage on T2T now; against it, a per-line calibration state that does not exist
+  yet, a het share left uncalibrated on T2T, and a choice about a probable mosaic in the calibration.
 - Making store-chm13 the default test store, or adding CHM13 to `store`, is the lead's call.
 
 *2026-12-06, looked again:* the 1000 Genomes Project's 3,202 high-coverage samples, joint-called again on

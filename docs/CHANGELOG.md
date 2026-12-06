@@ -18,7 +18,7 @@ which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entrie
   clean gap; X het share 0.464-0.791 in the women; X-degenerate Y depth ratio 0.424-0.500 in the men,
   all under the GRCh37/38 present edge of 0.52. The callset calls men's X haploid and chrY in men only,
   as SGDP's and HPRC_PLUS's T2T calls do, so the Y line has no two-X side and `ESTIMATE_BUILDS` does not
-  take T2T-CHM13; nothing in the library's behaviour changed. HG02300 reads two X and no Y by depth
+  take T2T-CHM13; nothing in the library's behaviour changed. HG02300 reads two X by depth, and no Y is shown,
   though the pipeline called it as a man; NA18963's X depth (0.774) is the women's lowest. The callset
   could not be read as published (F36, docs/DOGFOODING.md): `scripts/t2t_1kgp_karyotype.py` cuts windows
   through the `.tbi` and writes one VCF per sample. Tests: `tests/test_t2t_karyotype.py`, opt-in through

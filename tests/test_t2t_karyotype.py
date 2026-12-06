@@ -109,5 +109,6 @@ def test_a_sample_the_sheets_disagree_on_is_read_by_its_depth_not_the_callers_pl
         assert evidence.x_heterozygosity.diploid_alt_sites == 0  # written as one X, by the caller
         assert evidence.depth.x_ratio > max(e.depth.x_ratio for e in men)
         assert evidence.depth.x_ratio >= min(e.depth.x_ratio for e in women)
-        # Its chrY column holds too few X-degenerate Y calls with depth for a ratio, unlike every man's.
-        assert evidence.depth.y_ratio is None
+        # Its chrY column holds fewer X-degenerate Y calls with depth, at a lower depth, than any man's.
+        assert evidence.depth.y_sites < min(e.depth.y_sites for e in men)
+        assert evidence.depth.y_median_dp < min(e.depth.y_median_dp for e in men)

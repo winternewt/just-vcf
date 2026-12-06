@@ -1,7 +1,7 @@
 """Measure the karyotype lines on 1000 Genomes samples joint-called on T2T-CHM13v2.0 (RM286).
 
 The callset: the 1000 Genomes Project's 3,202 high-coverage samples joint-called on T2T-CHM13v2.0 by
-the T2T consortium (GATK HaplotypeCaller, GenomicsDBImport, VQSR, PASS only), one VCF per chromosome
+the T2T consortium (its header records GATK 4.1.9.0 GenomicsDBImport, SelectVariants and ApplyVQSR, then bcftools 1.9 keeping PASS), one VCF per chromosome
 with a `.tbi`, public at `BASE`. The pipeline is sex-aware by the reported sex: a reported male's
 non-PAR X is called haploid, and chrY is called for reported males only (its file has 1,599 columns,
 chrX's 3,202). Sex and population come from the high-coverage release's two sample sheets (`SHEETS`),
@@ -299,6 +299,7 @@ def measure_sample(path: Path) -> dict[str, object]:
         half = estimate(measure(calls, facet["assembly_label"]), "half", facet["assembly_label"], CallsetType.WGS)
         row[f"x_ratio_{name}"] = half.depth.x_ratio
         row[f"x_het_share_{name}"] = half.x_heterozygosity.het_share
+        row[f"y_ratio_{name}"] = half.depth.y_ratio
     return row
 
 
@@ -336,8 +337,11 @@ def summary(root: Path) -> None:
             print(f"  {key}: {_range([v for r in group if (v := number(r[key])) is not None])}  missing {sum(number(r[key]) is None for r in group)}")
         for key in ("x_diploid_alt", "x_haploid_alt", "x_sites", "y_sites", "chr20_sites"):
             print(f"  {key}: {_range([float(r[key]) for r in group])}")
-        drift = [abs(number(r["x_ratio_odd"]) - number(r["x_ratio_even"])) for r in group if number(r["x_ratio_odd"]) and number(r["x_ratio_even"])]
-        print(f"  x_ratio split-half |odd-even|: {_range(drift)}")
+        for key in ("x_ratio", "y_ratio"):
+            drift = [abs(number(r[f"{key}_odd"]) - number(r[f"{key}_even"])) for r in group if number(r[f"{key}_odd"]) and number(r[f"{key}_even"])]
+            print(f"  {key} split-half |odd-even|: {_range(drift)}")
+            halves = [v for r in group for half in ("odd", "even") if (v := number(r[f"{key}_{half}"])) is not None]
+            print(f"  {key} over either half alone: {_range(halves)}")
         for superpop in sorted({r["superpopulation"] for r in group}):
             print(f"    {superpop} x_ratio: {_range([v for r in group if r['superpopulation'] == superpop and (v := number(r['x_ratio'])) is not None])}")
     print("reasons:", sorted({(r["sex"], r["reason"], r["callset_type"], r["assembly_label"]) for r in rows}))

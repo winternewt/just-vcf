@@ -146,7 +146,9 @@ things kept the library from reading it as it is:
   sample (P7's mitigation), but a load's cost follows the file, not the sample. On a 200 kb chr20 window
   of 8,950 records (113 MB BGZF, 784 MB of text): 9.2 s cold and 1.8 s warm for one sample out of 3,202,
   against 0.6 s and 0.3 s for the same records cut to that one sample. Measuring N samples is N passes;
-  at the cold rate chrX alone is over an hour per sample.
+  at the cold rate, which includes writing the copy below once, chrX alone is over an hour for the
+  first sample, and each one after it at least the warm rate's 15 minutes (the warm figure is the
+  same sample loaded again, its warning counts already cached).
 - **The structural copy holds every sample.** The files carry two `##GATKCommandLine=<ID=ApplyVQSR,…>`
   lines (VQSR run for indels, then for SNPs), and polars-bio refuses a header with two such lines
   sharing an ID (`IO error: invalid record value`; either line alone reads, checked on the one-sample
@@ -167,7 +169,7 @@ repairs, none made here, and why each is not right for this item:
 
 - *`load` taking several samples in one pass, one result each:* a new public surface with a cache
   identity per sample out of one read; out of proportion to a measurement RM286 needs once.
-- *A structural copy cut to the selected sample:* the copy is keyed by source and shared by every
+- *A structural copy cut to the selected sample:* the copy is keyed by the source's SHA-256 (`loading.py`, `_load_vcf`) and shared by every
   sample's load; cut per sample, the cache grows by a full pass and a copy per sample loaded, and the
   pass over the whole file stays.
 - *A `region=` argument read through the `.tbi`:* it changes what a facet is, a whole callset or an

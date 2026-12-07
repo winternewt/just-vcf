@@ -134,7 +134,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P22 an undeclared key's bad value fails the scan though the key is dropped; an unparsable GT fails it too (2026-10-26) | the first: noodles reads an undeclared reserved key by its reserved type, and dbf parses every key before it drops the undeclared ones; the second is dbf's stated choice | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats (the first, with P21) if that changes; the second by design |
 | P23 `replace` with a mapping holds every column of a streaming sink (2026-10-26) | polars, not polars-bio: `replace` and `replace_strict` run as a columnar function the streaming engine does not split; fixed in polars 2.2.0 (#30430), the lock on 2.1.0 | nothing to file; the #24393 comment is moot |
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
-| P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed; datafusion-bio-formats if filed |
+| P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed: asked on desk #624 (2026-12-07); datafusion-bio-formats if filed |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -813,7 +813,7 @@ VCF 4.2 file**: the file is legal under the version it declares, GATK 4 writes s
 htslib reads them (the maintainer's demonstration in #314). The smallest ask: read the header raw, keep the first line of a duplicated
 non-reserved ID as htslib does (or refuse only under 4.3+), and say which ID was dropped; failing
 that, name the key and ID in the error. Under 4.3+ the refusal is spec-correct and the second ask
-alone stands. **File at datafusion-bio-formats**, asking the person first.
+alone stands. **File at datafusion-bio-formats**: asked on desk #624 (2026-12-07), default not filed.
 Filed: not filed · Last checked: 2026-12-07, reproduced on the lock
 
 ## Harvested and closed without an entry (2026-09-30)

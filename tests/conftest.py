@@ -69,7 +69,7 @@ _MANIFESTS_DIR = os.environ["JUST_VCF_MANIFESTS_DIR"]
 
 @pytest.fixture(scope="session")
 def manifests_dir() -> Path:
-    """`JUST_VCF_MANIFESTS_DIR`, Illumina's manifest zips (docs/PROVENANCE.md), read like `samples_dir`.
+    """`JUST_VCF_MANIFESTS_DIR`, Illumina's manifests, zips or bare CSVs (docs/PROVENANCE.md), read like `samples_dir`.
 
     The library reads the variable too (RM281), so every test sees it empty; a test that reads the real
     manifests asks for this fixture and sets it itself.

@@ -11,6 +11,27 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **The marker overlap compares an export with every GSA and OmniExpress version** (RM4). `chip_markers.json`
+  holds a sample of ten Illumina manifests, one per chip version on GRCh37 (GSA v1.0, v2.0, v3.0;
+  OmniExpress-12 v1.0, v1.1; OmniExpress-24 v1.0 to v1.4), where it held GSA v3.0 and OmniExpress-24 v1.2;
+  sources in docs/PROVENANCE.md, 1.45 MB against 285 KB. `chip.CHIP_VERSIONS` and `is_chip_version` are
+  the manifests compared with, `chip_version_families` maps each to its family, and `family_overlap`
+  gives each family's best manifest with its coverage and recall. The rule is unchanged, read per family:
+  the margin stands between families, never between one family's versions (they share 92-100% of their
+  sampled rsids, and a margin between them would refuse every export). `chip` still names the family; the
+  warnings now name each family's best manifest. **Behaviour change**: an export within the coverage floor
+  of any version is named, where only GSA v3.0's and OmniExpress-24 v1.2's counted (an export of OmniExpress-12
+  v1.0's markers at 0.90 coverage held 0.88 by v1.2 read unknown). The internal helpers (not in `__all__`)
+  `chip_markers()`, `chip_marker_chroms()` and `marker_overlap()` are keyed by manifest, not by family,
+  and the JSON's top key is `manifests`. Measured on the 108 PGP-HMS exports in the formats the overlap reads (103 FTDNA,
+  2 in its space-separated layout, the rsid CSV, 2 Final Reports, of which one states its chip and one does
+  not load): none changed its chip. The 96 OmniExpress FTDNA exports are held 99.9-100% by
+  OmniExpress-12 v1.0 (0.965-0.99 by v1.2); the rsid CSV reaches 0.85 against
+  GSA v1.0, still under 0.90; the 2010 Affymetrix layout 0.34 at best. `scripts/chip_markers.py` reads a
+  manifest published as a bare CSV too. Tests: `tests/test_chip.py`
+  (`test_each_manifests_markers_are_recognised_as_its_family`, `test_the_margin_is_between_families_not_versions`,
+  `test_an_export_at_the_floor_of_a_later_version_is_its_family`, which reads unknown on the code before).
+
 - **The ancestry jackknife's replicates run at one BLAS thread** (RM307, desk #501). Their SVDs and
   products are small (80 x 80 on aadr_ho), and at the default threads they waited on each other:
   `infer_ancestry` with the jackknife on aadr_ho took 1.9 to 9.6 s at 16 threads, 1.1 to 1.7 s now in nine runs of ten

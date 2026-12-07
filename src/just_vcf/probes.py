@@ -62,7 +62,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict
 
 from just_vcf.cache import cache_dir, file_sha256
-from just_vcf.chip import ILLUMINA_PREFIX
+from just_vcf.chip import ILLUMINA_PREFIX, MARKER_FAMILIES
 from just_vcf.formats.spec import Family
 from just_vcf.loading import Loaded, load
 from just_vcf.schema import canonical_chrom
@@ -649,7 +649,7 @@ class ChipAbsence(BaseModel):
     reason: str
 
 
-FAMILY_CHIPS: frozenset[str] = frozenset({"illumina_gsa", "illumina_omniexpress"})
+FAMILY_CHIPS: frozenset[str] = MARKER_FAMILIES
 """Chips named as a platform family by marker overlap (`just_vcf.chip`), whose version is not known."""
 
 LEARNED_VERSION = 1

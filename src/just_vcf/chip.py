@@ -300,9 +300,11 @@ MIN_RECALL = 0.40
 that the export holds: an extract of a chip is not the chip, and neither is a curated list of rsids across
 its chromosomes. An export of whole chromosomes of a chip, such as FTDNA's X-only file, does read as that
 chip: it came from it. Measured over every chromosome, before recall was limited to the carried ones:
-0.94-0.99 for the FTDNA exports on OmniExpress. Set below the 0.51 of the one GSA Final Report on PGP-HMS
-(it states its chip, `GSA-24v2-0_A1`, and names half its probes by position, not by rsid), so a report
-like it that did not state its chip would still be read."""
+0.94-0.99 for the FTDNA exports on OmniExpress. Set below the 0.51 the one GSA Final Report on PGP-HMS
+read against GSA v3.0 on 2026-10-22 (it states its chip, `GSA-24v2-0_A1`, and names half its probes by
+position, not by rsid), so a report like it that did not state its chip would still be read. Measured
+again 2026-12-07, before and after every version was compared with, it reads 0.98 against v3.0 and 1.00
+against v2.0: the loader's ids for it changed between the two measurements."""
 
 _RSID_NAME = r"^(?:GSA-|exm-)?rs(\d+)$"
 """An id naming an rsid, as the manifests and the Final Reports write it (`rs123`, `GSA-rs123`)."""

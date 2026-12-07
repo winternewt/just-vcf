@@ -314,6 +314,21 @@ def test_the_margin_is_between_families_not_versions(family: str) -> None:
     assert overlap_chip(export).chip == family
 
 
+@pytest.mark.parametrize("version", sorted(CHIP_VERSIONS - set(FIRST_VERSIONS.values())))
+def test_an_export_at_the_floor_of_a_later_version_is_its_family(version: str) -> None:
+    """A version's markers with off-manifest rsids up to the coverage floor: its own manifest holds the
+    export at the floor, the family's first manifest alone below it (it lacks some of the version's
+    markers), so the export is named only because every version is compared with."""
+    family = chip_version_families()[version]
+    held = _markers(version)
+    export = _export(held + _off_manifest(int(len(held) * (1 - MIN_COVERAGE) / MIN_COVERAGE)), filler=20_000)
+    shares = marker_overlap(export)
+    assert shares[version][0] >= MIN_COVERAGE and shares[version][1] == 1.0
+    assert shares[_version(family)][0] < MIN_COVERAGE, "the family's first manifest alone would refuse it"
+    found = overlap_chip(export)
+    assert (found.chip, found.outcome) == (family, ChipOutcome.INFERRED)
+
+
 def test_a_familys_best_manifest_is_chosen_by_coverage_then_recall() -> None:
     """Every GSA manifest holds every sampled rsid of the export, so coverage ties at 1.0: the highest
     recall wins, then the first descriptor."""

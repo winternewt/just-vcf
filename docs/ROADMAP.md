@@ -1035,6 +1035,9 @@ C1, v2.0 A1, v3.0 A1; OmniExpress-12 v1.0 K, v1.1 C; OmniExpress-24 v1.0 B, v1.1
 v1.4 A1 (1.45 MB, 285 KB before). GSA v3.0 A2 (GRCh38) was fetched and not packaged: its sampled rsids
 are A1's. Each family is read through its best manifest (highest coverage, then recall), coverage and
 recall from that one manifest, and the margin stands between families. The value stays the family.
+What changes: an export within the coverage floor of any version is named, where only GSA v3.0's
+and OmniExpress-24 v1.2's counted (`test_an_export_at_the_floor_of_a_later_version_is_its_family`,
+unknown on the code before for all eight versions added).
 Measured, 1 in 61 rsids: a family's versions share 92-100% of their sampled rsids (GSA v1.0 holds 92%
 of v3.0's, v2.0 98%; every OmniExpress version's lie within OmniExpress-12 v1.0's, and the -24
 versions share 98-99%), so a margin between manifests would refuse every export.
@@ -1043,25 +1046,29 @@ Measured through `load` on the 108 PGP-HMS exports in the formats the overlap re
 `ftdna_space`, the rsid CSV, 2 Final Reports), before and after: **no chip moved**. 96 FTDNA stay
 `illumina_omniexpress`: the 57 whole exports are held 99.9-100% by OmniExpress-12 v1.0 (98-99% by v1.2,
 the one compared with before), recall 0.96-1.00; the 39 X files 100%, recall 0.89-0.94 over X. Their
-best manifest is OmniExpress-12 v1.0 for 85 and v1.1 for 11, the largest manifests holding every rsid,
-which is no statement of version. 7 FTDNA, the 2 `ftdna_space` and the rsid CSV stay unknown: the 2010
+best manifest, as the warnings name it, is OmniExpress-12 v1.0 for 84, OmniExpress-24 v1.0 for 7,
+OmniExpress-12 v1.1 for 4 and OmniExpress-24 v1.1 for 1: mostly the largest manifest, which holds every
+OmniExpress version's sampled rsids, so no statement of version. 7 FTDNA, the 2 `ftdna_space` and the rsid CSV stay unknown: the 2010
 Affymetrix layout at 0.34 at best, the 4 X files at 0.23-0.24 against either family, the rsid CSV at 0.85
 against GSA v1.0 (0.84 against v3.0 before), under the 0.90 floor. The stated GSA-24v2-0_A1 Final Report
 keeps its statement; its rsids are held 100% by GSA v2.0, 97% by v3.0 and 93% by v1.0, the one export
-here whose version the overlap does tell apart; the Omni2.5 report still does not load.
+here whose version the overlap does tell apart; the Omni2.5 report still does not load. *Corrected
+2026-12-07:* that report's recall against GSA v3.0 is 0.98, not the 0.52 in the table above, under the
+code before this change too, so the loader's ids for it changed since 2026-10-22;
+`MIN_RECALL`'s docstring says so.
 
 Decisions, each with what was rejected:
 
 - The chip value stays the family. Rejected: naming the best manifest as `illumina:<manifest>`, which
   `probes.probe_set` would read as the chip's own probe set and so mark sites `not_on_chip` from a
   guessed version; and a version vocabulary for inferred chips, which the measurement does not carry
-  (the FTDNA exports' best manifest is the largest one, not their chip). Whether the Final Report's
+  (the FTDNA exports' best manifest is mostly the largest one, not their chip). Whether the Final Report's
   1.00 against 0.97 is worth a version rule is a question for the lead, with one export to measure it on.
 - One marker set per version, not a union per family. Rejected: the union, which raises coverage and
   lowers recall against the thresholds measured on single manifests.
-- OmniExpressExome-8 (v1.0-v1.6, public) is left out: no chip value names it, and as a superset of
-  OmniExpress it would hold every OmniExpress export's rsids and take the margin from the family that
-  names them today. Left with it: GSA v1.0 C2 and v2.0 A2, the GRCh38 copies, not needed for rsids.
+- OmniExpressExome-8 (v1.0-v1.6, public) is left out, not fetched: no chip value names it, and Illumina
+  describes it as OmniExpress content plus exome content, so in either family it would likely hold
+  OmniExpress exports' rsids; unmeasured. Left with it: GSA v1.0 C2 and v2.0 A2, the GRCh38 copies, not needed for rsids.
 - `just_vcf.probes` reads every `*.zip` under `JUST_VCF_MANIFESTS_DIR`, so the GSA v1.0 C1, v2.0 A1, v3.0
   A2 and OmniExpress-24 v1.3 and v1.4 zips now join `resolve_ref`'s indel and SNV catalogs where that
   directory is configured, changing their digest (the bare CSVs do not). Not changed here; reported.

@@ -4306,8 +4306,9 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   column changes, and `chip` keeps its values. The overlap compares an export with ten manifests (GSA
   v1.0 to v3.0, OmniExpress-12 v1.0 and v1.1, OmniExpress-24 v1.0 to v1.4) instead of two, each family
   represented by its best, and names the family as before. **Behaviour change**: the `chip inferred` and
-  `chip unknown` warnings name each family's best manifest in parentheses. On the 108 PGP-HMS exports
-  the overlap reads, no `chip` moved.
+  `chip unknown` warnings name each family's best manifest in parentheses, and an export within the coverage floor
+  of any version is named, where only GSA v3.0's and OmniExpress-24 v1.2's counted. On the 108 PGP-HMS
+  exports in the formats the overlap reads, no `chip` moved.
 
 - **No version change** (2026-12-06, RM309: a store read during a migration): no column changes. The
   store's manifest gains `facets_dir` and a second `store_layout` ("The durable store"): a store is

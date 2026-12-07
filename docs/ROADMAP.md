@@ -860,9 +860,9 @@ primary-assembly FASTA, 3.15 GB, 194 sequences):
   a reference panel as the REF value here.
 
 ## RM4 — Input type inference
-**State:** unattended: the other GSA and OmniExpress manifests are public on Illumina's product-files pages, no login (found 2026-12-07: GSA-24 v1.0 C1/C2, v2.0 A1/A2, v3.0 A2; OmniExpress-12 v1.0/v1.1, OmniExpress-24 v1.0-v1.4, OmniExpressExome-8 v1.0-v1.6); left: fetch them into the manifests directory and add each chip's marker set, as GSA-24v3-0 A1's was. The 2010 FTDNA layout was Affymetrix Axiom (FTDNA's May 2010 release), its annotation behind a Thermo Fisher sign-in, so that part waits · **Owner:** lead
+**State:** waits until 2027-01-07: the 2010 FTDNA layout's Affymetrix Axiom annotation, behind a Thermo Fisher sign-in · **Owner:** lead
 
-Severity: medium · Status: in progress (a VCF facet's `callset_type` (`wgs`, `wes`, `panel`, `imputed`, or null), the `absence_means` that follows, and `assembly_label` from its contig lengths, merge ee4d5d1, 2026-10-22; an array's build from its rows in `resolve_ref` (F9, RM3), merge 2ff9b00, its row sample limited to rows over one base so a Genos insertion site is not scored as an SNV at its anchor, 2026-10-26; chip from the header or, for 23andMe, the rows, with F13, merge 9d18bcb; variant classes and `content_filter`, merge 3dfeaad; chip by marker overlap for FTDNA, MyHeritage and unstated Final Reports, merge 7451089, 2026-10-23; RefSeq and GenBank accessions as contig names, merge cec1831; GRCh36 in `assembly.ASSEMBLY_LENGTHS` from NCBI's NCBI36 assembly report, so a build-36 VCF's `##contig` lengths name it, 2026-10-26; NCBI36's RefSeq accessions (`NC_000001.9`) as contig names, from the same report through `scripts/contig_names.py`, 2026-10-26, merged. Not built, the lead's call 2026-10-26: a genotype table's variant classes stay null, since an array writes no REF or ALT at load, its `AA` is hom-ref or hom-alt until `resolve_ref`, and counting after it would put carried alleles in a column that counts written ones (rejected: counting after `resolve_ref`, and counting probe shapes at load, a new meaning or column). an FTDNA X-only export's chip from its own rows: recall is measured over the chromosomes an export carries (`chip.MIN_CARRIED_SHARE`, 0.5% of its rows), the sampled-rsid floor is 200, and `chip_markers.json` carries each sampled marker's chromosome, merge ec5d2d7, 2026-11-07. Waiting for data: more manifests (other OmniExpress and GSA versions, an Affymetrix one for the 2010 FTDNA layout). An indel-only genome half reads `wgs` at a floor of its own, the lead's call, 2026-11-06)
+Severity: medium · Status: in progress (a VCF facet's `callset_type` (`wgs`, `wes`, `panel`, `imputed`, or null), the `absence_means` that follows, and `assembly_label` from its contig lengths, merge ee4d5d1, 2026-10-22; an array's build from its rows in `resolve_ref` (F9, RM3), merge 2ff9b00, its row sample limited to rows over one base so a Genos insertion site is not scored as an SNV at its anchor, 2026-10-26; chip from the header or, for 23andMe, the rows, with F13, merge 9d18bcb; variant classes and `content_filter`, merge 3dfeaad; chip by marker overlap for FTDNA, MyHeritage and unstated Final Reports, merge 7451089, 2026-10-23; RefSeq and GenBank accessions as contig names, merge cec1831; GRCh36 in `assembly.ASSEMBLY_LENGTHS` from NCBI's NCBI36 assembly report, so a build-36 VCF's `##contig` lengths name it, 2026-10-26; NCBI36's RefSeq accessions (`NC_000001.9`) as contig names, from the same report through `scripts/contig_names.py`, 2026-10-26, merged. Not built, the lead's call 2026-10-26: a genotype table's variant classes stay null, since an array writes no REF or ALT at load, its `AA` is hom-ref or hom-alt until `resolve_ref`, and counting after it would put carried alleles in a column that counts written ones (rejected: counting after `resolve_ref`, and counting probe shapes at load, a new meaning or column). an FTDNA X-only export's chip from its own rows: recall is measured over the chromosomes an export carries (`chip.MIN_CARRIED_SHARE`, 0.5% of its rows), the sampled-rsid floor is 200, and `chip_markers.json` carries each sampled marker's chromosome, merge ec5d2d7, 2026-11-07. Every GSA and OmniExpress version in the marker overlap, 2026-12-07, merge pending (below). Waiting for data: an Affymetrix annotation for the 2010 FTDNA layout. An indel-only genome half reads `wgs` at a floor of its own, the lead's call, 2026-11-06)
 
 Port just-dna-lite `detect_callset_scope` (WGS vs targeted), gVCF detection, and just-prs chip
 generation detection. New work: WES vs WGS vs panel, and expanding gVCF `END` blocks.
@@ -1027,8 +1027,47 @@ Decisions, each with what was rejected:
   The F3 appended export is not read either (no vendor stated; its shares match AncestryDNA V2's and no
   rule names that).
 
-**Left:** more manifests (other OmniExpress and GSA versions, an Affymetrix one that might place the
-2010 FTDNA exports, whatever the rsid CSV's chip is), which could name more of the unknowns above; GRCh36 in
+**Built 2026-12-07, merge pending: every GSA and OmniExpress version in the marker overlap** (a builder
+for the lead; `just_vcf.chip`, docs/SCHEMA.md "Changes since sign-off"). The nine further manifests on
+Illumina's product-files pages, all public with no sign-in, are in `/data/just-dna-cache/manifests/`
+(docs/PROVENANCE.md), and `chip_markers.json` holds a sample of ten, one per version on GRCh37: GSA v1.0
+C1, v2.0 A1, v3.0 A1; OmniExpress-12 v1.0 K, v1.1 C; OmniExpress-24 v1.0 B, v1.1 A, v1.2 A1, v1.3 A1,
+v1.4 A1 (1.45 MB, 285 KB before). GSA v3.0 A2 (GRCh38) was fetched and not packaged: its sampled rsids
+are A1's. Each family is read through its best manifest (highest coverage, then recall), coverage and
+recall from that one manifest, and the margin stands between families. The value stays the family.
+Measured, 1 in 61 rsids: a family's versions share 92-100% of their sampled rsids (GSA v1.0 holds 92%
+of v3.0's, v2.0 98%; every OmniExpress version's lie within OmniExpress-12 v1.0's, and the -24
+versions share 98-99%), so a margin between manifests would refuse every export.
+
+Measured through `load` on the 108 PGP-HMS exports in the formats the overlap reads (103 FTDNA, 2
+`ftdna_space`, the rsid CSV, 2 Final Reports), before and after: **no chip moved**. 96 FTDNA stay
+`illumina_omniexpress`: the 57 whole exports are held 99.9-100% by OmniExpress-12 v1.0 (98-99% by v1.2,
+the one compared with before), recall 0.96-1.00; the 39 X files 100%, recall 0.89-0.94 over X. Their
+best manifest is OmniExpress-12 v1.0 for 85 and v1.1 for 11, the largest manifests holding every rsid,
+which is no statement of version. 7 FTDNA, the 2 `ftdna_space` and the rsid CSV stay unknown: the 2010
+Affymetrix layout at 0.34 at best, the 4 X files at 0.23-0.24 against either family, the rsid CSV at 0.85
+against GSA v1.0 (0.84 against v3.0 before), under the 0.90 floor. The stated GSA-24v2-0_A1 Final Report
+keeps its statement; its rsids are held 100% by GSA v2.0, 97% by v3.0 and 93% by v1.0, the one export
+here whose version the overlap does tell apart; the Omni2.5 report still does not load.
+
+Decisions, each with what was rejected:
+
+- The chip value stays the family. Rejected: naming the best manifest as `illumina:<manifest>`, which
+  `probes.probe_set` would read as the chip's own probe set and so mark sites `not_on_chip` from a
+  guessed version; and a version vocabulary for inferred chips, which the measurement does not carry
+  (the FTDNA exports' best manifest is the largest one, not their chip). Whether the Final Report's
+  1.00 against 0.97 is worth a version rule is a question for the lead, with one export to measure it on.
+- One marker set per version, not a union per family. Rejected: the union, which raises coverage and
+  lowers recall against the thresholds measured on single manifests.
+- OmniExpressExome-8 (v1.0-v1.6, public) is left out: no chip value names it, and as a superset of
+  OmniExpress it would hold every OmniExpress export's rsids and take the margin from the family that
+  names them today. Left with it: GSA v1.0 C2 and v2.0 A2, the GRCh38 copies, not needed for rsids.
+- `just_vcf.probes` reads every `*.zip` under `JUST_VCF_MANIFESTS_DIR`, so the GSA v1.0 C1, v2.0 A1, v3.0
+  A2 and OmniExpress-24 v1.3 and v1.4 zips now join `resolve_ref`'s indel and SNV catalogs where that
+  directory is configured, changing their digest (the bare CSVs do not). Not changed here; reported.
+
+**Left:** more manifests (an Affymetrix one that might place the 2010 FTDNA exports, whatever the rsid
+CSV's chip is; *the other OmniExpress and GSA versions are in since 2026-12-07, above*), which could name more of the unknowns above; GRCh36 in
 `ASSEMBLY_LENGTHS`, so a build-36 VCF's `##contig` lengths name it (the reference side knows GRCh36's
 contig 1 since F9; the header side reads those lengths as matching no assembly); contigs named by RefSeq accession (`NC_000001.11`), which the label
 inference does not read yet; gVCF `END` expansion. *Corrected 2026-10-26:* gVCF `END` is read: every

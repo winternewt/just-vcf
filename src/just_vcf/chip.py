@@ -15,16 +15,19 @@ Two kinds of evidence, recorded apart in `facets.chip_basis`:
   export) is read the same way when it carries 23andMe's internal ids.
 - **Inferred by marker overlap**: FamilyTreeDNA and MyHeritage exports (`ftdna`, `ftdna_space`,
   `rsid_result_csv`) and a Final Report whose header names no manifest state nothing, so their rsids
-  are compared with Illumina's own manifests (`chip_markers.json`, a sample of each manifest's rsids
-  derived by `scripts/chip_markers.py`; docs/PROVENANCE.md). A chip is named only when one manifest
-  holds nearly all of the export's sampled rsids, clearly more than any other does, and the export
-  holds a good part of the manifest's on the chromosomes the export carries: an extract, a curated list
-  of rsids, an export on a chip no manifest here describes, or two chips' content mixed stays unknown,
-  while an export of whole chromosomes of a chip (FTDNA writes the X chromosome to a file of its own)
-  reads as that chip. Thresholds measured on PGP-HMS (docs/ROADMAP.md RM4). The
-  name is the platform's family (`illumina_omniexpress`, `illumina_gsa`), not the manifest compared
-  with: one manifest per family is on hand, and a Final Report that states GSA v2 reaches 0.97 against
-  the GSA v3 manifest, so the overlap does not tell versions apart. A row count names nothing here.
+  are compared with Illumina's own manifests, every published version of each family on GRCh37
+  (`CHIP_VERSIONS`; `chip_markers.json`, a sample of each manifest's rsids derived by
+  `scripts/chip_markers.py`; docs/PROVENANCE.md). Each family is represented by its manifest the export
+  overlaps best. A chip is named only when one family's manifest holds nearly all of the export's
+  sampled rsids, clearly more than any other family's does, and the export holds a good part of that
+  manifest's on the chromosomes the export carries: an extract, a curated list of rsids, an export on a
+  chip no manifest here describes, or two chips' content mixed stays unknown, while an export of whole
+  chromosomes of a chip (FTDNA writes the X chromosome to a file of its own) reads as that chip.
+  Thresholds measured on PGP-HMS (docs/ROADMAP.md RM4). The name is the platform's family
+  (`illumina_omniexpress`, `illumina_gsa`), not the manifest compared with: a family's versions share
+  92-100% of their sampled rsids (every OmniExpress version's lie within OmniExpress-12 v1.0's), so the
+  overlap does not tell versions apart, and the reason names the best manifest without claiming it. A
+  row count names nothing here.
 
 The vocabulary is open (`CHIPS`, a `frozenset[str]` with a validator, stored as `str`): every vendor
 release adds a chip. A Final Report's manifest is kept as Illumina names it, `illumina:<manifest>`.
@@ -57,7 +60,8 @@ CHIPS: frozenset[str] = frozenset(
 """Chips named by vendor and generation. `23andme_v1_v2` is either of the two HumanHap550-based
 generations: their exports are not told apart by their rows. `illumina_gsa` and
 `illumina_omniexpress` are Illumina platform families, named only by marker overlap: the content of
-the Global Screening Array or of the OmniExpress BeadChip, whichever version."""
+the Global Screening Array or of the OmniExpress BeadChip, whichever version (`CHIP_VERSIONS` lists
+the versions compared with)."""
 
 ILLUMINA_PREFIX = "illumina:"
 """A chip given as the Illumina manifest a Final Report names (`illumina:GSA-24v2-0_A1`), verbatim."""
@@ -237,6 +241,30 @@ in how rsids are numbered lines up with it. Applied alike to the manifests (`chi
 an export's ids, so the two samples compare as the full sets do. Measured on 606 PGP-HMS array exports
 of 61,000 rsids or more, the sampled shares differ from the full sets' by at most 0.011 (RM4)."""
 
+MARKER_FAMILIES: frozenset[str] = frozenset({"illumina_gsa", "illumina_omniexpress"})
+"""The platform families marker overlap names (a part of `CHIPS`): the chip value says which family's
+content an export carries, never which version, since a family's versions share most of their rsids."""
+
+CHIP_VERSIONS: frozenset[str] = frozenset(
+    {
+        "GSA-24v1-0_C1",
+        "GSA-24v2-0_A1",
+        "GSA-24v3-0_A1",
+        "HumanOmniExpress-12v1_K",
+        "HumanOmniExpress-12v1-1_C",
+        "HumanOmniExpress-24v1-0_B",
+        "HumanOmniExpress-24v1-1_A",
+        "InfiniumOmniExpress-24v1-2_A1",
+        "InfiniumOmniExpress-24v1-3_A1",
+        "InfiniumOmniExpress-24v1-4_A1",
+    }
+)
+"""The Illumina manifests marker overlap compares with, by descriptor (`Descriptor File Name` without
+`.bpm`), one per chip version on GRCh37 (rsids do not depend on the build: GSA v3.0's GRCh38 manifest,
+A2, holds A1's sampled rsids exactly):
+`chip_markers.json` holds a marker sample of each, with its family (`chip_version_families`). Grows with
+every manifest added; a value here is never a `chip`, which names the family."""
+
 MARKER_CHROMS: frozenset[str] = frozenset([*(str(n) for n in range(1, 23)), "X", "Y", "MT"])
 """The chromosomes `chip_markers.json` names for its sampled markers (`sample_chrom`, null for a probe the
 manifest leaves unplaced). Illumina's pseudo-autosomal `XY` is written `X`, as an export's is read."""
@@ -256,12 +284,16 @@ X-only export does not make its chromosome carried."""
 
 MIN_COVERAGE = 0.90
 """Share of the export's sampled rsids the winning manifest must hold. On PGP-HMS: 0.98-0.99 for the 57
-FTDNA exports on OmniExpress; at most 0.33 for the 2010 Affymetrix ones; 0.84 against GSA for the one
-rsid CSV (vendor unstated), which therefore reads unknown."""
+FTDNA exports on OmniExpress against OmniExpress-24 v1.2, 0.999-1.0 against their best OmniExpress
+version (2026-12-07); at most 0.33 for the 2010 Affymetrix ones (0.34 against any version); 0.84 against
+GSA v3 for the one rsid CSV (vendor unstated), 0.85 against its best version (GSA v1.0), which therefore
+reads unknown."""
 
 MIN_MARGIN = 0.30
-"""How far the winning manifest's share must stand above every other manifest's (0.73 or more on PGP-HMS
-where a chip is named: the two families share about a quarter of their rsids)."""
+"""How far the winning family's share must stand above every other family's, each family's share being
+that of its best manifest (`family_overlap`; 0.73 or more on PGP-HMS where a chip is named: the two
+families share about a quarter of their rsids). Measured between families, never between one family's
+versions, which share most of their rsids and would leave every export within the margin."""
 
 MIN_RECALL = 0.40
 """Share of the winning manifest's sampled rsids on the chromosomes the export carries (`carried_chroms`)
@@ -281,25 +313,43 @@ def _marker_payload() -> dict:
     payload = json.loads(resources.files("just_vcf").joinpath("chip_markers.json").read_text())
     if payload["modulus"] != MARKER_MODULUS:
         raise ValueError(f"chip_markers.json samples 1 in {payload['modulus']}, this module 1 in {MARKER_MODULUS}")
+    if set(payload["manifests"]) != CHIP_VERSIONS:
+        raise ValueError(f"chip_markers.json holds {sorted(payload['manifests'])}, CHIP_VERSIONS {sorted(CHIP_VERSIONS)}")
+    for version, entry in payload["manifests"].items():
+        if entry["manifest"] != version or entry["family"] not in MARKER_FAMILIES:
+            raise ValueError(f"chip_markers.json: {version} names manifest {entry['manifest']!r} and family {entry['family']!r}")
     return payload
+
+
+def is_chip_version(value: str) -> bool:
+    """Whether `value` is one of the manifests marker overlap compares with (`CHIP_VERSIONS`)."""
+    return value in CHIP_VERSIONS
+
+
+@cache
+def chip_version_families() -> dict[str, str]:
+    """Each manifest marker overlap compares with (`CHIP_VERSIONS`), and its platform family
+    (`MARKER_FAMILIES`), as `chip_markers.json` records it."""
+    return {version: entry["family"] for version, entry in sorted(_marker_payload()["manifests"].items())}
 
 
 @cache
 def chip_markers() -> dict[str, pl.Series]:
-    """Each chip family's sampled rsid numbers, from the package's `chip_markers.json`."""
-    return {chip: pl.Series(chip, entry["sample"], dtype=pl.UInt64) for chip, entry in sorted(_marker_payload()["chips"].items())}
+    """Each manifest's sampled rsid numbers, by its descriptor (`CHIP_VERSIONS`), from the package's
+    `chip_markers.json`."""
+    return {version: pl.Series(version, entry["sample"], dtype=pl.UInt64) for version, entry in sorted(_marker_payload()["manifests"].items())}
 
 
 @cache
 def chip_marker_chroms() -> dict[str, pl.Series]:
-    """Each chip family's sampled markers' chromosomes, parallel to `chip_markers()` (one of
+    """Each manifest's sampled markers' chromosomes, parallel to `chip_markers()` (one of
     `MARKER_CHROMS`, or null where the manifest leaves the probe unplaced)."""
     chroms = {}
-    for chip, entry in sorted(_marker_payload()["chips"].items()):
+    for version, entry in sorted(_marker_payload()["manifests"].items()):
         values = entry["sample_chrom"]
         if len(values) != len(entry["sample"]) or not set(values) <= MARKER_CHROMS | {None}:
-            raise ValueError(f"chip_markers.json: {chip}'s sample_chrom is not one chromosome or null per sampled marker")
-        chroms[chip] = pl.Series(chip, values, dtype=pl.String)
+            raise ValueError(f"chip_markers.json: {version}'s sample_chrom is not one chromosome or null per sampled marker")
+        chroms[version] = pl.Series(version, values, dtype=pl.String)
     return chroms
 
 
@@ -321,28 +371,48 @@ def carried_chroms(calls: pl.DataFrame) -> frozenset[str]:
 
 
 def _shares(sampled: pl.Series, carried: frozenset[str]) -> dict[str, tuple[float, float | None]]:
-    """Coverage and recall per chip family (`marker_overlap`), from the export's sampled rsids."""
+    """Coverage and recall per manifest (`marker_overlap`), from the export's sampled rsids."""
     on = pl.Series(sorted(carried), dtype=pl.String).implode()
     shares = {}
-    for chip, markers in chip_markers().items():
+    for version, markers in chip_markers().items():
         held = markers.is_in(sampled.implode())
-        counted = chip_marker_chroms()[chip].is_in(on).fill_null(False)
+        counted = chip_marker_chroms()[version].is_in(on).fill_null(False)
         denominator = int(counted.sum())
         recall = int((held & counted).sum()) / denominator if denominator else None
-        shares[chip] = (int(held.sum()) / sampled.len(), recall)
+        shares[version] = (int(held.sum()) / sampled.len(), recall)
     return shares
 
 
+def _by_family(shares: dict[str, tuple[float, float | None]]) -> dict[str, tuple[str, float, float | None]]:
+    """Each family's best manifest (`family_overlap`): the highest coverage, then the highest recall
+    (an unmeasured one lowest), then the first descriptor, so the choice is deterministic."""
+    best: dict[str, tuple[str, float, float | None]] = {}
+    for version, (coverage, recall) in sorted(shares.items()):
+        family = chip_version_families()[version]
+        held = best.get(family)
+        if held is None or (coverage, -1.0 if recall is None else recall) > (held[1], -1.0 if held[2] is None else held[2]):
+            best[family] = (version, coverage, recall)
+    return dict(sorted(best.items()))
+
+
 def marker_overlap(calls: pl.DataFrame) -> dict[str, tuple[float, float | None]]:
-    """Per chip family: the share of the export's sampled rsids in its manifest (coverage), and the share
-    of its manifest's sampled rsids on the chromosomes the export carries (`carried_chroms`) that the
-    export holds (recall). A marker the manifest leaves unplaced counts in no recall. Recall is None when
-    no sampled marker of the manifest lies on a carried chromosome: it was not measured. Empty when the
+    """Per manifest (`CHIP_VERSIONS`): the share of the export's sampled rsids in it (coverage), and the
+    share of its sampled rsids on the chromosomes the export carries (`carried_chroms`) that the export
+    holds (recall). A marker the manifest leaves unplaced counts in no recall. Recall is None when no
+    sampled marker of the manifest lies on a carried chromosome: it was not measured. Empty when the
     export has no sampled rsid."""
     sampled = sampled_rsids(calls)
     if sampled.is_empty():
         return {}
     return _shares(sampled, carried_chroms(calls))
+
+
+def family_overlap(calls: pl.DataFrame) -> dict[str, tuple[str, float, float | None]]:
+    """Per platform family (`MARKER_FAMILIES`): the family's manifest the export overlaps best, with that
+    manifest's coverage and recall (`marker_overlap`). Both come from the one manifest: a family's
+    versions share most of their rsids, and a share taken from one beside a share taken from another
+    would describe no chip. Empty when the export has no sampled rsid."""
+    return _by_family(marker_overlap(calls))
 
 
 _AUTOSOMES = frozenset(str(n) for n in range(1, 23))
@@ -358,7 +428,8 @@ def _carried_text(carried: frozenset[str]) -> str:
 
 
 def overlap_chip(calls: pl.DataFrame) -> ChipInference:
-    """The chip family whose manifest the export's rsids clearly belong to, or why none is named.
+    """The chip family whose manifests the export's rsids clearly belong to, or why none is named. The
+    reason gives each family's best manifest (`family_overlap`), which is not a statement of version.
 
     `calls` is the export's rows as a loader reads them: `ids`, and the canonical `chrom` that
     `carried_chroms` reads."""
@@ -370,11 +441,11 @@ def overlap_chip(calls: pl.DataFrame) -> ChipInference:
             reason=f"{count} of the export's rsids are in the marker sample (1 in {MARKER_MODULUS}), fewer than {MIN_SAMPLED_MARKERS}",
         )  # fmt: skip
     carried = carried_chroms(calls)
-    ranked = sorted(_shares(sampled, carried).items(), key=lambda item: (-item[1][0], item[0]))
-    (best, (coverage, recall)), runner_up = ranked[0], max((share[0] for _, share in ranked[1:]), default=0.0)
-    held = ("none of its own on those chromosomes" if r is None else f"the export {r:.1%} of its" for _, (_, r) in ranked)
+    ranked = sorted(_by_family(_shares(sampled, carried)).items(), key=lambda item: (-item[1][1], item[0]))
+    (best, (_, coverage, recall)), runner_up = ranked[0], max((share[1] for _, share in ranked[1:]), default=0.0)
+    held = ("none of its own on those chromosomes" if r is None else f"the export {r:.1%} of its" for _, (_, _, r) in ranked)
     features = f"{count} sampled rsids{_carried_text(carried)}; " + ", ".join(
-        f"{chip} holds {c:.1%} of them, {h}" for (chip, (c, _)), h in zip(ranked, held)
+        f"{chip} ({version}) holds {c:.1%} of them, {h}" for (chip, (version, c, _)), h in zip(ranked, held)
     )
     if coverage >= MIN_COVERAGE and coverage - runner_up >= MIN_MARGIN and recall is not None and recall >= MIN_RECALL:
         return ChipInference(chip=best, basis=ChipBasis.INFERRED, outcome=ChipOutcome.INFERRED, reason=f"{features}: the overlap points at {best}")

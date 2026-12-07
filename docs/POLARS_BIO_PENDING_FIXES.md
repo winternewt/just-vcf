@@ -134,6 +134,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P22 an undeclared key's bad value fails the scan though the key is dropped; an unparsable GT fails it too (2026-10-26) | the first: noodles reads an undeclared reserved key by its reserved type, and dbf parses every key before it drops the undeclared ones; the second is dbf's stated choice | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats (the first, with P21) if that changes; the second by design |
 | P23 `replace` with a mapping holds every column of a streaming sink (2026-10-26) | polars, not polars-bio: `replace` and `replace_strict` run as a columnar function the streaming engine does not split; fixed in polars 2.2.0 (#30430), the lock on 2.1.0 | nothing to file; the #24393 comment is moot |
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
+| P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed; datafusion-bio-formats if filed |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -156,6 +157,7 @@ another path is named.
 | P17 | `depth()` returns a depth over 32,767 wrapped negative; mosdepth and samtools count in 32 bits | datafusion-bio-functions | a negative depth is left out of its window and counted in a warning (`coverage.py`) |
 | P18 | 1-based `depth()` in block mode emits nothing for a run of coverage that reaches a contig's last base; 0-based and per-base mode count it | datafusion-bio-functions | per-base mode, folded into windows here (`coverage.py`) |
 | P22 | a key the scan drops for being undeclared (P1) still fails the whole scan when its value does not parse as the type the spec reserves for its name | datafusion-bio-formats | under 4.3+ the copy declares every undeclared reserved key `Number=.` and skips it (`c5daa78`, `READER_DEFINITIONS`); a Flag written with a value still fails, refused by name where read ahead (`b191114`) |
+| P25 | a VCF 4.2 header with two lines of one non-reserved key sharing an ID is refused whole; 4.2 has no unique-ID rule, and htslib keeps the first line silently (noodles #314) | datafusion-bio-formats | the header-refused retry onto a structural copy (`loaders/vcf.py:1213` `_register`, P8's), which drops the lines; the copy holds every sample (F36) |
 
 ### Feature requests: works as designed, we want more
 
@@ -769,6 +771,50 @@ column, theirs a `select`): likely one defect, not proven until a release carryi
 repro. Desk #419 withdrawn as moot. **Next:** re-run the four-row repro and `tests/test_karyotype.py`
 on the first polars release after 2.2.0; if either still panics, file the repro at pola-rs/polars, a
 new ask on the desk.
+
+## P25 — Two header lines of one non-reserved key with the same ID refuse the file
+
+Seen with polars-bio 0.37.0 and polars 2.1.0 (2026-12-07), relayed by the lead from F36 in
+`docs/DOGFOODING.md`. The 1000 Genomes T2T-CHM13 per-chromosome VCFs declare `##fileformat=VCFv4.2`
+and carry two `##GATKCommandLine=<ID=ApplyVQSR,…>` lines (VQSR run once for indels, once for SNPs;
+checked on the public cut `hprc/chrY.vcf.gz` under `/data/just-dna-cache/t2t-1kgp`). Registration fails
+with `Failed to register table: IO error: invalid record value`, which does not name the key or the ID.
+
+Repro, synthetic, one record each, `scan_vcf(...).collect()`: two `##GATKCommandLine=<ID=ApplyVQSR,…>`
+lines are refused (`invalid record value`); either line alone reads, and so do two lines with different
+IDs, and two unstructured `##source=` lines. Two `##INFO=<ID=DP,…>` lines are refused as `duplicate INFO
+ID: DP`, and two `##contig=<ID=chr1,…>` as `duplicate contig ID: chr1`: the reserved keys name the ID,
+the other keys do not.
+
+Mitigation: the loader's header-refused retry (`_register`, `loaders/vcf.py:1213`) reads a structural
+copy whose header keeps only `##fileformat`, FILTER, ALT, contig and the carried INFO and FORMAT lines
+(`_STRUCTURAL_META`, `:363`), so the duplicate lines are gone and the file reads, with P8's warning. The
+copy is written with every sample, which on a 3,202-sample cohort file is larger than the source before
+the first read (F36's measurement); that cost is ours (the lead's), not upstream's.
+
+*Upstream (2026-12-07).* noodles: `insert_other_record` (`noodles-vcf/src/header/parser.rs:382`, the
+pinned fork `42a3c01`, unchanged on zaeleus master at noodles 0.118.0, as the mirror fetched it on 2026-11-29) adds each structured line of a
+non-reserved key to an `IndexMap` keyed by ID, and a second ID returns `AddError::DuplicateId`
+(`header/record/value/collection.rs:64`), wrapped as `ParseError::InvalidRecordValue`, whose `Display`
+prints only "invalid record value" (`parser.rs:240`); the ID is in its `source()`, which the error
+chain up through polars-bio drops. The parser applies the rule whatever `##fileformat` says. The same
+case is noodles #314 (2024-12-18, two `##GATKCommandLine=<ID=CombineGVCFs,…>` lines in a VCFv4.2 file);
+the maintainer cited VCF 4.3, said htslib keeps the first line and drops the rest silently for every
+version, added a raw header reader (noodles 0.87.0, `Reader::header_reader`) for callers to handle
+duplicates, and closed it on 2026-10-28: "To avoid silently dropping records, callers must manually
+handle header records with duplicate IDs." So noodles' stance is by design. datafusion-bio-formats is
+the caller: it reads the header with noodles' `read_header` (`datafusion/bio-format-vcf/src/storage.rs:205`
+for a local BGZF file, `:209`, `:213`, and the remote readers at `:310`–`:318`) and has no fallback.
+polars-bio's tracker has no report (#350 is a duplicate FORMAT/INFO column name, P5's); neither has
+dbf's. Spec: VCF 4.3 and 4.5 make it invalid ("All structured lines require an ID which must be unique
+within their type", `VCFv4.3.tex:121`, `VCFv4.5.tex:119`); VCF 4.2 has no such sentence (searched for
+"unique" and "duplicate": only sample IDs and record IDs). **Real gap at datafusion-bio-formats for a
+VCF 4.2 file**: the file is legal under the version it declares, GATK 4 writes such headers, and
+htslib reads them (the maintainer's demonstration in #314). The smallest ask: read the header raw, keep the first line of a duplicated
+non-reserved ID as htslib does (or refuse only under 4.3+), and say which ID was dropped; failing
+that, name the key and ID in the error. Under 4.3+ the refusal is spec-correct and the second ask
+alone stands. **File at datafusion-bio-formats**, asking the person first.
+Filed: not filed · Last checked: 2026-12-07, reproduced on the lock
 
 ## Harvested and closed without an entry (2026-09-30)
 

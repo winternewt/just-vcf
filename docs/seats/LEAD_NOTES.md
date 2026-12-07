@@ -417,6 +417,12 @@ whether T2T may answer `x_copies` from X depth alone (default no; then RM286 wai
 (e8f198e): the manifest names its facets directory, store layout 2, a reader during a migration sees one version.
 Audit 20 at 2 of 6. 27 GB of RM286 data under /data/just-dna-cache/t2t-1kgp/ (`run/`, 16 GB, feeds the opt-in test).
 
+**2026-12-07:** RM307 merged (3eecaf8) and RM4's manifests (444769d): ten GSA and OmniExpress versions in
+`chip_markers.json` (1.45 MB), the chip still names the family; 0 of 108 PGP-HMS exports changed chip. The nine new
+manifests sit in /data/just-dna-cache/manifests/, which `just_vcf.probes` reads whole wherever
+`JUST_VCF_MANIFESTS_DIR` points there: GSA v3.0 A2 adds GRCh38-labelled probes, each probe keeps its own
+`GenomeBuild`. Naming versions waits for more than one export that tells them apart. Audit 20 at 4 of 6.
+
 **Merge steps, from the retro of 2026-11-30 (desk #603):** after `git merge --no-ff`, when the merge changed
 `uv.lock`, run `uv sync --all-extras` before the suite (RM307's new extra failed collection without it). Before
 each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its merge sha. A changelog conflict

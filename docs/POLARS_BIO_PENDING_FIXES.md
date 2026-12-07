@@ -27,12 +27,38 @@ Read marks, the last release read against this ledger:
   v0.27.0 bumps bio-formats. Every repro re-run on 0.38.0 with synthetic files (polars 2.1.0): P1–P15,
   P17–P19, P21 and P22 all hold as recorded. Concurrent threaded scans (P6a) panic again with "table
   already exists"; on 0.37.0 the same race showed "No table named"; it is one race either way.
-- **polars: 2.1.0, in part.** The lock moved to 2.1.0 with RM288. What breaks us and what fixed our
+- **polars: 2.1.0.** The lock moved to 2.1.0 with RM288. What breaks us and what fixed our
   workarounds were read there: the builder re-checked each of CLAUDE.md §5's polars 1.44 quirks on 2.1.0
   and recorded the three 2.x changes the suite met. P23 was re-run on 2.1.0 (2026-11-17) and still
   holds. The release notes of py-2.0.0-rc.1, rc.2, 2.0.0 and 2.1.0 were read for levers on 2026-11-17
-  (below, "Our pieces an upstream release could replace"). There is no 1.45 to 1.49. Changes made on the 2.0
-  branch before rc.1 appear only in polars' migration guide, which was not read.
+  (below, "Our pieces an upstream release could replace"). There is no 1.45 to 1.49. The migration guide
+  (`docs/source/releases/upgrade/2.md` on polars main, the live https://docs.pola.rs/releases/upgrade/2/),
+  which alone holds what changed on the 2.0 branch before rc.1, was read on 2026-12-07 by a subagent against
+  `src/`, and the seat re-ran its testable claims on 2.1.0 and 1.44.2 with synthetic frames:
+  - *Breaks an assumption, no failure found.* "Lazy API defaults to the streaming engine", which "does not
+    guarantee row order for operations that don't require it (`unpivot`, `group_by`, joins …)". A lazy
+    `how="left"` join of 50,000 rows kept the left frame's order 0 times in 5 on 2.1.0, and 5 in 5 on
+    1.44.2 and with `engine="in-memory"`. The subagent read the 25 joins in lazy contexts in `src/` (of
+    98 without `maintain_order`; eager joins are exempt, "Eager `DataFrame` operations are unaffected"):
+    each is re-sorted on a unique key, used as a keyed lookup, or picked with `sort_by(...).first()`. A
+    reading of call sites, not a proof; the suite, which passes on 2.1.0, reorders at 1,000 rows already.
+    The two-major suite run thus covers both engines (a bare lazy `collect()` is in-memory on 1.x).
+  - *Ours that polars now does:* the explicit `engine="streaming"` (`callset.py:148`, `:246`,
+    `coverage.py:1065`, `:1069`, `loaders/vcf.py:1185`, `:1195`, `:1778`) is the default on 2.x, kept
+    for 1.x.
+  - *Levers, sent to the lead:* `join(..., maintain_order="left")` where a lazy left join's order matters
+    (the guide's own advice; same order on both majors); one suite run on 2.1.0 under
+    `POLARS_ENGINE_AFFINITY=in-memory` to expose an order dependence the reading missed. `atlas.py:142`'s
+    "read_csv, not scan_csv: it decompresses a gzipped BED" is stale: `scan_csv` reads a gzipped BED on
+    both majors (2 of 2 rows, synthetic).
+  - *Fixed what we work around, kept for 1.x:* `explode`'s `empty_as_null`, horizontal `concat`'s
+    `strict` and `truncate_ragged_lines` (all three in CLAUDE.md §5); "Automatically disable
+    `raise_if_empty` when `has_header=False` and `schema` is given", the reason for `except NoDataError`
+    at `atlas.py:154` and `coverage.py:482`; "Treat labels outside an `Enum` as absent in `is_in()`"
+    (an Enum's `is_in(["zz"])` raises `InvalidOperationError` on 1.44.2, answers `False` on 2.1.0).
+  - The `Int128` supertype for signed integers with `UInt64`: no mix found among the count columns
+    (`consensus.py`, `atlas.py`); other columns not searched. Everything else in the guide is nothing for
+    us (Decimal, SQL, Map and extension dtypes, struct casts, the removed-API table, among 57 sections).
 - **polars: 2.2.0** (2026-11-24; read the same day, the lock stays on 2.1.0). #30430 "Mark Expr.replace with
   literal as elementwise" (merged 2026-10-29, fixing #30404) makes `replace` and `replace_strict` with a
   mapping stream: P23 is fixed there (below). The whole suite run on it through an overlay

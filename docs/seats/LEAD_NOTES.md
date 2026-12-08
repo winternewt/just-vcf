@@ -423,6 +423,14 @@ manifests sit in /data/just-dna-cache/manifests/, which `just_vcf.probes` reads 
 `JUST_VCF_MANIFESTS_DIR` points there: GSA v3.0 A2 adds GRCh38-labelled probes, each probe keeps its own
 `GenomeBuild`. Naming versions waits for more than one export that tells them apart. Audit 20 at 4 of 6.
 
+**Practice, from desk #589 and #590 (the person's answers, 2026-12-08):** machine load never blocks a run (#589:
+"Waiting on load was retired, keep the code, but remove it from decision tree as a blocker for execution unless it's
+timing benchmarks, otherwise add cap"). Only a timing benchmark may wait for a quiet machine, at most 2 hours, then
+it measures and records the load beside the figure as its noise; a wait on any other machine condition (a disk free,
+a job finished) is capped at 2 hours too, then the item gets a state saying what it waits for. At every turn the lead
+commits or merges, it lists `git log origin/main..main`, reads each peer commit there and pushes them with its own
+(#590: "A: 1").
+
 **Merge steps, from the retro of 2026-11-30 (desk #603):** after `git merge --no-ff`, when the merge changed
 `uv.lock`, run `uv sync --all-extras` before the suite (RM307's new extra failed collection without it). Before
 each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its merge sha. A changelog conflict

@@ -431,6 +431,13 @@ a job finished) is capped at 2 hours too, then the item gets a state saying what
 commits or merges, it lists `git log origin/main..main`, reads each peer commit there and pushes them with its own
 (#590: "A: 1").
 
+**The /data drive returns changed pages (desk #663, 2026-12-08):** files read-only since written now differ from
+their sources in whole 4 KiB pages (the Ensembl GRCh38 FASTA under /data/just-dna-cache/reference/, a parquet lane).
+Checked here: `git fsck` clean, every lead branch on origin (rm302 pushed, kept unmerged), the 13 manifests rehash
+equal to PROVENANCE. Not checked: the just-vcf cache (refget store, spills, probes) and the RM286 `run/` cuts; until
+the person decides #663, a strange opt-in failure is read as the drive first, and those caches are rebuilt
+(`clear_cache`, re-run the cut script) rather than trusted once the drive is judged.
+
 **Merge steps, from the retro of 2026-11-30 (desk #603):** after `git merge --no-ff`, when the merge changed
 `uv.lock`, run `uv sync --all-extras` before the suite (RM307's new extra failed collection without it). Before
 each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its merge sha. A changelog conflict

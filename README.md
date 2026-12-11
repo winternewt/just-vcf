@@ -36,8 +36,15 @@ break is recorded in the changelog.
 - **Writes** VCF 4.3, or 4.5 where a row holds a phase set (`write_vcf`, BGZF with a tabix index),
   gVCF with the reference blocks (`blocks=True`), and VCF Zarr (`write_vcf_zarr`).
 - **Compares** facets: `concordance` allele by allele, `relatedness` (KING-robust) and `same_person`,
-  and `people` to group one person's files and check they agree. `query` answers counts and presence
-  questions about a genome without returning a row.
+  and `people` to group one person's files and check they agree. Structural variants take part: each
+  allele's stated length is kept, and a symbolic `<DEL>`, `<DUP>` or `<INV>` meets the breakends
+  another caller wrote for the same junction, as truvari's `decompose` does. `query` answers counts
+  and presence questions about a genome without returning a row.
+- **Grades each genotype** instead of calling it present or absent: `genotype_evidence` gives one graded
+  value per call and per reference block, `callable_sites` says whether a site could have been called,
+  and `just_vcf.consensus` combines one person's facets into a posterior per allele.
+- **Keeps one person's facets** in a parquet directory (`Store`); `migrate_store` rewrites one written
+  under an older schema version.
 - **Reads coverage** as a facet of its own: `read_coverage` takes what mosdepth or `samtools depth` /
   `samtools coverage` already wrote, and `alignment_coverage` measures depth over a BAM or CRAM with
   polars-bio's `depth()`, in fixed windows.
@@ -54,7 +61,8 @@ uv add just-vcf
 ```
 
 Python 3.13 or later. Ancestry estimation (`just_vcf.ancestry`: PCA projection onto a reference
-panel, and `consensus` across several estimates, where one panel's methods count as one witness)
+panel with a block-jackknife standard error on each estimate, and `consensus` across several
+estimates, where one panel's methods count as one witness)
 needs numpy and threadpoolctl, which come with the `ancestry` extra:
 
 ```bash
@@ -103,6 +111,7 @@ layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `
 | Variable | Default | Meaning |
 |---|---|---|
 | `JUST_VCF_CACHE_DIR` | the platform's user cache | rewritten inputs, spills and counts the lazy frames read; `just_vcf.clear_cache` removes them |
+| `JUST_VCF_CACHE_GRACE_DAYS` | `7` | days an entry written by an older just-vcf version is kept after its last use, since another install sharing the cache may still read it; `0` removes such entries at once |
 | `JUST_VCF_REFERENCE_DIR` | `reference/` under the cache | the refget store REF is read from |
 | `JUST_VCF_MANIFESTS_DIR` | unset | Illumina manifest zips, used to resolve an array's `I`/`D` indel codes; unset, those rows stay unread, with a warning |
 

@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
-**State:** unattended: the lead checks the 0.1.0 prep against main as it stands; the publish and the `v0.1.0` tag stay the person's · **Owner:** lead
+**State:** after RM310: the person, 2026-12-11 ~02:15Z, "Publish wit hit if ready by the morning": 0.1.0 carries `keep_fields` if RM310 merges with the full suite green on both polars majors by 2026-12-11 09:00 CET, else 0.1.0 goes as main stands without it; the lead builds and checks the sdist and wheel, the person uploads (no PyPI token on this machine for a session) · **Owner:** lead
 
 Severity: high · Status: open (filed 2026-12-11 by triage from S5, docs/FEEDBACK.md)
 

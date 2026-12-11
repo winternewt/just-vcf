@@ -2111,9 +2111,15 @@ one more `calls` column, `extra`, after the shared ones:
   and the slicing rules per Number are work no consumer has asked for yet. `write_vcf` and
   `write_vcf_zarr` leave `extra` out, with one warning naming its fields: they hold dtypes, not
   declarations, and a guessed `Number=.` with no Description would read back as the file's own.
-  `consensus` builds new rows from several facets, and `extra` is not among them. `Person.of` groups
-  facets whose calls carry one shape of `extra` (or none) and refuses two (`ValueError`), as it refuses
-  two schema versions: its calls are one frame. The store refuses a
+  `Person.of` holds several facets' calls as one frame, and one `keep_fields` list over many files
+  gives several shapes (each file's declarations type its fields; a key one file does not declare is
+  text there; a facet loaded without the list has none): where the shapes differ it reads them as one
+  struct of every field, null on a facet without it, a field's type widened where the facets' types
+  differ (an Integer beside text reads as text), with one warning. Rejected: refusing to group them,
+  which made a person of an array and a genome loaded with `keep_fields` impossible, and `consensus`
+  with it; dropping `extra`, which loses what the caller asked for. `consensus` builds new rows from
+  its parents' genotypes, and `extra` is not among them, so a parent with it gives the consensus a
+  plain parent gives (`tests/test_keep_fields_steps.py`). The store refuses a
   `Loaded` carrying it (`StoreError`): `loaded()` reads every facet's calls as one frame, which two
   shapes cannot be, and stripping it would leave `dropped_fields` saying the keys were carried.
 - **Why not first-class columns for INFO/DP or FORMAT/JDP** (S3's question): a column promises one
@@ -5232,3 +5238,6 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   caller wrote about the event is `sv_type`, `cipos`, `ciend`, `copy_number`, `alt_copy_numbers`,
   `sv_claim`, `svlen`.
 - Absence: a facet property (`absence_means`), turned into a row only on request.
+- Other fields: INFO and FORMAT keys the frames do not carry are listed in `dropped_fields`; a VCF load
+  given `keep_fields` reads the ones it names into `calls.extra`, a struct outside the shared schema
+  (Decision 9 B).

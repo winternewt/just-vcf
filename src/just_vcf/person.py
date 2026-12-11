@@ -150,12 +150,6 @@ class Person(BaseModel):
         versions = sorted({piece.schema_version for piece in pieces})
         if len(versions) > 1:
             raise ValueError(f"facets of different schema versions cannot be grouped: {', '.join(versions)}")
-        # `calls.extra` (keep_fields, Decision 9 B) is one struct per load: frames of two shapes are not one frame.
-        if len({str(piece.calls.collect_schema().get(EXTRA)) for piece in pieces}) > 1:
-            raise ValueError(
-                "facets whose calls carry different extra columns (keep_fields) cannot be grouped: load them with one "
-                "keep_fields list, or none"
-            )
         held = _coverage_of(facets[0]["subject"], tuple(coverage))
 
         order = sorted(range(len(pieces)), key=lambda i: ids[i])
@@ -163,12 +157,21 @@ class Person(BaseModel):
         facets = [facets[i] for i in order]
         links = canonical_links(pl.concat([piece.links for piece in pieces], how="vertical"))
         checks, warnings = _check(pieces, facets, links.collect(), check)
+        # `calls.extra` (keep_fields, Decision 9 B) is one struct per load, its fields and types the file's: one
+        # list over many files, or a facet loaded without it (an array), gives several shapes, read as one.
+        shapes = {str(piece.calls.collect_schema().get(EXTRA)) for piece in pieces}
+        if len(shapes) > 1:
+            warnings.append(
+                f"the facets' calls carry {len(shapes)} shapes of extra (keep_fields, counting none): read as one struct of "
+                "every field, null on a facet without it, its type widened where the facets' types differ (a key one "
+                "file declares Integer and another does not declare reads as text)"
+            )
         for warning in warnings:
             logger.warning("%s", warning)
         return cls(
             subject=facets[0]["subject"],
             facets=pl.concat([piece.facets for piece in pieces], how="vertical"),
-            calls=pl.concat([piece.calls for piece in pieces], how="vertical"),
+            calls=pl.concat([piece.calls for piece in pieces], how="vertical" if len(shapes) == 1 else "diagonal_relaxed"),
             blocks=pl.concat([piece.blocks for piece in pieces], how="vertical"),
             links=links,
             checks=checks,

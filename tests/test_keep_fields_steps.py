@@ -11,8 +11,13 @@ import pytest
 
 from just_vcf import ReferenceStore, liftover, load, mint_vrs_ids, normalize, rejoin_split, resolve_ref, write_vcf, write_vcf_zarr
 from just_vcf.concordance import concordance
+from just_vcf.consensus import consensus
+from just_vcf.loading import Loaded
 from just_vcf.person import Person
 from just_vcf.schema import CALLS, EXTRA
+from test_consensus import SEQ as CONSENSUS_SEQ
+from test_consensus import TRIANGLE, snv
+from test_consensus import write_vcf as consensus_vcf
 from test_liftover import HEADER as LIFT_HEADER
 from test_liftover import MULTI_ALT_1, MULTI_BASE, MULTI_SWAP_POS, SOURCE, SWAP_BASE, SWAP_POS, TARGET, chain_text, other, s1
 from test_liftover import write_fasta as write_lift_fasta
@@ -163,7 +168,9 @@ def test_a_two_facet_comparison_takes_one_side_with_extra_and_one_without(tmp_pa
     assert one_side.equals(both_plain)
 
 
-def test_a_person_groups_facets_of_one_extra_shape_and_refuses_two(tmp_path: Path) -> None:
+def test_a_person_reads_facets_of_several_extra_shapes_as_one(tmp_path: Path) -> None:
+    """One keep_fields list over files that declare different keys, or a facet loaded without it, gives
+    several shapes of extra: a person's calls hold them as one struct, null where a facet has none."""
     first = normalize_input(tmp_path)
     second = tmp_path / "second.vcf"
     second.write_text(first.read_text().replace("XDP=14", "XDP=15"))
@@ -171,5 +178,49 @@ def test_a_person_groups_facets_of_one_extra_shape_and_refuses_two(tmp_path: Pat
         load(first, subject="someone", keep_fields=KEEP), load(second, subject="someone", keep_fields=KEEP), check=None
     )
     assert sorted(same.calls.collect()[EXTRA].struct.field("info.XDP").to_list()) == [9, 9, 14, 15, 30, 30]
-    with pytest.raises(ValueError, match="different extra columns"):
-        Person.of(load(first, subject="someone", keep_fields=KEEP), load(second, subject="someone"), check=None)
+    assert not any("shapes of extra" in w for w in same.warnings)
+    # The second file does not declare XDP: undeclared, it is text there, so the person's field is text.
+    third = tmp_path / "third.vcf"
+    third.write_text("\n".join(line for line in second.read_text().splitlines() if "ID=XDP" not in line) + "\n")
+    plain = tmp_path / "plain.vcf"
+    plain.write_text(first.read_text().replace("XDP=14", "XDP=16"))
+    mixed = Person.of(
+        load(first, subject="someone", keep_fields=KEEP),
+        load(third, subject="someone", keep_fields=KEEP),
+        load(plain, subject="someone"),
+        check=None,
+    )
+    calls = mixed.calls.collect()
+    assert calls.schema[EXTRA].to_schema()["info.XDP"] == pl.String
+    by_facet = {facet: frame[EXTRA].to_list() for (facet,), frame in calls.group_by("facet_id")}
+    ids = {name: load(path).facets.collect()["facet_id"].item() for name, path in (("first", first), ("third", third), ("plain", plain))}
+    assert sorted(row["info.XDP"] for row in by_facet[ids["first"]]) == ["14", "30", "9"]
+    assert [row["info.XDP"] for row in by_facet[ids["third"]]] == [None, None, None]
+    assert by_facet[ids["plain"]] == [None, None, None]
+    assert any("3 shapes of extra" in w for w in mixed.warnings), mixed.warnings
+
+
+def test_consensus_takes_parents_with_and_without_extra_and_builds_its_own_rows(tmp_path: Path) -> None:
+    """A consensus facet's rows are built from its parents' genotypes; `extra` is not among what it
+    reads, so a parent loaded with keep_fields gives the consensus a plain parent gives."""
+    fasta = tmp_path / "ref.fa"
+    fasta.write_text("".join(f">{name}\n{seq}\n" for name, seq in CONSENSUS_SEQ.items()))
+    store = ReferenceStore.open(tmp_path / "cstore")
+    store.add_fasta(fasta)
+
+    def parents(keep: bool) -> list[Loaded]:
+        out = []
+        for name, caller, gt in zip(("x", "y", "z"), ("X", "Y", "Z"), ("0/1", "1/1", "1/1")):
+            path = consensus_vcf(tmp_path / f"{name}.vcf", [snv("1", 100, gt)])
+            loaded = resolve_ref(load(path, keep_fields=["info.XDP"] if keep and name == "x" else None), store)
+            schema = loaded.facets.collect_schema()
+            values = {"assembly_label": "GRCh38", "caller": caller, "caller_version": "1"}
+            labelled = loaded.facets.with_columns(*[pl.lit(value, dtype=schema[key]).alias(key) for key, value in values.items()])
+            out.append(loaded.model_copy(update={"facets": labelled}))
+        return out
+
+    with_extra = parents(True)
+    assert EXTRA in with_extra[0].calls.collect_schema() and EXTRA not in with_extra[1].calls.collect_schema()
+    kept, plain = consensus(with_extra, atlas=TRIANGLE), consensus(parents(False), atlas=TRIANGLE)
+    assert kept.calls.collect_schema() == plain.calls.collect_schema()
+    assert kept.calls.collect().equals(plain.calls.collect())

@@ -31,8 +31,10 @@ which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entrie
   `liftover`'s swapped rows withhold its list fields (a per-ALT value cannot follow its allele without
   the header's declarations), counted in one warning each, and a joined row keeps a scalar only where
   its rows agree. `write_vcf` and `write_vcf_zarr` leave `extra` out with a warning naming its fields;
-  the files are those the same rows without it give. `Person.of` refuses facets whose calls carry two
-  shapes of `extra` (`ValueError`). Tests: `tests/test_keep_fields_steps.py`.
+  the files are those the same rows without it give. `Person.of` reads facets whose calls carry several
+  shapes of `extra` (one list over files that declare its keys differently, a facet loaded without it)
+  as one struct of every field, a field's type widened where the facets differ, with a warning; a
+  `consensus` with such a parent is the one a plain parent gives. Tests: `tests/test_keep_fields_steps.py`.
 
 - **The marker overlap compares an export with every GSA and OmniExpress version** (RM4). `chip_markers.json`
   holds a sample of ten Illumina manifests, one per chip version on GRCh37 (GSA v1.0, v2.0, v3.0;

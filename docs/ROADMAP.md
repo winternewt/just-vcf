@@ -52,7 +52,7 @@ Carried keys (named with their column), malformed names, duplicates and non-VCF 
 `ValueError`. The structural copy is named by its kept keys. `facet_id` does not change. Past the load:
 `resolve_ref`, `mint_vrs_ids` and alignment pass `extra` row for row; `normalize`'s split rows,
 `rejoin_split`'s joined rows and `liftover`'s swapped rows withhold its lists, counted; `write_vcf` and
-`write_vcf_zarr` leave it out with a warning; `Person.of` refuses two shapes of it; the store refuses it. On the DRAGEN genome (5,064,598 calls,
+`write_vcf_zarr` leave it out with a warning; `Person.of` reads several shapes of it as one struct, widened, with a warning; the store refuses it. On the DRAGEN genome (5,064,598 calls,
 105 s): INFO/DP ≥ 10 beside FORMAT/DP < 10 on 21,755 calls, 10,494 of them PASS or `.` with QUAL ≥ 20
 (S6's count); FORMAT/JDP on 188 calls, all without FORMAT/DP. Not built: a table's own extra columns
 (`keep_fields` refuses a non-VCF format); writing `extra` back out, which needs the declarations.

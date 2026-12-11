@@ -1,12 +1,15 @@
-"""`calls.extra` (keep_fields, RM310) through the derived steps: a step that keeps rows one to one
-passes it as it is; one that splits, joins or swaps alleles withholds its list fields there, counted,
-since without the header's declarations a list over the alleles cannot be told from any other list.
-The writers leave it out and say so; the store refuses it (tests/test_keep_fields.py)."""
+"""`calls.extra` (keep_fields, RM310, RM312) through the derived steps: a step that keeps rows one to
+one passes it as it is; one that splits, joins or swaps alleles carries a list its declaration says
+runs per ALT (Number A) or per allele (R) value by value, lets a fixed count stand as a scalar does, and
+withholds any other list (G, `.`) there, counted. Every step passes the declarations on, and the
+writers write `extra` back under them; the store refuses it (tests/test_keep_fields.py)."""
 
 import gzip
+import json
 from pathlib import Path
 
 import polars as pl
+import polars_bio as pb
 import pytest
 
 from just_vcf import ReferenceStore, liftover, load, mint_vrs_ids, normalize, rejoin_split, resolve_ref, write_vcf, write_vcf_zarr
@@ -28,9 +31,15 @@ from test_normalize import write_fasta as write_normalize_fasta
 KEPT_META = [
     '##INFO=<ID=XDP,Number=1,Type=Integer,Description="Site depth, kept">',
     '##INFO=<ID=XAF,Number=A,Type=Float,Description="Per-ALT fraction, kept">',
+    '##INFO=<ID=XRR,Number=R,Type=Integer,Description="Per-allele count, kept">',
+    '##INFO=<ID=XP,Number=2,Type=Integer,Description="A pair, kept">',
+    '##INFO=<ID=XU,Number=.,Type=String,Description="Any number of tags, kept">',
     '##FORMAT=<ID=JDP,Number=1,Type=Integer,Description="Joint depth, kept">',
+    '##FORMAT=<ID=XGL,Number=G,Type=Float,Description="Per-genotype score, kept">',
 ]
-KEEP = ["format.JDP", "info.XAF", "info.XDP"]
+KEEP = ["format.JDP", "format.XGL", "info.XAF", "info.XDP", "info.XP", "info.XRR", "info.XU"]
+WITHHELD = {"format.XGL", "info.XU"}
+"""The kept lists a step that moves alleles cannot carry: one over the genotypes, one of no fixed length."""
 
 
 def with_kept(header: list[str]) -> list[str]:
@@ -53,9 +62,10 @@ def normalize_input(tmp_path: Path) -> Path:
     """A biallelic SNV, a multi-allelic SNV site normalize splits, and a deletion it leaves in place."""
     a, b = at("1", 50), at("1", 120)
     records = [
-        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=14;XAF=0.25\tGT:JDP\t0/1:21",
-        f"1\t120\t.\t{b}\t{other(b)},{next(x for x in 'ACGT' if x not in (b, other(b)))}\t50\tPASS\tXDP=30;XAF=0.1,0.2\tGT:JDP\t1/2:40",
-        f"2\t30\t.\t{at('2', 30, 3)}\t{at('2', 30)}\t50\tPASS\tXDP=9\tGT\t1/1",
+        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=14;XAF=0.25;XRR=3,4;XU=x\tGT:JDP:XGL\t0/1:21:-0.1,-0.2,-0.3",
+        f"1\t120\t.\t{b}\t{other(b)},{next(x for x in 'ACGT' if x not in (b, other(b)))}\t50\tPASS\t"
+        "XDP=30;XAF=0.1,0.2;XRR=5,6,7;XP=1,2;XU=a,b,c\tGT:JDP:XGL\t1/2:40:-1,-2,-3,-4,-5,-6",
+        f"2\t30\t.\t{at('2', 30, 3)}\t{at('2', 30)}\t50\tPASS\tXDP=9;XRR=8,.\tGT\t1/1",
     ]
     path = tmp_path / "kept.vcf"
     path.write_text("\n".join([*with_kept(NORMALIZE_HEADER), *records]) + "\n")
@@ -71,26 +81,73 @@ def test_resolve_ref_and_mint_vrs_ids_pass_extra_row_for_row(tmp_path: Path, sto
     assert extra_rows(resolved.calls) == source
     assert extra_rows(minted.calls) == source
     assert minted.calls.collect_schema().names() == [*CALLS.names(), EXTRA]
+    # The declarations describe fields, not a facet: each step passes its parent's on.
+    assert [d.name for d in loaded.extra_declarations] == KEEP
+    assert resolved.extra_declarations == minted.extra_declarations == loaded.extra_declarations
 
 
-def test_normalize_withholds_lists_on_the_rows_it_splits_and_keeps_the_rest(tmp_path: Path, store: ReferenceStore) -> None:
+def parent_values(loaded: Loaded, pos: int) -> tuple[list[str], dict]:
+    row = loaded.calls.filter(pl.col("pos") == pos).select("alts", EXTRA).collect().row(0, named=True)
+    return row["alts"], row[EXTRA]
+
+
+def test_normalize_carries_per_allele_lists_with_their_alt_and_withholds_the_rest(tmp_path: Path, store: ReferenceStore) -> None:
     loaded = load(normalize_input(tmp_path), keep_fields=KEEP)
     normalized = normalize(resolve_ref(loaded, store), store)
-    source = loaded.calls.select("pos", EXTRA).collect()
-    by_pos = {row["pos"]: row[EXTRA] for row in source.iter_rows(named=True)}
-    rows = normalized.calls.select("pos", "alts", "split_signal", EXTRA).collect()
-    split = rows.filter(pl.col("pos") == 120)
-    assert split.height == 2 and set(split["split_signal"]) == {"marker"}
-    for row in split.iter_rows(named=True):
-        # The site's own depth and the sample's joint depth stand on each row; the per-ALT list does not.
-        assert row[EXTRA] == {**by_pos[120], "info.XAF": None}
-    assert rows.filter(pl.col("pos") == 50)[EXTRA].to_list() == [by_pos[50]]
-    # The deletion on contig 2 is its one row there, wherever left-alignment put it: one to one, kept whole.
-    assert normalized.calls.filter(pl.col("chrom") == "2").select(EXTRA).collect()[EXTRA].to_list() == [by_pos[30]]
-    assert any("2 row(s) had kept list field(s) in extra (keep_fields) withheld: a split row holds one ALT" in w for w in normalized.warnings), normalized.warnings
+    assert normalized.extra_declarations == loaded.extra_declarations
+    alts, parent = parent_values(loaded, 120)
+    rows = normalized.calls.filter(pl.col("pos") == 120).select("alts", "split_signal", EXTRA).collect()
+    assert rows.height == len(alts) == 2 and set(rows["split_signal"]) == {"marker"}
+    for row in rows.iter_rows(named=True):
+        k = alts.index(row["alts"][0]) + 1
+        assert row[EXTRA]["info.XAF"] == pytest.approx([parent["info.XAF"][k - 1]])
+        assert row[EXTRA]["info.XRR"] == [parent["info.XRR"][0], parent["info.XRR"][k]]
+        # A fixed count and the scalars are the site's and the sample's: they stand on each row.
+        assert row[EXTRA]["info.XP"] == parent["info.XP"]
+        assert {name: row[EXTRA][name] for name in ("format.JDP", "info.XDP")} == {name: parent[name] for name in ("format.JDP", "info.XDP")}
+        assert all(row[EXTRA][name] is None for name in WITHHELD)
+    # A row no split touched keeps every field, its lists over the genotypes and of any length included.
+    assert extra_rows(normalized.calls.filter(pl.col("pos") == 50)) == extra_rows(loaded.calls.filter(pl.col("pos") == 50))
+    assert normalized.calls.filter(pl.col("chrom") == "2").select(EXTRA).collect()[EXTRA].to_list() == [
+        loaded.calls.filter(pl.col("chrom") == "2").select(EXTRA).collect()[EXTRA][0]
+    ]
+    held = sum(any(parent[name] is not None for name in WITHHELD) for _ in alts)
+    assert any(w.startswith(f"{held} row(s) had kept list field(s) in extra (keep_fields) withheld: a split row holds one ALT") for w in normalized.warnings), normalized.warnings
 
 
-def test_rejoin_keeps_agreeing_scalars_and_withholds_lists(tmp_path: Path) -> None:
+def test_normalize_withholds_a_per_allele_list_that_does_not_hold_its_count(tmp_path: Path, store: ReferenceStore) -> None:
+    b = at("1", 120)
+    alts = [other(b), next(x for x in "ACGT" if x not in (b, other(b)))]
+    record = f"1\t120\t.\t{b}\t{','.join(alts)}\t50\tPASS\tXDP=30;XAF=0.1;XRR=5,6,7\tGT:JDP\t1/2:40"
+    path = tmp_path / "short.vcf"
+    path.write_text("\n".join([*with_kept(NORMALIZE_HEADER), record]) + "\n")
+    loaded = load(path, keep_fields=KEEP)
+    _, parent = parent_values(loaded, 120)
+    assert len(parent["info.XAF"]) != len(alts)
+    normalized = normalize(resolve_ref(loaded, store), store)
+    rows = normalized.calls.select("alts", EXTRA).collect()
+    assert rows.height == 2
+    assert [row[EXTRA]["info.XAF"] for row in rows.iter_rows(named=True)] == [None, None]
+    assert sorted(row[EXTRA]["info.XRR"][1] for row in rows.iter_rows(named=True)) == parent["info.XRR"][1:]
+    assert any(w.startswith("2 row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: a split row") for w in normalized.warnings)
+
+
+def test_without_declarations_every_list_is_withheld_and_the_cache_keeps_the_two_apart(tmp_path: Path, store: ReferenceStore) -> None:
+    """A frame whose fields have no declaration (built by hand, or one that lost them) has lists nothing
+    can tell the shape of: withheld on a split row, as before RM312. The same input with and without the
+    declarations gives each its own result, never the other's spill."""
+    resolved = resolve_ref(load(normalize_input(tmp_path), keep_fields=KEEP), store)
+    bare = resolved.model_copy(update={"extra_declarations": ()})
+    without, with_them = normalize(bare, store), normalize(resolved, store)
+    split = without.calls.filter(pl.col("pos") == 120).select(EXTRA).collect()[EXTRA].to_list()
+    lists = [name for name, dtype in resolved.calls.collect_schema()[EXTRA].to_schema().items() if isinstance(dtype, pl.List)]
+    assert all(row[name] is None for row in split for name in lists)
+    assert all(row["info.XAF"] is not None for row in with_them.calls.filter(pl.col("pos") == 120).select(EXTRA).collect()[EXTRA].to_list())
+    # And once more without: the spill the run with declarations wrote is not this one's.
+    assert normalize(bare, store).calls.collect().equals(without.calls.collect())
+
+
+def test_rejoin_joins_per_allele_lists_keeps_agreeing_values_and_withholds_the_rest(tmp_path: Path) -> None:
     header = [
         "##fileformat=VCFv4.2",
         "##contig=<ID=1,length=249250621>",
@@ -100,26 +157,40 @@ def test_rejoin_keeps_agreeing_scalars_and_withholds_lists(tmp_path: Path) -> No
         "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1",
     ]
     records = [
-        "1\t100\t.\tA\tG\t50\tPASS\tOLD_MULTIALLELIC=1:100:A/G/T;XDP=14;XAF=0.3\tGT:JDP\t1/0:20",
-        "1\t100\t.\tA\tT\t50\tPASS\tOLD_MULTIALLELIC=1:100:A/G/T;XDP=14;XAF=0.5\tGT:JDP\t0/1:20",
-        "1\t200\t.\tC\tG\t50\tPASS\tOLD_MULTIALLELIC=1:200:C/G/T;XDP=8\tGT:JDP\t1/0:5",
-        "1\t200\t.\tC\tT\t50\tPASS\tOLD_MULTIALLELIC=1:200:C/G/T;XDP=9\tGT:JDP\t0/1:5",
+        "1\t100\t.\tA\tT\t50\tPASS\tOLD_MULTIALLELIC=1:100:A/G/T;XDP=14;XAF=0.5;XRR=10,4;XP=1,2;XU=t\tGT:JDP\t0/1:20",
+        "1\t100\t.\tA\tG\t50\tPASS\tOLD_MULTIALLELIC=1:100:A/G/T;XDP=14;XAF=0.3;XRR=10,3;XP=1,2;XU=g\tGT:JDP\t1/0:20",
+        "1\t200\t.\tC\tG\t50\tPASS\tOLD_MULTIALLELIC=1:200:C/G/T;XDP=8;XRR=8,1\tGT:JDP\t1/0:5",
+        "1\t200\t.\tC\tT\t50\tPASS\tOLD_MULTIALLELIC=1:200:C/G/T;XDP=9;XRR=9,2\tGT:JDP\t0/1:5",
         "1\t300\t.\tG\tA\t50\tPASS\tXDP=7;XAF=0.9\tGT:JDP\t0/1:3",
     ]
     path = tmp_path / "split.vcf"
     path.write_text("\n".join([*header, *records]) + "\n")
     loaded = load(path, keep_fields=KEEP)
     rejoined = rejoin_split(loaded)
+    assert rejoined.extra_declarations == loaded.extra_declarations
+    source: dict[int, dict[str, dict]] = {}
+    for row in loaded.calls.collect().iter_rows(named=True):
+        source.setdefault(row["pos"], {})[row["alts"][0]] = row[EXTRA]
     rows = {row["pos"]: row for row in rejoined.calls.collect().iter_rows(named=True)}
-    assert rows[100]["alts"] == ["G", "T"] and rows[100][EXTRA] == {"format.JDP": 20, "info.XAF": None, "info.XDP": 14}
-    assert rows[200]["alts"] == ["G", "T"] and rows[200][EXTRA] == {"format.JDP": 5, "info.XAF": None, "info.XDP": None}
-    # A row no join touched keeps everything, its list included.
+    joined = rows[100]
+    assert joined["alts"] == sorted(source[100])
+    by_alt = source[100]
+    assert joined[EXTRA]["info.XAF"] == pytest.approx([by_alt[alt]["info.XAF"][0] for alt in joined["alts"]])
+    assert joined[EXTRA]["info.XRR"] == [by_alt["G"]["info.XRR"][0], *[by_alt[alt]["info.XRR"][1] for alt in joined["alts"]]]
+    assert joined[EXTRA]["info.XP"] == by_alt["G"]["info.XP"] and joined[EXTRA]["info.XDP"] == 14 and joined[EXTRA]["format.JDP"] == 20
+    assert joined[EXTRA]["info.XU"] is None
+    # Site 200: the rows state two REF values for XRR and two site depths: both withheld, counted.
+    assert rows[200]["alts"] == ["G", "T"] and rows[200][EXTRA]["info.XRR"] is None and rows[200][EXTRA]["info.XDP"] is None
+    assert rows[200][EXTRA]["format.JDP"] == 5
+    # A row no join touched keeps everything, its lists included.
     assert rows[300][EXTRA]["info.XAF"] == pytest.approx([0.9]) and rows[300][EXTRA]["info.XDP"] == 7
     assert any(w.startswith("1 row(s) had kept list field(s) in extra (keep_fields) withheld: a re-joined site") for w in rejoined.warnings), rejoined.warnings
+    assert any(w.startswith("1 re-joined site(s) had kept per-allele list(s) in extra (keep_fields) withheld") for w in rejoined.warnings)
     assert "1 re-joined site(s) had kept value(s) in extra (keep_fields) withheld: its rows disagree on them" in rejoined.warnings
 
 
-def test_liftover_withholds_lists_on_a_swapped_row_only(tmp_path: Path) -> None:
+def lift_input(tmp_path: Path) -> tuple[Loaded, Path, ReferenceStore]:
+    """A plain SNV, a swapped SNV and a swapped multi-allelic site, resolved, with the chain and the store."""
     store = ReferenceStore.open(tmp_path / "store")
     store.add_fasta(write_lift_fasta(tmp_path / "source.fa", SOURCE), assembly_label="GRCh37")
     store.add_fasta(write_lift_fasta(tmp_path / "target.fa", TARGET), assembly_label="GRCh38")
@@ -127,37 +198,101 @@ def test_liftover_withholds_lists_on_a_swapped_row_only(tmp_path: Path) -> None:
     chain.write_bytes(gzip.compress(chain_text().encode()))
     records = sorted(
         [
-            f"1\t201\tplus_snv\t{s1(201)}\t{other(s1(201))}\t50\tPASS\tXDP=11;XAF=0.4\tGT:JDP\t0/1:12",
-            f"1\t{SWAP_POS}\tswap\t{s1(SWAP_POS)}\t{SWAP_BASE}\t50\tPASS\tXDP=22;XAF=0.6\tGT:JDP\t0/1:23",
-            f"1\t{MULTI_SWAP_POS}\tmulti_swap\t{s1(MULTI_SWAP_POS)}\t{MULTI_ALT_1},{MULTI_BASE}\t50\tPASS\tXDP=33;XAF=0.1,0.2\tGT:JDP\t1/2:34",
+            f"1\t201\tplus_snv\t{s1(201)}\t{other(s1(201))}\t50\tPASS\tXDP=11;XAF=0.4;XRR=1,2;XP=3,4;XU=u\tGT:JDP\t0/1:12",
+            f"1\t{SWAP_POS}\tswap\t{s1(SWAP_POS)}\t{SWAP_BASE}\t50\tPASS\tXDP=22;XAF=0.6;XRR=5,6;XP=7,8;XU=v\tGT:JDP\t0/1:23",
+            f"1\t{MULTI_SWAP_POS}\tmulti_swap\t{s1(MULTI_SWAP_POS)}\t{MULTI_ALT_1},{MULTI_BASE}\t50\tPASS\t"
+            "XDP=33;XAF=0.1,0.2;XRR=9,10,11;XU=w\tGT:JDP\t1/2:34",
         ],
         key=lambda line: int(line.split("\t")[1]),
     )
     path = tmp_path / "source.vcf"
     path.write_text("\n".join([*with_kept(LIFT_HEADER), *records]) + "\n")
     resolved = resolve_ref(load(path, keep_fields=KEEP), store)
+    return resolved, chain, store
+
+
+def test_liftover_reorders_per_allele_lists_on_a_swapped_row(tmp_path: Path) -> None:
+    resolved, chain, store = lift_input(tmp_path)
     lifted = liftover(resolved, chain, store)
-    source = {row["ids"][0]: row[EXTRA] for row in resolved.calls.collect().iter_rows(named=True)}
-    calls = {row["ids"][0]: row[EXTRA] for row in lifted.loaded.calls.collect().iter_rows(named=True)}
+    assert lifted.loaded.extra_declarations == resolved.extra_declarations
+    source = {row["ids"][0]: row for row in resolved.calls.collect().iter_rows(named=True)}
+    calls = {row["ids"][0]: row for row in lifted.loaded.calls.collect().iter_rows(named=True)}
     report = {row["ids"][0]: row["lift_swapped"] for row in lifted.report.collect().iter_rows(named=True)}
     assert report == {"plus_snv": False, "swap": True, "multi_swap": True}
-    assert calls["plus_snv"] == source["plus_snv"]
+    assert calls["plus_snv"][EXTRA] == source["plus_snv"][EXTRA]
+    dropped = 0
     for case in ("swap", "multi_swap"):
-        assert calls[case] == {**source[case], "info.XAF": None}
+        before, after = source[case][EXTRA], calls[case][EXTRA]
+        # The ALT the target reads as REF: its index among the source's ALTs (a plus-strand block).
+        k = source[case]["alts"].index(calls[case]["ref"]) + 1
+        xrr = list(before["info.XRR"])
+        xrr[0], xrr[k] = xrr[k], xrr[0]
+        assert after["info.XRR"] == xrr
+        xaf = list(before["info.XAF"])
+        dropped += xaf[k - 1] is not None
+        xaf[k - 1] = None
+        assert after["info.XAF"] == (pytest.approx(xaf) if any(v is not None for v in xaf) else None)
+        assert after["info.XU"] is None and after["info.XP"] == before["info.XP"] and after["info.XDP"] == before["info.XDP"]
     assert any(w.startswith("2 row(s) had kept list field(s) in extra (keep_fields) withheld: a swapped row") for w in lifted.loaded.warnings)
+    assert any(w.startswith(f"{dropped} swapped row(s) had a kept per-ALT list in extra") for w in lifted.loaded.warnings), lifted.loaded.warnings
 
 
-def test_the_writers_leave_extra_out_and_name_its_fields(tmp_path: Path, store: ReferenceStore) -> None:
-    loaded = normalize(resolve_ref(load(normalize_input(tmp_path), keep_fields=KEEP), store), store)
-    plain = normalize(resolve_ref(load(normalize_input(tmp_path)), store), store)
-    written = write_vcf(loaded, tmp_path / "out.vcf.gz")
-    expected = "3 kept field(s) in extra (keep_fields) not written: write_vcf has no declarations for them"
-    assert any(w.startswith(expected) and w.endswith("format.JDP, info.XAF, info.XDP") for w in written.warnings), written.warnings
-    # The file is the one the same rows without extra give.
-    write_vcf(plain, tmp_path / "plain.vcf.gz")
-    assert gzip.decompress((tmp_path / "out.vcf.gz").read_bytes()) == gzip.decompress((tmp_path / "plain.vcf.gz").read_bytes())
-    zarr = write_vcf_zarr(loaded, tmp_path / "out.vcz")
-    assert any(w.startswith("3 kept field(s) in extra (keep_fields) not written: write_vcf_zarr") for w in zarr.warnings), zarr.warnings
+def test_liftover_without_declarations_withholds_every_list_and_the_cache_keeps_the_two_apart(tmp_path: Path) -> None:
+    resolved, chain, store = lift_input(tmp_path)
+    bare = resolved.model_copy(update={"extra_declarations": ()})
+    without = liftover(bare, chain, store)
+    with_them = liftover(resolved, chain, store)
+
+    def swapped(lifted) -> list[dict]:
+        return lifted.loaded.calls.filter(pl.col("ids").list.first().is_in(["swap", "multi_swap"])).select(EXTRA).collect()[EXTRA].to_list()
+
+    assert all(row["info.XRR"] is None and row["info.XP"] is None for row in swapped(without))
+    assert all(row["info.XRR"] is not None for row in swapped(with_them))
+    assert liftover(bare, chain, store).loaded.calls.collect().equals(without.loaded.calls.collect())
+
+
+def written_back(loaded: Loaded, path: Path) -> Loaded:
+    """`loaded` written as a VCF and loaded again with the same kept keys."""
+    write_vcf(loaded, path, compress=False)
+    return load(path, keep_fields=[d.name for d in loaded.extra_declarations])
+
+
+def test_the_writers_write_extra_back_under_its_declarations_through_every_step(tmp_path: Path, store: ReferenceStore) -> None:
+    """load → resolve_ref → mint_vrs_ids → normalize → write_vcf → load: every kept field reads back as
+    the derived facet holds it, split rows included, under the source's own declaration lines."""
+    loaded = load(normalize_input(tmp_path), keep_fields=KEEP)
+    normalized = normalize(mint_vrs_ids(resolve_ref(loaded, store), store), store)
+    assert normalized.extra_declarations == loaded.extra_declarations
+    again = written_back(normalized, tmp_path / "out.vcf")
+    assert again.extra_declarations == normalized.extra_declarations
+    assert again.calls.collect_schema()[EXTRA] == normalized.calls.collect_schema()[EXTRA]
+    assert extra_rows(again.calls) == extra_rows(normalized.calls)
+    text = (tmp_path / "out.vcf").read_text()
+    assert all(line in text.splitlines() for line in KEPT_META)
+    assert not any("not written" in w for w in write_vcf(normalized, tmp_path / "again.vcf").warnings)
+
+    zarr = write_vcf_zarr(normalized, tmp_path / "out.vcz")
+    calls = normalized.calls.collect()
+    held = {name for name in KEEP if calls[EXTRA].struct.field(name).is_not_null().any()}
+    named = {name: f"{'call' if name.startswith('format.') else 'variant'}_{name.split('.', 1)[1]}" for name in held}
+    assert set(named.values()) <= set(zarr.arrays)
+    back = pb.scan_vcf_zarr(str(zarr.path), use_zero_based=False, info_fields=[n.split(".", 1)[1] for n in held if n.startswith("info.")]).collect()
+    for name in sorted(n for n in held if n.startswith("info.")):
+        key = name.split(".", 1)[1]
+        assert json.loads((zarr.path / named[name] / ".zattrs").read_text())["description"] == next(
+            d.description for d in normalized.extra_declarations if d.name == name
+        )
+        want = calls[EXTRA].struct.field(name).to_list()
+        got = back[key].to_list()
+        assert [zarr_value(g, w) for g, w in zip(got, want)] == [zarr_value(w, w) for w in want], name
+
+
+def zarr_value(value, like):
+    """A value as the store's reader gives it back, sentinels and padding read as missing."""
+    if isinstance(value, list):
+        values = [v for v in value if not (v is None or v == -1 or v == -2 or v == "." or v == "" or (isinstance(v, float) and v != v))]
+        return [round(v, 5) if isinstance(v, float) else v for v in values] or None
+    return None if value in (None, -1, -2, ".") else value
 
 
 def test_a_two_facet_comparison_takes_one_side_with_extra_and_one_without(tmp_path: Path, store: ReferenceStore) -> None:

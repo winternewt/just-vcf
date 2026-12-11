@@ -45,6 +45,15 @@ What is written:
   in `write_vcf`. A fractional copy number is written as it is: `write_vcf`'s VCF 4.3 leaves it out
   because 4.3 reserves CN as Integer, and a float array has no such limit.
 
+- the kept fields (`calls.extra`, RM312) `write_vcf` would write, under their declarations
+  (`Loaded.extra_declarations`): `call_KEY` for a FORMAT key, `variant_KEY` for an INFO one, its
+  Description the array's; Integer `<i4`, Float `<f4`, text `|O`, a Flag `|b1`; a list on
+  `alt_alleles` (Number A), `alleles` (R), `genotypes` (G) or `KEY_dim` (a fixed count, `.`). A field
+  no written row holds is not written. A value that is the spec's own sentinel (an Integer -1 or -2,
+  text `.` or empty), and a per-allele list that does not hold its declared count, is written missing
+  on its row, counted. A key whose array name the spec uses for another field (INFO `id`, FORMAT
+  `genotype`) is left out, named.
+
 Missing values are the spec's: `-1` for integers, the NaN `0x7F800001` for floats, `"."` for
 strings; padding is `-2`, the NaN `0x7F800002` and `""`. The root's attributes name the facet
 (`facet_id`, `source_sha256`, `format_id`, `derived_from`, the schema version) and never its
@@ -70,7 +79,7 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf.breakends import mate_renamed
 from just_vcf.loaders.vcf import SPLIT_INFO_KEY
 from just_vcf.loading import Loaded
-from just_vcf.schema import SCHEMA_VERSION, extra_not_written
+from just_vcf.schema import EXTRA, SCHEMA_VERSION, ExtraDeclaration
 from just_vcf.writing import (
     ContigNames,
     UnsortedRowsError,
@@ -88,6 +97,7 @@ from just_vcf.writing import (
     _UNWRITABLE_REASONS,
     _vectors_indexable,
     _written_ref,
+    extra_written,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,7 +183,9 @@ def write_vcf_zarr(
     skipped = {reason: counts[reason] for reason in _UNWRITABLE_REASONS if counts[reason]}
     if skipped and not resolved_only:
         raise UnwritableRowsError(facet_id, skipped)
-    rows = (calls.filter(pl.col("_unwritable").is_null()) if skipped else calls).select(_columns()).collect()
+    frame_schema = loaded.calls.collect_schema()
+    columns = _columns() + ([pl.col(EXTRA)] if EXTRA in frame_schema else [])
+    rows = (calls.filter(pl.col("_unwritable").is_null()) if skipped else calls).select(columns).collect()
     _check_order(rows)
     block_count = loaded.blocks.select(pl.len()).collect().item()
 
@@ -189,7 +201,9 @@ def write_vcf_zarr(
     # By written name: two canonical names written as one share one `contig_id` entry (`_contig_names`).
     position = {contig["name"]: index for index, contig in enumerate(names.contigs)}
     contig_index = {chrom: position[name] for chrom, name in names.mapping.items()}
-    warnings: list[str] = extra_not_written(loaded.calls.collect_schema(), "write_vcf_zarr")
+    extra, warnings = extra_written(frame_schema, loaded.extra_declarations, counts["v45"], "write_vcf_zarr")
+    kept, kept_columns, kept_warnings = _extra_arrays(rows, extra)
+    rows = rows.with_columns(kept_columns)
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if block_count:
@@ -221,12 +235,13 @@ def write_vcf_zarr(
     in_psl = rows.filter(pl.col("_psl")).height
     if in_psl:
         warnings.append(f"{in_psl} row(s) with a slot in a VCF 4.5 PSL phase set, which VCF Zarr has no field for; written unphased")
+    warnings += kept_warnings
 
     partial = path.with_name(path.name + ".partial")
     shutil.rmtree(partial, ignore_errors=True)
     try:
         fileformat = VCF_VERSION_PSL if counts["v45"] else VCF_VERSION
-        written = _write_store(partial, rows, facet, sample_name, names, contig_index, block_count, variants_chunk_size, fileformat)
+        written = _write_store(partial, rows, facet, sample_name, names, contig_index, block_count, variants_chunk_size, fileformat, kept)
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
@@ -330,6 +345,7 @@ def _write_store(
     block_count: int,
     chunk: int,
     fileformat: str,
+    kept: list["_KeptArray"],
 ) -> list[str]:
     """Every array of the store under `root`; returns their names."""
     root.mkdir(parents=True)
@@ -497,7 +513,135 @@ def _write_store(
                 _fill(dtype),
                 _DESCRIPTIONS[key],
             )
+    for field in kept:
+        # Per ALT on `alt_alleles`, per allele on `alleles`, as VCF Zarr shapes `Number=A` and `R` (CN above).
+        width = {"alt_alleles": alleles - 1, "alleles": alleles}.get(field.dims[-1], field.width)
+        if field.listed:
+            shape: tuple[int, ...] = (1, width) if field.format else (width,)
+            encode = lambda part, column=field.column, width=width: _padded(part[column], width)  # noqa: E731
+        else:
+            shape = (1,) if field.format else ()
+            encode = lambda part, column=field.column: part[column].to_list()  # noqa: E731
+        array_of(field.name, list(field.dims), field.dtype, shape, encode, None if field.dtype == "|b1" else _fill(field.dtype), field.description)
     return written
+
+
+_ZARR_STRUCTURAL = frozenset(
+    {
+        "variant_contig",
+        "variant_position",
+        "variant_length",
+        "variant_allele",
+        "variant_id",
+        "variant_id_mask",
+        "variant_quality",
+        "variant_filter",
+        "call_genotype",
+        "call_genotype_phased",
+        "call_genotype_mask",
+    }
+)
+"""The arrays VCF Zarr gives a meaning of its own: a kept key named so (INFO `id`, FORMAT `genotype`) is
+not written over one."""
+
+_ZARR_DTYPES = {"Integer": "<i4", "Float": "<f4", "String": "|O", "Character": "|O", "Flag": "|b1"}
+"""A kept key's Type → its array's dtype."""
+
+
+class _KeptArray(BaseModel):
+    """One kept field of `extra` as an array: its name, dimensions and dtype, the row column holding its
+    values, whether it is a list, and its width where that is not the allele dimensions'."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    dims: tuple[str, ...]
+    dtype: str
+    column: str
+    listed: bool
+    format: bool
+    width: int
+    description: str
+
+
+def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[list[_KeptArray], list[pl.Expr], list[str]]:
+    """Each `extra` field `write_vcf` would write (`extra_written`) as an array, `call_KEY` (FORMAT) or
+    `variant_KEY` (INFO), with the column of the rows that holds its values and the warnings. Its
+    Description is the array's; Integer `<i4`, Float `<f4`, text `|O`, a Flag `|b1` (false where not
+    set); a list on `alt_alleles` (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed
+    count, `.`), as wide as its longest value. A field no written row holds a value of is not written,
+    as the writer's own fields are not. A value VCF Zarr reads as its own sentinel (an Integer -1 or -2,
+    text `.` or empty) is written missing on its row, and so is a per-allele list that does not hold its
+    declared count; each counted. A key whose array name VCF Zarr uses for another field is left out,
+    counted."""
+    arrays: list[_KeptArray] = []
+    columns: list[pl.Expr] = []
+    warnings: list[str] = []
+    dim_widths: dict[str, int] = {}
+    clashing: list[str] = []
+    alts = pl.col("_alleles").list.len() - 1
+    for declaration in extra:
+        name = f"{'call' if declaration.namespace == 'FORMAT' else 'variant'}_{declaration.key}"
+        if name in _ZARR_STRUCTURAL:
+            clashing.append(declaration.name)
+            continue
+        value = pl.col(EXTRA).struct.field(declaration.name)
+        dtype = _ZARR_DTYPES[declaration.type]
+        listed = isinstance(declaration.dtype, pl.List)
+        held = (value.fill_null(False) if dtype == "|b1" else value.is_not_null()).any()
+        if not rows.select(held).item():
+            continue
+        column = f"_kept:{name}"
+        if dtype == "|b1":
+            columns.append(value.fill_null(False).alias(column))
+        else:
+            element = pl.element() if listed else value
+            sentinels = [_INT_MISSING, _INT_FILL] if dtype == "<i4" else [_STR_MISSING, _STR_FILL] if dtype == "|O" else []
+            clash = (value.list.eval(element.is_in(sentinels)).list.any() if listed else element.is_in(sentinels)).fill_null(False) if sentinels else pl.lit(False)
+            expected = {"A": alts, "R": alts + 1}.get(declaration.number) if listed else None
+            misfit = (value.is_not_null() & (value.list.len() != expected)).fill_null(False) if expected is not None else pl.lit(False)
+            columns.append(pl.when(clash | misfit).then(None).otherwise(value).alias(column))
+            clashes, misfits = rows.select(clash.sum().alias("clashes"), misfit.sum().alias("misfits")).row(0)
+            if clashes:
+                warnings.append(
+                    f"{clashes} row(s) with a value of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or "
+                    "fill value; written missing there"
+                )
+            if misfits:
+                per = "ALT" if declaration.number == "A" else "allele"
+                warnings.append(
+                    f"{misfits} row(s) whose {declaration.name} (keep_fields, Number={declaration.number}) does not hold one "
+                    f"value per {per}; written missing there"
+                )
+        width = 1
+        if not listed:
+            dims: tuple[str, ...] = ("variants", "samples") if declaration.namespace == "FORMAT" else ("variants",)
+        else:
+            width = rows.select(value.list.len().max()).item() or 0
+            dim = {"A": "alt_alleles", "R": "alleles", "G": "genotypes"}.get(declaration.number)
+            if dim is None:
+                # A dimension of its own, as CIPOS has; named for the array where INFO and FORMAT share a key at two widths.
+                dim = f"{declaration.key}_dim" if dim_widths.get(f"{declaration.key}_dim", width) == width else f"{name}_dim"
+                dim_widths[dim] = width
+            dims = ("variants", "samples", dim) if declaration.namespace == "FORMAT" else ("variants", dim)
+        arrays.append(
+            _KeptArray(
+                name=name,
+                dims=dims,
+                dtype=dtype,
+                column=column,
+                listed=listed,
+                format=declaration.namespace == "FORMAT",
+                width=width,
+                description=declaration.description,
+            )
+        )
+    if clashing:
+        warnings.append(
+            f"{len(clashing)} kept field(s) in extra (keep_fields) not written by write_vcf_zarr: an array name VCF Zarr "
+            f"uses for another field: {', '.join(clashing)}"
+        )
+    return arrays, columns, warnings
 
 
 def _fill(dtype: str) -> object:

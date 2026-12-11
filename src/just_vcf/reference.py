@@ -534,6 +534,7 @@ def resolve_ref(
         links=loaded.links,
         warnings=loaded.warnings + tuple(warnings),
         schema_version=loaded.schema_version,
+        extra_declarations=loaded.extra_declarations,
     )
 
 

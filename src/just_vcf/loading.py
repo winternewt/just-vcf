@@ -27,7 +27,7 @@ from just_vcf.formats import get_spec
 from just_vcf.formats.spec import Family
 from just_vcf.links import APPENDED_EXPORT, CALLER_SPLIT, kin_links
 from just_vcf.loaders import cgi, keyvalue, nirvana, rsid_table, site_tables, table, vcf
-from just_vcf.loaders.vcf import MultiSampleError, NoSampleError
+from just_vcf.loaders.vcf import KeepFieldsError, MultiSampleError, NoSampleError
 from just_vcf.schema import (
     BLOCKS,
     CONTIG_RANK,
@@ -38,6 +38,7 @@ from just_vcf.schema import (
     AssemblyLabelBasis,
     CallsetType,
     ContentFilter,
+    ExtraDeclaration,
     canonical_order,
     contig_map,
     empty,
@@ -142,6 +143,12 @@ class Loaded(BaseModel):
     warnings: tuple[str, ...] = ()
     """Rows the loader could not take as written, one line per reason with a count."""
     schema_version: str = SCHEMA_VERSION
+    extra_declarations: tuple[ExtraDeclaration, ...] = ()
+    """How the header declared each key `keep_fields` read into `calls.extra` (Number, Type, Description),
+    sorted by name (SCHEMA.md Decision 9 B, RM312): what the writers write `extra` back under, and what
+    tells a step that moves alleles which lists run over them. Empty without `extra`. Every step that
+    passes `extra` on passes these with it; they describe fields, not facets, so a derived facet keeps
+    its parent's."""
 
 
 def load(
@@ -171,12 +178,15 @@ def load(
     INFO value repeated on each call of its record, a FORMAT value the sample's, typed as the header
     declares it. A kept key leaves `facets.dropped_fields`. A key the file does not declare, or declares
     in a way polars-bio cannot read, is a field of nulls, named in a warning, and stays in
-    `dropped_fields`: one list serves many files. Refused with `ValueError`, before the file is read: a
-    name not shaped `info.KEY` or `format.KEY`, a name given twice, a key the frames carry as a column of
-    their own (FORMAT GT, DP, AD…; INFO END, SVLEN…, named in the message), and any name for a format
-    that is not a VCF or gVCF, which has no INFO or FORMAT fields. Without it (or with an empty list)
-    `calls` has no `extra` column: the shared schema. It does not enter `facet_id`, which identifies the
-    data.
+    `dropped_fields`: one list serves many files. Refused with `KeepFieldsError` (a `ValueError`), before
+    the file is read: a name not shaped `info.KEY` or `format.KEY`, a name given twice, a key the frames
+    carry as a column of their own (FORMAT GT, DP, AD…; INFO END, SVLEN…, named in the message), and any
+    name for a format that is not a VCF or gVCF, which has no INFO or FORMAT fields; once the header is
+    read, a key the file uses to mark split records. Without it (or with an empty list) `calls` has no
+    `extra` column: the shared schema. It does not enter `facet_id`, which identifies the data. Each
+    key read keeps its header declaration (Number, Type, Description) in `Loaded.extra_declarations`
+    (RM312), which `write_vcf` and `write_vcf_zarr` write it back under and which tells `normalize`,
+    `rejoin_split` and `liftover` whether a list runs per ALT or per allele.
 
     A VCF's or Complete Genomics or key=value table's rows are spilled to parquet under `cache_dir()`,
     as a generation the same rows find again (`just_vcf.cache.Spill`), so a load run again never
@@ -210,7 +220,7 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         raise UnsupportedFormatError(sniffed)
     if keep and sniffed.format not in vcf.FORMATS:
         # A table's own extra columns are another matter (not built): a format without INFO or FORMAT has no key to keep.
-        raise ValueError(
+        raise vcf.KeepFieldsError(
             f"keep_fields applies to VCF and gVCF loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
         )
     # A damaged block hit before a facet is named (a VCF's header, a table read whole) names the source.
@@ -798,7 +808,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         first_record = data[0] if data else None
     header.keep = tuple(vcf.header_name(name) for name in keep)
     if markers := [vcf.keep_name(name) for name in header.keep if name.startswith("INFO/") and name.split("/", 1)[1] in header.split_markers]:
-        raise ValueError(f"keep_fields: {', '.join(repr(name) for name in markers)} marks a split record in this file, which calls.split_signal carries")
+        raise vcf.KeepFieldsError(f"keep_fields: {', '.join(repr(name) for name in markers)} marks a split record in this file, which calls.split_signal carries")
     warnings: list[str] = []
     if sniffed.format == vcf.FREEBAYES_VARSCAN2:
         # One person, two callers (SCHEMA Decision 8): one facet per caller, whatever the columns.
@@ -1049,6 +1059,8 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         blocks=_concat([blocks_parts[i] for i in order]),
         links=kin_links([facets[i]["facet_id"] for i in order if facets[i]["relation"] == CALLER_SPLIT], CALLER_SPLIT),
         warnings=tuple(warnings),
+        # After every part's read: a retry leaves a kept key out of `kept_keys` (`Header.unparsed`).
+        extra_declarations=vcf.kept_declarations(header) if header.keep else (),
     )
 
 

@@ -41,7 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
-from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, BlockKind, EvidenceBasis, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform
+from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype
 
 logger = logging.getLogger(__name__)
 
@@ -380,6 +380,12 @@ class MultiSampleError(ValueError):
 
 class NoSampleError(ValueError):
     """The file holds no sample (a sites-only VCF): it has sites, but no person's genotype to load."""
+
+
+class KeepFieldsError(ValueError):
+    """`load`'s `keep_fields` cannot be honoured: a name that is not `info.KEY` or `format.KEY`, given
+    twice, or a key the frames carry as a column of their own (`keep_names`); a key the file uses to mark
+    split records; or a format with no INFO or FORMAT fields. The message names the entry."""
 
 
 class HeaderRefused(ValueError):
@@ -798,27 +804,27 @@ def keep_names(keep_fields: Sequence[str] | None) -> tuple[str, ...]:
     key as the header declares it (`info.DP`, `format.JDP`), sorted, so the same set of names gives
     `extra` the same fields in the same order whatever order the caller listed them in.
 
-    Refused with `ValueError`, naming the entry: a single string instead of a list of names, a name that
+    Refused with `KeepFieldsError` (a `ValueError`), naming the entry: a single string instead of a list of names, a name that
     is not text, has no namespace, another namespace or an empty key, a name given twice, and a key the
     frames carry already as a column of their own (`CARRIED_COLUMNS`, named in the message): the frame
     holds it already, and a second copy under another name would be read as another quantity."""
     if keep_fields is None:
         return ()
     if isinstance(keep_fields, (str, bytes)):
-        raise ValueError(f"keep_fields takes a list of names such as ['info.DP'], not one string ({keep_fields!r})")
+        raise KeepFieldsError(f"keep_fields takes a list of names such as ['info.DP'], not one string ({keep_fields!r})")
     names = list(keep_fields)
     for name in names:
         if not isinstance(name, str):
-            raise ValueError(f"keep_fields: {name!r} is not a name; each is 'info.KEY' or 'format.KEY'")
+            raise KeepFieldsError(f"keep_fields: {name!r} is not a name; each is 'info.KEY' or 'format.KEY'")
         namespace, dot, key = name.partition(".")
         if not dot or namespace not in KEEP_NAMESPACES or not key:
-            raise ValueError(f"keep_fields: {name!r} is not 'info.KEY' or 'format.KEY' (the namespace, a dot, the key as the header declares it)")
+            raise KeepFieldsError(f"keep_fields: {name!r} is not 'info.KEY' or 'format.KEY' (the namespace, a dot, the key as the header declares it)")
         if (column := CARRIED_COLUMNS.get(header_name(name))) is not None:
-            raise ValueError(f"keep_fields: {name!r} is carried already, as {column}")
+            raise KeepFieldsError(f"keep_fields: {name!r} is carried already, as {column}")
         if name in (f"info.{SPLIT_MARKER_ID}", f"info.{SPLIT_INFO_KEY}"):
-            raise ValueError(f"keep_fields: {name!r} marks a split record, which calls.split_signal carries")
+            raise KeepFieldsError(f"keep_fields: {name!r} marks a split record, which calls.split_signal carries")
     if twice := sorted({name for name in names if names.count(name) > 1}):
-        raise ValueError(f"keep_fields: {', '.join(repr(name) for name in twice)} given more than once")
+        raise KeepFieldsError(f"keep_fields: {', '.join(repr(name) for name in twice)} given more than once")
     return tuple(sorted(names))
 
 
@@ -881,13 +887,43 @@ def kept_dtype(header: Header, name: str) -> pl.DataType:
     not declare is text: nothing says what it holds."""
     if not _declared(header, name):
         return pl.String
-    kind = header.types.get(name, "")
-    if kind == "Flag":
-        return pl.Boolean
-    scalar = {"Integer": pl.Int32, "Float": pl.Float32}.get(kind, pl.String)
     namespace, _, key = name.partition("/")
-    number = (header.info if namespace == "INFO" else header.format)[key]
-    return scalar if number == "1" else pl.List(scalar)
+    return declared_dtype((header.info if namespace == "INFO" else header.format)[key], header.types.get(name, ""))
+
+
+def kept_declarations(header: Header) -> tuple[ExtraDeclaration, ...]:
+    """The declarations of the kept keys read (`kept_keys`, once the retries are done), sorted by name as
+    `extra`'s fields are: each key's Number and Type as `Header` holds them and its Description from its
+    meta line, quotes and escapes undone (SCHEMA.md Decision 9 B, RM312). polars-bio refuses a
+    declaration without a Description, so every key it read has one. A Number or Type `ExtraDeclaration`
+    does not hold (none such was found read: polars-bio refuses `Number=-1`) is left undescribed rather
+    than fail a load that succeeds without `keep_fields`; such a field is written by neither writer."""
+    declarations = []
+    for name in kept_keys(header):
+        namespace, _, key = name.partition("/")
+        number = (header.info if namespace == "INFO" else header.format)[key]
+        if not EXTRA_NUMBER.match(number) or header.types[name] not in EXTRA_TYPES:
+            continue
+        declarations.append(
+            ExtraDeclaration(
+                name=keep_name(name),
+                number=number,
+                type=header.types[name],
+                description=_description(header, namespace, key),
+            )
+        )
+    return tuple(sorted(declarations, key=lambda declaration: declaration.name))
+
+
+def _description(header: Header, namespace: str, key: str) -> str:
+    """The Description of the meta line declaring `namespace`/`key`, its quotes and their escapes undone;
+    the last line declaring it, as `_parse_header` keeps the last Number and Type."""
+    found = ""
+    for line in header.meta:
+        declared = re.match(rf"^##{namespace}=<(.*)>$", line)
+        if declared and (attrs := _attrs(declared.group(1))).get("ID") == key:
+            found = re.sub(r'\\(["\\])', r"\1", attrs.get("Description", "").removeprefix('"').removesuffix('"'))
+    return found
 
 
 def skipped_declarations(header: Header, declared: set[str]) -> list[str]:

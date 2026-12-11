@@ -114,10 +114,12 @@ from just_vcf.reference import PRIMARY, Contig, ReferenceMismatchError, Referenc
 from just_vcf.schema import (
     BLOCKS,
     CALLS,
+    EXTRA,
     FACETS,
     SCHEMA_VERSION,
     AbsenceMeans,
     AssemblyLabelBasis,
+    ExtraDeclaration,
     RefCheck,
     calls_columns,
     calls_schema,
@@ -125,6 +127,8 @@ from just_vcf.schema import (
     empty,
     extra_lists_held,
     extra_lists_withheld,
+    extra_per_allele,
+    extra_unfit_warning,
     extra_withheld_warning,
     unstated_sequence_alt,
 )
@@ -149,7 +153,10 @@ so a chain repeating only part of another's blocks no longer leaves it `split_ac
 span's piece when its abutting or overlapping blocks of the mapping cover it together, so blocks split
 by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16; 18: schema 0.0.25's
 `svlen` carried on an `<INS>` and where the lift kept an SV's extent length, withheld on its other alleles
-where it changed, and on a swapped row)."""
+where it changed, and on a swapped row).
+How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
+so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
+key covers it instead (the declarations are in its key)."""
 
 RELATION = LIFTOVER_TO
 """The derived facet's `relation`: the Cat-VRS term, verbatim (charter, GA4GH from the start)."""
@@ -483,10 +490,16 @@ def liftover(
         staged_blocks = spill.stage / "input-blocks.parquet"
         loaded.blocks.sink_parquet(staged_blocks, row_group_size=SPILL_ROW_GROUP)
         named = {"chain_name": chain.name, "labels": [store.assembly_label(source_digest), store.assembly_label(target_digest)]}
-        key = spill.key([staged, staged_blocks], {**facet, "_lift": named})
+        # A kept `extra`'s declarations decide how a swapped row's lists follow their alleles (RM312): in the
+        # key, so a generation written before they were carried (which withheld every list) is not found.
+        declared = loaded.extra_declarations if EXTRA in loaded.calls.collect_schema() else ()
+        keyed = {**facet, "_lift": named, **({"_extra_declarations": [d.model_dump() for d in declared]} if declared else {})}
+        key = spill.key([staged, staged_blocks], keyed)
         done = spill.find(key)
         if done is None:
-            done = _lift_into(spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest)
+            done = _lift_into(
+                spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest, declared
+            )
     calls_parts = done.files("calls")
     report_parts = done.files("report")
     blocks_parts = done.files("blocks")
@@ -541,6 +554,7 @@ def liftover(
         ),
         warnings=loaded.warnings + tuple(warnings),
         schema_version=loaded.schema_version,
+        extra_declarations=loaded.extra_declarations,
     )
     return Lifted(loaded=derived, report=report, reasons=reasons, block_reasons=block_reasons)
 
@@ -574,6 +588,7 @@ def _lift_into(
     facet_id: str,
     source_digest: str,
     target_digest: str,
+    declarations: tuple[ExtraDeclaration, ...] = (),
 ) -> cache.Committed:
     """Lift the staged `calls` and `blocks` into the spill's stage, and commit it as the generation `key`.
 
@@ -588,7 +603,7 @@ def _lift_into(
     lifted_parts: list[Path] = []
     report_parts: list[Path] = []
     for index, batch in enumerate(canonical_batches(sizes)):
-        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts)
+        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations)
         report_parts.append(spill.stage / f"report-{index:05d}.parquet")
         report.write_parquet(report_parts[-1], row_group_size=SPILL_ROW_GROUP)
         if lifted.height:
@@ -630,6 +645,7 @@ def _lift_group(
     targets: dict[str, Contig],
     facet_id: str,
     counts: Counter[str],
+    declarations: tuple[ExtraDeclaration, ...] = (),
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The rows of a group of whole source contigs (`batch`, in canonical order; `rows` by contig,
     taken out as they are lifted): (the report rows,
@@ -648,13 +664,14 @@ def _lift_group(
     for fit in (None, False):
         unfit = [chrom for chrom in batch if source_ok.get(chrom) is fit]
         if unfit:
-            report = _lift_contig(pl.concat([rows.pop(chrom) for chrom in unfit], how="vertical"), unfit[0], chain, source_ok, store, targets, facet_id, counts, {})[0]
+            unfit_rows = pl.concat([rows.pop(chrom) for chrom in unfit], how="vertical")
+            report = _lift_contig(unfit_rows, unfit[0], chain, source_ok, store, targets, facet_id, counts, {}, declarations)[0]
             # Contig by contig as they went in, each in the parent's order.
             reports |= {chrom: frame for (chrom,), frame in report.partition_by("chrom", as_dict=True, maintain_order=True).items()}
     covered = [chrom for chrom in batch if source_ok.get(chrom)]
     mates = _mate_places([rows[chrom] for chrom in covered], chain, source_ok, targets)
     for chrom in covered:
-        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates)
+        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations)
         lifted.append(rows_lifted)
     report = pl.concat([reports[chrom] for chrom in batch], how="vertical")
     return report, pl.concat(lifted, how="vertical") if lifted else pl.DataFrame()
@@ -875,10 +892,12 @@ def _lift_contig(
     facet_id: str,
     counts: Counter[str],
     mates: "dict[tuple[str, int], _MateFate]",
+    declarations: tuple[ExtraDeclaration, ...] = (),
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """One source contig's rows: (the report rows, the lifted `calls` rows). `source_ok` is every
     source contig's fitness (`_check_source`): a breakend's mate may lie on any of them. `mates` is
-    where each breakend mate the rows name lands (`_mate_places`)."""
+    where each breakend mate the rows name lands (`_mate_places`). `declarations` are a kept `extra`'s
+    (`Loaded.extra_declarations`), which a swapped row's lists follow (`_swap`)."""
     contig_ok = source_ok.get(chrom)
     counts["rows"] += rows.height
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
@@ -962,7 +981,7 @@ def _lift_contig(
     )
     lifted = pl.concat(
         [
-            _lifted_rows(work.filter(ok & ~pl.col("_sv") & ~pl.col("_bnd")), facet_id, chrom, counts),
+            _lifted_rows(work.filter(ok & ~pl.col("_sv") & ~pl.col("_bnd")), facet_id, chrom, counts, declarations),
             _lifted_sv_rows(work.filter(ok & pl.col("_sv")), facet_id, chrom, counts),
             _lifted_bnd_rows(work.filter(ok & pl.col("_bnd")), facet_id, chrom, counts),
         ],
@@ -1741,7 +1760,9 @@ def _reanchored(rows: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: Counter[str]) -> pl.DataFrame:
+def _lifted_rows(
+    work: pl.DataFrame, facet_id: str, source_chrom: str, counts: Counter[str], declarations: tuple[ExtraDeclaration, ...] = ()
+) -> pl.DataFrame:
     """The lifted `calls` rows from placed, read, kept-or-swapped parent rows."""
     if work.is_empty():
         return pl.DataFrame(schema=calls_schema(work.schema))
@@ -1762,7 +1783,7 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
     counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
-    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & extra_lists_held(work.schema)).sum()).item())
+    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & extra_lists_held(work.schema, declarations)).sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
     out = work.with_columns(
         pl.lit(facet_id).alias("facet_id"),
@@ -1790,8 +1811,9 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("alt_copy_numbers")).alias("alt_copy_numbers"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("sv_claim")).alias("sv_claim"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("svlen")).alias("svlen"),
-        # A kept list (keep_fields) may run over the alleles a swap reorders: withheld there, as dosage is.
-        *extra_lists_withheld(work.schema, pl.col("_swap")),
+        # A kept list (keep_fields) that may run over the alleles a swap reorders, but not as its declaration
+        # says it does (G, `.`, undeclared), is withheld there, as dosage is; a per-allele one follows (`_swap`).
+        *extra_lists_withheld(work.schema, pl.col("_swap"), declarations),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
@@ -1799,7 +1821,7 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
         out = pl.concat([out.filter(~pl.col("_reanchor")), _reanchored(out.filter(pl.col("_reanchor")))], how="vertical")
     swapped = out.filter(pl.col("_swap") & ~pl.col("_array"))
     if swapped.height:
-        out = pl.concat([out.filter(~(pl.col("_swap") & ~pl.col("_array"))), _swap(swapped)], how="vertical")
+        out = pl.concat([out.filter(~(pl.col("_swap") & ~pl.col("_array"))), _swap(swapped, declarations, counts)], how="vertical")
     # Array rows (no source REF) take their ALTs from the genotype against the new REF, as resolve_ref
     # derives them: the observed alleles other than REF, sorted, with `gt` indexing `[ref] + alts`.
     redo = pl.col("_array") & (pl.col("_swap") | pl.col("_minus"))
@@ -1808,18 +1830,55 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
     return out.select(calls_columns(out))
 
 
-def _swap(rows: pl.DataFrame) -> pl.DataFrame:
+def _swap(rows: pl.DataFrame, declarations: tuple[ExtraDeclaration, ...] = (), counts: Counter[str] | None = None) -> pl.DataFrame:
     """VCF rows whose target REF is one of their ALTs: that ALT becomes REF and the old REF takes its
-    place among the ALTs; the genotype's indices follow. Few rows, so plain Python."""
+    place among the ALTs; the genotype's indices follow. Few rows, so plain Python.
+
+    A kept per-allele list (`extra_per_allele`, SCHEMA.md Decision 9 B) follows: a Number R list swaps
+    REF's value with that ALT's; a Number A list, which holds no value for REF, keeps every other ALT's
+    and is missing at that ALT, now the old REF, whose value it never held (the swapped ALT's own value
+    has no place in a list over the ALTs). A list that does not hold its declared count is withheld.
+    Each is counted in `counts` (`extra_a_swapped`, `extra_lists_unfit`)."""
+    per_allele = extra_per_allele(rows.schema, declarations)
+    kept = rows[EXTRA].to_list() if per_allele else []
     alts_out: list[list[str]] = []
     gts_out: list[list[int | None] | None] = []
-    for old_ref, alts, gt, new_ref in rows.select("_lifted_ref", "alts", "gt", "ref").iter_rows():
+    for index, (old_ref, alts, gt, new_ref) in enumerate(rows.select("_lifted_ref", "alts", "gt", "ref").iter_rows()):
         k = alts.index(new_ref) + 1
         swapped = list(alts)
         swapped[k - 1] = old_ref
         alts_out.append(swapped)
         gts_out.append(None if gt is None else [None if g is None else k if g == 0 else 0 if g == k else g for g in gt])
-    return rows.with_columns(pl.Series("alts", alts_out, dtype=CALLS["alts"]), pl.Series("gt", gts_out, dtype=CALLS["gt"]))
+        if per_allele and kept[index] is not None:
+            kept[index] = _swapped_extra(kept[index], per_allele, k, len(alts), counts if counts is not None else Counter())
+    swapped_rows = rows.with_columns(pl.Series("alts", alts_out, dtype=CALLS["alts"]), pl.Series("gt", gts_out, dtype=CALLS["gt"]))
+    if per_allele:
+        swapped_rows = swapped_rows.with_columns(pl.Series(EXTRA, kept, dtype=rows.schema[EXTRA]))
+    return swapped_rows
+
+
+def _swapped_extra(extra: dict, per_allele: dict[str, str], k: int, n: int, counts: Counter[str]) -> dict:
+    """One swapped row's `extra` with its per-allele lists following REF and ALT `k` of its `n` ALTs
+    (`_swap`), a list left with no value missing whole, as a source writing `.` reads."""
+    out = dict(extra)
+    unfit = dropped = False
+    for name, number in per_allele.items():
+        values = extra[name]
+        if values is None:
+            continue
+        if len(values) != (n if number == "A" else n + 1):
+            out[name], unfit = None, True
+            continue
+        moved = list(values)
+        if number == "R":
+            moved[0], moved[k] = values[k], values[0]
+        else:
+            dropped = dropped or values[k - 1] is not None
+            moved[k - 1] = None
+        out[name] = moved if any(value is not None for value in moved) else None
+    counts["extra_lists_unfit"] += unfit
+    counts["extra_a_swapped"] += dropped
+    return out
 
 
 def _warnings(
@@ -1835,6 +1894,14 @@ def _warnings(
         lines.append(f"{counts['swapped']} lifted row(s) had the target's REF as an ALT: REF and that ALT swapped, the genotype re-indexed")
     if counts["extra_lists_withheld"]:
         lines.append(extra_withheld_warning(counts["extra_lists_withheld"], "a swapped row's REF and ALT changed places"))
+    if counts["extra_lists_unfit"]:
+        lines.append(extra_unfit_warning(counts["extra_lists_unfit"], "a swapped row's REF and ALT changed places"))
+    if counts["extra_a_swapped"]:
+        lines.append(
+            f"{counts['extra_a_swapped']} swapped row(s) had a kept per-ALT list in extra (keep_fields, Number=A) lose the value of "
+            "the ALT that became REF, which a list over the ALTs has no place for; the old REF, now that ALT, has no value "
+            "there either: missing"
+        )
     if counts["minus"]:
         lines.append(f"{counts['minus']} lifted row(s) on minus-strand chain blocks: alleles reverse-complemented")
     if counts["sv_lifted"]:

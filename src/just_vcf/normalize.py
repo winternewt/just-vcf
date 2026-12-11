@@ -66,15 +66,20 @@ from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore
 from just_vcf.schema import (
     CALLS,
     EMPTY_ALLELE,
+    EXTRA,
     SCHEMA_VERSION,
+    ExtraDeclaration,
     RefCheck,
     SplitSignal,
     calls_columns,
     calls_schema,
     canonical_order,
     empty,
+    extra_list_fields,
     extra_lists_held,
-    extra_lists_withheld,
+    extra_per_allele,
+    extra_rebuilt,
+    extra_unfit_warning,
     extra_withheld_warning,
 )
 
@@ -86,7 +91,10 @@ per-ALT SV columns split with their ALT, the intervals of a moved row cleared; 7
 8: a split row's `hq` null on each GT slot it writes `.`; 9: RM3's anchored insertion points aligned, and
 a deletion at a contig's first base anchored on the base after; 10: of two duplicates the one whose REF
 was stated and matched is kept, `_KEPT_FIRST`; 11: schema 0.0.24's per-ALT `sv_claim` split with its ALT;
-12: schema 0.0.25's per-ALT `svlen` split with its ALT)."""
+12: schema 0.0.25's per-ALT `svlen` split with its ALT).
+How `normalize` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
+so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
+key covers it instead (`_keyed`)."""
 
 NORMALIZE_LAYOUT = 1
 """How a normalize spill's files hold the rows, a key in its manifest and in its generation's key: 1 is
@@ -155,7 +163,7 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
         # input's plan; its bytes key the result, so a run on the same input reuses what an earlier one wrote.
         staged = spill.stage / "input.parquet"
         loaded.calls.sink_parquet(staged, row_group_size=SPILL_ROW_GROUP)
-        key = spill.key([staged], facet)
+        key = spill.key([staged], _keyed(facet, loaded))
         done = spill.find(key)
         if done is None:
             counts: Counter[str] = Counter()
@@ -172,8 +180,12 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
             for index, batch in enumerate(canonical_batches(sizes)):
                 rows = source.filter(pl.col("chrom").is_in(batch)).collect().with_columns(pl.lit(facet_id).alias("facet_id"))
                 held = [chrom for chrom in batch if chrom in contigs]
-                pieces = [_normalize_contig(rows.filter(~pl.col("chrom").is_in(held)), store, None, counts, rereads, from_file)]
-                pieces += [_normalize_contig(rows.filter(pl.col("chrom") == chrom), store, contigs[chrom], counts, rereads, from_file) for chrom in held]
+                declared = loaded.extra_declarations
+                pieces = [_normalize_contig(rows.filter(~pl.col("chrom").is_in(held)), store, None, counts, rereads, from_file, declared)]
+                pieces += [
+                    _normalize_contig(rows.filter(pl.col("chrom") == chrom), store, contigs[chrom], counts, rereads, from_file, declared)
+                    for chrom in held
+                ]
                 del rows
                 part = spill.stage / f"calls-{index:05d}.parquet"
                 canonical_order(pl.concat(pieces, how="vertical").lazy()).collect().write_parquet(part, row_group_size=SPILL_ROW_GROUP)
@@ -197,7 +209,18 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
         links=derived_links(loaded.links, facet["facet_id"], facet_id, RELATION, step="normalize", step_version=str(NORMALIZE_VERSION)),
         warnings=loaded.warnings + tuple(warnings),
         schema_version=loaded.schema_version,
+        extra_declarations=loaded.extra_declarations,
     )
+
+
+def _keyed(facet: dict, loaded: Loaded) -> dict:
+    """What a normalize spill is keyed by beside its input's bytes: the facet, and the declarations of a
+    kept `extra` (RM312), which decide how its lists are split. Without `extra` the key is the facet
+    alone, as before; with it, a generation written before the declarations were carried (which
+    withheld every list) is not found for a run that carries them."""
+    if EXTRA not in loaded.calls.collect_schema() or not loaded.extra_declarations:
+        return facet
+    return {**facet, "_extra_declarations": [declaration.model_dump() for declaration in loaded.extra_declarations]}
 
 
 def _derived_id(parent_id: str, digest: str) -> str:
@@ -214,19 +237,26 @@ def _contigs_by_chrom(store: ReferenceStore, digest: str) -> dict[str, Contig]:
 
 
 def _normalize_contig(
-    rows: pl.DataFrame, store: ReferenceStore, contig: Contig | None, counts: Counter[str], rereads: bool = False, from_file: bool = False
+    rows: pl.DataFrame,
+    store: ReferenceStore,
+    contig: Contig | None,
+    counts: Counter[str],
+    rereads: bool = False,
+    from_file: bool = False,
+    declarations: tuple[ExtraDeclaration, ...] = (),
 ) -> pl.DataFrame:
     """One contig's rows split, aligned against `contig`, deduplicated and sorted; with `contig` None,
     the rows of any number of contigs the collection does not hold, which are split, deduplicated and
     sorted alike and not aligned (`_align` counts them). `rereads`: the facet's relation read
     every row's REF from its collection (`REREADS_REF`). `from_file`: the facet was read from a file
-    (no `derived_from`, or a lineage the caller stated, `links.STATED_RELATIONS`), so a row's `ref` was written by `resolve_ref` alone."""
+    (no `derived_from`, or a lineage the caller stated, `links.STATED_RELATIONS`), so a row's `ref` was written by `resolve_ref` alone.
+    `declarations` are the kept `extra` fields' (`Loaded.extra_declarations`), which `_split` reads."""
     if rows.is_empty():
         return rows
     flagged = pl.col("split_signal").is_not_null()
     held = rows.filter(flagged)
     counts["flagged"] += held.height
-    work = _align(_split(rows.filter(~flagged), counts), store, contig, counts, rereads, from_file)
+    work = _align(_split(rows.filter(~flagged), counts, declarations), store, contig, counts, rereads, from_file)
     ordered = canonical_order(pl.concat([work, held], how="vertical").lazy()).collect()
     # A duplicate states what another row states: the columns a move clears describe how the source
     # wrote the row, not what it says, so they do not make two rows differ. Which of them is kept is
@@ -271,8 +301,12 @@ def _per_slot(values: list[pl.Expr]) -> pl.Expr:
     return pl.when(pl.col("gt").is_not_null()).then(pl.concat_list(values).list.head(pl.col("gt").list.len()))
 
 
-def _split(rows: pl.DataFrame, counts: Counter[str]) -> pl.DataFrame:
-    """Every multi-allelic row as one row per ALT; rows that are biallelic, or cannot be split, as they are."""
+def _split(rows: pl.DataFrame, counts: Counter[str], declarations: tuple[ExtraDeclaration, ...] = ()) -> pl.DataFrame:
+    """Every multi-allelic row as one row per ALT; rows that are biallelic, or cannot be split, as they are.
+
+    A kept `extra` list (keep_fields) follows its declaration (`declarations`, SCHEMA.md Decision 9 B): a
+    per-ALT list (Number A) gives each row its ALT's value, a per-allele one (R) REF's and its ALT's, a
+    fixed count stands as a scalar does, and any other list (G, `.`, undeclared) is withheld, as GP is."""
     multi = (pl.col("alts").list.len() >= 2).fill_null(False)
     # `<*>` (DeepVariant's non-reference allele beside the ALTs of a variant record) names no allele:
     # it gets no row of its own. Any other symbolic allele keeps its site as written.
@@ -305,7 +339,7 @@ def _split(rows: pl.DataFrame, counts: Counter[str]) -> pl.DataFrame:
     slots = _slots(ploidy)
     # `_k` indexes the parent's ALTs, so the vector slices below read the parent's own order and length.
     pieces = (
-        work.with_columns(pl.int_ranges(1, n + 1, dtype=pl.Int64).alias("_k"), concrete.alias("_concrete"))
+        work.with_columns(pl.int_ranges(1, n + 1, dtype=pl.Int64).alias("_k"), concrete.alias("_concrete"), n.alias("_n"))
         .explode("_k", empty_as_null=False)
         .filter(pl.col("alts").list.get(k - 1) != UNSPECIFIED)
     )
@@ -397,10 +431,33 @@ def _split(rows: pl.DataFrame, counts: Counter[str]) -> pl.DataFrame:
     ).row(0)
     for key, value in zip(("gl_other_alt", "gl_unsliceable", "vectors_unindexed", "gp_withheld"), tallies):
         counts[key] += value
-    # A kept list (keep_fields) may run over the parent's alleles: withheld on every split row, as GP is.
-    counts["extra_lists_withheld"] += pieces.select(extra_lists_held(pieces.schema).sum()).item()
-    pieces = pieces.with_columns(extra_lists_withheld(pieces.schema, pl.lit(True)))
+    # A kept list (keep_fields) over the parent's alleles follows its allele where its declaration says it
+    # runs over them (A, R) and holds one value each; one that may run over them otherwise is withheld, as GP is.
+    per_allele, fit = _split_per_allele(pieces.schema, declarations)
+    counts["extra_lists_withheld"] += pieces.select(extra_lists_held(pieces.schema, declarations).sum()).item()
+    counts["extra_lists_unfit"] += pieces.select(pl.any_horizontal(pl.lit(False), *[~ok for ok in fit]).sum()).item()
+    withheld = {name: pl.lit(None) for name in extra_list_fields(pieces.schema, declarations)}
+    pieces = pieces.with_columns(extra_rebuilt(pieces.schema, {**withheld, **per_allele}))
     return pl.concat([rows.filter(~target), pieces.select(calls_columns(pieces))], how="vertical")
+
+
+def _split_per_allele(schema: pl.Schema, declarations: tuple[ExtraDeclaration, ...]) -> tuple[dict[str, pl.Expr], list[pl.Expr]]:
+    """On a split row (`_k` its ALT's index among the parent's `_n` ALTs), each per-allele `extra` field
+    (`extra_per_allele`) cut to the row's alleles: a Number A list to `[A[k-1]]`, a Number R list to
+    `[R[0], R[k]]`; null where it does not hold the count its Number declares, and where every value cut
+    is missing, as a source writing `.` reads. Also, per field, whether it fits (true where it is null),
+    for the count of the lists withheld so. Read with `list.get` and `concat_list`, never `list.slice`
+    at a column offset (polars 1.44's one-row case, CLAUDE.md §5)."""
+    k, n = pl.col("_k"), pl.col("_n")
+    fields: dict[str, pl.Expr] = {}
+    fit: list[pl.Expr] = []
+    for name, number in extra_per_allele(schema, declarations).items():
+        value = pl.col(EXTRA).struct.field(name)
+        fits = value.list.len() == (n if number == "A" else n + 1)
+        cut = pl.concat_list(value.list.get(k - 1, null_on_oob=True)) if number == "A" else pl.concat_list(value.list.get(0, null_on_oob=True), value.list.get(k, null_on_oob=True))
+        fields[name] = pl.when(fits & (cut.list.drop_nulls().list.len() > 0)).then(cut)
+        fit.append(fits.fill_null(True) | value.is_null())
+    return fields, fit
 
 
 def _align(
@@ -610,6 +667,8 @@ def _warnings(counts: Counter[str]) -> list[str]:
         lines.append(f"{counts['gp_withheld']} split row(s): GP withheld (a posterior over part of the genotypes is not one)")
     if counts["extra_lists_withheld"]:
         lines.append(extra_withheld_warning(counts["extra_lists_withheld"], "a split row holds one ALT of its site"))
+    if counts["extra_lists_unfit"]:
+        lines.append(extra_unfit_warning(counts["extra_lists_unfit"], "a split row holds one ALT of its site"))
     if counts["gl_other_alt"]:
         lines.append(
             f"{counts['gl_other_alt']} split row(s): GL withheld, since the genotype holds another ALT and the slice "

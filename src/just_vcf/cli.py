@@ -7,7 +7,9 @@ labels (the input's path and name, the sample, the archive member) and of anythi
 a facet's free-text fields (vendor, caller version, phasing method…: header text) pass through
 `query`'s redaction first. `sniff` names the build statement that matched by its key, never its line.
 A library error's own message is never printed, since several embed the input's path. Every command
-takes `--json` for a machine-readable report on stdout; refusals go to stderr.
+takes `--json` for a machine-readable report on stdout; refusals go to stderr. `load` and `convert`
+take `--keep-field` (repeatable) for `load`'s `keep_fields`: the report counts the rows holding each kept
+field, never a value, and `convert` writes them back out.
 
 Exit codes tell a refusal (the library declining a file it understood, `ExitCode`) from a crash (1)
 and from a usage error (2, Typer's own).
@@ -30,10 +32,22 @@ from gtars.refget import RefgetStore
 
 from just_vcf.liftover import liftover
 from just_vcf.loaders.table import TableLayoutError
-from just_vcf.loading import LOADABLE_FORMATS, DamagedBgzfError, Loaded, MultiSampleError, NoSampleError, UnsupportedFormatError, load
+from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS
+from just_vcf.loaders.vcf import keep_names
+from just_vcf.loading import (
+    LOADABLE_FORMATS,
+    DamagedBgzfError,
+    KeepFieldsError,
+    Loaded,
+    MultiSampleError,
+    NoSampleError,
+    UnsupportedFormatError,
+    load,
+)
 from just_vcf.normalize import normalize
 from just_vcf.query import PROVENANCE_TEXT, FacetRedactor, redact_paths
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore, resolve_ref
+from just_vcf.schema import EXTRA
 from just_vcf.sniff import Sniffed, SniffOutcome, sniff
 from just_vcf.vrs import mint_vrs_ids, vrs_withheld
 from just_vcf.writing import UnsortedRowsError, UnwritableRowsError, write_vcf
@@ -62,6 +76,8 @@ class ExitCode(IntEnum):
     UNSORTED_ROWS = 10
     SEVERAL_FACETS = 11
     """The file loads as several facets and `--facet` did not choose one for a one-facet step."""
+    KEEP_FIELDS = 12
+    """A `--keep-field` the file cannot give: a key it uses to mark split records (`KeepFieldsError`)."""
 
 
 REDACTED = "<redacted>"
@@ -83,6 +99,14 @@ _SAMPLE = Annotated[
 _FACET = Annotated[
     str | None,
     typer.Option(help="The facet to use when the file loads as several: its index in `load`'s list, or its facet_id."),
+]
+_KEEP = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--keep-field",
+        help="An INFO or FORMAT key to keep beside the schema's columns, as info.KEY or format.KEY (info.DP, "
+        "format.JDP); repeat it for several. VCF and gVCF only. The report counts the rows holding each, never a value.",
+    ),
 ]
 _REFERENCE = Annotated[
     Path | None,
@@ -179,11 +203,12 @@ def sniff_command(ctx: typer.Context, file: _FILE, as_json: _JSON = False) -> No
 
 
 @app.command("load")
-def load_command(ctx: typer.Context, file: _FILE, sample: _SAMPLE = None, as_json: _JSON = False) -> None:
+def load_command(ctx: typer.Context, file: _FILE, sample: _SAMPLE = None, keep_field: _KEEP = None, as_json: _JSON = False) -> None:
     """Load the file and summarise each facet: what it is, how sure, and how many rows."""
+    keep = _kept(keep_field)
     redact = _redactor(file, sample)
     with _guarded(ctx, redact, sample):
-        loaded = load(file, sample=sample)
+        loaded = _load(file, sample, keep)
         facets = _learn(loaded, redact)
         report = {"facets": _facet_summaries(loaded, facets, redact), "warnings": _warnings(loaded.warnings, redact)}
         _emit(report, as_json)
@@ -221,6 +246,7 @@ def convert_command(
     out: Annotated[Path, typer.Argument(dir_okay=False, help="The VCF to write (BGZF with a tabix index, unless --plain).")],
     sample: _SAMPLE = None,
     facet: _FACET = None,
+    keep_field: _KEEP = None,
     reference: _REFERENCE = None,
     normalize_rows: Annotated[bool, typer.Option("--normalize", help="Split multi-allelic sites, left-align and trim indels.")] = False,
     lift: Annotated[Path | None, typer.Option(exists=True, dir_okay=False, help="A UCSC chain file to lift the facet through.")] = None,
@@ -237,15 +263,17 @@ def convert_command(
     """Convert the file to VCF (or gVCF), optionally reading REF, lifting, normalizing and minting VRS ids.
 
     The steps run in this order: load, resolve_ref, liftover, normalize, mint_vrs_ids, write_vcf. REF is
-    read whenever a reference is given or a later step needs it."""
+    read whenever a reference is given or a later step needs it. A `--keep-field` key is carried through
+    every step and written back under its own header line."""
     if target_reference is not None and lift is None:
         raise typer.BadParameter("--target-reference names the lift's target; it needs --lift", param_hint="--target-reference")
+    keep = _kept(keep_field)
     redact = _redactor(file, sample)
     redact.add_path(out, stem=False)
     with _guarded(ctx, redact, sample):
         needs_ref = reference is not None or normalize_rows or lift is not None or vrs or gvcf
         store, collection = _reference(reference) if needs_ref else (None, None)
-        loaded = load(file, sample=sample)
+        loaded = _load(file, sample, keep)
         facets = _learn(loaded, redact)
         loaded = _one_facet(loaded, _choose_facet(facets, facet))
         steps = ["load"]
@@ -357,6 +385,7 @@ def _facet_text(facets: pl.DataFrame, redact: _Redactor) -> Callable[[Any], Any]
 
 def _facet_summaries(loaded: Loaded, facets: pl.DataFrame, redact: _Redactor) -> list[dict[str, Any]]:
     text = _facet_text(facets, redact)
+    kept_names, kept = _kept_counts(loaded)
     calls, blocks = pl.collect_all(
         [
             loaded.calls.group_by("facet_id").agg(pl.len().alias("rows"), pl.col("chrom").n_unique().alias("contigs")),
@@ -383,8 +412,24 @@ def _facet_summaries(loaded: Loaded, facets: pl.DataFrame, redact: _Redactor) ->
         summary["rows"] = counted.get("rows", 0)
         summary["contigs"] = counted.get("contigs", 0)
         summary["blocks"] = block_counts.get(facet["facet_id"], 0)
+        if kept is not None:
+            summary["kept_fields"] = kept.get(facet["facet_id"], {name: 0 for name in kept_names})
         summaries.append(summary)
     return summaries
+
+
+def _kept_counts(loaded: Loaded) -> tuple[list[str], dict[str, dict[str, int]] | None]:
+    """The names of the kept fields (`--keep-field`), and per facet the rows holding a value of each: a
+    count, never a value. None where the load kept none."""
+    schema = loaded.calls.collect_schema()
+    if EXTRA not in schema:
+        return [], None
+    names = [field.name for field in schema[EXTRA].fields]
+    held = pl.col(EXTRA).struct
+    counts = loaded.calls.group_by("facet_id").agg(
+        *[(held.field(name).fill_null(False) if field.dtype == pl.Boolean else held.field(name).is_not_null()).sum().alias(name) for name, field in zip(names, schema[EXTRA].fields)]
+    ).collect()
+    return names, {row.pop("facet_id"): row for row in counts.iter_rows(named=True)}
 
 
 def _check_summary(resolved: Loaded, inherited: int, redact: _Redactor) -> dict[str, Any]:
@@ -469,6 +514,30 @@ def _scalar(value: Any) -> str:
 # --- plumbing ---------------------------------------------------------------------------------------
 
 
+def _kept(keep_field: list[str] | None) -> tuple[str, ...]:
+    """The `--keep-field` names, checked before anything is read; a name the library refuses is a usage
+    error in the CLI's own words (the library's message is never printed)."""
+    try:
+        return keep_names(keep_field or [])
+    except KeepFieldsError:
+        raise typer.BadParameter(
+            "each is info.KEY or format.KEY (the key as the header declares it), given once, and not a key the "
+            "frames carry as a column of their own (FORMAT GT, DP, AD, PL…; INFO END, SVLEN, SVTYPE…) or a split marker",
+            param_hint="--keep-field",
+        ) from None
+
+
+def _load(file: Path, sample: str | None, keep: tuple[str, ...]) -> Loaded:
+    """`load`, with `keep` as `keep_fields`; a `--keep-field` for a format with no INFO or FORMAT fields
+    is a usage error, named by the format's id, before the file is read further."""
+    if not keep:
+        return load(file, sample=sample)
+    sniffed = sniff(file)
+    if sniffed.format in LOADABLE_FORMATS and sniffed.format not in VCF_FORMATS:
+        raise typer.BadParameter(f"applies to VCF and gVCF files only; this file is {sniffed.format}", param_hint="--keep-field")
+    return load(sniffed, sample=sample, keep_fields=list(keep))
+
+
 def _redactor(file: Path, sample: str | None) -> _Redactor:
     redact = _Redactor()
     redact.add_path(file)
@@ -511,6 +580,7 @@ def _one_facet(loaded: Loaded, facet_id: str) -> Loaded:
         links=loaded.links,
         warnings=loaded.warnings,
         schema_version=loaded.schema_version,
+        extra_declarations=loaded.extra_declarations,
     )
 
 
@@ -566,6 +636,8 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
         _refuse(ExitCode.MULTI_SAMPLE, "refused: the sample given with --sample is not in the file")
     except NoSampleError:
         _refuse(ExitCode.NO_SAMPLE, "refused: a sites-only VCF, with no sample column to load")
+    except KeepFieldsError:
+        _refuse(ExitCode.KEEP_FIELDS, "refused: a --keep-field names a key this file uses to mark split records, which split_signal carries")
     except TableLayoutError as err:
         _refuse(ExitCode.TABLE_LAYOUT, f"refused: {redact(str(err))}")
     except DamagedBgzfError as err:

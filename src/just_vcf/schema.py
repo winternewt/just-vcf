@@ -10,9 +10,12 @@ additively (`format_id`, `relation`, `vrs_errors`) stay `pl.String`, because add
 `pl.Enum` changes the frame's dtype.
 """
 
+import re
+from collections.abc import Sequence
 from enum import Enum
 
 import polars as pl
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
@@ -353,56 +356,182 @@ def calls_columns(frame: pl.LazyFrame | pl.DataFrame) -> list[str]:
     return calls_schema(frame.collect_schema()).names()
 
 
-def extra_list_fields(frame_schema: pl.Schema) -> list[str]:
-    """The fields of `extra` that hold a list: every kept key whose Number is not 1. With no
-    declarations past the load, which of them run over the alleles (A, R, G) and which do not (`.`, a
-    fixed count) is not known, so a step that splits, joins or reorders alleles withholds them all."""
+EXTRA_TYPES: frozenset[str] = frozenset({"Integer", "Float", "Flag", "Character", "String"})
+"""The Types a header declares an INFO or FORMAT key with (VCF 4.3 §1.4.2, `ExtraDeclaration.type`)."""
+
+EXTRA_PER_ALLELE: frozenset[str] = frozenset({"A", "R"})
+"""The Numbers of a list with one value per ALT (`A`) or per allele, REF first (`R`): the lists a step
+that splits, joins or swaps alleles carries value by value (SCHEMA.md Decision 9 B)."""
+
+EXTRA_NUMBER = re.compile(r"\A(?:\d+|[ARG.])\Z")
+_EXTRA_KEY = re.compile(r'\A[^\s,;=:<>"]+\Z')
+"""A key a header line and a record can hold. VCF 4.3's own rule is narrower (`VCF_KEY`): a key a 4.2
+file declares outside it is read, kept and described here, and left out by the writers."""
+
+VCF_KEY = re.compile(r"\A(?:[A-Za-z_][0-9A-Za-z_.]*|1000G)\Z")
+"""The INFO and FORMAT keys VCF 4.3 allows (§1.6.1): the version `write_vcf` writes."""
+
+
+def declared_dtype(number: str, kind: str) -> pl.DataType:
+    """The dtype polars-bio reads a key declared with `number` and `kind` (its Type) as: Integer as
+    `i32`, Float as `f32`, String and Character as text, Flag as a boolean; a list wherever the Number
+    is not 1 (A, R, G, ., a count above one), a Flag excepted. A Type that is none of these is text."""
+    if kind == "Flag":
+        return pl.Boolean
+    scalar = {"Integer": pl.Int32, "Float": pl.Float32}.get(kind, pl.String)
+    return scalar if number == "1" else pl.List(scalar)
+
+
+class ExtraDeclaration(BaseModel):
+    """How the header declared one key `keep_fields` read into `calls.extra` (SCHEMA.md Decision 9 B,
+    RM312): what `write_vcf` and `write_vcf_zarr` write it back under, and what tells a step that moves
+    alleles whether a list runs over them. `Loaded.extra_declarations` holds one per field of `extra`
+    that was read, sorted by name; a field with none (a key the file does not declare, or one that could
+    not be read) is null on every row and is written by neither writer."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    """The field's name in `extra`: `info.DP`, `format.JDP`."""
+    number: str
+    """The declaration's Number as written: `1`, `A`, `R`, `G`, `.` or another count."""
+    type: str
+    """The declaration's Type, one of `EXTRA_TYPES`."""
+    description: str
+    """The declaration's Description, its quotes and their escapes (`\\"`, `\\\\`) undone."""
+
+    @field_validator("name")
+    @classmethod
+    def _named(cls, value: str) -> str:
+        namespace, dot, key = value.partition(".")
+        if not dot or namespace not in ("info", "format") or not _EXTRA_KEY.match(key):
+            raise ValueError(f"{value!r} is not 'info.KEY' or 'format.KEY' with a key a header line can hold")
+        return value
+
+    @field_validator("number")
+    @classmethod
+    def _numbered(cls, value: str) -> str:
+        if not EXTRA_NUMBER.match(value):
+            raise ValueError(f"Number {value!r} is not a count, A, R, G or .")
+        return value
+
+    @field_validator("type")
+    @classmethod
+    def _typed(cls, value: str) -> str:
+        if value not in EXTRA_TYPES:
+            raise ValueError(f"Type {value!r} is not one of {', '.join(sorted(EXTRA_TYPES))}")
+        return value
+
+    @field_validator("description")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        if any(char in value for char in "\r\n"):
+            raise ValueError("a Description holds no line break")
+        return value
+
+    @property
+    def namespace(self) -> str:
+        """`INFO` or `FORMAT`, as the header names it."""
+        return self.name.partition(".")[0].upper()
+
+    @property
+    def key(self) -> str:
+        """The key as the header names it: `DP` for `info.DP`."""
+        return self.name.partition(".")[2]
+
+    @property
+    def dtype(self) -> pl.DataType:
+        """The dtype the field holds when read under this declaration (`declared_dtype`)."""
+        return declared_dtype(self.number, self.type)
+
+
+def extra_declared(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration]) -> dict[str, ExtraDeclaration]:
+    """The fields of `extra` with a declaration of the same name whose dtype is the one the field holds,
+    each → its declaration. A field without one, or held under another dtype (a person's struct widened
+    across files, a frame built by hand), is not described by it, and nothing is read from a guess."""
+    if EXTRA not in frame_schema:
+        return {}
+    by_name = {declaration.name: declaration for declaration in declarations}
+    return {
+        field.name: by_name[field.name]
+        for field in frame_schema[EXTRA].fields
+        if field.name in by_name and by_name[field.name].dtype == field.dtype
+    }
+
+
+def extra_per_allele(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration]) -> dict[str, str]:
+    """The fields of `extra` declared per ALT or per allele (`EXTRA_PER_ALLELE`) → `A` or `R`: the lists a
+    step that splits, joins or swaps alleles carries value by value."""
+    declared = extra_declared(frame_schema, declarations)
+    return {name: declaration.number for name, declaration in declared.items() if declaration.number in EXTRA_PER_ALLELE}
+
+
+def extra_list_fields(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration] = ()) -> list[str]:
+    """The list fields of `extra` a step that splits, joins or reorders a row's alleles withholds: a list
+    over the genotypes (Number `G`), whose slice for one ALT is part of a vector that may be a
+    distribution (a posterior over part of the genotypes is not one, as `normalize` withholds GP); a list
+    of no fixed length (`.`), which may or may not run over the alleles; and any list with no declaration
+    (`extra_declared`). A per-allele list (`extra_per_allele`) is carried by the step, and a fixed count
+    (`Number=2`) stands as a scalar does: it is the site's or the sample's, not an allele's."""
     if EXTRA not in frame_schema:
         return []
-    return [field.name for field in frame_schema[EXTRA].fields if isinstance(field.dtype, pl.List)]
-
-
-def extra_lists_withheld(frame_schema: pl.Schema, where: pl.Expr) -> list[pl.Expr]:
-    """`extra` with each list field null where `where` holds (a row whose alleles a step split, joined
-    or reordered), its scalars as they are; nothing for a frame without `extra`. A per-allele value
-    cannot follow its allele without knowing it is one, and a guess would read as the file's."""
-    lists = extra_list_fields(frame_schema)
-    if not lists:
-        return []
-    fields = [
-        (pl.when(where).then(None).otherwise(pl.col(EXTRA).struct.field(field.name)) if field.name in lists else pl.col(EXTRA).struct.field(field.name)).alias(field.name)
+    declared = extra_declared(frame_schema, declarations)
+    return [
+        field.name
         for field in frame_schema[EXTRA].fields
+        if isinstance(field.dtype, pl.List)
+        and not (field.name in declared and (declared[field.name].number in EXTRA_PER_ALLELE or declared[field.name].number.isdigit()))
     ]
-    return [pl.struct(fields).alias(EXTRA)]
 
 
-def extra_lists_held(frame_schema: pl.Schema) -> pl.Expr:
-    """True on a row where any list field of `extra` holds a value: what `extra_lists_withheld` would
-    withhold there, for its count. False on a frame with none."""
-    lists = extra_list_fields(frame_schema)
+def extra_rebuilt(frame_schema: pl.Schema, fields: dict[str, pl.Expr]) -> list[pl.Expr]:
+    """`extra` with the named fields given by `fields` (each cast to the field's dtype), the rest as they
+    are; nothing for a frame without `extra` or with no field to replace."""
+    if EXTRA not in frame_schema or not fields:
+        return []
+    struct = pl.col(EXTRA).struct
+    return [
+        pl.struct(
+            [
+                (fields[field.name].cast(field.dtype) if field.name in fields else struct.field(field.name)).alias(field.name)
+                for field in frame_schema[EXTRA].fields
+            ]
+        ).alias(EXTRA)
+    ]
+
+
+def extra_lists_withheld(frame_schema: pl.Schema, where: pl.Expr, declarations: Sequence[ExtraDeclaration] = ()) -> list[pl.Expr]:
+    """`extra` with each list field `extra_list_fields` names null where `where` holds (a row whose
+    alleles a step split, joined or reordered), the rest as they are; nothing for a frame without such a
+    field. A value that cannot be told to follow its allele is withheld, never guessed."""
+    struct = pl.col(EXTRA).struct
+    lists = extra_list_fields(frame_schema, declarations)
+    return extra_rebuilt(frame_schema, {name: pl.when(where).then(None).otherwise(struct.field(name)) for name in lists})
+
+
+def extra_lists_held(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration] = ()) -> pl.Expr:
+    """True on a row where any field `extra_list_fields` names holds a value: what `extra_lists_withheld`
+    would withhold there, for its count. False on a frame with none."""
+    lists = extra_list_fields(frame_schema, declarations)
     if not lists:
         return pl.lit(False)
     return pl.any_horizontal(pl.col(EXTRA).struct.field(name).is_not_null() for name in lists).fill_null(False)
 
 
-def extra_not_written(frame_schema: pl.Schema, writer: str) -> list[str]:
-    """The warning a writer gives for an `extra` column it leaves out, or none: the fields are named,
-    never their values. A writer has only the dtypes, not the header's declarations (Number A, R or G,
-    Description), and writing a guessed declaration would read back as the file's own."""
-    if EXTRA not in frame_schema:
-        return []
-    names = [field.name for field in frame_schema[EXTRA].fields]
-    return [
-        f"{len(names)} kept field(s) in extra (keep_fields) not written: {writer} has no declarations for them (Number, "
-        f"Type, Description), only their dtypes: {', '.join(names)}"
-    ]
-
-
 def extra_withheld_warning(rows: int, step: str) -> str:
     """The one warning a step gives for the rows whose `extra` list fields it withheld."""
     return (
-        f"{rows} row(s) had kept list field(s) in extra (keep_fields) withheld: {step}, and without the header's "
-        "declarations a list that runs over the alleles cannot be told from one that does not"
+        f"{rows} row(s) had kept list field(s) in extra (keep_fields) withheld: {step}, and the list runs over the "
+        "genotypes (Number=G), has no fixed length (Number=.) or has no declaration that says which"
+    )
+
+
+def extra_unfit_warning(rows: int, step: str) -> str:
+    """The one warning a step gives for the rows whose per-allele `extra` lists (`extra_per_allele`) it
+    withheld because a list did not hold the count its Number declares."""
+    return (
+        f"{rows} row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: {step}, and the list does not "
+        "hold one value per ALT (Number=A) or per allele (Number=R) as declared"
     )
 
 

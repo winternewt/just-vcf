@@ -61,6 +61,15 @@ What is written, and the rules it follows:
   with a warning and the tag, so a reader is told that a `0` there may mean another ALT. `load` reads
   the tag back as a marker (`split_signal = marker`), so a written normalized facet keeps its flag.
   `rejoin_split` joins them first, if that is what the caller wants.
+- **Kept fields** (`calls.extra`, `load`'s `keep_fields`, RM312) are written back under their own
+  header lines, the source's Number, Type and Description (`Loaded.extra_declarations`), after the
+  writer's own INFO and FORMAT keys: an INFO value as `KEY=value` (a Flag as its bare key where set), a
+  FORMAT value in the sample column, a list comma-joined with `.` per missing element. Text is
+  percent-encoded where VCF gives a character a meaning (`%`, `;`, `=`, `,`, `:`, tab, line ends), and
+  a value that is `.` is written `%2E`, so each reads back as it was. A field is left out, named in a
+  warning by reason, where it has no declaration or one that does not read as its type (nothing
+  faithful to write), its key is not one VCF 4.3 allows, or the written version reserves it with
+  another Type, which polars-bio refuses on reading the file back.
 - **Blocks** are written only with `blocks=True`, as gVCF reference blocks; otherwise they are
   counted. A block record needs the reference base at its start, which the `blocks` frame does not
   hold: it is read from the collection `resolve_ref` read the facet's REF from, never made up, and a
@@ -113,10 +122,23 @@ from pydantic import BaseModel, ConfigDict
 
 from just_vcf.bgzf import BgzfWriter
 from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_renamed
-from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
+from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
 from just_vcf.loading import Loaded
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _store_for
-from just_vcf.schema import CONTIG_RANK, EMPTY_ALLELE, SCHEMA_VERSION, BlockKind, PhaseSetKind, RefCheck, canonical_chrom, extra_not_written, unstated_sequence_alt
+from just_vcf.schema import (
+    CONTIG_RANK,
+    EMPTY_ALLELE,
+    EXTRA,
+    SCHEMA_VERSION,
+    VCF_KEY,
+    BlockKind,
+    ExtraDeclaration,
+    PhaseSetKind,
+    RefCheck,
+    canonical_chrom,
+    extra_declared,
+    unstated_sequence_alt,
+)
 from just_vcf.tabix import TabixIndexer
 
 logger = logging.getLogger(__name__)
@@ -440,7 +462,7 @@ def write_vcf(
     mates = stats["mate_chroms"] or []
     chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else [])})
     names = _contig_names(contig_names, facet, chroms, mates)
-    warnings: list[str] = extra_not_written(loaded.calls.collect_schema(), "write_vcf")
+    extra, warnings = extra_written(loaded.calls.collect_schema(), loaded.extra_declarations, stats["v45"], "write_vcf")
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -504,10 +526,10 @@ def write_vcf(
     declared = [key for key in _FORMAT_DESCRIPTIONS if stats[f"has_{key}"] or in_blocks.get(key, False)]
     header_stats = {**stats, "has_END": stats["has_END"] or bool(blocks_written)}
     alt_lines = [f'##ALT=<ID={block_allele.value.strip("<>")},Description="{_BLOCK_ALT_DESCRIPTION}">'] if blocks_written else []
-    header = _header(facet, sample_name, names, declared, header_stats, alt_lines)
+    header = _header(facet, sample_name, names, declared, header_stats, alt_lines, extra)
     rows = calls.filter(pl.col("_unwritable").is_null()) if skipped else calls
     lines = rows.select(
-        _line(names.mapping, stats["ploidy"], stats["v45"], bool(mates)).alias("line"),
+        _line(names.mapping, stats["ploidy"], stats["v45"], bool(mates), extra).alias("line"),
         "chrom",
         "pos",
         *_index_columns(names.mapping),
@@ -919,7 +941,9 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
     return _Names(mapping={chrom: written(chrom) for chrom in ordered}, contigs=list(contigs.values()))
 
 
-def _header(facet: dict, sample: str, names: _Names, declared: list[str], stats: dict, alt_lines: list[str]) -> str:
+def _header(
+    facet: dict, sample: str, names: _Names, declared: list[str], stats: dict, alt_lines: list[str], extra: list[ExtraDeclaration]
+) -> str:
     lines = [
         f"##fileformat={VCF_VERSION_PSL if stats['v45'] else VCF_VERSION}",
         f"##source=just-vcf {version('just-vcf')}",
@@ -947,10 +971,12 @@ def _header(facet: dict, sample: str, names: _Names, declared: list[str], stats:
             f'##INFO=<ID={SPLIT_INFO_KEY},Number=1,Type=String,Description="This row looks like one record of a '
             'multi-allelic site written one row per ALT (just-vcf RM270): a 0 in GT may mean another ALT, not REF">'
         )
+    lines += [_extra_line(declaration) for declaration in extra if declaration.namespace == "INFO"]
     for key in declared:
         number, kind = FORMAT_KEYS[key]
         kind = kind if stats["v45"] else V43_RESERVED_TYPES.get(f"FORMAT/{key}", kind)
         lines.append(f'##FORMAT=<ID={key},Number={number},Type={kind},Description="{_FORMAT_DESCRIPTIONS[key]}">')
+    lines += [_extra_line(declaration) for declaration in extra if declaration.namespace == "FORMAT"]
     lines += alt_lines
     for contig in names.contigs:
         attrs = f"ID={contig['name']}"
@@ -963,9 +989,10 @@ def _header(facet: dict, sample: str, names: _Names, declared: list[str], stats:
     return "\n".join(lines) + "\n"
 
 
-def _line(mapping: dict[str, str], ploidy: int, v45: bool = False, mates: bool = False) -> pl.Expr:
+def _line(mapping: dict[str, str], ploidy: int, v45: bool = False, mates: bool = False, extra: list[ExtraDeclaration] = ()) -> pl.Expr:
     """One VCF data line per row. With `mates`, each breakend ALT's mate contig is written through
-    `mapping`, as CHROM is (F30); without, no ALT names one and the ALTs are written as held."""
+    `mapping`, as CHROM is (F30); without, no ALT names one and the ALTs are written as held. `extra`'s
+    fields are written after the writer's own keys, INFO and FORMAT alike (`extra_written`)."""
     ref = _written_ref()
     alts = pl.col("alts").list.eval(mate_renamed(pl.element(), mapping)) if mates else pl.col("alts")
     ref_span_end = pl.col("pos").cast(pl.Int64) + ref.str.len_chars().cast(pl.Int64) - 1
@@ -973,8 +1000,10 @@ def _line(mapping: dict[str, str], ploidy: int, v45: bool = False, mates: bool =
     split = pl.when(pl.col("split_signal").is_not_null()).then(
         pl.concat_str(pl.lit(f"{SPLIT_INFO_KEY}="), pl.col("split_signal").cast(pl.String))
     )
-    info = pl.concat_str([end, *_sv_info_values(v45).values(), split], separator=";", ignore_nulls=True)
-    values = _format_values(ploidy, v45)
+    kept_info = [_extra_info(declaration) for declaration in extra if declaration.namespace == "INFO"]
+    info = pl.concat_str([end, *_sv_info_values(v45).values(), split, *kept_info], separator=";", ignore_nulls=True)
+    kept_format = {declaration.key: extra_text(declaration) for declaration in extra if declaration.namespace == "FORMAT"}
+    values = {**_format_values(ploidy, v45), **kept_format}
     keys = pl.concat_str([pl.when(text.is_not_null()).then(pl.lit(key)) for key, text in values.items()], separator=":", ignore_nulls=True)
     sample = pl.concat_str(list(values.values()), separator=":", ignore_nulls=True)
     # A row with no FORMAT value at all still needs both columns: GT, uncalled.
@@ -994,6 +1023,92 @@ def _line(mapping: dict[str, str], ploidy: int, v45: bool = False, mates: bool =
         ],
         separator="\t",
     )
+
+
+_PERCENT = (("%", "%25"), (";", "%3B"), ("=", "%3D"), (",", "%2C"), (":", "%3A"), ("\t", "%09"), ("\n", "%0A"), ("\r", "%0D"))
+"""The characters VCF 4.3 gives a meaning inside INFO and FORMAT (§1.2), percent-encoded in a kept text
+value, `%` first; polars-bio decodes each on reading back."""
+
+
+def extra_written(
+    frame_schema: pl.Schema, declarations: tuple[ExtraDeclaration, ...], v45: bool, writer: str
+) -> tuple[list[ExtraDeclaration], list[str]]:
+    """The declarations of the `extra` fields a writer writes, in `extra`'s order, and one warning per
+    reason a field is left out, naming the fields (never a value): it has no declaration
+    (`Loaded.extra_declarations`), or one that does not read as the field's type (a struct widened
+    across files, a frame built by hand), so nothing faithful can be written for it; its key is one
+    VCF 4.3 does not allow (a 4.2 file's), or the written version (4.3, or 4.5 with a PSL phase set)
+    reserves it with another Type, which polars-bio refuses on reading the file back; or it is a FORMAT
+    Flag, which VCF does not allow. A guessed declaration would read back as the file's own."""
+    if EXTRA not in frame_schema:
+        return [], []
+    by_name = {declaration.name: declaration for declaration in declarations}
+    described = extra_declared(frame_schema, declarations)
+    version = (4, 5) if v45 else (4, 3)
+    reserved = READER_DEFINITIONS[version]
+    written: list[ExtraDeclaration] = []
+    left_out: dict[str, list[str]] = {}
+    for field in frame_schema[EXTRA].fields:
+        declaration = described.get(field.name)
+        if field.name not in by_name:
+            reason = "no declaration (Number, Type, Description)"
+        elif declaration is None:
+            reason = "a declaration that does not read as the field's type"
+        elif not VCF_KEY.match(declaration.key):
+            reason = f"a key VCF {version[0]}.{version[1]} does not allow"
+        elif reserved.get(f"{declaration.namespace}/{declaration.key}", declaration.type) != declaration.type:
+            reason = f"VCF {version[0]}.{version[1]} reserves the key with another Type, which polars-bio refuses"
+        elif declaration.namespace == "FORMAT" and declaration.type == "Flag":
+            reason = "a FORMAT Flag, which VCF does not allow"
+        else:
+            written.append(declaration)
+            continue
+        left_out.setdefault(reason, []).append(field.name)
+    warnings = [
+        f"{len(names)} kept field(s) in extra (keep_fields) not written by {writer}: {reason}: {', '.join(names)}"
+        for reason, names in left_out.items()
+    ]
+    return written, warnings
+
+
+def _extra_line(declaration: ExtraDeclaration) -> str:
+    """The meta line a kept key is written under: its own Number, Type and Description, the Description's
+    backslashes and quotes escaped again."""
+    description = declaration.description.replace("\\", "\\\\").replace('"', '\\"')
+    return f'##{declaration.namespace}=<ID={declaration.key},Number={declaration.number},Type={declaration.type},Description="{description}">'
+
+
+def _extra_scalar_text(kind: str, value: pl.Expr) -> pl.Expr:
+    """One kept value as VCF text: a number as polars writes it (the shortest text that reads back to the
+    same value), text percent-encoded (`_PERCENT`), and a text value that is `.` written `%2E`, which
+    polars-bio reads back as `.`, where a bare `.` reads back as missing."""
+    if kind not in ("String", "Character"):
+        return value.cast(pl.String)
+    text = value
+    for char, code in _PERCENT:
+        text = text.str.replace_all(char, code, literal=True)
+    return pl.when(text == ".").then(pl.lit("%2E")).otherwise(text)
+
+
+def extra_text(declaration: ExtraDeclaration) -> pl.Expr:
+    """A kept field's value as VCF text, null where the row holds none: a list as its elements joined by
+    commas, `.` for a missing element (a list of only missing elements is written so, `.,.`, as the
+    source wrote it, and reads back the same), an empty list as no value. A Flag gives its key where it
+    is set (`_extra_info`)."""
+    value = pl.col(EXTRA).struct.field(declaration.name)
+    if isinstance(declaration.dtype, pl.List):
+        text = value.list.eval(_extra_scalar_text(declaration.type, pl.element()).fill_null(".")).list.join(",")
+        return pl.when(value.list.len() > 0).then(text)
+    return _extra_scalar_text(declaration.type, value)
+
+
+def _extra_info(declaration: ExtraDeclaration) -> pl.Expr:
+    """A kept INFO key's entry: `KEY=value`, the bare key for a Flag that is set, null where the record
+    held none (a Flag not set)."""
+    if declaration.type == "Flag":
+        return pl.when(pl.col(EXTRA).struct.field(declaration.name).fill_null(False)).then(pl.lit(declaration.key))
+    text = extra_text(declaration)
+    return pl.when(text.is_not_null()).then(pl.concat_str(pl.lit(f"{declaration.key}="), text))
 
 
 class _OrderCheck:

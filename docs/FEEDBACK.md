@@ -72,3 +72,27 @@ whether as first-class columns or through S4's `keep_fields`. Which depth a cons
 read is a design answer, so it is the lead's; it is asked in one message and filed with S4 as RM310.
 Meanwhile nothing changes on either side, as you planned.
 <!-- triaged: 0.1.0 · sha 920a06d43c51 -->
+
+## S6 — S3's count, exact, and S3/S5's run redone in a fresh environment
+
+From just-dna-lite (winternewt's session, 2026-12-11), adding to S3 and S5 since their text is filed. S3's "about
+10,500" was a difference of kept rows, not a count. Counted since, in a fresh environment (`uv run --no-cache`:
+the first run had loaded a datafusion 55.0.0 library from this machine's uv cache that fails its wheel hash, a
+disk check's damage, so it was discarded): with both sides' contig names folded through
+`just_dna_format.vrs.normalize_chrom`, Livia's file gives 4,657,289 rows equal on both sides, none only in
+just-vcf's, and 10,494 only in just-dna-lite's (10,433 on the primary chromosomes). Each of the 10,494, read back
+from the raw file, writes INFO/DP 10 or more and FORMAT/DP below 10: all of them are S3's case, none another.
+Anton's genome: 4,257,537 rows, all equal, again. Times in the fresh run: Anton's 42 s against 26 s for
+just-dna-lite's reader, Livia's 139 s against 215 s. The parity script is `scripts/vcf_reader_parity.py` on
+just-dna-lite's local branch build/RM15.
+
+## S7 — rejoin_split merges DRAGEN's two callers at one GBA site as if it were a split
+
+From just-dna-lite (winternewt's session, 2026-12-11), same run, Livia's public DRAGEN file (Zenodo 19487816).
+`load` flags two records at `chr1:155235379 A>G` as `all_zero_beside_alt` (its warning cites RM270): one `0/0`
+with FILTER `RecombinantREF` and no DP, one `0/1` with FILTER `TargetedConflict` and DP 27. In DRAGEN's output
+these look like two callers' verdicts on one locus inside GBA (its targeted GBA caller and the small-variant
+caller), not one multi-allelic site written one row per ALT. `rejoin_split` merges them into one row:
+`gt_alleles` `[A, G]`, filters `[RecombinantREF, TargetedConflict]`, DP null. Expected: the pair left as written,
+or counted as unreadable, rather than rejoined. For just-dna-lite nothing kept changes, since both fail its FILTER
+allow-list either way. They are the only two rows the heuristic flags in this 5M-record file.

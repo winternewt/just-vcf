@@ -2,14 +2,16 @@
 `calls.extra` struct (SCHEMA.md Decision 9 B, RM310). The header is DRAGEN's shape: INFO DP beside
 FORMAT DP, FORMAT JDP and AF, a Flag and a String."""
 
+import json
 import re
 import zipfile
 from pathlib import Path
 
 import polars as pl
+import polars_bio as pb
 import pytest
 
-from just_vcf import load
+from just_vcf import load, write_vcf, write_vcf_zarr
 from just_vcf.formats import REGISTRY, get_spec
 from just_vcf.loaders.vcf import CARRIED_COLUMNS, FORMAT_KEYS, FORMATS, INFO_KEYS, SPLIT_INFO_KEY, SPLIT_MARKER_ID
 from just_vcf.loading import LOADABLE_FORMATS
@@ -313,3 +315,144 @@ def test_the_kept_struct_streams_in_the_spill(tmp_path: Path, monkeypatch: pytes
     load(write(tmp_path), keep_fields=KEEP)
     assert EXTRA in dict(plans)["calls"].collect_schema()
     assert {frame: nodes for frame, plan in plans if (nodes := fallback_nodes(plan))} == {}
+
+
+# --- RM312: the declarations, and extra written back out ------------------------------------------
+
+
+def test_each_kept_key_read_carries_its_declaration(tmp_path: Path) -> None:
+    meta = (*META, '##INFO=<ID=QT,Number=.,Type=String,Description="A \\"quoted\\" tag, back\\\\slash">')
+    loaded = load(write(tmp_path, meta=meta), keep_fields=[*KEEP, "info.QT", "info.NOPE"])
+    declared = {d.name: d for d in loaded.extra_declarations}
+    # One per key read, sorted as extra's fields are; a key the file does not declare has none.
+    assert [d.name for d in loaded.extra_declarations] == sorted(KEEP + ["info.QT"])
+    for line in (*META[2:], meta[-1]):
+        attrs = dict(re.findall(r'(\w+)=("(?:[^"\\]|\\.)*"|[^,>]*)', line[line.index("<") + 1 :]))
+        name = f"{line[2:line.index('=')].lower()}.{attrs['ID']}"
+        if name not in declared:
+            continue
+        assert (declared[name].number, declared[name].type) == (attrs["Number"], attrs["Type"])
+        assert declared[name].description == re.sub(r'\\(["\\])', r"\1", attrs["Description"][1:-1])
+        assert declared[name].dtype == loaded.calls.collect_schema()[EXTRA].to_schema()[name]
+    assert declared["info.QT"].description == 'A "quoted" tag, back\\slash'
+    assert load(write(tmp_path), keep_fields=[]).extra_declarations == ()
+
+
+def test_a_key_left_out_by_a_retry_has_no_declaration(tmp_path: Path) -> None:
+    records = (*RECORDS, "chr1\t400\t.\tT\tC\t50\tPASS\tDP=9\tGT:AF\t0/1:x")
+    loaded = load(write(tmp_path, records=records), keep_fields=["format.AF", "info.DP"])
+    assert [d.name for d in loaded.extra_declarations] == ["info.DP"]
+
+
+def round_trip(loaded, path: Path):
+    written = write_vcf(loaded, path, compress=False)
+    return written, load(path, keep_fields=[field.name for field in loaded.calls.collect_schema()[EXTRA].fields])
+
+
+def test_write_vcf_writes_extra_back_and_it_loads_as_it_was(tmp_path: Path) -> None:
+    """DRAGEN's shape: INFO DP beside FORMAT DP, FORMAT JDP and AF (Number=A), a Flag and a String."""
+    loaded = load(write(tmp_path), keep_fields=KEEP)
+    written, again = round_trip(loaded, tmp_path / "out.vcf")
+    assert not any("not written" in w for w in written.warnings), written.warnings
+    assert again.calls.collect_schema() == loaded.calls.collect_schema()
+    assert extra_of(again).equals(extra_of(loaded))
+    assert again.extra_declarations == loaded.extra_declarations
+    assert again.calls.drop(EXTRA, "facet_id").collect().select("dp", "gt", "alts").equals(loaded.calls.collect().select("dp", "gt", "alts"))
+    lines = (tmp_path / "out.vcf").read_text().splitlines()
+    # Each kept key under the source's own line, word for word.
+    kept = {f"{'INFO' if name.startswith('info.') else 'FORMAT'}/{name.split('.', 1)[1]}" for name in KEEP}
+    source_lines = [line for line in META if re.match(r"^##(INFO|FORMAT)=<ID=([^,]+)", line) and "/".join(re.match(r"^##(INFO|FORMAT)=<ID=([^,]+)", line).groups()) in kept]
+    assert len(source_lines) == len(KEEP) and all(line in lines for line in source_lines)
+    # The file is the one the same rows without extra give, plus the kept keys' lines and values.
+    plain = write_vcf(load(write(tmp_path)), tmp_path / "plain.vcf", compress=False)
+    assert plain.rows_written == written.rows_written
+
+
+def test_text_values_are_percent_encoded_and_read_back_as_they_were(tmp_path: Path) -> None:
+    meta = (
+        "##fileformat=VCFv4.3",
+        "##contig=<ID=chr1,length=248956422>",
+        '##INFO=<ID=XS,Number=1,Type=String,Description="Text">',
+        '##INFO=<ID=XL,Number=.,Type=String,Description="Texts">',
+        '##INFO=<ID=XR,Number=R,Type=Integer,Description="Per allele">',
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        '##FORMAT=<ID=YS,Number=1,Type=String,Description="Sample text">',
+        '##FORMAT=<ID=YL,Number=.,Type=String,Description="Sample texts">',
+    )
+    records = (
+        "chr1\t100\t.\tA\tG,T\t50\tPASS\tXS=a%3Bb%3Dc%25d%2Ce%3Af;XL=p,q%2Cr,%2E,;XR=1,.,3\tGT:YS:YL\t1/2:u%3Av w%09x:.,.",
+        "chr1\t200\t.\tC\tA\t50\tPASS\tXS=%2E;XL=.,.;XR=.\tGT:YS:YL\t0/1::,y",
+        "chr1\t300\t.\tC\tA\t50\tPASS\tXS=\tGT\t0/1",
+    )
+    keep = ["info.XS", "info.XL", "info.XR", "format.YS", "format.YL"]
+    loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=keep)
+    values = extra_of(loaded)
+    # What the reader decodes, so what the writer must encode: every special character, `.` as text, empty text.
+    assert values["info.XS"].to_list() == ["a;b=c%d,e:f", ".", ""]
+    assert values["format.YS"].to_list()[0] == "u:v w\tx" and values["info.XL"].to_list()[0] == ["p", "q,r", ".", ""]
+    written, again = round_trip(loaded, tmp_path / "out.vcf")
+    assert extra_of(again).equals(values), (extra_of(again).to_dicts(), values.to_dicts())
+
+
+def test_a_key_the_written_version_reserves_otherwise_is_left_out_and_the_file_loads(tmp_path: Path) -> None:
+    """VCF 4.2 reserves no Type, so a 4.2 file's INFO AF declared Integer is read; the writer writes
+    VCF 4.3, which reserves AF Float and whose reader refuses such a line: AF is left out, named, and
+    the rest is written."""
+    meta = (*META, '##INFO=<ID=AF,Number=A,Type=Integer,Description="Allele count, mistyped">')
+    records = ("chr1\t100\t.\tA\tG\t50\tPASS\tDP=14;AF=1\tGT:DP\t0/1:8",)
+    loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=["info.AF", "info.DP"])
+    assert extra_of(loaded).row(0, named=True) == {"pos": 100, "info.AF": [1], "info.DP": 14}
+    written, again = round_trip(loaded, tmp_path / "out.vcf")
+    assert any(
+        w.startswith("1 kept field(s) in extra (keep_fields) not written by write_vcf: VCF 4.3 reserves the key with another Type")
+        and w.endswith(": info.AF")
+        for w in written.warnings
+    ), written.warnings
+    assert extra_of(again).row(0, named=True) == {"pos": 100, "info.AF": None, "info.DP": 14}
+
+
+def test_a_field_without_a_declaration_of_its_own_type_is_not_written(tmp_path: Path) -> None:
+    """A frame whose declarations are gone, or whose field another type holds (a person's widened
+    struct), is not written under a guess: named in a warning, by reason."""
+    loaded = load(write(tmp_path), keep_fields=["info.DP", "format.JDP", "info.NOPE"])
+    widened = loaded.model_copy(
+        update={"calls": loaded.calls.with_columns(pl.col(EXTRA).struct.with_fields(pl.field("info.DP").cast(pl.String)))}
+    )
+    written = write_vcf(widened, tmp_path / "out.vcf", compress=False)
+    assert "1 kept field(s) in extra (keep_fields) not written by write_vcf: a declaration that does not read as the field's type: info.DP" in written.warnings
+    assert "1 kept field(s) in extra (keep_fields) not written by write_vcf: no declaration (Number, Type, Description): info.NOPE" in written.warnings
+    text = (tmp_path / "out.vcf").read_text()
+    assert "##INFO=<ID=DP," not in text and "##FORMAT=<ID=JDP" in text
+    bare = write_vcf(loaded.model_copy(update={"extra_declarations": ()}), tmp_path / "bare.vcf", compress=False)
+    assert any(w.endswith("no declaration (Number, Type, Description): format.JDP, info.DP, info.NOPE") for w in bare.warnings)
+
+
+def test_write_vcf_zarr_writes_extra_as_arrays_under_their_declarations(tmp_path: Path) -> None:
+
+    records = (*RECORDS, "chr1\t400\t.\tT\tC\t50\tPASS\tDP=-1;TAG=%2E\tGT:JDP\t0/1:-2")
+    loaded = load(write(tmp_path, records=records), keep_fields=KEEP)
+    written = write_vcf_zarr(loaded, tmp_path / "out.vcz")
+    root = written.path
+    arrays = {"format.AF": "call_AF", "format.JDP": "call_JDP", "info.DB": "variant_DB", "info.DP": "variant_DP", "info.TAG": "variant_TAG"}
+    assert set(arrays.values()) <= set(written.arrays)
+    declared = {d.name: d for d in loaded.extra_declarations}
+    dims = {
+        "call_AF": ["variants", "samples", "alt_alleles"],
+        "call_JDP": ["variants", "samples"],
+        "variant_DB": ["variants"],
+        "variant_DP": ["variants"],
+        "variant_TAG": ["variants"],
+    }
+    for name, array in arrays.items():
+        attrs = json.loads((root / array / ".zattrs").read_text())
+        assert attrs == {"_ARRAY_DIMENSIONS": dims[array], "description": declared[name].description}
+    values = extra_of(loaded)
+    clashing = {name: sum(v in (-1, -2, ".", "") for v in values[name].to_list() if v is not None) for name in ("info.DP", "format.JDP", "info.TAG")}
+    assert clashing == {"info.DP": 1, "format.JDP": 1, "info.TAG": 1}
+    for name, count in clashing.items():
+        assert f"{count} row(s) with a value of {name} (keep_fields) that VCF Zarr reads as a missing or fill value; written missing there" in written.warnings
+    back = pb.scan_vcf_zarr(str(root), use_zero_based=False, info_fields=["DB", "DP", "TAG"]).collect()
+    want_dp = [None if v in (None, -1, -2) else v for v in values["info.DP"].to_list()]
+    assert [None if v in (-1, -2) else v for v in back["DP"].to_list()] == want_dp
+    assert back["DB"].to_list() == [bool(v) for v in values["info.DB"].to_list()]
+    assert [None if v == "." else v for v in back["TAG"].to_list()] == [None if v in (None, ".") else v for v in values["info.TAG"].to_list()]

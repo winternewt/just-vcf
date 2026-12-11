@@ -1046,7 +1046,9 @@ With Decisions 1–5 as recommended:
 FORMAT key, named `info.KEY` or `format.KEY` and sorted by name; a field is null where the record or the
 sample wrote no value, and on every row where the key could not be read (named in a warning, still in
 `dropped_fields`). Its shape differs per facet, so a frame without it is the shared schema; the rules
-are Decision 9's ("B is built").
+are Decision 9's ("B is built"). Each field read keeps its header declaration in
+`Loaded.extra_declarations` (RM312), which the writers write it back under and which tells a step that
+moves alleles whether a list runs over them.
 
 **Imputation quality (`imputation_r2`, `imputation_empirical_r2`, 0.0.23, RM287).** An imputation
 server's output states, per site, how well it thinks it imputed: minimac (Michigan, TOPMed) writes INFO
@@ -2097,31 +2099,80 @@ one more `calls` column, `extra`, after the shared ones:
 - **Identity.** `keep_fields` does not enter `facet_id`, which identifies the data: the rows are the
   same, `extra` aside. Two loads of one file with different lists are the same facet with different
   `dropped_fields`.
+- **The declarations (RM312, 2026-12-11).** Each kept key read keeps its header declaration, its
+  Number, Type and Description (the Description's quotes and escapes undone), as an `ExtraDeclaration`
+  in `Loaded.extra_declarations`, sorted by name as `extra`'s fields are. A key not read (not declared,
+  not followable, left out by a retry) has none: its field is null on every row. polars-bio refuses a
+  declaration with no Description in every version (checked 2026-12-11), so every key read has one. The
+  declarations describe fields, not a facet: every step that passes `extra` on passes them with it
+  (`resolve_ref`, `mint_vrs_ids`, `normalize`, `rejoin_split`, `liftover`), and a derived facet keeps
+  its parent's. They are taken once the load's retries are done, so a key a retry left out is not
+  described. A field is read through its declaration only where the declaration reads as the field's
+  dtype (`extra_declared`); a struct widened across files (`Person.of`) or built by hand is not, and
+  nothing is guessed for it. Minor and additive: a new optional field of `Loaded`, defaulting to none;
+  no frame changes, so no `SCHEMA_VERSION` bump and no store step, and `facet_id` is untouched.
+  Rejected, each for its cost: a `facets` column (RM310's reasoning stands: a column of the shared
+  schema for an opt-in one, and every loader's facet row and the facet guard would have to decide it);
+  polars field metadata on the struct, which polars has no place for and which would not survive a
+  `select` or a parquet spill; the declaration folded into the field's name (`info.DP:1:Integer`), a
+  rename of every field, which is major; parquet key-value metadata on the spill, which is lost at the
+  first step that builds a new frame; and a frame of their own keyed by `facet_id`, which every step
+  that derives a facet would have to re-key, for values that are the same before and after.
 - **Past the load.** A step that keeps rows one to one passes `extra` as it is: `resolve_ref`,
   `mint_vrs_ids`, `normalize`'s left-alignment and trimming (the alleles keep their order). A step that
-  splits, joins or reorders a row's alleles withholds every list field of `extra` on that row and counts
-  the rows in one warning: `normalize`'s split rows, `rejoin_split`'s joined rows, `liftover`'s swapped
-  rows, and `resolve_ref`'s split of a concatenated genotype (an array's, which no load keeps a field
-  for). Past the load the header's declarations are gone, so a list over the alleles (Number `A`, `R`,
-  `G`) cannot be told from one that is not (`.`, a fixed count); withholding them all may withhold a
-  list that would have stood, never carries one that no longer fits. A scalar stands on a split row (an
-  INFO value is the site's, a FORMAT value the sample's); a joined row keeps a scalar where its rows
-  agree, else withholds it, counted. Rejected: recording each key's declaration in a facets column so a
-  step could slice an `A` list as it slices `svlen`; that is a shared-schema column for an opt-in one,
-  and the slicing rules per Number are work no consumer has asked for yet. `write_vcf` and
-  `write_vcf_zarr` leave `extra` out, with one warning naming its fields: they hold dtypes, not
-  declarations, and a guessed `Number=.` with no Description would read back as the file's own.
-  `Person.of` holds several facets' calls as one frame, and one `keep_fields` list over many files
-  gives several shapes (each file's declarations type its fields; a key one file does not declare is
-  text there; a facet loaded without the list has none): where the shapes differ it reads them as one
-  struct of every field, null on a facet without it, a field's type widened where the facets' types
-  differ (an Integer beside text reads as text), with one warning. Rejected: refusing to group them,
-  which made a person of an array and a genome loaded with `keep_fields` impossible, and `consensus`
-  with it; dropping `extra`, which loses what the caller asked for. `consensus` builds new rows from
-  its parents' genotypes, and `extra` is not among them, so a parent with it gives the consensus a
-  plain parent gives (`tests/test_keep_fields_steps.py`). The store refuses a
-  `Loaded` carrying it (`StoreError`): `loaded()` reads every facet's calls as one frame, which two
-  shapes cannot be, and stripping it would leave `dropped_fields` saying the keys were carried.
+  splits, joins or reorders a row's alleles reads each list's declaration (RM312):
+  - **Number A** (one value per ALT) and **Number R** (REF's value, then one per ALT) follow their
+    alleles. `normalize`'s split row takes its ALT's value (`[A[k-1]]`) and REF's beside it for R
+    (`[R[0], R[k]]`); `rejoin_split`'s joined row takes each split row's value in the joined `alts`
+    order, as it joins `alt_copy_numbers`, and for R the REF value every row states alike; `liftover`'s
+    swapped row exchanges REF's value with the swapped ALT's for R. A Number A list holds no value for
+    REF, so on a swapped row the ALT that became REF loses its value (it has no place in a list over
+    the ALTs) and the old REF, now that ALT, has none: missing there, counted. A list that does not
+    hold its declared count (the parent's ALTs, `<*>` included, or one more for R) is withheld on the
+    row, counted; a list left with only missing values is null, as a source writing `.` reads.
+  - **A fixed count** (`Number=2`) stands on a split or swapped row, as a scalar does: it is the site's
+    or the sample's, not an allele's. A joined row keeps it, as a scalar, where its rows agree.
+  - **Number G, `.`, and any list with no declaration** are withheld on the row and counted in one
+    warning, as before. A slice of a G list for one ALT is part of a vector over the genotypes that may
+    be a distribution (a posterior over part of the genotypes is not one, which is why `normalize`
+    withholds GP), and a join cannot rebuild the cross-ALT genotypes, as `rejoin_split` does not rebuild
+    GL. A G list could be reordered on a swap, but the step would then carry G on a swap and withhold it
+    on a split, a rule per step for a field no consumer has asked for: withheld everywhere. A `.` list
+    may or may not run over the alleles.
+  - `resolve_ref`'s split of a concatenated genotype (an array's, which no load keeps a field for)
+    withholds every list, declared or not: its alleles are ones no file wrote.
+
+  A scalar stands on a split row (an INFO value is the site's, a FORMAT value the sample's); a joined
+  row keeps a scalar where its rows agree, else withholds it, counted. `normalize` and `liftover` key
+  their spill by the declarations as well as by their input's bytes where the input carries `extra`, so
+  a generation written before RM312 (which withheld every list) is not reused; `rejoin_split`'s key is
+  its result's bytes already. No step version is bumped: `keep_fields` does not enter `facet_id`, and
+  how a step carries `extra` does not enter a derived facet's id either.
+- **Written back out (RM312).** `write_vcf` writes each field under its own declaration line, after
+  the writer's own INFO and FORMAT keys, its values in the INFO column (`KEY=value`, a Flag as its bare
+  key where set) or the sample column, a list comma-joined with `.` per missing element. Text is
+  percent-encoded where VCF 4.3 gives a character a meaning (`%`, `;`, `=`, `,`, `:`, tab, line ends),
+  and a text value that is `.` is written `%2E`: polars-bio decodes each, and reads a bare `.` as
+  missing (checked 2026-12-11). A load with the same `keep_fields` reads the file back to the same
+  values and declarations. A field is left out, named in one warning per reason, where it has no
+  declaration, one that does not read as its dtype, a key VCF 4.3 does not allow (a 4.2 file's), or a
+  key the written version (4.3, or 4.5 with a PSL phase set) reserves with another Type, which
+  polars-bio refuses on reading the file back (a 4.2 file's INFO AF declared Integer). A guessed
+  declaration would read back as the file's own. `write_vcf_zarr` writes the same fields as
+  `variant_KEY` and `call_KEY` arrays, the Description the array's, a Number A list on `alt_alleles`, R
+  on `alleles`, G on `genotypes`, any other on `KEY_dim`, as it writes CN, AD and GL; a value that is
+  the spec's own sentinel (an Integer -1 or -2, text `.` or empty) is written missing, counted.
+- **Other steps.** `Person.of` holds several facets' calls as one frame, and one `keep_fields` list
+  over many files gives several shapes (each file's declarations type its fields; a key one file does
+  not declare is text there; a facet loaded without the list has none): where the shapes differ it
+  reads them as one struct of every field, null on a facet without it, a field's type widened where the
+  facets' types differ (an Integer beside text reads as text), with one warning. Rejected: refusing to
+  group them, which made a person of an array and a genome loaded with `keep_fields` impossible, and
+  `consensus` with it; dropping `extra`, which loses what the caller asked for. `consensus` builds new
+  rows from its parents' genotypes, and `extra` is not among them, so a parent with it gives the
+  consensus a plain parent gives (`tests/test_keep_fields_steps.py`). The store refuses a `Loaded`
+  carrying it (`StoreError`): `loaded()` reads every facet's calls as one frame, which two shapes
+  cannot be, and stripping it would leave `dropped_fields` saying the keys were carried.
 - **Why not first-class columns for INFO/DP or FORMAT/JDP** (S3's question): a column promises one
   quantity, and INFO/DP is a different count per caller (DRAGEN counts non-informative reads, GATK reads
   before its filters, bcftools raw pileup depth), while JDP is DRAGEN's alone. A genotype threshold
@@ -4378,6 +4429,12 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-11, RM312: `keep_fields`' declarations, Decision 9 B): no frame
+  changes. `Loaded` gains `extra_declarations`, each kept key's Number, Type and Description, empty
+  without `keep_fields`. **Behaviour change**: `write_vcf` and `write_vcf_zarr` write `extra` back out
+  under them, where they left it out with a warning; `normalize`, `rejoin_split` and `liftover` carry a
+  Number A or R list per allele and let a fixed count stand, where they withheld every list. Minor.
 
 - **One opt-in calls column, landed in 0.0.26** (2026-12-11, RM310: `keep_fields`, Decision 9 B):
   `load(..., keep_fields=[...])` reads the INFO and FORMAT keys it names into `calls.extra`, a struct

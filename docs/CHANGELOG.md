@@ -2,6 +2,26 @@
 
 What shipped, newest first. Cross-repo integration changes made on our side are recorded here too.
 
+## Unreleased
+
+- **`keep_fields`' values are written back out, and follow their alleles through the steps** (RM312,
+  SCHEMA Decision 9 B; no schema version change). Each kept key read keeps its header declaration
+  (Number, Type, Description) in `Loaded.extra_declarations`, a new optional field holding
+  `ExtraDeclaration`s sorted by name, empty without `keep_fields`; every step that passes `extra` on
+  passes them too. **Behaviour change**: `write_vcf` writes `extra` under the source's own `##INFO` and
+  `##FORMAT` lines, text percent-encoded, and a load with the same `keep_fields` reads the file back to
+  the same values and declarations; `write_vcf_zarr` writes them as `variant_KEY` and `call_KEY`
+  arrays. A field with no declaration of its own type, a key VCF 4.3 does not allow, or one the written
+  version reserves with another Type is left out, named in a warning by reason. **Behaviour change**:
+  `normalize`'s split rows carry a Number A list as their ALT's value and a Number R list as REF's and
+  their ALT's; `rejoin_split` joins them in `alts` order (R where the rows state REF's value alike);
+  `liftover`'s swapped rows exchange REF's and the ALT's value in a Number R list and leave the swapped
+  ALT missing in a Number A list, which has no value for REF; a fixed count stands as a scalar does.
+  Number G, `.` and undeclared lists are withheld as before, counted. `normalize` and `liftover` key
+  their spill by the declarations too, so a spill written before is not reused for `extra`.
+  `keep_fields`' refusals are now `KeepFieldsError`, a `ValueError`. The store still refuses `extra`.
+  Tests: `tests/test_keep_fields.py`, `tests/test_keep_fields_steps.py`.
+
 ## 0.1.0 (prepared 2026-10-27, brought up to date 2026-11-05, not yet published)
 
 The first release. It loads 32 formats (consumer array and table exports, VCF, BCF and gVCF, and the

@@ -17,7 +17,18 @@ import polars as pl
 from just_vcf import cache
 from just_vcf.links import SPLIT_REJOINED, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_parts
-from just_vcf.schema import CALLS, EXTRA, SCHEMA_VERSION, EvidenceBasis, RefCheck, calls_schema, extra_list_fields, extra_withheld_warning, unstated_sequence_alt
+from just_vcf.schema import (
+    CALLS,
+    EXTRA,
+    SCHEMA_VERSION,
+    EvidenceBasis,
+    RefCheck,
+    calls_schema,
+    extra_list_fields,
+    extra_per_allele,
+    extra_withheld_warning,
+    unstated_sequence_alt,
+)
 
 REJOIN_VERSION = 8
 """Part of the derived `facet_id`: bumped whenever the join rule changes what it emits (2: the SV
@@ -63,7 +74,8 @@ def rejoin_split(loaded: Loaded) -> Loaded:
 
     flagged = loaded.calls.filter(pl.col("split_signal").is_not_null()).collect()
     schema = calls_schema(loaded.calls.collect_schema())
-    lists = frozenset(extra_list_fields(schema))
+    lists = frozenset(extra_list_fields(schema, loaded.extra_declarations))
+    per_allele = extra_per_allele(schema, loaded.extra_declarations)
     withheld: Counter[str] = Counter()
     joined: list[dict] = []
     kept: list[dict] = []
@@ -82,7 +94,7 @@ def rejoin_split(loaded: Loaded) -> Loaded:
             kept += rows
         else:
             if EXTRA in schema:
-                result[EXTRA] = _joined_extra(rows, lists, withheld)
+                result[EXTRA] = _joined_extra(rows, result, lists, per_allele, withheld)
             joined.append(result)
 
     warnings = []
@@ -91,6 +103,12 @@ def rejoin_split(loaded: Loaded) -> Loaded:
     warnings += [f"{count} split site(s) left as written: {reason}" for reason, count in sorted(unjoined.items())]
     if withheld["lists"]:
         warnings.append(extra_withheld_warning(withheld["lists"], "a re-joined site's rows each held their own ALT's"))
+    if withheld["per_allele"]:
+        warnings.append(
+            f"{withheld['per_allele']} re-joined site(s) had kept per-allele list(s) in extra (keep_fields) withheld: a row "
+            "does not give one value per ALT (Number=A), or REF's value and one per ALT (Number=R), or the rows disagree "
+            "on REF's value or on an ALT they share"
+        )
     if withheld["scalars"]:
         warnings.append(
             f"{withheld['scalars']} re-joined site(s) had kept value(s) in extra (keep_fields) withheld: its rows disagree on them"
@@ -130,6 +148,7 @@ def rejoin_split(loaded: Loaded) -> Loaded:
         links=derived_links(loaded.links, facet["facet_id"], facet_id, RELATION, step="rejoin_split", step_version=str(REJOIN_VERSION)),
         warnings=loaded.warnings + tuple(warnings),
         schema_version=loaded.schema_version,
+        extra_declarations=loaded.extra_declarations,
     )
 
 
@@ -220,27 +239,50 @@ def _join(rows: list[dict]) -> dict | str:
     return joined
 
 
-def _joined_extra(rows: list[dict], lists: frozenset[str], withheld: Counter[str]) -> dict:
-    """A joined row's `extra` (keep_fields): a scalar where every row of the group agrees (an INFO value
-    each split row repeats), else null; a list always null, since without the header's declarations it
-    is not known whether it runs over each row's own ALTs. `withheld` counts the sites that lost a list
-    held by any row (`lists`) and those that lost a scalar the rows disagree on (`scalars`)."""
+def _joined_extra(rows: list[dict], joined: dict, lists: frozenset[str], per_allele: dict[str, str], withheld: Counter[str]) -> dict:
+    """A joined row's `extra` (keep_fields), field by field as its declaration reads (SCHEMA.md Decision 9
+    B): a per-ALT list (`per_allele`, Number A) joined in the joined row's `alts` order, each row giving
+    its own ALT's value, as `alt_copy_numbers` is (`_per_alt`); a per-allele list (R) the same after REF's
+    value, which every row must give alike; a scalar or a fixed count kept where every row agrees (an INFO
+    value each split row repeats), else null; any other list (`lists`: G, `.`, undeclared) null, since it
+    cannot be told to follow each row's ALT. `withheld` counts the sites that lost a list held by any row
+    (`lists`), a per-allele list the rows do not give whole (`per_allele`), and a value the rows disagree
+    on (`scalars`)."""
     values = [row[EXTRA] or {} for row in rows]
+    ref, alts = joined["source_ref"], joined["alts"]
+    extended = [[allele + ref[len(row["source_ref"]) :] for allele in row["alts"] or []] for row in rows]
     out = {}
-    lost_list = lost_scalar = False
+    lost = Counter()
     for name in values[0]:
         given = [value.get(name) for value in values]
         if name in lists:
             out[name] = None
-            lost_list = lost_list or any(item is not None for item in given)
+            lost["lists"] += any(item is not None for item in given)
+        elif name in per_allele:
+            out[name] = _joined_per_allele(given, extended, alts, per_allele[name])
+            lost["per_allele"] += out[name] is None and any(item is not None for item in given)
         elif all(item == given[0] for item in given):
             out[name] = given[0]
         else:
             out[name] = None
-            lost_scalar = True
-    withheld["lists"] += lost_list
-    withheld["scalars"] += lost_scalar
+            lost["scalars"] += 1
+    for reason, count in lost.items():
+        withheld[reason] += count > 0
     return out
+
+
+def _joined_per_allele(given: list, extended: list[list[str]], alts: list[str], number: str) -> list | None:
+    """One per-allele `extra` field over a joined row's alleles, from each split row's own: Number A in
+    `alts` order (`_per_alt`), Number R REF's value first, which every row must state alike. Null where a
+    row does not give its declared count, rows sharing an ALT disagree on it, or every value is missing."""
+    if number == "A":
+        joined = _per_alt([{"value": item} for item in given], extended, alts, "value", 1)
+    else:
+        if any(item is None or len(item) < 1 for item in given) or len({item[0] for item in given}) > 1:
+            return None
+        rest = _per_alt([{"value": item[1:]} for item in given], extended, alts, "value", 1)
+        joined = None if rest is None else [given[0][0], *rest]
+    return joined if joined is not None and any(value is not None for value in joined) else None
 
 
 def _per_slot_hq(rows: list[dict], gt: list[int | None]) -> list[int | None] | None:

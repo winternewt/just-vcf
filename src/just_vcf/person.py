@@ -431,6 +431,7 @@ def _pieces(loaded: tuple[Loaded, ...]) -> list[Loaded]:
                     links=item.links,
                     warnings=item.warnings,
                     schema_version=item.schema_version,
+                    extra_declarations=item.extra_declarations,
                 )
             )
     return pieces

@@ -90,7 +90,10 @@ print(written.rows_written, written.rows_skipped)
 `load` returns the facets, calls, reference blocks and links as lazy frames, and `loaded.warnings`
 counts every row it could not read, by reason. INFO and FORMAT keys the frames do not carry are listed
 in `facets.dropped_fields`; a VCF load can opt in to them, `just_vcf.load(path, keep_fields=["info.DP",
-"format.JDP"])`, which adds a `calls.extra` struct with one field per key. Rows that cannot be valid VCF (an array call whose REF
+"format.JDP"])`, which adds a `calls.extra` struct with one field per key and keeps each key's header
+declaration in `loaded.extra_declarations`. `write_vcf` and `write_vcf_zarr` write the kept keys back
+out under those declarations, and `normalize`, `rejoin_split` and `liftover` carry a per-ALT or
+per-allele list (Number A or R) with its allele. Rows that cannot be valid VCF (an array call whose REF
 could not be read, say) raise `UnwritableRowsError` unless `resolved_only=True` writes the rest.
 
 ## Command line

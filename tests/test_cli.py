@@ -474,3 +474,85 @@ def test_load_summary_names_the_method_chain_without_its_options(tmp_path: Path)
     assert facet["method_steps"] == ["call DeepVariant 1.6.0", "normalize bcftools norm 1.23.1"]
     assert (facet["reference"], facet["aligner"]) == ("hg38.fa", None)
     assert_private(result, PERSON)
+
+
+# --- --keep-field (RM312) -------------------------------------------------------------------------
+
+
+def kept_vcf(path: Path) -> Path:
+    """A one-sample VCF with INFO DP beside FORMAT DP and a FORMAT JDP, as DRAGEN writes them, a text tag
+    holding the sample's name, and a per-ALT list."""
+    meta = [
+        "##fileformat=VCFv4.2",
+        *contig_lines(LENGTHS),
+        '##INFO=<ID=DP,Number=1,Type=Integer,Description="Site depth">',
+        '##INFO=<ID=TAG,Number=1,Type=String,Description="A text tag">',
+        '##INFO=<ID=XAF,Number=A,Type=Float,Description="Per-ALT fraction">',
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Sample depth">',
+        '##FORMAT=<ID=JDP,Number=1,Type=Integer,Description="Joint depth">',
+    ]
+    header = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", PERSON])
+    body = [
+        f"1\t100\t.\tA\tG\t50\tPASS\tDP=14;TAG={PERSON};XAF=0.5\tGT:DP:JDP\t0/1:8:9",
+        "1\t200\t.\tC\tT,G\t50\tPASS\tDP=30;XAF=0.25,0.5\tGT:DP\t1/2:25",
+        "2\t300\t.\tG\tGA\t50\tPASS\t.\tGT:JDP\t0/1:12",
+    ]
+    path.write_text("\n".join([*meta, header, *body]) + "\n")
+    return path
+
+
+KEEP_ARGS = ("--keep-field", "info.DP", "--keep-field", "format.JDP", "--keep-field", "info.TAG", "--keep-field", "info.XAF")
+
+
+def test_load_keeps_fields_and_counts_the_rows_holding_each_never_a_value(tmp_path: Path) -> None:
+    path = kept_vcf(tmp_path / f"{PERSON}.vcf")
+    result = run("load", path, *KEEP_ARGS, "--json")
+    [facet] = report(result)["facets"]
+    extra = load(path, keep_fields=["info.DP", "format.JDP", "info.TAG", "info.XAF"]).calls.select(pl.col("extra").struct.unnest()).collect()
+    assert facet["kept_fields"] == {name: extra[name].is_not_null().sum() for name in extra.columns}
+    assert "INFO/DP" not in facet["dropped_fields"] and "FORMAT/JDP" not in facet["dropped_fields"]
+    # The text tag holds the sample's name: its count is printed, its value never.
+    assert_private(result, PERSON, str(tmp_path))
+    assert "kept_fields" not in report(run("load", path, "--json"))["facets"][0]
+
+
+def test_a_keep_field_the_library_refuses_is_a_usage_error_in_the_cli_s_words(tmp_path: Path) -> None:
+    path = kept_vcf(tmp_path / f"{PERSON}.vcf")
+    for args in (("--keep-field", "DP"), ("--keep-field", "format.DP"), ("--keep-field", "info.DP", "--keep-field", "info.DP")):
+        result = run("load", path, *args)
+        assert result.exit_code == ExitCode.USAGE and "--keep-field" in result.stderr, (args, result.stderr)
+        # The library's own message ("carried already, as calls.dp") is not what is printed.
+        assert "carried already" not in result.stderr and "given more than once" not in result.stderr
+    table = tmp_path / f"{PERSON}.txt"
+    table.write_text(get_spec("23andme").example)
+    refused = run("load", table, "--keep-field", "info.DP")
+    assert refused.exit_code == ExitCode.USAGE and "VCF and gVCF files only" in refused.stderr
+    assert_private(refused, PERSON, str(tmp_path))
+
+
+def test_a_keep_field_naming_the_file_s_split_marker_is_refused_with_its_code(tmp_path: Path) -> None:
+    path = tmp_path / f"{PERSON}.vcf"
+    marker = '##INFO=<ID=OLD_REC,Number=1,Type=String,Description="Original variant. Format: CHR|POS|REF|ALT|USED_ALT_IDX">'
+    text = kept_vcf(path).read_text().replace("##FORMAT=<ID=GT", f"{marker}\n##FORMAT=<ID=GT", 1)
+    path.write_text(text)
+    result = run("load", path, "--keep-field", "info.OLD_REC")
+    assert result.exit_code == ExitCode.KEEP_FIELDS and "split records" in result.stderr
+    assert_private(result, PERSON, str(tmp_path))
+
+
+def test_convert_writes_the_kept_fields_back_under_their_own_lines(tmp_path: Path) -> None:
+    path = kept_vcf(tmp_path / f"{PERSON}.vcf")
+    out = tmp_path / "out.vcf.gz"
+    result = run("convert", path, out, *KEEP_ARGS, "--json")
+    written = report(result)
+    names = ["format.JDP", "info.DP", "info.TAG", "info.XAF"]
+    source, back = (load(p, keep_fields=names) for p in (path, out))
+    def by_site(loaded):
+        return {(r["chrom"], r["pos"], tuple(r["alts"])): r["extra"] for r in loaded.calls.collect().iter_rows(named=True)}
+
+    assert by_site(back) == by_site(source)
+    assert back.extra_declarations == source.extra_declarations
+    assert written["facet"]["kept_fields"] == {name: source.calls.select(pl.col("extra").struct.field(name).is_not_null().sum()).collect().item() for name in names}
+    assert not any("not written" in warning for warning in written["warnings"])
+    assert_private(result, PERSON, str(tmp_path))

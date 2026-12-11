@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`just-vcf load` and `convert` take a repeatable `--keep-field`** (RM312), passed to `load`'s
+  `keep_fields`. `load` reports, per facet, the rows holding each kept field (`kept_fields`), never a
+  value; `convert` carries the fields through its steps and writes them back out. A name the library
+  refuses, or a format with no INFO or FORMAT fields, is a usage error (exit 2) in the CLI's own words; a
+  key the file uses to mark split records is refused with the new exit code 12 (`ExitCode.KEEP_FIELDS`).
+  Tests: `tests/test_cli.py`.
+
 - **`keep_fields`' values are written back out, and follow their alleles through the steps** (RM312,
   SCHEMA Decision 9 B; no schema version change). Each kept key read keeps its header declaration
   (Number, Type, Description) in `Loaded.extra_declarations`, a new optional field holding

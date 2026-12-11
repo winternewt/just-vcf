@@ -102,14 +102,18 @@ The command line prints counts and aggregates only, never rows, sample names or 
 
 ```bash
 just-vcf sniff FILE                      # format, family, container layers, stated build
-just-vcf load FILE [--sample NAME]       # each facet: assembly, callset type, caller, chip, row counts
+just-vcf load FILE [--sample NAME] [--keep-field info.KEY ...]  # each facet: assembly, callset type, caller, chip, row counts
 just-vcf check FILE --reference REF      # REF read from the reference; ref_check and VRS counts
-just-vcf convert FILE OUT.vcf.gz [--reference REF] [--normalize] [--lift CHAIN --target-reference FASTA] [--vrs] [--gvcf]
+just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF] [--normalize] [--lift CHAIN --target-reference FASTA] [--vrs] [--gvcf]
 ```
+
+`--keep-field` (repeatable, VCF and gVCF only) passes `keep_fields` through: `load` counts the rows
+holding each kept key, never a value, and `convert` writes them back out.
 
 Every command takes `--json`. Exit codes: 0 done, 1 crash, 2 usage, 3 unsupported format, 4 several
 samples (or `--sample` not in the file), 5 no sample, 6 reference mismatch, 7 damaged BGZF, 8 table
-layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `--facet`.
+layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `--facet`, 12 a
+`--keep-field` naming a key the file uses to mark split records.
 
 ## Configuration
 

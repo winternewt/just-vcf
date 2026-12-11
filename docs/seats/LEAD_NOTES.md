@@ -438,8 +438,9 @@ equal to PROVENANCE. Not checked: the just-vcf cache (refget store, spills, prob
 the person decides #663, a strange opt-in failure is read as the drive first, and those caches are rebuilt
 (`clear_cache`, re-run the cut script) rather than trusted once the drive is judged.
 
-**Merge steps, from the retro of 2026-11-30 (desk #603):** after `git merge --no-ff`, when the merge changed
-`uv.lock`, run `uv sync --all-extras` before the suite (RM307's new extra failed collection without it). Before
+**Merge steps, from the retro of 2026-11-30 (desk #603):** after `git merge --no-ff`, run `uv sync --all-extras`
+before the suite in a fresh merge worktree always, and in the clone when the merge changed `uv.lock` (RM307's extra
+failed collection without it; RM312's first run in a plainly synced worktree collected 106 fewer tests and passed). Before
 each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its merge sha. A changelog conflict
 between two same-day branches: keep both, the later merge's entry on top. A closing report names counts, never
 an unmoved item, and has no "nothing to build" closer.
@@ -451,3 +452,10 @@ checked (dist/ in the clone, sdist src/README/pyproject/LICENSE only); the perso
 dist/just_vcf-0.1.0*`, no token here), then cut `v0.1.0` at a01ebd2 and close RM311. Refget stores: GRCh37 chr7
 (`store`, `store-ncbi36`) and GRCh38 chr8 (`store-ncbi36`) damaged, sources intact, rebuild is the person's. Desk
 #332 withdrawn (svlen built). Kit #1108 (plan-state's default TEST): pass `-- TEST` here. Audit 20 at 5 of 6.
+
+**2026-12-11, later:** RM312 merged (caa4b6f, archived 2aabf8f; suite 3131 passed, 85 skipped, 8 xfailed on both
+majors): `Loaded.extra_declarations`, `write_vcf`/`write_vcf_zarr` write `extra` back, Number A/R follow their
+alleles, `--keep-field` (exit 12 for a split-marker key). The builder's veto calls are in ROADMAP_HISTORY RM312.
+RM313 filed `unattended` (G lists through a swap, a public-genome round trip). Merge 6 of 6: audit 20
+(0b32220..2aabf8f) running as a tri-review over the repo-prep copy in the scratchpad. `item-next.py` run from a
+worktree still reserves in the main clone's ROADMAP: revert that line there and write the entry in the worktree.

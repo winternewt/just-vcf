@@ -8,6 +8,18 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM312 — `keep_fields`' values written back out, and a CLI flag for it
+**State:** unattended: decided by RM310's build, the more complete behaviour of Decision 9 B · **Owner:** lead
+
+Severity: low · Status: open (filed 2026-12-11 by the lead, RM310's residual). RM310 (merge eafb3cb) carries opt-in
+INFO and FORMAT keys in `calls.extra`, but `write_vcf` and `write_vcf_zarr` leave `extra` out with a warning: the
+writer holds the column's dtypes, not the header lines the keys were declared with (Number, Type, Description), so
+it cannot write a faithful `##INFO`/`##FORMAT` line. The same gap makes `normalize`, `rejoin_split` and `liftover`
+withhold every list field where alleles move, Number A/R/G or not. Next: keep each kept key's declaration where the
+writer and the steps can read it (a facets column is the builder's rejected alternative in RM310), write `extra`
+back under it, carry Number A/R values per allele where a step splits or swaps them, and give `just-vcf load` and
+`convert` a `--keep-field` option. The store's refusal of `extra` stays unless a consumer asks.
+
 ## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
 **State:** after RM310: the person, 2026-12-11 ~02:15Z, "Publish wit hit if ready by the morning": 0.1.0 carries `keep_fields` if RM310 merges with the full suite green on both polars majors by 2026-12-11 09:00 CET, else 0.1.0 goes as main stands without it; the lead builds and checks the sdist and wheel, the person uploads (no PyPI token on this machine for a session) · **Owner:** lead
 
@@ -22,40 +34,6 @@ ready to publish as it stands (`tests/test_package.py`, the README against what 
 2026-11-05, both polars majors), and one line to the person saying so. S5 also reports `load` giving the
 same calls as just-dna-lite's reader on its two public genomes under polars 2.1.0 and polars-bio 0.38.0,
 one minor above this lock.
-
-## RM310 — Opt-in INFO and FORMAT fields (`keep_fields`), and which depth a threshold reads
-**State:** building: built on branch rm310 by an Opus builder, merge pending (the lead, 2026-12-11); S3 answered in e847a04 · **Owner:** lead
-
-Severity: medium · Status: open (filed 2026-12-11 by triage from S3 and S4, docs/FEEDBACK.md); minor (a new
-optional parameter and an optional column)
-
-Decision 9 recommends B: fields the schema does not name are dropped and listed in
-`facets.dropped_fields`, and a caller opts in with `keep_fields=[…]` into an `extra: struct` column, keys
-named by namespace (`info.DP`, `format.DP`). `src/` implements the drop and the list, not the opt-in
-(checked 2026-12-11: no `keep_fields` anywhere in `src/`). just-dna-lite swaps to `load` anyway and adds
-its users' fields back once this ships.
-
-S3 asks a question the lead answers in the inbox before this is built: which depth a consumer's depth
-threshold should read, and whether INFO/DP and FORMAT/JDP should be carried as more than an opt-in.
-Reproduced by triage on the public DRAGEN genome S3 names (Zenodo 19487816, md5 matching the record's):
-`dp` is FORMAT/DP alone, INFO/DP and FORMAT/JDP are in `dropped_fields`; `chr1:83998 G>GAAAGAAAA` writes
-INFO `DP=14` and FORMAT `DP=8`; 295 records write no FORMAT/DP (their `dp` is null), 188 of them FORMAT/JDP.
-Repointing `dp` at site depth would change an existing column's meaning (major); carrying either key
-beside it is additive (minor).
-
-**Built on branch rm310** (2026-12-11, schema 0.0.26; docs/SCHEMA.md Decision 9, "B is built"):
-`load(path, keep_fields=["info.DP", "format.JDP"])` reads the named keys into `calls.extra`, a struct after
-the shared columns, one field per key sorted by name, typed as the header declares it; a kept key leaves
-`dropped_fields`. A key not declared, or declared so polars-bio refuses it, is a null field with a warning
-and stays in `dropped_fields`; a refusal naming no key leaves every kept key out rather than fail the load.
-Carried keys (named with their column), malformed names, duplicates and non-VCF formats are refused with
-`ValueError`. The structural copy is named by its kept keys. `facet_id` does not change. Past the load:
-`resolve_ref`, `mint_vrs_ids` and alignment pass `extra` row for row; `normalize`'s split rows,
-`rejoin_split`'s joined rows and `liftover`'s swapped rows withhold its lists, counted; `write_vcf` and
-`write_vcf_zarr` leave it out with a warning; `Person.of` reads several shapes of it as one struct, widened, with a warning; the store refuses it. On the DRAGEN genome (5,064,598 calls,
-105 s): INFO/DP ≥ 10 beside FORMAT/DP < 10 on 21,755 calls, 10,494 of them PASS or `.` with QUAL ≥ 20
-(S6's count); FORMAT/JDP on 188 calls, all without FORMAT/DP. Not built: a table's own extra columns
-(`keep_fields` refuses a non-VCF format); writing `extra` back out, which needs the declarations.
 
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead

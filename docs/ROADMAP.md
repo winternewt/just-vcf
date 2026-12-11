@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM312 — `keep_fields`' values written back out, and a CLI flag for it
-**State:** unattended: decided by RM310's build, the more complete behaviour of Decision 9 B · **Owner:** lead
+**State:** building: an Opus builder in a worktree, started 2026-12-11 while the person is away · **Owner:** lead
 
 Severity: low · Status: open (filed 2026-12-11 by the lead, RM310's residual). RM310 (merge eafb3cb) carries opt-in
 INFO and FORMAT keys in `calls.extra`, but `write_vcf` and `write_vcf_zarr` leave `extra` out with a warning: the

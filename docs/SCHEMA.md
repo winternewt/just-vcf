@@ -2103,7 +2103,9 @@ one more `calls` column, `extra`, after the shared ones:
   Number, Type and Description (the Description's quotes and escapes undone), as an `ExtraDeclaration`
   in `Loaded.extra_declarations`, sorted by name as `extra`'s fields are. A key not read (not declared,
   not followable, left out by a retry) has none: its field is null on every row. polars-bio refuses a
-  declaration with no Description in every version (checked 2026-12-11), so every key read has one. The
+  declaration with no Description in every version, and a VCF 4.1 `Number=-1` (both checked
+  2026-12-11), so every key read has one; a Number or Type outside VCF's would be left undescribed
+  rather than fail the load. A BCF's declarations are its text header's. The
   declarations describe fields, not a facet: every step that passes `extra` on passes them with it
   (`resolve_ref`, `mint_vrs_ids`, `normalize`, `rejoin_split`, `liftover`), and a derived facet keeps
   its parent's. They are taken once the load's retries are done, so a key a retry left out is not

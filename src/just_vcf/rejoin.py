@@ -37,7 +37,10 @@ the split rows agree; 4: schema 0.0.19's `hq` kept where they agree; 5: `hq` joi
 the rows `normalize` splits, which keep a score only on their own slots, give it back; 6: a group
 with a sequence ALT spelled against a source REF of only `N`, `ref_check = unstated`, kept as written;
 7: schema 0.0.24's per-ALT `sv_claim` joined in `alts` order; 8: schema 0.0.25's per-ALT `svlen`
-joined in `alts` order, a row stating none read as a null per ALT)."""
+joined in `alts` order, a row stating none read as a null per ALT).
+How `rejoin_split` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter
+`facet_id`, so neither does what a step does with it (RM312's per-allele lists changed it without one);
+the spill's key covers it instead (its key is the result's bytes)."""
 
 RELATION = SPLIT_REJOINED
 """The derived facet's `relation`."""

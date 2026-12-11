@@ -91,7 +91,10 @@ per-ALT SV columns split with their ALT, the intervals of a moved row cleared; 7
 8: a split row's `hq` null on each GT slot it writes `.`; 9: RM3's anchored insertion points aligned, and
 a deletion at a contig's first base anchored on the base after; 10: of two duplicates the one whose REF
 was stated and matched is kept, `_KEPT_FIRST`; 11: schema 0.0.24's per-ALT `sv_claim` split with its ALT;
-12: schema 0.0.25's per-ALT `svlen` split with its ALT)."""
+12: schema 0.0.25's per-ALT `svlen` split with its ALT).
+How `normalize` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
+so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
+key covers it instead (`_keyed`)."""
 
 NORMALIZE_LAYOUT = 1
 """How a normalize spill's files hold the rows, a key in its manifest and in its generation's key: 1 is

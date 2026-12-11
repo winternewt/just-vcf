@@ -189,7 +189,8 @@ def test_rejoin_joins_per_allele_lists_keeps_agreeing_values_and_withholds_the_r
     assert "1 re-joined site(s) had kept value(s) in extra (keep_fields) withheld: its rows disagree on them" in rejoined.warnings
 
 
-def test_liftover_reorders_per_allele_lists_on_a_swapped_row(tmp_path: Path) -> None:
+def lift_input(tmp_path: Path) -> tuple[Loaded, Path, ReferenceStore]:
+    """A plain SNV, a swapped SNV and a swapped multi-allelic site, resolved, with the chain and the store."""
     store = ReferenceStore.open(tmp_path / "store")
     store.add_fasta(write_lift_fasta(tmp_path / "source.fa", SOURCE), assembly_label="GRCh37")
     store.add_fasta(write_lift_fasta(tmp_path / "target.fa", TARGET), assembly_label="GRCh38")
@@ -207,6 +208,11 @@ def test_liftover_reorders_per_allele_lists_on_a_swapped_row(tmp_path: Path) -> 
     path = tmp_path / "source.vcf"
     path.write_text("\n".join([*with_kept(LIFT_HEADER), *records]) + "\n")
     resolved = resolve_ref(load(path, keep_fields=KEEP), store)
+    return resolved, chain, store
+
+
+def test_liftover_reorders_per_allele_lists_on_a_swapped_row(tmp_path: Path) -> None:
+    resolved, chain, store = lift_input(tmp_path)
     lifted = liftover(resolved, chain, store)
     assert lifted.loaded.extra_declarations == resolved.extra_declarations
     source = {row["ids"][0]: row for row in resolved.calls.collect().iter_rows(named=True)}
@@ -229,6 +235,20 @@ def test_liftover_reorders_per_allele_lists_on_a_swapped_row(tmp_path: Path) -> 
         assert after["info.XU"] is None and after["info.XP"] == before["info.XP"] and after["info.XDP"] == before["info.XDP"]
     assert any(w.startswith("2 row(s) had kept list field(s) in extra (keep_fields) withheld: a swapped row") for w in lifted.loaded.warnings)
     assert any(w.startswith(f"{dropped} swapped row(s) had a kept per-ALT list in extra") for w in lifted.loaded.warnings), lifted.loaded.warnings
+
+
+def test_liftover_without_declarations_withholds_every_list_and_the_cache_keeps_the_two_apart(tmp_path: Path) -> None:
+    resolved, chain, store = lift_input(tmp_path)
+    bare = resolved.model_copy(update={"extra_declarations": ()})
+    without = liftover(bare, chain, store)
+    with_them = liftover(resolved, chain, store)
+
+    def swapped(lifted) -> list[dict]:
+        return lifted.loaded.calls.filter(pl.col("ids").list.first().is_in(["swap", "multi_swap"])).select(EXTRA).collect()[EXTRA].to_list()
+
+    assert all(row["info.XRR"] is None and row["info.XP"] is None for row in swapped(without))
+    assert all(row["info.XRR"] is not None for row in swapped(with_them))
+    assert liftover(bare, chain, store).loaded.calls.collect().equals(without.loaded.calls.collect())
 
 
 def written_back(loaded: Loaded, path: Path) -> Loaded:

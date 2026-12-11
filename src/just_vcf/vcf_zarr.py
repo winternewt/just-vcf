@@ -513,16 +513,16 @@ def _write_store(
                 _fill(dtype),
                 _DESCRIPTIONS[key],
             )
-    for array in kept:
+    for field in kept:
         # Per ALT on `alt_alleles`, per allele on `alleles`, as VCF Zarr shapes `Number=A` and `R` (CN above).
-        width = {"alt_alleles": alleles - 1, "alleles": alleles}.get(array.dims[-1], array.width)
-        if array.listed:
-            shape: tuple[int, ...] = (1, width) if array.format else (width,)
-            encode = lambda part, column=array.column, width=width: _padded(part[column], width)  # noqa: E731
+        width = {"alt_alleles": alleles - 1, "alleles": alleles}.get(field.dims[-1], field.width)
+        if field.listed:
+            shape: tuple[int, ...] = (1, width) if field.format else (width,)
+            encode = lambda part, column=field.column, width=width: _padded(part[column], width)  # noqa: E731
         else:
-            shape = (1,) if array.format else ()
-            encode = lambda part, column=array.column: part[column].to_list()  # noqa: E731
-        array_of(array.name, list(array.dims), array.dtype, shape, encode, None if array.dtype == "|b1" else _fill(array.dtype), array.description)
+            shape = (1,) if field.format else ()
+            encode = lambda part, column=field.column: part[column].to_list()  # noqa: E731
+        array_of(field.name, list(field.dims), field.dtype, shape, encode, None if field.dtype == "|b1" else _fill(field.dtype), field.description)
     return written
 
 

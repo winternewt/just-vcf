@@ -41,7 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
-from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype
+from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype
 
 logger = logging.getLogger(__name__)
 
@@ -895,14 +895,19 @@ def kept_declarations(header: Header) -> tuple[ExtraDeclaration, ...]:
     """The declarations of the kept keys read (`kept_keys`, once the retries are done), sorted by name as
     `extra`'s fields are: each key's Number and Type as `Header` holds them and its Description from its
     meta line, quotes and escapes undone (SCHEMA.md Decision 9 B, RM312). polars-bio refuses a
-    declaration without a Description, so every key it read has one."""
+    declaration without a Description, so every key it read has one. A Number or Type `ExtraDeclaration`
+    does not hold (none such was found read: polars-bio refuses `Number=-1`) is left undescribed rather
+    than fail a load that succeeds without `keep_fields`; such a field is written by neither writer."""
     declarations = []
     for name in kept_keys(header):
         namespace, _, key = name.partition("/")
+        number = (header.info if namespace == "INFO" else header.format)[key]
+        if not EXTRA_NUMBER.match(number) or header.types[name] not in EXTRA_TYPES:
+            continue
         declarations.append(
             ExtraDeclaration(
                 name=keep_name(name),
-                number=(header.info if namespace == "INFO" else header.format)[key],
+                number=number,
                 type=header.types[name],
                 description=_description(header, namespace, key),
             )

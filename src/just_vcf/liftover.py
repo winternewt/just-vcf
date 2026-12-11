@@ -153,7 +153,10 @@ so a chain repeating only part of another's blocks no longer leaves it `split_ac
 span's piece when its abutting or overlapping blocks of the mapping cover it together, so blocks split
 by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16; 18: schema 0.0.25's
 `svlen` carried on an `<INS>` and where the lift kept an SV's extent length, withheld on its other alleles
-where it changed, and on a swapped row)."""
+where it changed, and on a swapped row).
+How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
+so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
+key covers it instead (the declarations are in its key)."""
 
 RELATION = LIFTOVER_TO
 """The derived facet's `relation`: the Cat-VRS term, verbatim (charter, GA4GH from the start)."""

@@ -2,8 +2,10 @@
 `calls.extra` struct (SCHEMA.md Decision 9 B, RM310). The header is DRAGEN's shape: INFO DP beside
 FORMAT DP, FORMAT JDP and AF, a Flag and a String."""
 
+import gzip
 import json
 import re
+import struct
 import zipfile
 from pathlib import Path
 
@@ -300,6 +302,7 @@ def test_a_bcf_keeps_fields_as_its_text_does(tmp_path: Path) -> None:
     from_text, from_bcf = load(text, keep_fields=KEEP), load(bcf, keep_fields=KEEP)
     assert from_bcf.facets.collect()["format_id"].to_list() == ["bcf"]
     assert extra_of(from_bcf).equals(extra_of(from_text))
+    assert from_bcf.extra_declarations == from_text.extra_declarations
 
 
 def test_the_kept_struct_streams_in_the_spill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -456,3 +459,28 @@ def test_write_vcf_zarr_writes_extra_as_arrays_under_their_declarations(tmp_path
     assert [None if v in (-1, -2) else v for v in back["DP"].to_list()] == want_dp
     assert back["DB"].to_list() == [bool(v) for v in values["info.DB"].to_list()]
     assert [None if v == "." else v for v in back["TAG"].to_list()] == [None if v in (None, ".") else v for v in values["info.TAG"].to_list()]
+    # The FORMAT arrays, read from their bytes: one value per sample, -1 where missing or clashing; AF on
+    # alt_alleles as wide as the widest row's ALTs, NaN-missing throughout where a row holds none, padded past its ALTs.
+    n = len(values)
+    raw = gzip.decompress((root / "call_JDP" / "0.0").read_bytes())
+    jdp = list(struct.unpack(f"<{n}i", raw[: 4 * n]))
+    assert jdp == [-1 if v in (None, -1, -2) else v for v in values["format.JDP"].to_list()]
+    widths = loaded.calls.select(pl.col("alts").list.len()).collect().to_series().to_list()
+    meta = json.loads((root / "call_AF" / ".zarray").read_text())
+    assert meta["shape"] == [n, 1, max(widths)] and meta["dtype"] == "<f4"
+    raw = gzip.decompress((root / "call_AF" / "0.0.0").read_bytes())
+    bits = list(struct.unpack(f"<{n * max(widths)}I", raw[: 4 * n * max(widths)]))
+    want = []
+    for value in values["format.AF"].to_list():
+        row = [0x7F800001] * max(widths) if value is None else [struct.unpack("<I", struct.pack("<f", v))[0] for v in value]
+        want += row + [0x7F800002] * (max(widths) - len(row))
+    assert bits == want
+
+
+def test_a_description_s_quotes_and_backslashes_are_written_back_as_the_source_wrote_them(tmp_path: Path) -> None:
+    line = '##INFO=<ID=QT,Number=.,Type=String,Description="A \\"quoted\\" tag, back\\\\slash">'
+    records = ("chr1\t100\t.\tA\tG\t50\tPASS\tQT=a,b\tGT:DP\t0/1:8",)
+    loaded = load(write(tmp_path, meta=(*META, line), records=records), keep_fields=["info.QT"])
+    written, again = round_trip(loaded, tmp_path / "out.vcf")
+    assert line in (tmp_path / "out.vcf").read_text().splitlines()
+    assert again.extra_declarations == loaded.extra_declarations and extra_of(again).equals(extra_of(loaded))

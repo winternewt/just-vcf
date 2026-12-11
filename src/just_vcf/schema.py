@@ -363,7 +363,7 @@ EXTRA_PER_ALLELE: frozenset[str] = frozenset({"A", "R"})
 """The Numbers of a list with one value per ALT (`A`) or per allele, REF first (`R`): the lists a step
 that splits, joins or swaps alleles carries value by value (SCHEMA.md Decision 9 B)."""
 
-_EXTRA_NUMBER = re.compile(r"\A(?:\d+|[ARG.])\Z")
+EXTRA_NUMBER = re.compile(r"\A(?:\d+|[ARG.])\Z")
 _EXTRA_KEY = re.compile(r'\A[^\s,;=:<>"]+\Z')
 """A key a header line and a record can hold. VCF 4.3's own rule is narrower (`VCF_KEY`): a key a 4.2
 file declares outside it is read, kept and described here, and left out by the writers."""
@@ -411,7 +411,7 @@ class ExtraDeclaration(BaseModel):
     @field_validator("number")
     @classmethod
     def _numbered(cls, value: str) -> str:
-        if not _EXTRA_NUMBER.match(value):
+        if not EXTRA_NUMBER.match(value):
             raise ValueError(f"Number {value!r} is not a count, A, R, G or .")
         return value
 

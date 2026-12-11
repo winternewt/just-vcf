@@ -73,6 +73,27 @@ read is a design answer, so it is the lead's; it is asked in one message and fil
 Meanwhile nothing changes on either side, as you planned.
 <!-- triaged: 0.1.0 · sha 920a06d43c51 -->
 
+**Status — the lead's answer, 2026-12-11.** A threshold on a genotype reads the sample's depth,
+FORMAT/DP, which is `calls.dp`. Your file's own header says why: its INFO/DP is "Approximate read depth
+(informative and non-informative)", its FORMAT/DP the reads left after the MQ and mate filters. So each of
+S6's 10,494 rows is a call that fewer than 10 of the reads behind it support. just-dna-lite's filter read
+site depth only because of polars-bio's name clash (our P5), not by choice; keeping it would pass calls
+on reads the caller itself did not count.
+
+- **A null `dp` stays unknown.** On the 295 records with no FORMAT/DP, just-vcf does not fill `dp` from
+  another key, and a consumer decides for itself whether an unknown depth passes its threshold.
+- **FORMAT/JDP is not a fallback for it.** Your header defines it as "Total depth from all alleles in
+  duplicated regions": DRAGEN's targeted callers (GBA, CYP2D6, CYP21A2, RH) add up the reads of every
+  copy of the gene family. A `min_depth` read from it would count reads that belong to the paralog.
+- **INFO/DP and FORMAT/JDP are carried opt-in, not as columns of their own.** They come through RM310's
+  `keep_fields`, namespaced (`info.DP`, `format.JDP`), into the `extra` column (SCHEMA Decision 9 B). A
+  column of its own would promise one quantity, and INFO/DP means a different thing per caller (DRAGEN
+  counts non-informative reads, GATK counts reads before its filters, bcftools takes raw pileup depth),
+  while JDP is DRAGEN's alone. Rejected: pointing `dp` at site depth, which is a major change and the wrong
+  quantity for a genotype.
+
+RM310 builds `keep_fields` next (unattended). S3 can be archived with this answer.
+
 ## S6 — S3's count, exact, and S3/S5's run redone in a fresh environment
 
 From just-dna-lite (winternewt's session, 2026-12-11), adding to S3 and S5 since their text is filed. S3's "about

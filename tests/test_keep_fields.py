@@ -15,6 +15,11 @@ from just_vcf.loaders.vcf import CARRIED_COLUMNS, FORMAT_KEYS, FORMATS, INFO_KEY
 from just_vcf.loading import LOADABLE_FORMATS
 from just_vcf.schema import BLOCKS, CALLS, EXTRA
 from just_vcf.store import Store, StoreError
+from just_vcf import loading as loading_module
+from test_load_fbvs import COLUMNS as MERGE_COLUMNS
+from test_load_fbvs import FB_ONLY, FB_SHARED, VS_ONLY
+from test_load_fbvs import META as MERGE_META
+from test_spill_streams import fallback_nodes
 
 META = (
     "##fileformat=VCFv4.2",
@@ -252,3 +257,59 @@ def test_the_store_refuses_extra_and_writes_nothing(tmp_path: Path) -> None:
         store.add(load(path, subject="someone", keep_fields=["info.DP"]))
     assert store.facet_ids == ()
     assert len(store.add(load(path, subject="someone")).added) == 1
+
+
+def test_a_gvcf_keeps_fields_on_its_calls_and_its_blocks_stay_the_shared_frame(tmp_path: Path) -> None:
+    meta = (*META, '##INFO=<ID=END,Number=1,Type=Integer,Description="End">', '##ALT=<ID=NON_REF,Description="Any other allele">')
+    records = (
+        "chr1\t100\t.\tA\tG,<NON_REF>\t50\tPASS\tDP=14\tGT:DP:JDP\t0/1:8:9",
+        "chr1\t101\t.\tC\t<NON_REF>\t.\t.\tEND=150;DP=20\tGT:DP\t0/0:20",
+        "chr1\t151\t.\tT\tC,<NON_REF>\t50\tPASS\tDP=30\tGT:DP:JDP\t1/1:25:31",
+    )
+    plain, kept = (load(write(tmp_path, meta=meta, records=records, name="sample.g.vcf"), keep_fields=keep) for keep in (None, ["format.JDP", "info.DP"]))
+    assert kept.blocks.collect_schema() == BLOCKS
+    assert kept.blocks.collect().equals(plain.blocks.collect()) and kept.blocks.collect().height == 1
+    assert extra_of(kept).rows() == [(100, 9, 14), (151, 31, 30)]
+
+
+def test_a_merge_keeps_sf_beside_the_rows_it_selects(tmp_path: Path) -> None:
+    """In PGP-HMS's freeBayes+VarScan2 merge INFO/SF also picks each caller's rows: kept, it is read
+    for both, and each caller's facet carries the same shape of extra."""
+    merge_meta = [line for line in MERGE_META]
+    records = [FB_SHARED, FB_ONLY, VS_ONLY]
+    path = tmp_path / "merge.vcf"
+    path.write_text("\n".join([*merge_meta, f"{MERGE_COLUMNS}\tSample1", *records]) + "\n")
+    plain, kept = load(path), load(path, keep_fields=["info.SF", "info.AC"])
+    assert kept.facets.collect().height == 2
+    assert kept.calls.drop(EXTRA).collect().equals(plain.calls.collect())
+    rows = kept.calls.select("pos", pl.col(EXTRA).struct.unnest()).collect()
+    assert sorted(rows.rows()) == sorted([(752566, [2], ["0", "1"]), (752721, [1], ["0"]), (776546, [1], ["1"])])
+    for facet in kept.facets.collect().iter_rows(named=True):
+        assert "INFO/SF" not in facet["dropped_fields"] and "INFO/AC" not in facet["dropped_fields"]
+
+
+def test_a_bcf_keeps_fields_as_its_text_does(tmp_path: Path) -> None:
+    pysam = pytest.importorskip("pysam", reason="pysam (the [reference] extra) writes the BCF")
+    text = write(tmp_path)
+    bcf = tmp_path / "dragen.bcf"
+    with pysam.VariantFile(str(text)) as source, pysam.VariantFile(str(bcf), "wb", header=source.header) as out:
+        for record in source:
+            out.write(record)
+    from_text, from_bcf = load(text, keep_fields=KEEP), load(bcf, keep_fields=KEEP)
+    assert from_bcf.facets.collect()["format_id"].to_list() == ["bcf"]
+    assert extra_of(from_bcf).equals(extra_of(from_text))
+
+
+def test_the_kept_struct_streams_in_the_spill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`extra` is built in the plan the loader sinks: no in-memory fallback node for it (F26)."""
+    spill_files = loading_module._spill_files
+    plans: list[tuple[str, pl.LazyFrame]] = []
+
+    def watched(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origin) -> tuple[list[Path], list[Path]]:
+        plans.extend([("calls", calls), ("blocks", blocks)])
+        return spill_files(facet_id, calls, blocks, origin)
+
+    monkeypatch.setattr(loading_module, "_spill_files", watched)
+    load(write(tmp_path), keep_fields=KEEP)
+    assert EXTRA in dict(plans)["calls"].collect_schema()
+    assert {frame: nodes for frame, plan in plans if (nodes := fallback_nodes(plan))} == {}

@@ -17,7 +17,7 @@ import polars as pl
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.25"
+SCHEMA_VERSION = "0.0.26"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -334,6 +334,25 @@ CALLS = pl.Schema(
 )
 """One row per site per facet (SCHEMA.md Decision 6)."""
 
+EXTRA = "extra"
+"""The optional last `calls` column of a VCF load given `keep_fields` (SCHEMA.md Decision 9 B): a struct
+whose fields are the kept INFO and FORMAT keys, named by namespace (`info.DP`, `format.JDP`). Its
+shape differs per facet, so it is not part of `CALLS`: a frame without it is the shared schema."""
+
+
+def calls_schema(frame_schema: pl.Schema) -> pl.Schema:
+    """`CALLS`, with `extra` after its last column where `frame_schema` holds one (Decision 9 B)."""
+    if EXTRA not in frame_schema:
+        return CALLS
+    return pl.Schema({**CALLS, EXTRA: frame_schema[EXTRA]})
+
+
+def calls_columns(frame: pl.LazyFrame | pl.DataFrame) -> list[str]:
+    """The names of `CALLS`, and `extra` where `frame` holds it: what a step that keeps the calls'
+    columns selects, so a kept field passes through it."""
+    return calls_schema(frame.collect_schema()).names()
+
+
 BLOCKS = pl.Schema(
     {
         "facet_id": pl.String,
@@ -450,9 +469,9 @@ def conform(frame: pl.LazyFrame, schema: pl.Schema) -> pl.LazyFrame:
     (a position past `u32`) raises instead of turning into a null.
     """
     present = frame.collect_schema()
-    extra = [name for name in present.names() if name not in schema]
-    if extra:
-        raise ValueError(f"columns not in the schema: {', '.join(extra)}")
+    unknown = [name for name in present.names() if name not in schema]
+    if unknown:
+        raise ValueError(f"columns not in the schema: {', '.join(unknown)}")
     return frame.select(
         [
             pl.col(name).cast(dtype, strict=True) if name in present else pl.lit(None, dtype=dtype).alias(name)

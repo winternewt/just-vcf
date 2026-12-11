@@ -25,7 +25,7 @@ import os
 import re
 import shutil
 import struct
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import version
 from pathlib import Path
@@ -41,7 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
-from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, BlockKind, EvidenceBasis, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, canonical_chrom_expr, conform
+from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, BlockKind, EvidenceBasis, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +170,46 @@ IMPUTATION_QUALITY: dict[str, str] = {"R2": "imputation_r2", "DR2": "imputation_
 squared correlation between the imputed dosage and the true genotype; minimac's ER2 is another, the
 empirical (leave-one-out) r² on the sites the chip typed. A column holds a row's one value: a row
 writing several (DR2 on a multi-allelic site, one per ALT) has it withheld, counted."""
+
+CARRIED_COLUMNS: dict[str, str] = {
+    "FORMAT/GT": "calls.gt (and gt_alleles, phased, source_gt)",
+    "FORMAT/GQ": "calls.gq (and blocks.gq)",
+    "FORMAT/HQ": "calls.hq",
+    "FORMAT/DP": "calls.dp",
+    "FORMAT/AD": "calls.ad",
+    "FORMAT/PL": "calls.gl",
+    "FORMAT/GL": "calls.gl",
+    "FORMAT/GP": "calls.gp",
+    "FORMAT/PP": "calls.gp",
+    "FORMAT/DS": "calls.dosage",
+    "FORMAT/FT": "calls.sample_filters",
+    "FORMAT/PS": "calls.phase_sets",
+    "FORMAT/PSL": "calls.phase_sets (and phase_set_kinds)",
+    "FORMAT/PSO": "calls.phase_set_ordinals",
+    "FORMAT/PSQ": "calls.phase_set_qualities",
+    "FORMAT/LEN": "calls.end_pos (and blocks.end_pos)",
+    "FORMAT/MIN_DP": "blocks.dp_min",
+    "FORMAT/CN": "calls.copy_number",
+    "INFO/END": "calls.end_pos (and blocks.end_pos)",
+    "INFO/SVLEN": "calls.svlen (and end_pos)",
+    "INFO/SVTYPE": "calls.sv_type",
+    "INFO/CIPOS": "calls.cipos",
+    "INFO/CIEND": "calls.ciend",
+    "INFO/CN": "calls.alt_copy_numbers",
+    "INFO/SVCLAIM": "calls.sv_claim",
+    "INFO/R2": "calls.imputation_r2",
+    "INFO/ER2": "calls.imputation_empirical_r2",
+    "INFO/DR2": "calls.imputation_r2",
+}
+"""Every key of `FORMAT_KEYS` and `INFO_KEYS` → the frame column that carries it, named when
+`keep_fields` asks for one (a carried key is refused there: the frame holds it already)."""
+
+KEEP_NAMESPACES: dict[str, str] = {"info": "INFO", "format": "FORMAT"}
+"""`keep_fields`' namespaces → the header's (SCHEMA.md Decision 9 B): `info.DP` is the header's INFO/DP."""
+
+KEEP_PREFIX = "_keep:"
+"""The prefix of a kept key's column between `read_records` and `to_rows` (`_keep:info.DP`), which
+`extra` takes its fields from."""
 
 V43_RESERVED_TYPES: dict[str, str] = {"FORMAT/CN": "Integer", "INFO/CN": "Integer"}
 """The carried keys whose Type VCF 4.3 reserves differently from VCF 4.5 (CN is Float from 4.4 on).
@@ -365,9 +405,9 @@ _STRUCTURAL_META = ("##fileformat=", "##FILTER=", "##ALT=", "##contig=")
 Everything else is read by `read_header`, not by polars-bio."""
 
 
-def _keep_in_structural_copy(line: str, left_out: set[str]) -> bool:
+def _keep_in_structural_copy(line: str, left_out: set[str], kept: set[str] = frozenset()) -> bool:
     """Whether a structural copy keeps a meta line; `left_out` holds the carried keys it drops
-    (`left_out_of_copy`)."""
+    (`left_out_of_copy`), `kept` the keys `keep_fields` asks for that are read (`kept_keys`)."""
     if line.startswith(_STRUCTURAL_META):
         return True
     declared = re.match(r"^##(INFO|FORMAT)=<(.*)>$", line)
@@ -377,6 +417,8 @@ def _keep_in_structural_copy(line: str, left_out: set[str]) -> bool:
     attrs = _attrs(body)
     if f"{kind}/{attrs.get('ID')}" in left_out:
         return False
+    if f"{kind}/{attrs.get('ID')}" in kept:
+        return True
     if kind == "INFO":
         return attrs.get("ID") in INFO_KEYS or attrs.get("ID") in SELECTION_INFO or _split_marker_kind(attrs) is not None
     return attrs.get("ID") in FORMAT_KEYS
@@ -430,7 +472,12 @@ class Header:
     """Declared INFO keys that mark split records → `vt`, `just_vcf` or `bcftools` (`_split_marker_kind`)."""
     unparsed: dict[str, str] = field(default_factory=dict)
     """Carried keys, namespaced, that polars-bio named as holding a value it cannot parse under their
-    declaration → what it said. Set by the loader's retry (`can_leave_out`); such a key is not carried."""
+    declaration → what it said. Set by the loader's retry (`can_leave_out`); such a key is not carried.
+    A kept key (`keep`) lands here too, and so does every kept key where a copy declaring them was
+    refused with no key named."""
+    keep: tuple[str, ...] = ()
+    """The keys `load`'s `keep_fields` asks for, namespaced as the header names them (`INFO/DP`), in
+    `keep_fields`' order (`keep_names`). Set by the loader; `kept_keys` says which are read."""
 
     @property
     def version_tuple(self) -> tuple[int, int] | None:
@@ -746,6 +793,103 @@ def left_out_of_copy(header: Header) -> set[str]:
     )
 
 
+def keep_names(keep_fields: Sequence[str] | None) -> tuple[str, ...]:
+    """`keep_fields` checked and put in order: each name a namespace (`info` or `format`), a dot and the
+    key as the header declares it (`info.DP`, `format.JDP`), sorted, so the same set of names gives
+    `extra` the same fields in the same order whatever order the caller listed them in.
+
+    Refused with `ValueError`, naming the entry: a single string instead of a list of names, a name that
+    is not text, has no namespace, another namespace or an empty key, a name given twice, and a key the
+    frames carry already as a column of their own (`CARRIED_COLUMNS`, named in the message): the frame
+    holds it already, and a second copy under another name would be read as another quantity."""
+    if keep_fields is None:
+        return ()
+    if isinstance(keep_fields, (str, bytes)):
+        raise ValueError(f"keep_fields takes a list of names such as ['info.DP'], not one string ({keep_fields!r})")
+    names = list(keep_fields)
+    for name in names:
+        if not isinstance(name, str):
+            raise ValueError(f"keep_fields: {name!r} is not a name; each is 'info.KEY' or 'format.KEY'")
+        namespace, dot, key = name.partition(".")
+        if not dot or namespace not in KEEP_NAMESPACES or not key:
+            raise ValueError(f"keep_fields: {name!r} is not 'info.KEY' or 'format.KEY' (the namespace, a dot, the key as the header declares it)")
+        if (column := CARRIED_COLUMNS.get(header_name(name))) is not None:
+            raise ValueError(f"keep_fields: {name!r} is carried already, as {column}")
+        if name in (f"info.{SPLIT_MARKER_ID}", f"info.{SPLIT_INFO_KEY}"):
+            raise ValueError(f"keep_fields: {name!r} marks a split record, which calls.split_signal carries")
+    if twice := sorted({name for name in names if names.count(name) > 1}):
+        raise ValueError(f"keep_fields: {', '.join(repr(name) for name in twice)} given more than once")
+    return tuple(sorted(names))
+
+
+def header_name(name: str) -> str:
+    """A `keep_fields` name as the header namespaces it: `info.DP` → `INFO/DP`."""
+    namespace, _, key = name.partition(".")
+    return f"{KEEP_NAMESPACES[namespace]}/{key}"
+
+
+def keep_name(name: str) -> str:
+    """A header-namespaced key as `keep_fields` and `extra` name it: `INFO/DP` → `info.DP`."""
+    namespace, _, key = name.partition("/")
+    return f"{namespace.lower()}.{key}"
+
+
+def _declared(header: Header, name: str) -> bool:
+    namespace, _, key = name.partition("/")
+    return key in (header.info if namespace == "INFO" else header.format)
+
+
+def undeclared_kept(header: Header) -> list[str]:
+    """The kept keys (`Header.keep`) the header does not declare: polars-bio reads no undeclared key (P1;
+    asked for one, it panics), so each is all null in `extra`."""
+    return [name for name in header.keep if not _declared(header, name)]
+
+
+def unfollowable_kept(header: Header) -> dict[str, str]:
+    """The kept keys the header declares in a way polars-bio's reader refuses → why, so they are not read
+    (Decision 9: a key the reader cannot follow is not carried): a FORMAT key declared `Type=Flag`, which
+    VCF does not allow and the reader refuses in every version ("invalid record"); and a key the file's
+    VCF version (4.3, 4.4, 4.5) holds a definition of, declared with another Type (`READER_DEFINITIONS`),
+    which the reader refuses as it refuses a carried one (`refused_types`). The structural copy leaves
+    their lines out, as it does any key not carried."""
+    version = header.version_tuple or (0, 0)
+    definitions = READER_DEFINITIONS.get(version, {})
+    found = {}
+    for name in header.keep:
+        if not _declared(header, name):
+            continue
+        kind = header.types.get(name, "")
+        if name.startswith("FORMAT/") and kind == "Flag":
+            found[name] = "Type=Flag, which VCF does not allow in FORMAT and polars-bio refuses"
+        elif name in definitions and kind != definitions[name]:
+            found[name] = f"Type={kind}, VCF {version[0]}.{version[1]} reserves {definitions[name]}, which polars-bio refuses"
+    return found
+
+
+def kept_keys(header: Header) -> list[str]:
+    """The kept keys polars-bio is asked for and the structural copy declares: those the header declares,
+    but for the ones the reader cannot follow (`unfollowable_kept`) and the ones a retry left out
+    (`Header.unparsed`)."""
+    unfollowable = unfollowable_kept(header)
+    return [name for name in header.keep if _declared(header, name) and name not in unfollowable and name not in header.unparsed]
+
+
+def kept_dtype(header: Header, name: str) -> pl.DataType:
+    """The dtype of a kept key's `extra` field as polars-bio reads its declaration: Integer as `i32`, Float
+    as `f32`, String and Character as text, Flag as a boolean (true where the record writes it); a list
+    wherever the Number is not 1 (A, R, G, ., a count above one), a Flag excepted. A key the header does
+    not declare is text: nothing says what it holds."""
+    if not _declared(header, name):
+        return pl.String
+    kind = header.types.get(name, "")
+    if kind == "Flag":
+        return pl.Boolean
+    scalar = {"Integer": pl.Int32, "Float": pl.Float32}.get(kind, pl.String)
+    namespace, _, key = name.partition("/")
+    number = (header.info if namespace == "INFO" else header.format)[key]
+    return scalar if number == "1" else pl.List(scalar)
+
+
 def skipped_declarations(header: Header, declared: set[str]) -> list[str]:
     """The lines a structural copy declares each key its file's VCF version holds a definition of
     (`READER_DEFINITIONS`) with, where the copy does not declare the key itself (`declared`, namespaced):
@@ -830,6 +974,8 @@ def can_leave_out(header: Header, name: str | None) -> bool:
     a genotype, and never a key left out already, so each key costs one retry at most."""
     if name is None or name == "FORMAT/GT" or name in left_out_of_copy(header):
         return False
+    if name in kept_keys(header):
+        return True
     namespace, key = name.split("/", 1)
     if namespace == "INFO":
         return key in INFO_KEYS and key in header.info
@@ -838,10 +984,14 @@ def can_leave_out(header: Header, name: str | None) -> bool:
 
 def structural_dir(cache: Path, header: Header) -> Path:
     """Where the structural copy of the file under `cache` is written: one directory per set of keys
-    the retry left out (`Header.unparsed`), so a copy without a key is never taken for one with it."""
-    if not header.unparsed:
+    the retry left out (`Header.unparsed`) and per set of kept keys it declares (`kept_keys`), so a copy
+    without a key is never taken for one with it: a load asking for INFO/DP reading a copy that left
+    DP's line out would read DP null on every row, unwarned (P1). Without kept keys the name is the one
+    it always was, so the copies a load without `keep_fields` wrote are still found."""
+    kept = kept_keys(header)
+    if not header.unparsed and not kept:
         return cache / "structural"
-    names = ",".join(sorted(header.unparsed))
+    names = ",".join(sorted(header.unparsed)) + (f"|keep:{','.join(sorted(kept))}" if kept else "")
     return cache / f"structural-{hashlib.sha256(names.encode()).hexdigest()[:16]}"
 
 
@@ -1047,11 +1197,12 @@ def _write_copy(opener, header: Header, missing: list[str], cache: Path, structu
     declared: set[tuple[str, str]] = set()
     keys: set[str] = set()  # the INFO and FORMAT keys the copy declares, namespaced
     left_out = left_out_of_copy(header)
+    kept = set(kept_keys(header))
     retyped = retyped_whole(header)
     with opener() as source, target.open("wb") as raw, BgzfWriter(raw) as out:
         out.write(f"##fileformat={header.version or 'VCFv4.2'}\n".encode())
         for line in header.meta:
-            if line.startswith("##fileformat=") or (structural_only and not _keep_in_structural_copy(line, left_out)):
+            if line.startswith("##fileformat=") or (structural_only and not _keep_in_structural_copy(line, left_out, kept)):
                 continue
             key = re.match(r"^##(\w+)=<ID=([^,>]+)", line)
             if structural_only and key:
@@ -1222,13 +1373,17 @@ def _register(**kwargs) -> None:
 
 def _request(header: Header, sample: str, extra_info: tuple[str, ...]) -> tuple[list[str], list[str], str | None]:
     """What `read_records` asks polars-bio for: the INFO keys (the carried ones the header declares and
-    the copy keeps, the split markers, `extra_info`), the FORMAT keys, and the sample column, named only
-    when the file has several."""
+    the copy keeps, the split markers, `extra_info`, the kept ones), the FORMAT keys (the carried and the
+    kept ones), and the sample column, named only when the file has several. A key is asked for once,
+    though two reasons name it (INFO/SF selecting a merge's rows and kept)."""
     left_out = left_out_of_copy(header)
+    kept = kept_keys(header)
     info = [key for key in INFO_KEYS if key in header.info and f"INFO/{key}" not in left_out]
     info += sorted(header.split_markers) + list(extra_info)
+    info += [name.split("/", 1)[1] for name in kept if name.startswith("INFO/")]
     fmt = [key for key in FORMAT_KEYS if key in header.format and f"FORMAT/{key}" not in left_out]
-    return info, fmt, sample if len(header.samples) > 1 else None
+    fmt += [name.split("/", 1)[1] for name in kept if name.startswith("FORMAT/")]
+    return list(dict.fromkeys(info)), fmt, sample if len(header.samples) > 1 else None
 
 
 def read_records(
@@ -1264,6 +1419,13 @@ def read_records(
         for key in fmt:
             renames[f"fmt_{key}" if key in info else key] = f"fmt_{key}"
     frame = frame.rename({old: new for old, new in renames.items() if old in names})
+    # A kept key's column moves aside as polars-bio read it (`_keep:info.DP`), before any reshaping of the
+    # carried ones; one that also selects a merge's rows (INFO/SF) stays for that too.
+    read = set(frame.collect_schema().names())
+    kept = {f"{KEEP_PREFIX}{keep_name(name)}": f"{'info' if name.startswith('INFO/') else 'fmt'}_{name.split('/', 1)[1]}" for name in kept_keys(header)}
+    frame = frame.with_columns(pl.col(column).alias(alias) for alias, column in kept.items() if column in read).drop(
+        [column for column in kept.values() if column in read and column.removeprefix("info_") not in extra_info]
+    )
     schema = frame.collect_schema()
     present = set(schema.names())
     reshaped = []
@@ -1457,7 +1619,9 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
         # polars-bio parses a record's INFO only when an INFO column is read, so every one the spill reads
         # is read here too: a value it cannot parse then fails this pass, which the retry wraps (P7), and
         # not the spill, which escaped as polars' raw ComputeError (INFO DP `30.5` beside SVTYPE).
-        *[pl.col(name).null_count().alias(f"_read:{name}") for name in records.collect_schema().names() if name.startswith("info_")],
+        # A kept key is read here too, a FORMAT list included (polars-bio parses a list only when it is
+        # asked for), so a value it cannot parse is met where the retry can leave the key out.
+        *[pl.col(name).null_count().alias(f"_read:{name}") for name in records.collect_schema().names() if name.startswith(("info_", KEEP_PREFIX))],
         *_psl_stats(),
         *[pl.col(name).sum().alias(name) for name in records.collect_schema().names() if name.startswith(("_multi_", "_unread_"))],
         *[
@@ -2015,7 +2179,8 @@ def to_rows(
         pl.lit(EvidenceBasis.ASSAY.value).alias("evidence_basis"),
     )
     present = set(rows.collect_schema().names())
-    calls = rows.filter(~pl.col("_block")).select([name for name in CALLS.names() if name != "facet_id" and name in present])
+    kept = [extra_struct(header, present)] if header.keep else []
+    calls = rows.filter(~pl.col("_block")).select([name for name in CALLS.names() if name != "facet_id" and name in present] + kept)
     blocks = rows.filter(pl.col("_block")).select(
         "chrom",
         "pos",
@@ -2029,6 +2194,19 @@ def to_rows(
         "gl",
     )
     return calls, blocks, warnings
+
+
+def extra_struct(header: Header, present: set[str]) -> pl.Expr:
+    """`calls.extra` (SCHEMA.md Decision 9 B): one field per key `keep_fields` asked for, named as it was
+    asked (`info.DP`), in that order. A key read is as polars-bio read it, an INFO value repeated on the
+    record's row, a FORMAT value the sample's; any other (not declared, not followable, left out by a
+    retry) is a typed null on every row (`kept_dtype`), its warning given by the loader."""
+    fields = []
+    for name in header.keep:
+        column = f"{KEEP_PREFIX}{keep_name(name)}"
+        value = pl.col(column) if column in present else pl.lit(None, dtype=kept_dtype(header, name))
+        fields.append(value.alias(keep_name(name)))
+    return pl.struct(fields).alias(EXTRA)
 
 
 def _is_block_record(alts: pl.Expr) -> pl.Expr:
@@ -2430,20 +2608,23 @@ def _hq(inner: pl.DataType = pl.Int64) -> pl.Expr:
 
 def dropped_fields(header: Header, data: list[bytes] = ()) -> list[str]:
     """Keys present in the file that the frames do not carry, namespaced: the declared ones, and the
-    ones the rows in `data` use without a declaration (polars-bio drops those unread, P1)."""
+    ones the rows in `data` use without a declaration (polars-bio drops those unread, P1). A key
+    `keep_fields` asked for and read into `extra` (`kept_keys`) is carried; one it asked for and could not
+    read stays here."""
     info, fmt = row_keys(list(data))
     info |= set(header.info)
     fmt |= set(header.format)
     left_out = left_out_of_copy(header)
+    kept = set(kept_keys(header))
     dropped_info = [
         f"INFO/{key}" for key in info if (key not in INFO_KEYS and key not in header.split_markers) or f"INFO/{key}" in left_out
     ]
     dropped_fmt = [f"FORMAT/{key}" for key in fmt if key not in FORMAT_KEYS or f"FORMAT/{key}" in left_out]
-    return sorted(dropped_info) + sorted(dropped_fmt)
+    return sorted(name for name in dropped_info if name not in kept) + sorted(name for name in dropped_fmt if name not in kept)
 
 
 def to_frames(calls: pl.LazyFrame, blocks: pl.LazyFrame, facet_id: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
     return (
-        conform(calls.with_columns(pl.lit(facet_id).alias("facet_id")), CALLS),
+        conform(calls.with_columns(pl.lit(facet_id).alias("facet_id")), calls_schema(calls.collect_schema())),
         conform(blocks.with_columns(pl.lit(facet_id).alias("facet_id")), BLOCKS),
     )

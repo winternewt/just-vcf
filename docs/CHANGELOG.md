@@ -6,10 +6,25 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 The first release. It loads 32 formats (consumer array and table exports, VCF, BCF and gVCF, and the
 older sequencing outputs PGP-HMS carries) into the facets, calls, blocks and links frames (schema
-0.0.25), with build, callset type, vendor, caller and chip described per facet; reads REF from a refget
+0.0.26), with build, callset type, vendor, caller and chip described per facet; reads REF from a refget
 store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; compares facets
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
+
+- **`load(..., keep_fields=[...])` carries INFO and FORMAT keys the schema does not** (RM310, SCHEMA
+  Decision 9 B, schema 0.0.26; asked by just-dna-lite in S3 and S4). Names are namespaced as the header
+  declares them, `info.DP`, `format.JDP`, so INFO/DP and FORMAT/DP cannot clash; the keys land in
+  `calls.extra`, a struct after the shared columns, one field per key, sorted by name, typed as the
+  header declares it (a list where Number is not 1), and leave `facets.dropped_fields`. A key the file
+  does not declare, or declares in a way polars-bio cannot read, is a field of nulls with a warning and
+  stays in `dropped_fields`; a file that loads without `keep_fields` loads with them. Refused with
+  `ValueError`: a name not `info.KEY` or `format.KEY`, one given twice, a key a column carries already
+  (named), and any name for a format that is not a VCF or gVCF. Without `keep_fields` nothing changes.
+  `facet_id` is unchanged by it; the store refuses a `Loaded` carrying `extra` (`StoreError`). The schema
+  goes to 0.0.26 with an identity store migration. Measured on the public DRAGEN genome S3 names (Zenodo
+  19487816, 5,064,598 calls, 105 s): INFO/DP ≥ 10 beside FORMAT/DP < 10 on 21,755 calls, 10,494 of them
+  PASS or `.` with QUAL ≥ 20, the count S6 gave; FORMAT/JDP on 188 calls, all of them without FORMAT/DP.
+  Tests: `tests/test_keep_fields.py`.
 
 - **The marker overlap compares an export with every GSA and OmniExpress version** (RM4). `chip_markers.json`
   holds a sample of ten Illumina manifests, one per chip version on GRCh37 (GSA v1.0, v2.0, v3.0;

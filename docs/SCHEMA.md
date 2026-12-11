@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.25.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.26.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -920,7 +920,7 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `header_contigs` | `list[struct{name, length, md5}]` from `##contig` lines. It is evidence for the assembly (RM4) and for the seqcol digest, not the digest itself |
 | `vcf_version` | from `##fileformat`. It decides how `GP` is scaled (Decision 3) |
 | `sample_meta` | the file's `##SAMPLE` and `##PEDIGREE` lines for this sample, verbatim. Pedigree becomes GA4GH Pedigree later (charter) |
-| `dropped_fields` | INFO/FORMAT keys present in the file but not carried (Decision 9). For a delimited table, the file's own column names that no frame column carries (a Final Report's `GenCall Score`), or, where the file names none, the format's names for them; for CGI's native files and the key=value table, their columns and keys. `[]` = the loader read the file's fields and dropped none (every 23andMe-layout table: its four fields are all carried). Null = the format has no notion of fields; no loaded format is one today. A derived facet keeps its parent's |
+| `dropped_fields` | INFO/FORMAT keys present in the file but not carried (Decision 9); a key `keep_fields` read into `calls.extra` is carried and not listed, one it asked for and could not read still is. For a delimited table, the file's own column names that no frame column carries (a Final Report's `GenCall Score`), or, where the file names none, the format's names for them; for CGI's native files and the key=value table, their columns and keys. `[]` = the loader read the file's fields and dropped none (every 23andMe-layout table: its four fields are all carried). Null = the format has no notion of fields; no loaded format is one today. A derived facet keeps its parent's |
 | `split_marker` | the declared split-marker INFO key(s), comma-joined, when any record was tagged as split off a multi-allelic site (vt's `OLD_MULTIALLELIC`, `write_vcf`'s `JUST_VCF_SPLIT`, a bcftools `--old-rec-tag` key). Null = no record was tagged, which is not "not split": see `split_signal` |
 | `gl_source` | which FORMAT key a VCF facet's `gl` is read from, by the header's declarations: `gl`, `pl`, or `gl_over_pl` where both are declared (a row's `gl` is its GL, and its PL only where the GL is missing or does not fit the genotypes; which key a given row took is not kept). A key declared with a fixed count or a refused Type is not read, so it does not count; one the rows use undeclared, which the loader declares, does. CGAPipeline's phred-unit GL is `gl`: the value names the key, the scale is in a load warning. Null = the facet carries no likelihoods: not a VCF, or a header with neither key, and then `gl` is null on every row. A derived facet keeps its parent's. just-vcf's own shape |
 | `derivation_inputs` | `list[struct{role, name, sha256}]`: the files a derived facet was made with besides its parent and its reference collection (`ref_seqcol_digest`). A liftover writes its chain (`role = chain`, the file's name, not its path, and the sha256 of its bytes). Null on a facet read from a file. just-vcf's own shape |
@@ -1040,6 +1040,13 @@ With Decisions 1–5 as recommended:
 | `alt_copy_numbers` | `list[f32]` | the source wrote no INFO `CN`, or not one value per ALT. Parallel to `alts`: VCF 4.5's copy number of each ALT allele; a VCF 4.2 INFO CN (`Number=1`, the copy number of the segment) is the one-ALT list |
 | `sv_claim` | `list[Enum]` | the source wrote no INFO `SVCLAIM`, or not one value per ALT; on a store migrated from before 0.0.24 whose load left SVCLAIM out (`dropped_fields`), not read. Parallel to `alts`: VCF 4.5's claim of each ALT allele, `D` (abundance: copy number changed, no junction claimed), `J` (a junction) or `DJ` (both), as written; an element null where the source wrote `.` or a value that is none of the three (counted). Never resolved from the allele's type (structural variants, below) |
 | `svlen` | `list[u32]` | the source stated no INFO `SVLEN` on any of the row's symbolic SV alleles, or not one value per ALT (counted); on a store migrated from before 0.0.25, not kept on a row holding such an allele. Parallel to `alts`: each ALT's own length as the source stated it, `abs(SVLEN)` (VCF 4.5 says to read a negative one as positive), on the alleles 4.5 defines SVLEN for (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<INS>`, subtypes, `<CNn>`); an element null on any other ALT (a sequence allele, a breakend), where the source wrote `.`, and past 2^31 - 1, the largest a VCF Integer holds, so that every length kept writes back readable (counted). Never filled from END or `end_pos` (structural variants, below) |
+
+**`extra`, opt-in (0.0.26, RM310).** Not in the table, and not in `CALLS`: a VCF or gVCF load given
+`keep_fields` adds one more column after the ones above, `extra` (`struct`), one field per kept INFO or
+FORMAT key, named `info.KEY` or `format.KEY` and sorted by name; a field is null where the record or the
+sample wrote no value, and on every row where the key could not be read (named in a warning, still in
+`dropped_fields`). Its shape differs per facet, so a frame without it is the shared schema; the rules
+are Decision 9's ("B is built").
 
 **Imputation quality (`imputation_r2`, `imputation_empirical_r2`, 0.0.23, RM287).** An imputation
 server's output states, per site, how well it thinks it imputed: minimac (Michigan, TOPMed) writes INFO
@@ -2050,6 +2057,50 @@ is not carried (above).
 One load warning names the keys a copy so declares, each with its declared Type (`FORMAT/DP
 (Type=Float)`), as GT's retype has one; a key not carried is named by its own warning instead, and a
 BCF, whose header is not rewritten, gets none.
+
+**B is built: `load(path, keep_fields=[...])`** (0.0.26, 2026-12-11, RM310, from S3 and S4 in the
+consumer inbox). A VCF or gVCF load given `keep_fields=["info.DP", "format.JDP"]` carries those keys in
+one more `calls` column, `extra`, after the shared ones:
+
+- **Names.** Each is a namespace, `info` or `format`, a dot and the key exactly as the header declares
+  it (`info.DP` is the header's INFO/DP, `format.DP` its FORMAT/DP), so the clash polars-bio's flat
+  read has (P5) cannot arise. The struct's fields are named so and sorted by name, whatever order the
+  caller listed them in: the same set of names gives every file the same shape. Refused with
+  `ValueError` before the file is read: a single string instead of a list, a name with no namespace,
+  another namespace or an empty key, a name given twice, a key the frames carry as a column of their
+  own (`loaders.vcf.CARRIED_COLUMNS`: FORMAT GT, GQ, DP, AD, PL…, INFO END, SVLEN, SVTYPE…; the message
+  names the column), and a split marker, which `split_signal` carries. A format that is not a VCF or
+  gVCF has no INFO or FORMAT fields, so any name for it is refused too; an empty list is no request.
+- **Values.** As polars-bio reads the header's declaration: Integer `i32`, Float `f32`, String and
+  Character text, a Flag a boolean (true where the record writes it, false where it does not); a list
+  wherever Number is not 1 (`A`, `R`, `G`, `.`, a count above one), a Flag excepted. An INFO value is
+  the record's, repeated on its call row; a FORMAT value is the chosen sample's. A gVCF's reference
+  blocks are not calls and `blocks` gets no `extra`.
+- **What could not be read.** A key the header does not declare is a text field of nulls, named in one
+  warning (polars-bio reads no undeclared key, P1, and asked for one it panics); it is never an error,
+  since one list serves many files. A key declared in a way the reader refuses (a FORMAT `Type=Flag`,
+  which VCF does not allow; a Type the file's version reserves otherwise, as for a carried key above) is
+  not read, a typed null field, named in a warning with the reason. A key holding a value polars-bio
+  cannot parse is left out by the retry like a carried one, where polars-bio names it. Where it names
+  none (a single value, INFO DP `30.5` under `Integer`) and kept keys are declared, every kept key is
+  left out at once and the file read again, with one warning naming them: a file that loads without
+  `keep_fields` loads with them, never failed by an opt-in. Rejected: refusing the load, which would
+  make `keep_fields` a way to fail a file that loads; guessing which kept key failed. Every key not read
+  stays in `dropped_fields`; a key read leaves it.
+- **The cache.** The structural copy declares the kept keys, and its directory is named by them as
+  well as by the keys a retry left out (`structural_dir`), so a load with `keep_fields` never reads a
+  copy a load without them wrote, where the kept keys are undeclared and would read null, unwarned. A
+  load without `keep_fields` names the copy as before, so no `REWRITE_VERSION` bump. The kept keys are
+  in what `read_records` asks polars-bio for, so in the cached stats' key, and the stats pass reads every
+  kept column, so a value polars-bio cannot parse fails there, where the retry is, not in the spill. The
+  spill's generation is named by its bytes, so a load with another list writes a generation of its own.
+- **Identity.** `keep_fields` does not enter `facet_id`, which identifies the data: the rows are the
+  same, `extra` aside. Two loads of one file with different lists are the same facet with different
+  `dropped_fields`.
+- **Why not first-class columns for INFO/DP or FORMAT/JDP** (S3's question): a column promises one
+  quantity, and INFO/DP is a different count per caller (DRAGEN counts non-informative reads, GATK reads
+  before its filters, bcftools raw pileup depth), while JDP is DRAGEN's alone. A genotype threshold
+  reads `dp`, FORMAT/DP; pointing `dp` at site depth would be a major change and the wrong quantity.
 
 ## Decision 10: multi-sample files
 
@@ -3153,7 +3204,7 @@ warning, so a null a migration left is never read as one a load wrote. Nothing m
 The steps are `just_vcf.store_migration.MIGRATIONS`, one per version bump since the store shipped
 under 0.0.14 (merge 6830fb7, between 0.0.14's merge and 0.0.15's), each a pure function per frame,
 applied in order from the store's version. A bump that changed no stored frame would get an identity
-step; none since 0.0.14 is one. `blocks` and `links` have not changed since the store shipped, so no
+step; 0.0.25 → 0.0.26 is the first (`calls.extra` is opt-in and never stored). `blocks` and `links` have not changed since the store shipped, so no
 step touches them. Each step states its dtypes as they were at its version, and the suite checks the
 chain runs from 0.0.14 to `SCHEMA_VERSION` and ends in exactly `schema`'s frames, so a bump without
 a step fails it.
@@ -3171,6 +3222,7 @@ a step fails it.
 | 0.0.22 → 0.0.23 | calls | adds `imputation_r2`, `imputation_empirical_r2` (null) after `dosage` | facets whose `dropped_fields` list INFO `R2`, `ER2` or `DR2` (imputation output, and anything derived from it): the two columns null mean not read, not "the source wrote none" |
 | 0.0.23 → 0.0.24 | calls | adds `sv_claim` (null) after `alt_copy_numbers` | facets whose `dropped_fields` list INFO `SVCLAIM` (a VCF 4.5 SV file, and anything derived from it): `sv_claim` null means not read, not "no claim", so `concordance` does not decompose their `<DEL>` and `<DUP>` (each counted as a claim not read) until the source is loaded again |
 | 0.0.24 → 0.0.25 | calls | adds `svlen` (null) after `sv_claim` | facets holding a row with a symbolic `<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>` or `<INS>` (`Caveat.rows`): SVLEN was read into `end_pos` and not kept, so `svlen` null there means not known, not "stated none"; `concordance` sizes their `<INS>` pairs by type and distance only and `write_vcf` writes no `<INS>` SVLEN until the source is loaded again (into a new store: the store refuses the reloaded facet as other rows, RM305) |
+| 0.0.25 → 0.0.26 | none | nothing: `calls.extra` (`keep_fields`) is opt-in and a store never holds it | none |
 
 A step never invents a value: an added column is null, and where that null (or a value an older loader
 left) reads differently from what a load of the same source gives today, the facets it applies to are
@@ -4302,6 +4354,13 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **One opt-in calls column, landed in 0.0.26** (2026-12-11, RM310: `keep_fields`, Decision 9 B):
+  `load(..., keep_fields=[...])` reads the INFO and FORMAT keys it names into `calls.extra`, a struct
+  after the shared columns, one field per key (`info.DP`, `format.JDP`), and lists them no more in
+  `dropped_fields`. Without `keep_fields` nothing changes: no `extra` column, the same rows. `extra`'s
+  shape differs per facet, so it is not in `CALLS`; a store never holds it. A store of 0.0.25 migrates
+  with no frame changed (an identity step). Minor: a new optional parameter and an optional column.
+
 - **No version change** (2026-12-07, RM4: every GSA and OmniExpress version in the marker overlap): no
   column changes, and `chip` keeps its values. The overlap compares an export with ten manifests (GSA
   v1.0 to v3.0, OmniExpress-12 v1.0 and v1.1, OmniExpress-24 v1.0 to v1.4) instead of two, each family
@@ -5021,6 +5080,9 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   the rule above is a minor bump, 0.0.10. Rule change in `resolve_ref`:
   in a `mixed` facet, array rows that are not strand-safe keep `ref` with `alts` and `gt` null
   (Decision 2), a new null combination on rows that were filled before.
+
+- **0.0.26** (2026-12-11, RM310): `calls.extra` (`struct`, only on a load given `keep_fields`), the
+  kept INFO and FORMAT keys (the entry at the top of this list).
 
 - **0.0.25** (2026-12-05, RM282): `calls.svlen` (`list[u32]` or null), each ALT's stated INFO
   SVLEN (the entry at the top of this list).

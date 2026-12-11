@@ -491,12 +491,20 @@ def test_split_rows_are_flagged_and_left_as_written(tmp_path: Path) -> None:
         "1\t700\t.\tAT\tA\t50\tPASS\t.\tGT\t1|0",
         "1\t800\t.\tA\tG\t50\tPASS\t.\tGT\t0/0",  # hom-ref at a split site: every 0 there is REF
         "1\t800\t.\tA\tT\t50\tPASS\t.\tGT\t0/0",
+        "1\t900\t.\tA\tG\t50\tRecombinantREF\t.\tGT\t0/0",  # S7: two callers' verdicts on one allele
+        "1\t900\t.\tA\tG\t50\tTargetedConflict\t.\tGT\t0/1",
+        "1\t1000\t.\tA\tG\t50\tPASS\t.\tGT\t1/0",  # the slot pattern on one allele: no split writes it
+        "1\t1000\t.\tA\tG\t50\tPASS\t.\tGT\t0/1",
+        "1\t1100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1",  # an allele repeated beside a split's rows
+        "1\t1100\t.\tA\tT\t50\tPASS\t.\tGT\t0/0",
+        "1\t1100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1",
     ]
-    path = write(tmp_path, vcf_text(records, info=("END",)))
+    path = write(tmp_path, vcf_text(records, info=("END",), extra_meta=('##FILTER=<ID=RecombinantREF,Description="Recombinant REF">', '##FILTER=<ID=TargetedConflict,Description="Targeted conflict">')))
     calls, blocks, warnings = frames(path)
     assert calls.schema == CALLS and calls.height == len(records) - 1 and blocks.height == 1
     assert_gt_consistent(calls)
     signals = {(row["pos"], row["alts"][0]): row["split_signal"] for row in calls.iter_rows(named=True)}
+    assert {row["split_signal"] for row in calls.iter_rows(named=True) if row["pos"] >= 900} == {None}
     assert signals == {
         (100, "G"): "slot_pattern", (100, "T"): "slot_pattern",
         (200, "G"): "all_zero_beside_alt", (200, "T"): "all_zero_beside_alt",
@@ -505,11 +513,14 @@ def test_split_rows_are_flagged_and_left_as_written(tmp_path: Path) -> None:
         (600, "G"): None, (600, "AT"): None,
         (700, "G"): "slot_pattern", (700, "A"): "slot_pattern",
         (800, "G"): None, (800, "T"): None,
+        (900, "G"): None, (1000, "G"): None, (1100, "G"): None, (1100, "T"): None,
     }
-    counted = [re.match(r"(\d+) row\(s\) at (\d+) position\(s\) .* \((\w+)\):", w) for w in warnings if "RM270" in w]
+    counted = [re.match(r"(\d+) row\(s\) at (\d+) position\(s\) .* \((\w+)\):", w) for w in warnings if "look split" in w]
     assert {m.group(3): (int(m.group(1)), int(m.group(2))) for m in counted} == {
         "slot_pattern": (4, 2), "all_zero_beside_alt": (4, 2),
     }
+    repeated = [re.match(r"(\d+) row\(s\) at (\d+) position\(s\) fit a split pattern but repeat one REF and ALT", w) for w in warnings]
+    assert [(int(m.group(1)), int(m.group(2))) for m in repeated if m] == [(7, 3)]
     assert load(path).facets.collect()["split_marker"][0] is None
 
 

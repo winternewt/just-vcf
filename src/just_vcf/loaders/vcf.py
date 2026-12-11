@@ -1735,13 +1735,23 @@ def _marker_expr(header: Header) -> pl.Expr:
     return pl.any_horizontal(tagged) if tagged else pl.lit(False)
 
 
+REPEATED_ALLELE = "repeated_allele"
+"""`split_groups`' mark for a position that fits a split pattern while its rows repeat one REF and ALT:
+not a split (S7), so never a `split_signal` value."""
+
+
 def split_groups(calls: pl.LazyFrame, ploidy: int) -> tuple[pl.DataFrame, int]:
     """Positions whose rows look like one multi-allelic site written one row per ALT (RM270).
 
     `calls` is a facet's `calls` frame before this pass, with `split_signal` set on marker-tagged rows
     only; blocks are never in it. Returns the flagged positions, `(chrom, pos, rows, split_group)`,
     where `split_group` is the pattern a position fits, and the number of marker-tagged rows. One
-    pass over three columns; the result holds only flagged positions.
+    pass over five columns; the result holds only flagged positions.
+
+    A split writes each ALT of the site once, so a position whose rows repeat one REF and ALT is two
+    records of one allele (two callers' verdicts on one locus, as DRAGEN's targeted callers write beside
+    its small-variant caller; S7), never a split, whatever pattern its genotypes fit. Such a position is
+    returned as `REPEATED_ALLELE`, which `with_split_groups` leaves unflagged and `split_warnings` counts.
     """
     slots = range(max(ploidy, 1))
     nonzero = [pl.col("gt").list.get(i, null_on_oob=True).fill_null(0) > 0 for i in slots]
@@ -1752,6 +1762,7 @@ def split_groups(calls: pl.LazyFrame, ploidy: int) -> tuple[pl.DataFrame, int]:
         pl.any_horizontal(nonzero).alias("nonref"),
         all_zero.fill_null(False).alias("all_zero"),
         *[flag.alias(f"slot_{i}") for i, flag in zip(slots, nonzero)],
+        pl.concat_str([pl.col("source_ref").fill_null(""), pl.col("alts").list.join(",").fill_null("")], separator="\t").alias("allele"),
     )
     groups = (
         per_row.group_by("chrom", "pos")
@@ -1760,6 +1771,7 @@ def split_groups(calls: pl.LazyFrame, ploidy: int) -> tuple[pl.DataFrame, int]:
             pl.col("nonref").sum().alias("nonref"),
             pl.col("all_zero").sum().alias("all_zero"),
             *[pl.col(f"slot_{i}").sum().alias(f"slot_{i}") for i in slots],
+            pl.col("allele").n_unique().alias("alleles"),
         )
         .filter(pl.col("rows") > 1)
         .select(
@@ -1771,8 +1783,15 @@ def split_groups(calls: pl.LazyFrame, ploidy: int) -> tuple[pl.DataFrame, int]:
             .when((pl.col("all_zero") >= 1) & (pl.col("nonref") >= 1))
             .then(pl.lit(SplitSignal.ALL_ZERO_BESIDE_ALT.value))
             .alias("split_group"),
+            "alleles",
         )
         .filter(pl.col("split_group").is_not_null())
+        .select(
+            "chrom",
+            "pos",
+            "rows",
+            pl.when(pl.col("alleles") < pl.col("rows")).then(pl.lit(REPEATED_ALLELE)).otherwise(pl.col("split_group")).alias("split_group"),
+        )
     )
     marked = calls.select((pl.col("split_signal") == SplitSignal.MARKER.value).sum())
     flagged, marker_rows = pl.collect_all([groups, marked], engine="streaming")
@@ -1780,7 +1799,9 @@ def split_groups(calls: pl.LazyFrame, ploidy: int) -> tuple[pl.DataFrame, int]:
 
 
 def with_split_groups(calls: pl.LazyFrame, flagged: pl.DataFrame) -> pl.LazyFrame:
-    """`calls` with each flagged position's pattern in `split_signal`, where no marker set it first."""
+    """`calls` with each flagged position's pattern in `split_signal`, where no marker set it first.
+    A position whose rows repeat one allele (`REPEATED_ALLELE`) is no split and stays unflagged."""
+    flagged = flagged.filter(pl.col("split_group") != REPEATED_ALLELE)
     if flagged.is_empty():
         return calls
     return (
@@ -1805,6 +1826,12 @@ def split_warnings(flagged: pl.DataFrame, marker_rows: int, header: Header) -> l
                 f"{group['rows'].sum()} row(s) at {group.height} position(s) look split one row per ALT ({signal.value}): "
                 "a `0` there may mean another ALT, not REF (RM270)"
             )
+    repeated = flagged.filter(pl.col("split_group") == REPEATED_ALLELE)
+    if repeated.height:
+        warnings.append(
+            f"{repeated['rows'].sum()} row(s) at {repeated.height} position(s) fit a split pattern but repeat one REF "
+            "and ALT: two records of one allele, not a split, left unflagged (RM270, S7)"
+        )
     return warnings
 
 

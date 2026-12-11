@@ -11,6 +11,12 @@ store, normalizes, lifts over and mints VRS ids; writes VCF, gVCF and VCF Zarr; 
 (concordance, relatedness, karyotype, a person's files grouped); and ships the `just-vcf` command line,
 which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entries below that break say so.
 
+- **Two records of one allele are no longer read as a split** (S7, from just-dna-lite). A position whose rows
+  repeat one REF and ALT fits RM270's patterns without being a split, which writes each ALT once: DRAGEN's
+  targeted GBA caller and its small-variant caller each write `chr1:155235379 A>G`, one `0/0`, one `0/1`, and
+  `rejoin_split` joined the two into one call with both FILTERs. `load` now leaves such a position's
+  `split_signal` null and counts it in a warning of its own ("fit a split pattern but repeat one REF and ALT"),
+  so `rejoin_split` keeps its rows as written. Rows a split marker tags are flagged as before.
 - **The marker overlap compares an export with every GSA and OmniExpress version** (RM4). `chip_markers.json`
   holds a sample of ten Illumina manifests, one per chip version on GRCh37 (GSA v1.0, v2.0, v3.0;
   OmniExpress-12 v1.0, v1.1; OmniExpress-24 v1.0 to v1.4), where it held GSA v3.0 and OmniExpress-24 v1.2;

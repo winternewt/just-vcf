@@ -840,7 +840,9 @@ htslib reads them (the maintainer's demonstration in #314). The smallest ask: re
 non-reserved ID as htslib does (or refuse only under 4.3+), and say which ID was dropped; failing
 that, name the key and ID in the error. Under 4.3+ the refusal is spec-correct and the second ask
 alone stands. **File at datafusion-bio-formats**: asked on desk #624 (2026-12-07), default not filed.
-Filed: not filed · Last checked: 2026-12-07, reproduced on the lock
+Filed: not filed · Last checked: 2026-12-11, reproduced on the lock again, every case as above, with the venv's
+`polars_bio.abi3.so` matching the wheel's RECORD (the 12-07 run had loaded a copy the /data disk had damaged in
+4 pages, found and repaired 2026-12-11)
 
 ## Harvested and closed without an entry (2026-09-30)
 

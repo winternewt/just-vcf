@@ -17,7 +17,7 @@ import polars as pl
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.25"
+SCHEMA_VERSION = "0.0.26"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -334,6 +334,78 @@ CALLS = pl.Schema(
 )
 """One row per site per facet (SCHEMA.md Decision 6)."""
 
+EXTRA = "extra"
+"""The optional last `calls` column of a VCF load given `keep_fields` (SCHEMA.md Decision 9 B): a struct
+whose fields are the kept INFO and FORMAT keys, named by namespace (`info.DP`, `format.JDP`). Its
+shape differs per facet, so it is not part of `CALLS`: a frame without it is the shared schema."""
+
+
+def calls_schema(frame_schema: pl.Schema) -> pl.Schema:
+    """`CALLS`, with `extra` after its last column where `frame_schema` holds one (Decision 9 B)."""
+    if EXTRA not in frame_schema:
+        return CALLS
+    return pl.Schema({**CALLS, EXTRA: frame_schema[EXTRA]})
+
+
+def calls_columns(frame: pl.LazyFrame | pl.DataFrame) -> list[str]:
+    """The names of `CALLS`, and `extra` where `frame` holds it: what a step that keeps the calls'
+    columns selects, so a kept field passes through it."""
+    return calls_schema(frame.collect_schema()).names()
+
+
+def extra_list_fields(frame_schema: pl.Schema) -> list[str]:
+    """The fields of `extra` that hold a list: every kept key whose Number is not 1. With no
+    declarations past the load, which of them run over the alleles (A, R, G) and which do not (`.`, a
+    fixed count) is not known, so a step that splits, joins or reorders alleles withholds them all."""
+    if EXTRA not in frame_schema:
+        return []
+    return [field.name for field in frame_schema[EXTRA].fields if isinstance(field.dtype, pl.List)]
+
+
+def extra_lists_withheld(frame_schema: pl.Schema, where: pl.Expr) -> list[pl.Expr]:
+    """`extra` with each list field null where `where` holds (a row whose alleles a step split, joined
+    or reordered), its scalars as they are; nothing for a frame without `extra`. A per-allele value
+    cannot follow its allele without knowing it is one, and a guess would read as the file's."""
+    lists = extra_list_fields(frame_schema)
+    if not lists:
+        return []
+    fields = [
+        (pl.when(where).then(None).otherwise(pl.col(EXTRA).struct.field(field.name)) if field.name in lists else pl.col(EXTRA).struct.field(field.name)).alias(field.name)
+        for field in frame_schema[EXTRA].fields
+    ]
+    return [pl.struct(fields).alias(EXTRA)]
+
+
+def extra_lists_held(frame_schema: pl.Schema) -> pl.Expr:
+    """True on a row where any list field of `extra` holds a value: what `extra_lists_withheld` would
+    withhold there, for its count. False on a frame with none."""
+    lists = extra_list_fields(frame_schema)
+    if not lists:
+        return pl.lit(False)
+    return pl.any_horizontal(pl.col(EXTRA).struct.field(name).is_not_null() for name in lists).fill_null(False)
+
+
+def extra_not_written(frame_schema: pl.Schema, writer: str) -> list[str]:
+    """The warning a writer gives for an `extra` column it leaves out, or none: the fields are named,
+    never their values. A writer has only the dtypes, not the header's declarations (Number A, R or G,
+    Description), and writing a guessed declaration would read back as the file's own."""
+    if EXTRA not in frame_schema:
+        return []
+    names = [field.name for field in frame_schema[EXTRA].fields]
+    return [
+        f"{len(names)} kept field(s) in extra (keep_fields) not written: {writer} has no declarations for them (Number, "
+        f"Type, Description), only their dtypes: {', '.join(names)}"
+    ]
+
+
+def extra_withheld_warning(rows: int, step: str) -> str:
+    """The one warning a step gives for the rows whose `extra` list fields it withheld."""
+    return (
+        f"{rows} row(s) had kept list field(s) in extra (keep_fields) withheld: {step}, and without the header's "
+        "declarations a list that runs over the alleles cannot be told from one that does not"
+    )
+
+
 BLOCKS = pl.Schema(
     {
         "facet_id": pl.String,
@@ -450,9 +522,9 @@ def conform(frame: pl.LazyFrame, schema: pl.Schema) -> pl.LazyFrame:
     (a position past `u32`) raises instead of turning into a null.
     """
     present = frame.collect_schema()
-    extra = [name for name in present.names() if name not in schema]
-    if extra:
-        raise ValueError(f"columns not in the schema: {', '.join(extra)}")
+    unknown = [name for name in present.names() if name not in schema]
+    if unknown:
+        raise ValueError(f"columns not in the schema: {', '.join(unknown)}")
     return frame.select(
         [
             pl.col(name).cast(dtype, strict=True) if name in present else pl.lit(None, dtype=dtype).alias(name)

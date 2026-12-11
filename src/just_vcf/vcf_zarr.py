@@ -70,7 +70,7 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf.breakends import mate_renamed
 from just_vcf.loaders.vcf import SPLIT_INFO_KEY
 from just_vcf.loading import Loaded
-from just_vcf.schema import SCHEMA_VERSION
+from just_vcf.schema import SCHEMA_VERSION, extra_not_written
 from just_vcf.writing import (
     ContigNames,
     UnsortedRowsError,
@@ -189,7 +189,7 @@ def write_vcf_zarr(
     # By written name: two canonical names written as one share one `contig_id` entry (`_contig_names`).
     position = {contig["name"]: index for index, contig in enumerate(names.contigs)}
     contig_index = {chrom: position[name] for chrom, name in names.mapping.items()}
-    warnings: list[str] = []
+    warnings: list[str] = extra_not_written(loaded.calls.collect_schema(), "write_vcf_zarr")
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if block_count:

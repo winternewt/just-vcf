@@ -63,7 +63,20 @@ from just_vcf.liftover import RELATION as LIFT_RELATION
 from just_vcf.links import NORMALIZED, STATED_RELATIONS, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore
-from just_vcf.schema import CALLS, EMPTY_ALLELE, SCHEMA_VERSION, RefCheck, SplitSignal, canonical_order, empty
+from just_vcf.schema import (
+    CALLS,
+    EMPTY_ALLELE,
+    SCHEMA_VERSION,
+    RefCheck,
+    SplitSignal,
+    calls_columns,
+    calls_schema,
+    canonical_order,
+    empty,
+    extra_lists_held,
+    extra_lists_withheld,
+    extra_withheld_warning,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +192,7 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
     )
     return Loaded(
         facets=facets,
-        calls=pl.scan_parquet(parts) if parts else empty(CALLS),
+        calls=pl.scan_parquet(parts) if parts else empty(calls_schema(loaded.calls.collect_schema())),
         blocks=loaded.blocks.with_columns(pl.lit(facet_id).alias("facet_id")),
         links=derived_links(loaded.links, facet["facet_id"], facet_id, RELATION, step="normalize", step_version=str(NORMALIZE_VERSION)),
         warnings=loaded.warnings + tuple(warnings),
@@ -384,7 +397,10 @@ def _split(rows: pl.DataFrame, counts: Counter[str]) -> pl.DataFrame:
     ).row(0)
     for key, value in zip(("gl_other_alt", "gl_unsliceable", "vectors_unindexed", "gp_withheld"), tallies):
         counts[key] += value
-    return pl.concat([rows.filter(~target), pieces.select(CALLS.names())], how="vertical")
+    # A kept list (keep_fields) may run over the parent's alleles: withheld on every split row, as GP is.
+    counts["extra_lists_withheld"] += pieces.select(extra_lists_held(pieces.schema).sum()).item()
+    pieces = pieces.with_columns(extra_lists_withheld(pieces.schema, pl.lit(True)))
+    return pl.concat([rows.filter(~target), pieces.select(calls_columns(pieces))], how="vertical")
 
 
 def _align(
@@ -592,6 +608,8 @@ def _warnings(counts: Counter[str]) -> list[str]:
         )
     if counts["gp_withheld"]:
         lines.append(f"{counts['gp_withheld']} split row(s): GP withheld (a posterior over part of the genotypes is not one)")
+    if counts["extra_lists_withheld"]:
+        lines.append(extra_withheld_warning(counts["extra_lists_withheld"], "a split row holds one ALT of its site"))
     if counts["gl_other_alt"]:
         lines.append(
             f"{counts['gl_other_alt']} split row(s): GL withheld, since the genotype holds another ALT and the slice "

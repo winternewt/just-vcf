@@ -111,7 +111,23 @@ from just_vcf.links import LIFTOVER_TO, derived_links
 from just_vcf.loaders.vcf import _SV_LENGTH_TYPES
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches, canonical_parts
 from just_vcf.reference import PRIMARY, Contig, ReferenceMismatchError, ReferenceStore, _derive_array_alleles, _span, _store_for
-from just_vcf.schema import BLOCKS, CALLS, FACETS, SCHEMA_VERSION, AbsenceMeans, AssemblyLabelBasis, RefCheck, canonical_chrom, empty, unstated_sequence_alt
+from just_vcf.schema import (
+    BLOCKS,
+    CALLS,
+    FACETS,
+    SCHEMA_VERSION,
+    AbsenceMeans,
+    AssemblyLabelBasis,
+    RefCheck,
+    calls_columns,
+    calls_schema,
+    canonical_chrom,
+    empty,
+    extra_lists_held,
+    extra_lists_withheld,
+    extra_withheld_warning,
+    unstated_sequence_alt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -475,7 +491,7 @@ def liftover(
     report_parts = done.files("report")
     blocks_parts = done.files("blocks")
     block_report_parts = done.files("block_report")
-    calls = pl.scan_parquet(calls_parts) if calls_parts else empty(CALLS)
+    calls = pl.scan_parquet(calls_parts) if calls_parts else empty(calls_schema(loaded.calls.collect_schema()))
     report = pl.scan_parquet(report_parts) if report_parts else empty(REPORT)
     lifted_blocks = pl.scan_parquet(blocks_parts) if blocks_parts else empty(BLOCKS)
     # Read back from the reports, so a reused generation gives the same counts as the run that wrote it.
@@ -1155,7 +1171,7 @@ def _lifted_bnd_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, count
     """The lifted `calls` rows of breakends: placed at their own position's image, REF the target's
     base, the ALTs as `_place_bnd` rewrote them, in `gt_alleles` and `source_alleles` too."""
     if work.is_empty():
-        return pl.DataFrame(schema=CALLS)
+        return pl.DataFrame(schema=calls_schema(work.schema))
     moved_contig = pl.col("_q_chrom") != source_chrom
     counts["lifted"] += work.height
     counts["bnd_lifted"] += work.height
@@ -1184,7 +1200,7 @@ def _lifted_bnd_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, count
         pl.lit(None, dtype=CALLS["vrs_errors"]).alias("vrs_errors"),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
     )
-    return out.select(CALLS.names())
+    return out.select(calls_columns(out))
 
 
 
@@ -1293,7 +1309,7 @@ def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts
     """The lifted `calls` rows of SVs and segments: placed by both ends, REF read at the new POS, the
     ALTs as written. Few rows, so the per-row lists are rebuilt in plain Python."""
     if work.is_empty():
-        return pl.DataFrame(schema=CALLS)
+        return pl.DataFrame(schema=calls_schema(work.schema))
     moved_contig = pl.col("_q_chrom") != source_chrom
     counts["lifted"] += work.height
     counts["sv_lifted"] += work.height
@@ -1334,7 +1350,7 @@ def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts
         pl.lit(None, dtype=CALLS["vrs_errors"]).alias("vrs_errors"),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
     )
-    return out.select(CALLS.names())
+    return out.select(calls_columns(out))
 
 
 def _place(rows: pl.DataFrame, blocks: pl.DataFrame, targets: dict[str, Contig], segments: pl.DataFrame) -> pl.DataFrame:
@@ -1728,7 +1744,7 @@ def _reanchored(rows: pl.DataFrame) -> pl.DataFrame:
 def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: Counter[str]) -> pl.DataFrame:
     """The lifted `calls` rows from placed, read, kept-or-swapped parent rows."""
     if work.is_empty():
-        return pl.DataFrame(schema=CALLS)
+        return pl.DataFrame(schema=calls_schema(work.schema))
     minus = pl.col("_minus")
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
     # A row lifted across a gap of one chain has its alleles on the target already (`_place_gap`).
@@ -1746,6 +1762,7 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
     counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
+    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & extra_lists_held(work.schema)).sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
     out = work.with_columns(
         pl.lit(facet_id).alias("facet_id"),
@@ -1773,6 +1790,8 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("alt_copy_numbers")).alias("alt_copy_numbers"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("sv_claim")).alias("sv_claim"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("svlen")).alias("svlen"),
+        # A kept list (keep_fields) may run over the alleles a swap reorders: withheld there, as dosage is.
+        *extra_lists_withheld(work.schema, pl.col("_swap")),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
@@ -1786,7 +1805,7 @@ def _lifted_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts: C
     redo = pl.col("_array") & (pl.col("_swap") | pl.col("_minus"))
     if out.select(redo.any()).item():
         out = _derive_array_alleles(out.with_columns(redo.alias("_array")), Counter())
-    return out.select(CALLS.names())
+    return out.select(calls_columns(out))
 
 
 def _swap(rows: pl.DataFrame) -> pl.DataFrame:
@@ -1814,6 +1833,8 @@ def _warnings(
     ]
     if counts["swapped"]:
         lines.append(f"{counts['swapped']} lifted row(s) had the target's REF as an ALT: REF and that ALT swapped, the genotype re-indexed")
+    if counts["extra_lists_withheld"]:
+        lines.append(extra_withheld_warning(counts["extra_lists_withheld"], "a swapped row's REF and ALT changed places"))
     if counts["minus"]:
         lines.append(f"{counts['minus']} lifted row(s) on minus-strand chain blocks: alleles reverse-complemented")
     if counts["sv_lifted"]:

@@ -116,7 +116,7 @@ from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_
 from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
 from just_vcf.loading import Loaded
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _store_for
-from just_vcf.schema import CONTIG_RANK, EMPTY_ALLELE, SCHEMA_VERSION, BlockKind, PhaseSetKind, RefCheck, canonical_chrom, unstated_sequence_alt
+from just_vcf.schema import CONTIG_RANK, EMPTY_ALLELE, SCHEMA_VERSION, BlockKind, PhaseSetKind, RefCheck, canonical_chrom, extra_not_written, unstated_sequence_alt
 from just_vcf.tabix import TabixIndexer
 
 logger = logging.getLogger(__name__)
@@ -440,7 +440,7 @@ def write_vcf(
     mates = stats["mate_chroms"] or []
     chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else [])})
     names = _contig_names(contig_names, facet, chroms, mates)
-    warnings: list[str] = []
+    warnings: list[str] = extra_not_written(loaded.calls.collect_schema(), "write_vcf")
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:

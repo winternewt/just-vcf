@@ -39,7 +39,7 @@ from just_vcf import cache
 from just_vcf.callset import NOT_A_VARIANT
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, bounded_groups, cache_dir
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _span, _store_for
-from just_vcf.schema import CALLS, SCHEMA_VERSION, RefCheck, empty
+from just_vcf.schema import SCHEMA_VERSION, RefCheck, calls_columns, calls_schema, empty
 
 logger = logging.getLogger(__name__)
 
@@ -264,9 +264,9 @@ def mint_vrs_ids(loaded: Loaded, reference: "ReferenceStore | Path | str | None"
     for warning in warnings:
         logger.warning("%s: %s", facet["facet_id"], warning)
     calls = (
-        pl.concat([calls_spill, pl.scan_parquet(parts).drop("_row")], how="horizontal", **_EQUAL_HEIGHTS).select(CALLS.names())
+        pl.concat([calls_spill, pl.scan_parquet(parts).drop("_row")], how="horizontal", **_EQUAL_HEIGHTS).select(calls_columns(calls_spill))
         if parts
-        else empty(CALLS)
+        else empty(calls_schema(loaded.calls.collect_schema()))
     )
     return Loaded(
         facets=loaded.facets,

@@ -24,7 +24,7 @@ same calls as just-dna-lite's reader on its two public genomes under polars 2.1.
 one minor above this lock.
 
 ## RM310 — Opt-in INFO and FORMAT fields (`keep_fields`), and which depth a threshold reads
-**State:** unattended: SCHEMA Decision 9 option B, asked for by the person through S4 (2026-12-11) · **Owner:** lead
+**State:** building: by an Opus builder on branch rm310 (the lead, 2026-12-11); S3 answered in e847a04 · **Owner:** lead
 
 Severity: medium · Status: open (filed 2026-12-11 by triage from S3 and S4, docs/FEEDBACK.md); minor (a new
 optional parameter and an optional column)

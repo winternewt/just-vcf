@@ -25,6 +25,10 @@ The rules, each from the charter or the item:
   rewritten whole (temporary name, then `os.replace`) after each facet.
 - **One person.** The store holds one subject, named when it is created. A facet with no subject or
   another one is refused with `SubjectError`, naming facet ids, never the subject.
+- **The shared schema only.** A `Loaded` whose `calls` carry `extra` (`load`'s `keep_fields`, Decision
+  9 B) is refused with `StoreError`, nothing written: `extra`'s shape differs per facet, and `loaded()`
+  reads every facet's calls back as one frame, which two shapes cannot be. Stripping it would leave the
+  facet's `dropped_fields` saying the kept keys were carried. Load without `keep_fields` to store a file.
 - **One schema version.** The store records the `SCHEMA_VERSION` it was created under. A `Loaded` of
   another version is refused, and so is reading a store of another version, with `StoreVersionError`:
   frames of two versions are never mixed, and nothing is migrated on read. `migrate_store(path)`
@@ -65,7 +69,7 @@ from just_vcf.links import LINEAGE_RELATIONS, canonical_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded
 from just_vcf.person import Person, SameSubjectCheck, SubjectError
 from just_vcf.query import FacetRedactor
-from just_vcf.schema import BLOCKS, CALLS, FACETS, LINKS, SCHEMA_VERSION, empty
+from just_vcf.schema import BLOCKS, CALLS, EXTRA, FACETS, LINKS, SCHEMA_VERSION, empty
 from just_vcf.store_migration import (
     STORE_FIRST_VERSION,
     FilledUnknown,
@@ -254,7 +258,8 @@ class Store:
     def add(self, loaded: Loaded) -> StoreAdded:
         """Add every facet of `loaded` the store does not hold yet; a facet it holds is left as it is.
 
-        Refused, with nothing written: a `Loaded` of another schema version (`StoreVersionError`); a
+        Refused, with nothing written: a `Loaded` of another schema version (`StoreVersionError`); one
+        whose calls carry `extra` (`keep_fields`), which the store does not hold (`StoreError`); a
         facet with no subject or another subject than the store's (`SubjectError`); one `facet_id`
         twice in `loaded`; a facet the store holds whose REF state (`REF_STATE`: the collection REF was
         read from, the `RESOLVE_VERSION` that read it and the manifests it read rows with, all null
@@ -268,6 +273,11 @@ class Store:
         """
         manifest = self.manifest
         _check_version(manifest.schema_version, loaded.schema_version, "the Loaded")
+        if EXTRA in loaded.calls.collect_schema():
+            raise StoreError(
+                "calls carry extra (keep_fields, SCHEMA.md Decision 9 B), whose shape differs per facet, so the store, "
+                "which reads every facet's calls back as one frame, does not hold it; load without keep_fields to store it"
+            )
         facets, links = pl.collect_all([loaded.facets, loaded.links])
         ids = facets["facet_id"].to_list()
         twice = sorted({facet_id for facet_id in ids if ids.count(facet_id) > 1})

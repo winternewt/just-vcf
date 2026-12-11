@@ -67,7 +67,22 @@ from just_vcf.probes import (
     snv_catalog,
     window_for,
 )
-from just_vcf.schema import CALLS, CONTIG_RANK, EMPTY_ALLELE, FACETS, SCHEMA_VERSION, AssemblyLabelBasis, RefCheck, StrandCheck, canonical_chrom, canonical_order, empty
+from just_vcf.schema import (
+    CALLS,
+    CONTIG_RANK,
+    EMPTY_ALLELE,
+    FACETS,
+    SCHEMA_VERSION,
+    AssemblyLabelBasis,
+    RefCheck,
+    StrandCheck,
+    calls_columns,
+    calls_schema,
+    canonical_chrom,
+    canonical_order,
+    empty,
+    extra_lists_withheld,
+)
 from just_vcf.strand import COMPLEMENT, StrandResult, check_strand, withheld_reason
 
 logger = logging.getLogger(__name__)
@@ -493,7 +508,7 @@ def resolve_ref(
         if inferred is not None
         else []
     )
-    calls = pl.scan_parquet(parts) if parts else empty(CALLS)
+    calls = pl.scan_parquet(parts) if parts else empty(calls_schema(loaded.calls.collect_schema()))
     # A facet load could not count (a genotype table: no REF, so no ALT) has its classes counted now.
     counted = (
         [pl.lit(pl.Series("variant_classes", [_read_classes(calls)], dtype=FACETS["variant_classes"])).alias("variant_classes")]
@@ -831,9 +846,12 @@ def _resolve_rows(
     work = _derive_array_alleles(work, counts, withhold, pairs)
     split = pl.col("_split_ref").is_not_null()
     work = work.with_columns(
-        *[pl.when(split).then(pl.col(f"_split_{name}")).otherwise(pl.col(name)).alias(name) for name in ("alts", "gt", "end_pos")]
+        *[pl.when(split).then(pl.col(f"_split_{name}")).otherwise(pl.col(name)).alias(name) for name in ("alts", "gt", "end_pos")],
+        # A row a concatenated genotype split takes alleles no file wrote: a kept list has nothing to follow.
+        # Only an array's row is so split, and an array has no INFO or FORMAT, so no load keeps one there.
+        *extra_lists_withheld(work.schema, split),
     )
-    return work.select(CALLS.names())
+    return work.select(calls_columns(work))
 
 
 _ANCHORED = ("pos", "end_pos", "ref", "ref_check", "alts", "gt_alleles", "source_alleles")

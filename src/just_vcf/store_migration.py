@@ -377,6 +377,11 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
             ),
         ),
     ),
+    MigrationStep(
+        "0.0.25",
+        "0.0.26",
+        "keep_fields' opt-in calls.extra (Decision 9 B), which a store never holds: no stored frame changes",
+    ),
 )
 """One step per schema version bump since the store shipped, in order."""
 

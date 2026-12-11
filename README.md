@@ -88,7 +88,9 @@ print(written.rows_written, written.rows_skipped)
 ```
 
 `load` returns the facets, calls, reference blocks and links as lazy frames, and `loaded.warnings`
-counts every row it could not read, by reason. Rows that cannot be valid VCF (an array call whose REF
+counts every row it could not read, by reason. INFO and FORMAT keys the frames do not carry are listed
+in `facets.dropped_fields`; a VCF load can opt in to them, `just_vcf.load(path, keep_fields=["info.DP",
+"format.JDP"])`, which adds a `calls.extra` struct with one field per key. Rows that cannot be valid VCF (an array call whose REF
 could not be read, say) raise `UnwritableRowsError` unless `resolved_only=True` writes the rest.
 
 ## Command line

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import zlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -144,7 +144,12 @@ class Loaded(BaseModel):
     schema_version: str = SCHEMA_VERSION
 
 
-def load(source: Path | str | Sniffed, sample: str | None = None, subject: str | None = None) -> Loaded:
+def load(
+    source: Path | str | Sniffed,
+    sample: str | None = None,
+    subject: str | None = None,
+    keep_fields: Sequence[str] | None = None,
+) -> Loaded:
     """Load `source` (a path, or a `sniff` result for it) into the three frames, and the `links` between
     its facets when it holds several.
 
@@ -160,6 +165,19 @@ def load(source: Path | str | Sniffed, sample: str | None = None, subject: str |
     name, not the file's contents. It does not enter `facet_id`, which identifies the data, not the
     claim. An empty or blank label is refused with `ValueError`.
 
+    `keep_fields` opts in to INFO and FORMAT keys the schema does not carry (SCHEMA.md Decision 9 B),
+    each named by its namespace and its key as the header declares it: `["info.DP", "format.JDP"]`. The
+    keys land in one more `calls` column, `extra`, a struct with a field per name, sorted by name: an
+    INFO value repeated on each call of its record, a FORMAT value the sample's, typed as the header
+    declares it. A kept key leaves `facets.dropped_fields`. A key the file does not declare, or declares
+    in a way polars-bio cannot read, is a field of nulls, named in a warning, and stays in
+    `dropped_fields`: one list serves many files. Refused with `ValueError`, before the file is read: a
+    name not shaped `info.KEY` or `format.KEY`, a name given twice, a key the frames carry as a column of
+    their own (FORMAT GT, DP, AD…; INFO END, SVLEN…, named in the message), and any name for a format
+    that is not a VCF or gVCF, which has no INFO or FORMAT fields. Without it (or with an empty list)
+    `calls` has no `extra` column: the shared schema. It does not enter `facet_id`, which identifies the
+    data.
+
     A VCF's or Complete Genomics or key=value table's rows are spilled to parquet under `cache_dir()`,
     as a generation the same rows find again (`just_vcf.cache.Spill`), so a load run again never
     touches the files an earlier `Loaded` reads. An input polars-bio cannot read as it is is first
@@ -172,13 +190,14 @@ def load(source: Path | str | Sniffed, sample: str | None = None, subject: str |
     """
     if subject is not None and not subject.strip():
         raise ValueError("subject must be a non-empty label, or None for no subject")
-    loaded = _load(source, sample)
+    keep = vcf.keep_names(keep_fields)
+    loaded = _load(source, sample, keep)
     if subject is None:
         return loaded
     return loaded.model_copy(update={"facets": loaded.facets.with_columns(pl.lit(subject, dtype=FACETS["subject"]).alias("subject"))})
 
 
-def _load(source: Path | str | Sniffed, sample: str | None) -> Loaded:
+def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:
     cache.sweep_stale(cache.REWRITE_COPY, {"REWRITE_VERSION": vcf.REWRITE_VERSION})
     cache.sweep_stale(cache.FRAMES_SPILL, _FRAMES_VERSIONS)
     cache.sweep_stale(cache.WORK_COPY, _WORK_VERSIONS)
@@ -189,10 +208,15 @@ def _load(source: Path | str | Sniffed, sample: str | None) -> Loaded:
         raise DamagedBgzfError(damage, None, file_sha256(sniffed.path))
     if not sniffed or sniffed.format not in LOADABLE_FORMATS:
         raise UnsupportedFormatError(sniffed)
+    if keep and sniffed.format not in vcf.FORMATS:
+        # A table's own extra columns are another matter (not built): a format without INFO or FORMAT has no key to keep.
+        raise ValueError(
+            f"keep_fields applies to VCF and gVCF loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
+        )
     # A damaged block hit before a facet is named (a VCF's header, a table read whole) names the source.
     with _damage_named(sniffed, None):
         if sniffed.format in vcf.FORMATS:
-            return _load_vcf(sniffed, sample)
+            return _load_vcf(sniffed, sample, keep)
         if sniffed.format in table.FORMATS:
             return _load_table(sniffed, sample)
         if sniffed.format in keyvalue.FORMATS:
@@ -760,7 +784,7 @@ def table_samples(source: Path | str | Sniffed) -> list[str]:
     return table.samples(data, table.spec_for(sniffed.format))
 
 
-def _load_vcf(sniffed: Sniffed, sample: str | None) -> Loaded:
+def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:
     binary = sniffed.format == vcf.BCF
     if binary:
         with open_payload(sniffed) as handle:
@@ -772,6 +796,9 @@ def _load_vcf(sniffed: Sniffed, sample: str | None) -> Loaded:
             header, data = vcf.read_header(handle)
         header.bom, header.resaved = bom, resaved
         first_record = data[0] if data else None
+    header.keep = tuple(vcf.header_name(name) for name in keep)
+    if markers := [vcf.keep_name(name) for name in header.keep if name.startswith("INFO/") and name.split("/", 1)[1] in header.split_markers]:
+        raise ValueError(f"keep_fields: {', '.join(repr(name) for name in markers)} marks a split record in this file, which calls.split_signal carries")
     warnings: list[str] = []
     if sniffed.format == vcf.FREEBAYES_VARSCAN2:
         # One person, two callers (SCHEMA Decision 8): one facet per caller, whatever the columns.
@@ -793,6 +820,16 @@ def _load_vcf(sniffed: Sniffed, sample: str | None) -> Loaded:
     if missing:
         warnings.append(f"key(s) used but not declared, declared by the loader: {', '.join(missing)}")
         vcf.declare(header, missing)
+    if undeclared := vcf.undeclared_kept(header):
+        warnings.append(
+            "keep_fields: key(s) the header does not declare, all null in extra (polars-bio reads no undeclared key, P1): "
+            + ", ".join(vcf.keep_name(name) for name in undeclared)
+        )
+    if unfollowable := vcf.unfollowable_kept(header):
+        warnings.append(
+            "keep_fields: key(s) declared in a way polars-bio cannot read, not carried (null in extra, listed in dropped_fields): "
+            + ", ".join(f"{vcf.keep_name(name)} ({reason})" for name, reason in unfollowable.items())
+        )
     if "GT" not in header.format:
         # polars-bio drops an undeclared key (P1), so a GT first used past the rows read ahead is not read either.
         warnings.append(
@@ -1089,11 +1126,21 @@ def _read_text_records(
         "FORMAT keys and the FILTER, ALT and contig lines"
     )
     first = next((line for line in data if line.split(b"\t", 2)[1:2] != [b"0"]), None)
-    for _ in range(len(vcf.FORMAT_KEYS) + len(vcf.INFO_KEYS) + 1):
+    for _ in range(len(vcf.FORMAT_KEYS) + len(vcf.INFO_KEYS) + len(header.keep) + 2):
         path = vcf.readable_path(sniffed.path, sniffed.layers, opener, header, missing, copy, origin, structural_only=True)
         read = _read_part(path, header, part, first, _read_sha256(path, sniffed, origin.source_sha256), stats_origin)
         if not isinstance(read, vcf.HeaderRefused):
             break
+        if read.key is None and (kept := vcf.kept_keys(header)):
+            # A file that loads without keep_fields loads with them: a refusal naming no key, met with kept
+            # keys declared, is read again without every one of them, never failed for an opt-in.
+            for name in kept:
+                header.unparsed[name] = "the copy declaring the kept keys was refused, naming no key"
+            warnings.append(
+                f"keep_fields: polars-bio refused the copy declaring the kept key(s) ({read}), naming no key; read again "
+                f"without them, so they are null in extra and listed in dropped_fields: {', '.join(vcf.keep_name(name) for name in kept)}"
+            )
+            continue
         if not vcf.can_leave_out(header, read.key):
             raise vcf.named_flag_refusal(header, data, read)
         header.unparsed[read.key] = read.reason or ""

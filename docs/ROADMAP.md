@@ -21,7 +21,7 @@ back under it, carry Number A/R values per allele where a step splits or swaps t
 `convert` a `--keep-field` option. The store's refusal of `extra` stays unless a consumer asks.
 
 ## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
-**State:** after RM310: the person, 2026-12-11 ~02:15Z, "Publish wit hit if ready by the morning": 0.1.0 carries `keep_fields` if RM310 merges with the full suite green on both polars majors by 2026-12-11 09:00 CET, else 0.1.0 goes as main stands without it; the lead builds and checks the sdist and wheel, the person uploads (no PyPI token on this machine for a session) · **Owner:** lead
+**State:** waits until 2026-12-11 12:00: the person uploads 0.1.0 (built from a01ebd2, keep_fields included; the full suite green on both polars majors; sdist holds src, README, pyproject and LICENSE only), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead
 
 Severity: high · Status: open (filed 2026-12-11 by triage from S5, docs/FEEDBACK.md)
 

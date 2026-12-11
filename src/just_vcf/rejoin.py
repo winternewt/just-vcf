@@ -17,7 +17,7 @@ import polars as pl
 from just_vcf import cache
 from just_vcf.links import SPLIT_REJOINED, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_parts
-from just_vcf.schema import CALLS, SCHEMA_VERSION, EvidenceBasis, RefCheck, unstated_sequence_alt
+from just_vcf.schema import CALLS, EXTRA, SCHEMA_VERSION, EvidenceBasis, RefCheck, calls_schema, extra_list_fields, extra_withheld_warning, unstated_sequence_alt
 
 REJOIN_VERSION = 8
 """Part of the derived `facet_id`: bumped whenever the join rule changes what it emits (2: the SV
@@ -62,6 +62,9 @@ def rejoin_split(loaded: Loaded) -> Loaded:
     facet_id = _derived_id(facet["facet_id"])
 
     flagged = loaded.calls.filter(pl.col("split_signal").is_not_null()).collect()
+    schema = calls_schema(loaded.calls.collect_schema())
+    lists = frozenset(extra_list_fields(schema))
+    withheld: Counter[str] = Counter()
     joined: list[dict] = []
     kept: list[dict] = []
     unjoined: Counter[str] = Counter()
@@ -78,19 +81,27 @@ def rejoin_split(loaded: Loaded) -> Loaded:
             unjoined[result] += 1
             kept += rows
         else:
+            if EXTRA in schema:
+                result[EXTRA] = _joined_extra(rows, lists, withheld)
             joined.append(result)
 
     warnings = []
     if joined:
         warnings.append(f"{len(joined)} split site(s) re-joined from {flagged.height - len(kept)} row(s)")
     warnings += [f"{count} split site(s) left as written: {reason}" for reason, count in sorted(unjoined.items())]
+    if withheld["lists"]:
+        warnings.append(extra_withheld_warning(withheld["lists"], "a re-joined site's rows each held their own ALT's"))
+    if withheld["scalars"]:
+        warnings.append(
+            f"{withheld['scalars']} re-joined site(s) had kept value(s) in extra (keep_fields) withheld: its rows disagree on them"
+        )
 
     if flagged.height:
         # Re-sorting the parent's lazy frame per contig would replay every contig's sort for each one.
         # The rows are spilled once instead, then written again in canonical order a part at a time, as
         # `load`'s spill is (F27), so the calls are one scan with no sort when they are read.
         rest = loaded.calls.filter(pl.col("split_signal").is_null())
-        rebuilt = pl.DataFrame(kept + joined, schema=CALLS).lazy()
+        rebuilt = pl.DataFrame(kept + joined, schema=schema).lazy()
         entry = cache_dir() / "frames" / f"{facet_id}-{SCHEMA_VERSION}"
         with cache.spilling(entry, cache.REJOIN_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id), ("calls",)) as spill:
             staged = spill.stage / "calls.parquet"
@@ -207,6 +218,29 @@ def _join(rows: list[dict]) -> dict | str:
     svlen = _per_alt(stated, extended, alts, "svlen", 1)
     joined["svlen"] = svlen if svlen is not None and any(value is not None for value in svlen) else None
     return joined
+
+
+def _joined_extra(rows: list[dict], lists: frozenset[str], withheld: Counter[str]) -> dict:
+    """A joined row's `extra` (keep_fields): a scalar where every row of the group agrees (an INFO value
+    each split row repeats), else null; a list always null, since without the header's declarations it
+    is not known whether it runs over each row's own ALTs. `withheld` counts the sites that lost a list
+    held by any row (`lists`) and those that lost a scalar the rows disagree on (`scalars`)."""
+    values = [row[EXTRA] or {} for row in rows]
+    out = {}
+    lost_list = lost_scalar = False
+    for name in values[0]:
+        given = [value.get(name) for value in values]
+        if name in lists:
+            out[name] = None
+            lost_list = lost_list or any(item is not None for item in given)
+        elif all(item == given[0] for item in given):
+            out[name] = given[0]
+        else:
+            out[name] = None
+            lost_scalar = True
+    withheld["lists"] += lost_list
+    withheld["scalars"] += lost_scalar
+    return out
 
 
 def _per_slot_hq(rows: list[dict], gt: list[int | None]) -> list[int | None] | None:

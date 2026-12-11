@@ -24,7 +24,7 @@ same calls as just-dna-lite's reader on its two public genomes under polars 2.1.
 one minor above this lock.
 
 ## RM310 — Opt-in INFO and FORMAT fields (`keep_fields`), and which depth a threshold reads
-**State:** building: by an Opus builder on branch rm310 (the lead, 2026-12-11); S3 answered in e847a04 · **Owner:** lead
+**State:** building: built on branch rm310 by an Opus builder, merge pending (the lead, 2026-12-11); S3 answered in e847a04 · **Owner:** lead
 
 Severity: medium · Status: open (filed 2026-12-11 by triage from S3 and S4, docs/FEEDBACK.md); minor (a new
 optional parameter and an optional column)
@@ -42,6 +42,20 @@ Reproduced by triage on the public DRAGEN genome S3 names (Zenodo 19487816, md5 
 INFO `DP=14` and FORMAT `DP=8`; 295 records write no FORMAT/DP (their `dp` is null), 188 of them FORMAT/JDP.
 Repointing `dp` at site depth would change an existing column's meaning (major); carrying either key
 beside it is additive (minor).
+
+**Built on branch rm310** (2026-12-11, schema 0.0.26; docs/SCHEMA.md Decision 9, "B is built"):
+`load(path, keep_fields=["info.DP", "format.JDP"])` reads the named keys into `calls.extra`, a struct after
+the shared columns, one field per key sorted by name, typed as the header declares it; a kept key leaves
+`dropped_fields`. A key not declared, or declared so polars-bio refuses it, is a null field with a warning
+and stays in `dropped_fields`; a refusal naming no key leaves every kept key out rather than fail the load.
+Carried keys (named with their column), malformed names, duplicates and non-VCF formats are refused with
+`ValueError`. The structural copy is named by its kept keys. `facet_id` does not change. Past the load:
+`resolve_ref`, `mint_vrs_ids` and alignment pass `extra` row for row; `normalize`'s split rows,
+`rejoin_split`'s joined rows and `liftover`'s swapped rows withhold its lists, counted; `write_vcf` and
+`write_vcf_zarr` leave it out with a warning; `Person.of` refuses two shapes of it; the store refuses it. On the DRAGEN genome (5,064,598 calls,
+105 s): INFO/DP ≥ 10 beside FORMAT/DP < 10 on 21,755 calls, 10,494 of them PASS or `.` with QUAL ≥ 20
+(S6's count); FORMAT/JDP on 188 calls, all without FORMAT/DP. Not built: a table's own extra columns
+(`keep_fields` refuses a non-VCF format); writing `extra` back out, which needs the declarations.
 
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead

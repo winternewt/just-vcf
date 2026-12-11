@@ -40,7 +40,7 @@ from just_vcf.relatedness import (
     pairwise_relatedness,
     same_person,
 )
-from just_vcf.schema import LINKS, SCHEMA_VERSION, empty, enum_dtype
+from just_vcf.schema import EXTRA, LINKS, SCHEMA_VERSION, empty, enum_dtype
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +150,12 @@ class Person(BaseModel):
         versions = sorted({piece.schema_version for piece in pieces})
         if len(versions) > 1:
             raise ValueError(f"facets of different schema versions cannot be grouped: {', '.join(versions)}")
+        # `calls.extra` (keep_fields, Decision 9 B) is one struct per load: frames of two shapes are not one frame.
+        if len({str(piece.calls.collect_schema().get(EXTRA)) for piece in pieces}) > 1:
+            raise ValueError(
+                "facets whose calls carry different extra columns (keep_fields) cannot be grouped: load them with one "
+                "keep_fields list, or none"
+            )
         held = _coverage_of(facets[0]["subject"], tuple(coverage))
 
         order = sorted(range(len(pieces)), key=lambda i: ids[i])

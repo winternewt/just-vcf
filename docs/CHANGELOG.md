@@ -26,6 +26,14 @@ which prints counts and aggregates only. Pre-1.0, breaks are allowed; the entrie
   PASS or `.` with QUAL ≥ 20, the count S6 gave; FORMAT/JDP on 188 calls, all of them without FORMAT/DP.
   Tests: `tests/test_keep_fields.py`.
 
+- **`calls.extra` passes through the derived steps** (RM310). `resolve_ref`, `mint_vrs_ids` and
+  `normalize`'s alignment pass it row for row; `normalize`'s split rows, `rejoin_split`'s joined rows and
+  `liftover`'s swapped rows withhold its list fields (a per-ALT value cannot follow its allele without
+  the header's declarations), counted in one warning each, and a joined row keeps a scalar only where
+  its rows agree. `write_vcf` and `write_vcf_zarr` leave `extra` out with a warning naming its fields;
+  the files are those the same rows without it give. `Person.of` refuses facets whose calls carry two
+  shapes of `extra` (`ValueError`). Tests: `tests/test_keep_fields_steps.py`.
+
 - **The marker overlap compares an export with every GSA and OmniExpress version** (RM4). `chip_markers.json`
   holds a sample of ten Illumina manifests, one per chip version on GRCh37 (GSA v1.0, v2.0, v3.0;
   OmniExpress-12 v1.0, v1.1; OmniExpress-24 v1.0 to v1.4), where it held GSA v3.0 and OmniExpress-24 v1.2;

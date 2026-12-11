@@ -2097,6 +2097,25 @@ one more `calls` column, `extra`, after the shared ones:
 - **Identity.** `keep_fields` does not enter `facet_id`, which identifies the data: the rows are the
   same, `extra` aside. Two loads of one file with different lists are the same facet with different
   `dropped_fields`.
+- **Past the load.** A step that keeps rows one to one passes `extra` as it is: `resolve_ref`,
+  `mint_vrs_ids`, `normalize`'s left-alignment and trimming (the alleles keep their order). A step that
+  splits, joins or reorders a row's alleles withholds every list field of `extra` on that row and counts
+  the rows in one warning: `normalize`'s split rows, `rejoin_split`'s joined rows, `liftover`'s swapped
+  rows, and `resolve_ref`'s split of a concatenated genotype (an array's, which no load keeps a field
+  for). Past the load the header's declarations are gone, so a list over the alleles (Number `A`, `R`,
+  `G`) cannot be told from one that is not (`.`, a fixed count); withholding them all may withhold a
+  list that would have stood, never carries one that no longer fits. A scalar stands on a split row (an
+  INFO value is the site's, a FORMAT value the sample's); a joined row keeps a scalar where its rows
+  agree, else withholds it, counted. Rejected: recording each key's declaration in a facets column so a
+  step could slice an `A` list as it slices `svlen`; that is a shared-schema column for an opt-in one,
+  and the slicing rules per Number are work no consumer has asked for yet. `write_vcf` and
+  `write_vcf_zarr` leave `extra` out, with one warning naming its fields: they hold dtypes, not
+  declarations, and a guessed `Number=.` with no Description would read back as the file's own.
+  `consensus` builds new rows from several facets, and `extra` is not among them. `Person.of` groups
+  facets whose calls carry one shape of `extra` (or none) and refuses two (`ValueError`), as it refuses
+  two schema versions: its calls are one frame. The store refuses a
+  `Loaded` carrying it (`StoreError`): `loaded()` reads every facet's calls as one frame, which two
+  shapes cannot be, and stripping it would leave `dropped_fields` saying the keys were carried.
 - **Why not first-class columns for INFO/DP or FORMAT/JDP** (S3's question): a column promises one
   quantity, and INFO/DP is a different count per caller (DRAGEN counts non-informative reads, GATK reads
   before its filters, bcftools raw pileup depth), while JDP is DRAGEN's alone. A genotype threshold

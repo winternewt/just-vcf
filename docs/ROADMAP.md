@@ -8,17 +8,14 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM312 — `keep_fields`' values written back out, and a CLI flag for it
-**State:** building: an Opus builder in a worktree, started 2026-12-11 while the person is away · **Owner:** lead
+## RM313 — `keep_fields`: Number=G lists through a liftover swap, and a round trip on a public genome
+**State:** unattended: RM312's residual, decided by its build · **Owner:** lead
 
-Severity: low · Status: open (filed 2026-12-11 by the lead, RM310's residual). RM310 (merge eafb3cb) carries opt-in
-INFO and FORMAT keys in `calls.extra`, but `write_vcf` and `write_vcf_zarr` leave `extra` out with a warning: the
-writer holds the column's dtypes, not the header lines the keys were declared with (Number, Type, Description), so
-it cannot write a faithful `##INFO`/`##FORMAT` line. The same gap makes `normalize`, `rejoin_split` and `liftover`
-withhold every list field where alleles move, Number A/R/G or not. Next: keep each kept key's declaration where the
-writer and the steps can read it (a facets column is the builder's rejected alternative in RM310), write `extra`
-back under it, carry Number A/R values per allele where a step splits or swaps them, and give `just-vcf load` and
-`convert` a `--keep-field` option. The store's refusal of `extra` stays unless a consumer asks.
+Severity: low · Status: open (filed 2026-12-11 by the lead). RM312 (merge caa4b6f) withholds a Number=G list on
+every step where alleles move. On a liftover REF/ALT swap the genotype order is a fixed permutation, so the values
+could be reordered rather than withheld (a split stays withheld: one ALT's slice of a G vector may be a partial
+distribution). Also untried: an opt-in round trip, `load(keep_fields)` → `write_vcf` → `load`, on a public WGS
+VCF (the Zenodo genomes the sibling suites use), where RM312's tests are synthetic inline VCFs only.
 
 ## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
 **State:** waits until 2026-12-12: the person uploads 0.1.0 (`uv publish dist/just_vcf-0.1.0*`, built from a01ebd2; not on PyPI at 2026-12-11 03:51 UTC), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead

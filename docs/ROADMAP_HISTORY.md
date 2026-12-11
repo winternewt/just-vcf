@@ -2,6 +2,31 @@
 Shipped roadmap items, moved here from [ROADMAP.md](ROADMAP.md) with their rationale. Nothing is
 deleted; it is relocated.
 
+## RM312 — `keep_fields`' values written back out, and a CLI flag for it
+**State:** done in caa4b6f, residuals: RM313 · **Owner:** lead
+
+Severity: low · Status: open (filed 2026-12-11 by the lead, RM310's residual). RM310 (merge eafb3cb) carries opt-in
+INFO and FORMAT keys in `calls.extra`, but `write_vcf` and `write_vcf_zarr` leave `extra` out with a warning: the
+writer holds the column's dtypes, not the header lines the keys were declared with (Number, Type, Description), so
+it cannot write a faithful `##INFO`/`##FORMAT` line. The same gap makes `normalize`, `rejoin_split` and `liftover`
+withhold every list field where alleles move, Number A/R/G or not. Next: keep each kept key's declaration where the
+writer and the steps can read it (a facets column is the builder's rejected alternative in RM310), write `extra`
+back under it, carry Number A/R values per allele where a step splits or swaps them, and give `just-vcf load` and
+`convert` a `--keep-field` option. The store's refusal of `extra` stays unless a consumer asks.
+
+**Built on branch rm312** (2026-12-11, merge caa4b6f; no schema version change): each kept key's declaration
+(Number, Type, Description) is kept in `Loaded.extra_declarations` (`ExtraDeclaration`, sorted by name) and passed
+on by every step that passes `extra`. `write_vcf` writes `extra` under the source's own `##INFO`/`##FORMAT` lines
+and `write_vcf_zarr` as `variant_KEY`/`call_KEY` arrays; a load with the same `keep_fields` reads the file back to
+the same values. `normalize` and `rejoin_split` carry Number A and R per allele; `liftover`'s swap exchanges a
+Number R list's entries and leaves the swapped ALT missing in a Number A list (no value for REF). Number G, `.` and
+undeclared lists stay withheld, counted. `just-vcf load` and `convert` take a repeatable `--keep-field`; a split
+marker key exits 12 (`ExitCode.KEEP_FIELDS`); refusals are `KeepFieldsError`, a `ValueError`. The rejected homes
+for the declarations are in SCHEMA Decision 9. The full suite on both polars majors: 3131 passed, 85 skipped, 8
+xfailed. The builder's calls for the person's veto: A on a swap nulled, not reordered; G withheld on a swap too;
+fixed-count lists now stand through split and swap; no NORMALIZE/LIFT/REJOIN version bump, so derived facet ids are
+unchanged.
+
 ## RM310 — Opt-in INFO and FORMAT fields (`keep_fields`), and which depth a threshold reads
 **State:** done in eafb3cb, residuals: RM312 · **Owner:** lead
 

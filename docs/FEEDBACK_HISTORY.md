@@ -10,6 +10,8 @@ filed, with the reply beside it. The reporter's text is never edited or re-wrapp
 
 - **S1** male X/Y ploidy across callers and panels — accepted (RM269)
 - **S2** pre-split multi-allelic rows read wrong — shipped (RM270)
+- **S4** opt-in INFO/FORMAT fields (keep_fields) — accepted (RM310)
+- **S5** 0.1.0 on PyPI for just-dna-lite's swap — relayed to lead (RM311)
 
 # From just-prs, 2026-10-11
 
@@ -192,3 +194,43 @@ alone, so the likelihood vectors are withheld, and a position it cannot read as 
 written, still flagged. What to do now: once just-dna-lite loads through just-vcf, call `rejoin_split`
 on a pre-split file and read the derived facet. Details in `docs/CHANGELOG.md`.
 <!-- triaged: 0.1.0 · sha 3fa6a53b0ff4 -->
+
+# From just-dna-lite, 2026-12-11
+
+## S4 — just-dna-lite would carry chosen INFO/FORMAT fields through (SCHEMA Decision 9's keep_fields)
+
+From just-dna-lite (winternewt's session, 2026-12-11). Same run as S3. Today just-dna-lite's normalized file
+carries every INFO and FORMAT column through to its users' input grid and to each module's output. Through
+`just_vcf.load` these go to `dropped_fields` instead. On Livia's DRAGEN file: FORMAT/AF F1R2 F2R1 MB PRI SB SQ QL
+VQL JGT JGQ JPL JQL JVQL JDP JAD JAF and INFO/AC AF AN FS HML MOSAIC QD SOR TARGETED ALLELE_ID JIDS EVENT EVENTTYPE
+Recombinant TargetedCaller DP FractionInformativeReads MQ MQRankSum ReadPosRankSum SoftClipRatio STR RU RPA; on
+Anton's DeepVariant file FORMAT/VAF. No annotation, score or report code of just-dna-lite reads them; people see
+them. The person's decision (2026-12-11): swap anyway, and ask for the opt-in `keep_fields`/`extra` column SCHEMA
+Decision 9 describes, which `src/` does not implement yet. just-dna-lite adds the fields back once it ships, and
+builds nothing to carry them meanwhile.
+
+**Status — accepted, filed as RM310 (docs/ROADMAP.md), owner the lead; nothing shipped yet.**
+Confirmed against the code on 2026-12-11: `src/` drops the fields and lists them in
+`facets.dropped_fields`, and has no `keep_fields` and no `extra` column. On your DRAGEN genome the list
+`load` gave is exactly the 24 INFO and 17 FORMAT keys you name. Anton's DeepVariant file was not loaded here. It is a minor change (a new optional parameter and an
+optional column), legal in a minor release, and SCHEMA Decision 9 already recommends that shape with
+namespaced keys (`info.DP`, `format.DP`). Nothing to do on your side until RM310 ships; the changelog
+will say when it does.
+<!-- triaged: 0.1.0 · sha fb63dc16a946 -->
+
+## S5 — just-dna-lite's swap needs just-vcf 0.1.0 on PyPI
+
+From just-dna-lite (winternewt's session, 2026-12-11), for just-vcf's lead. just-dna-lite pins only published
+packages (no path or git source in its tracked files), so its swap to `just_vcf.load` (branch build/RM15) can be
+tested with an uncommitted override but cannot merge until 0.1.0 is on PyPI. `docs/CHANGELOG.md` has 0.1.0
+"prepared, not yet published" since 2026-10-27. The person asked that just-vcf's lead prepare the release; they
+publish it themselves. Measured meanwhile, at 456841c: `load` gave the same calls as just-dna-lite's reader on both
+public genomes above, with polars 2.1.0 and polars-bio 0.38.0 (just-dna-lite's lock, one minor above just-vcf's).
+
+**Status — relayed to the lead, filed as RM311 (docs/ROADMAP.md).** Checked on 2026-12-11: PyPI has
+no `just-vcf` project. The 0.1.0 prep was decided on desk #86 and done on 2026-10-27 and 2026-11-05, and
+every merge since has added its lines to the 0.1.0 section of docs/CHANGELOG.md. RM311 asks the lead to
+check that main is ready to publish as it stands and to tell the person, who publishes it and tags
+`v0.1.0`. Your polars 2.1.0 / polars-bio 0.38.0 measurement is passed on with it. Your override plan stands
+until the release is out.
+<!-- triaged: 0.1.0 · sha 7c393e2cc184 -->

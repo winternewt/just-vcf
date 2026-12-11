@@ -8,6 +8,41 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
+**State:** unattended: the lead checks the 0.1.0 prep against main as it stands; the publish and the `v0.1.0` tag stay the person's · **Owner:** lead
+
+Severity: high · Status: open (filed 2026-12-11 by triage from S5, docs/FEEDBACK.md)
+
+just-dna-lite pins only published packages, so its swap to `just_vcf.load` (its branch build/RM15) cannot
+merge until just-vcf 0.1.0 is on PyPI; the person asked that the lead prepare the release, and they publish
+it themselves. The prep was decided on desk #86 (2026-10-26) and done on 2026-10-27 and 2026-11-05
+(docs/MVP_READINESS.md row 22); every merge since has added its lines to the 0.1.0 section. Checked
+2026-12-11: PyPI has no `just-vcf` project. What this item asks of the lead is a check that main is
+ready to publish as it stands (`tests/test_package.py`, the README against what shipped since
+2026-11-05, both polars majors), and one line to the person saying so. S5 also reports `load` giving the
+same calls as just-dna-lite's reader on its two public genomes under polars 2.1.0 and polars-bio 0.38.0,
+one minor above this lock.
+
+## RM310 — Opt-in INFO and FORMAT fields (`keep_fields`), and which depth a threshold reads
+**State:** unattended: SCHEMA Decision 9 option B, asked for by the person through S4 (2026-12-11) · **Owner:** lead
+
+Severity: medium · Status: open (filed 2026-12-11 by triage from S3 and S4, docs/FEEDBACK.md); minor (a new
+optional parameter and an optional column)
+
+Decision 9 recommends B: fields the schema does not name are dropped and listed in
+`facets.dropped_fields`, and a caller opts in with `keep_fields=[…]` into an `extra: struct` column, keys
+named by namespace (`info.DP`, `format.DP`). `src/` implements the drop and the list, not the opt-in
+(checked 2026-12-11: no `keep_fields` anywhere in `src/`). just-dna-lite swaps to `load` anyway and adds
+its users' fields back once this ships.
+
+S3 asks a question the lead answers in the inbox before this is built: which depth a consumer's depth
+threshold should read, and whether INFO/DP and FORMAT/JDP should be carried as more than an opt-in.
+Reproduced by triage on the public DRAGEN genome S3 names (Zenodo 19487816, md5 matching the record's):
+`dp` is FORMAT/DP alone, INFO/DP and FORMAT/JDP are in `dropped_fields`; `chr1:83998 G>GAAAGAAAA` writes
+INFO `DP=14` and FORMAT `DP=8`; 295 records write no FORMAT/DP (their `dp` is null), 188 of them FORMAT/JDP.
+Repointing `dp` at site depth would change an existing column's meaning (major); carrying either key
+beside it is additive (minor).
+
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead
 

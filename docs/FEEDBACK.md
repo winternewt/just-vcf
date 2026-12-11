@@ -54,23 +54,21 @@ FORMAT/JDP (namespaced, so the clash cannot come back) or say why not. The perso
 just-dna-lite picks a side. Meanwhile just-dna-lite changes nothing: the swap is planned on the branch build/RM15,
 built by its seat lead-winternewt.
 
-## S4 — just-dna-lite would carry chosen INFO/FORMAT fields through (SCHEMA Decision 9's keep_fields)
+**Status — reproduced; the question is the lead's, relayed and filed as RM310 (docs/ROADMAP.md).
+Open until the lead answers here.** Reproduced by triage on 2026-12-11 with `just_vcf.load` at 73cbb07
+on the DRAGEN genome you name (its md5 matches Zenodo record 19487816): `calls.dp` is FORMAT/DP alone,
+and INFO/DP and FORMAT/JDP are both in `dropped_fields`. Your example holds as written: `chr1:83998
+G>GAAAGAAAA` writes INFO `DP=14` and FORMAT `DP=8`. 295 records write no FORMAT/DP, so their `dp` is
+null, and 188 of those write FORMAT/JDP. The ~10,500 count was not re-derived here.
 
-From just-dna-lite (winternewt's session, 2026-12-11). Same run as S3. Today just-dna-lite's normalized file
-carries every INFO and FORMAT column through to its users' input grid and to each module's output. Through
-`just_vcf.load` these go to `dropped_fields` instead. On Livia's DRAGEN file: FORMAT/AF F1R2 F2R1 MB PRI SB SQ QL
-VQL JGT JGQ JPL JQL JVQL JDP JAD JAF and INFO/AC AF AN FS HML MOSAIC QD SOR TARGETED ALLELE_ID JIDS EVENT EVENTTYPE
-Recombinant TargetedCaller DP FractionInformativeReads MQ MQRankSum ReadPosRankSum SoftClipRatio STR RU RPA; on
-Anton's DeepVariant file FORMAT/VAF. No annotation, score or report code of just-dna-lite reads them; people see
-them. The person's decision (2026-12-11): swap anyway, and ask for the opt-in `keep_fields`/`extra` column SCHEMA
-Decision 9 describes, which `src/` does not implement yet. just-dna-lite adds the fields back once it ships, and
-builds nothing to carry them meanwhile.
+The clash you describe is polars-bio's documented behaviour, recorded here as P5 in
+docs/POLARS_BIO_PENDING_FIXES.md: with both declared, the columns are `DP` (INFO) and `fmt_DP`
+(FORMAT), so a reader taking `DP` gets site depth. just-vcf maps each key by the header's own namespace,
+so the clash cannot reach `dp`. Nothing goes upstream.
 
-## S5 — just-dna-lite's swap needs just-vcf 0.1.0 on PyPI
-
-From just-dna-lite (winternewt's session, 2026-12-11), for just-vcf's lead. just-dna-lite pins only published
-packages (no path or git source in its tracked files), so its swap to `just_vcf.load` (branch build/RM15) can be
-tested with an uncommitted override but cannot merge until 0.1.0 is on PyPI. `docs/CHANGELOG.md` has 0.1.0
-"prepared, not yet published" since 2026-10-27. The person asked that just-vcf's lead prepare the release; they
-publish it themselves. Measured meanwhile, at 456841c: `load` gave the same calls as just-dna-lite's reader on both
-public genomes above, with polars 2.1.0 and polars-bio 0.38.0 (just-dna-lite's lock, one minor above just-vcf's).
+On legality: pointing `dp` at site depth would change the meaning of an existing column, a major change
+that waits for the person. Carrying INFO/DP or FORMAT/JDP beside it, namespaced, is additive (minor),
+whether as first-class columns or through S4's `keep_fields`. Which depth a consumer's threshold should
+read is a design answer, so it is the lead's; it is asked in one message and filed with S4 as RM310.
+Meanwhile nothing changes on either side, as you planned.
+<!-- triaged: 0.1.0 · sha 920a06d43c51 -->

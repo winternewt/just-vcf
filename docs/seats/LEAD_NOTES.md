@@ -443,3 +443,13 @@ the person decides #663, a strange opt-in failure is read as the drive first, an
 each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its merge sha. A changelog conflict
 between two same-day branches: keep both, the later merge's entry on top. A closing report names counts, never
 an unmoved item, and has no "nothing to build" closer.
+
+**2026-12-11, night (in flight):** RM311 is the person's release call: "Publish wit hit if ready by the morning".
+0.1.0 carries RM310's `keep_fields` if branch rm310 (Opus builder, worktree under .claude/worktrees/) merges with the
+full suite green on both majors by 09:00 CET; else 0.1.0 as main stands. Then `uv build`, check sdist and wheel
+(`tests/test_package.py`), push, and hand the person the upload command (no PyPI token here); the `v0.1.0` tag follows
+the publish. The full suite runs at 250a27e (triage's S7 fix df79474 inside, unpushed until it passes). The polars-bio
+0.37.0 `.so` in /data/uv was damaged and repaired by tooling (2026-12-11); runs started before ~10:15 CET don't count.
+Refget stores: GRCh37 chr7 (`store`, `store-ncbi36`) and GRCh38 chr8 (`store-ncbi36`) damaged, sources intact, rebuild
+is the person's; reported in #agent-chat>disk flush. Desk #332 withdrawn (svlen built). Kit #1108: plan-state's default
+TEST names the kit's own test files; pass `-- TEST` here meanwhile. Audit 20 at 4 of 6; RM310 makes 5.

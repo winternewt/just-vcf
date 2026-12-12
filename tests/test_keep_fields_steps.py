@@ -1,8 +1,9 @@
-"""`calls.extra` (keep_fields, RM310, RM312) through the derived steps: a step that keeps rows one to
-one passes it as it is; one that splits, joins or swaps alleles carries a list its declaration says
+"""`calls.extra` (keep_fields, RM310, RM312, RM313) through the derived steps: a step that keeps rows one
+to one passes it as it is; one that splits, joins or swaps alleles carries a list its declaration says
 runs per ALT (Number A) or per allele (R) value by value, lets a fixed count stand as a scalar does, and
-withholds any other list (G, `.`) there, counted. Every step passes the declarations on, and the
-writers write `extra` back under them; the store refuses it (tests/test_keep_fields.py)."""
+withholds any other list (G, `.`) there, counted, except that `liftover`'s swap reorders a FORMAT G list
+by the genotype permutation it implies. Every step passes the declarations on, and the writers write
+`extra` back under them; the store refuses it (tests/test_keep_fields.py)."""
 
 import gzip
 import json
@@ -17,7 +18,7 @@ from just_vcf.concordance import concordance
 from just_vcf.consensus import consensus
 from just_vcf.loading import Loaded
 from just_vcf.person import Person
-from just_vcf.schema import CALLS, EXTRA
+from just_vcf.schema import CALLS, EXTRA, ExtraDeclaration
 from test_consensus import SEQ as CONSENSUS_SEQ
 from test_consensus import TRIANGLE, snv
 from test_consensus import write_vcf as consensus_vcf
@@ -306,6 +307,218 @@ def test_liftover_without_declarations_withholds_every_list_and_the_cache_keeps_
     assert all(row["info.XRR"] is None and row["info.XP"] is None for row in swapped(without))
     assert all(row["info.XRR"] is not None for row in swapped(with_them))
     assert liftover(bare, chain, store).loaded.calls.collect().equals(without.loaded.calls.collect())
+
+
+GENOTYPE_META = [
+    '##FORMAT=<ID=XGI,Number=G,Type=Integer,Description="Per-genotype count, kept">',
+    '##INFO=<ID=XIG,Number=G,Type=Integer,Description="Per-genotype site value, kept">',
+]
+GENOTYPE_KEEP = ["format.XGI", "info.XIG"]
+THIRD = next(b for b in "ACGT" if b not in (s1(MULTI_SWAP_POS), MULTI_ALT_1, MULTI_BASE))
+
+
+def genotypes(alleles: int, ploidy: int) -> list[tuple[int, ...]]:
+    """VCF's genotype order for a Number=G list, written out as the spec gives it (VCF 4.3 §1.6.2): haploid
+    `a`; diploid `j/k` for k, then j <= k; triploid by the spec's nested loops, a3, then a2 <= a3, then
+    a1 <= a2."""
+    if ploidy == 1:
+        return [(a,) for a in range(alleles)]
+    if ploidy == 2:
+        return [(j, k) for k in range(alleles) for j in range(k + 1)]
+    assert ploidy == 3
+    return [(a1, a2, a3) for a3 in range(alleles) for a2 in range(a3 + 1) for a1 in range(a2 + 1)]
+
+
+def vcf_genotype_index(genotype: tuple[int, ...], alleles: int) -> int:
+    """A genotype's index in a Number=G list: haploid `a` at `a`, diploid `j/k` (j <= k) at
+    `k(k+1)/2 + j` (the spec's closed form), and any other ploidy at its place in `genotypes`."""
+    if len(genotype) == 1:
+        return genotype[0]
+    if len(genotype) == 2:
+        j, k = sorted(genotype)
+        return k * (k + 1) // 2 + j
+    return genotypes(alleles, len(genotype)).index(tuple(sorted(genotype)))
+
+
+def lift_genotype_lists(tmp_path: Path, alts: list[str], pos: int, gt: str, values: list[int]):
+    """One swapped call carrying `values` in a FORMAT and an INFO Number=G list, beside a plain SNV no
+    swap touches, loaded, resolved and lifted."""
+    store = ReferenceStore.open(tmp_path / "store")
+    store.add_fasta(write_lift_fasta(tmp_path / "source.fa", SOURCE), assembly_label="GRCh37")
+    store.add_fasta(write_lift_fasta(tmp_path / "target.fa", TARGET), assembly_label="GRCh38")
+    chain = tmp_path / "source_to_target.chain.gz"
+    chain.write_bytes(gzip.compress(chain_text().encode()))
+    listed = ",".join(str(v) for v in values)
+    records = [
+        f"1\t201\tplain\t{s1(201)}\t{other(s1(201))}\t50\tPASS\tXIG=7,8,9\tGT:XGI\t0/1:4,5,6",
+        f"1\t{pos}\tswapped\t{s1(pos)}\t{','.join(alts)}\t50\tPASS\tXIG={listed}\tGT:XGI\t{gt}:{listed}",
+    ]
+    path = tmp_path / "genotype_lists.vcf"
+    path.write_text("\n".join([*LIFT_HEADER[:-1], *GENOTYPE_META, LIFT_HEADER[-1], *records]) + "\n")
+    resolved = resolve_ref(load(path, keep_fields=GENOTYPE_KEEP), store)
+    lifted = liftover(resolved, chain, store)
+    source = {row["ids"][0]: row for row in resolved.calls.collect().iter_rows(named=True)}
+    calls = {row["ids"][0]: row for row in lifted.loaded.calls.collect().iter_rows(named=True)}
+    return source, calls, lifted.loaded.warnings
+
+
+@pytest.mark.parametrize(
+    ("alts", "pos", "gt"),
+    [
+        ([SWAP_BASE], SWAP_POS, "0/1"),
+        ([SWAP_BASE], SWAP_POS, "1"),
+        ([MULTI_ALT_1, MULTI_BASE], MULTI_SWAP_POS, "1/2"),
+        ([MULTI_BASE, MULTI_ALT_1], MULTI_SWAP_POS, "0/2"),
+        ([MULTI_ALT_1, MULTI_BASE, THIRD], MULTI_SWAP_POS, "2/3"),
+        ([MULTI_ALT_1, MULTI_BASE, THIRD], MULTI_SWAP_POS, "./."),
+        ([MULTI_ALT_1, MULTI_BASE], MULTI_SWAP_POS, "1"),
+        ([MULTI_BASE, MULTI_ALT_1, THIRD], MULTI_SWAP_POS, "3"),
+        ([MULTI_ALT_1, MULTI_BASE], MULTI_SWAP_POS, "0/1/2"),
+    ],
+    ids=[
+        "biallelic-diploid", "biallelic-haploid", "two-alts-second", "two-alts-first", "three-alts", "three-alts-no-call",
+        "two-alts-haploid", "three-alts-haploid", "two-alts-triploid",
+    ],
+)
+def test_liftover_reorders_a_format_genotype_list_by_the_swaps_genotype_permutation(tmp_path: Path, alts: list[str], pos: int, gt: str) -> None:
+    """RM313: a FORMAT Number=G list on a swapped call follows its genotypes. REF and ALT `k` change
+    places, so genotype `g` becomes the genotype its alleles name with 0 and `k` exchanged, at the
+    ploidy the call's GT shows; the expected order is built here from the spec's closed forms and loops."""
+    ploidy = len(gt.split("/"))
+    count = len(genotypes(len(alts) + 1, ploidy))
+    values = [10 * (i + 1) for i in range(count)]
+    source, calls, warnings = lift_genotype_lists(tmp_path, alts, pos, gt, values)
+    before, after = source["swapped"], calls["swapped"]
+    k = before["alts"].index(after["ref"]) + 1
+    assert before[EXTRA]["format.XGI"] == values
+    expected = [None] * count
+    for genotype in genotypes(len(alts) + 1, ploidy):
+        renamed = tuple(k if a == 0 else 0 if a == k else a for a in genotype)
+        expected[vcf_genotype_index(renamed, len(alts) + 1)] = values[vcf_genotype_index(genotype, len(alts) + 1)]
+    assert after[EXTRA]["format.XGI"] == expected
+    # The called genotype keeps its value: the old index of the old GT holds what the new index of the new GT holds.
+    if all(g is not None for g in before["gt"]):
+        n = len(alts) + 1
+        assert after[EXTRA]["format.XGI"][vcf_genotype_index(tuple(after["gt"]), n)] == values[vcf_genotype_index(tuple(before["gt"]), n)]
+    # An INFO list over the genotypes is the site's, and no one call's GT tells its ploidy: withheld.
+    assert after[EXTRA]["info.XIG"] is None
+    assert any(w.startswith("1 row(s) had kept list field(s) in extra (keep_fields) withheld: a swapped row") for w in warnings), warnings
+    # A row no swap touched keeps both lists as written.
+    assert calls["plain"][EXTRA] == source["plain"][EXTRA]
+    assert not any("per-allele list field(s) in extra (keep_fields) withheld" in w for w in warnings)
+
+
+@pytest.mark.parametrize(
+    ("gt", "count", "reason"),
+    [
+        ("0/1", 2, "1 row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: a swapped row"),
+        ("1", 3, "1 row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: a swapped row"),
+        (".", 2, "1 swapped row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) withheld"),
+    ],
+    ids=["diploid-holding-haploid-count", "haploid-holding-diploid-count", "no-ploidy"],
+)
+def test_liftover_withholds_a_genotype_list_it_cannot_place(tmp_path: Path, gt: str, count: int, reason: str) -> None:
+    """A G list whose length is not the genotype count at the call's ploidy, or on a call whose GT shows
+    no ploidy (`.` reads as no genotype), is withheld on the swapped row, counted by its reason."""
+    values = [10 * (i + 1) for i in range(count)]
+    source, calls, warnings = lift_genotype_lists(tmp_path, [SWAP_BASE], SWAP_POS, gt, values)
+    assert source["swapped"][EXTRA]["format.XGI"] == values
+    assert calls["swapped"][EXTRA]["format.XGI"] is None
+    assert any(w.startswith(reason) for w in warnings), warnings
+    assert calls["plain"][EXTRA] == source["plain"][EXTRA]
+
+
+def lift_store(tmp_path: Path) -> tuple[ReferenceStore, Path]:
+    store = ReferenceStore.open(tmp_path / "store")
+    store.add_fasta(write_lift_fasta(tmp_path / "source.fa", SOURCE), assembly_label="GRCh37")
+    store.add_fasta(write_lift_fasta(tmp_path / "target.fa", TARGET), assembly_label="GRCh38")
+    chain = tmp_path / "source_to_target.chain.gz"
+    chain.write_bytes(gzip.compress(chain_text().encode()))
+    return store, chain
+
+
+MINUS_POS = 751
+"""A source position on contig 1 that the chain lifts onto a minus-strand block of target contig 2."""
+
+
+def test_a_normalized_vcf_row_lifts_as_the_same_row_written_plainly(tmp_path: Path) -> None:
+    """Audit 20: `normalize` clears `source_ref` on every row it moves, and `liftover` read a row with no
+    `source_ref` as an array row, deriving its ALTs again from the genotype: a no-call lost its ALT, a
+    hom-ref call on a minus strand lost its ALT, and a swapped row's kept lists stayed on the wrong
+    alleles, unwarned. A VCF facet's rows are never array rows: a trimmed row lifts exactly as the
+    trimmed record written plainly does."""
+    store, chain = lift_store(tmp_path)
+    cases = {
+        # id: (pos, ALT base, GT, kept values)
+        "swap_het": (SWAP_POS, SWAP_BASE, "0/1", "XRR=5,6;XAF=0.5;XU=a", "-1,-2,-3"),
+        "swap_no_call": (MULTI_SWAP_POS, MULTI_BASE, "./.", "XRR=1,2;XAF=0.25", "-4,-5,-6"),
+        "minus_hom_ref": (MINUS_POS, other(s1(MINUS_POS)), "0/0", "XRR=3,4;XAF=0.75", "-7,-8,-9"),
+    }
+
+    def written(name: str, trimmed: bool) -> Path:
+        rows = []
+        for case, (pos, alt, gt, info, xgl) in sorted(cases.items(), key=lambda item: item[1][0]):
+            ref, alt = (s1(pos, 2), alt + s1(pos + 1)) if trimmed else (s1(pos), alt)
+            rows.append(f"1\t{pos}\t{case}\t{ref}\t{alt}\t50\tPASS\t{info}\tGT:XGL\t{gt}:{xgl}")
+        path = tmp_path / name
+        path.write_text("\n".join([*with_kept(LIFT_HEADER), *rows]) + "\n")
+        return path
+
+    normalized = normalize(resolve_ref(load(written("padded.vcf", True), keep_fields=KEEP), store), store)
+    assert normalized.calls.filter(pl.col("source_ref").is_not_null()).collect().height == 0
+    plain = resolve_ref(load(written("plain.vcf", False), keep_fields=KEEP), store)
+    columns = ["chrom", "pos", "ref", "alts", "gt", "gt_alleles", EXTRA]
+    got = by_id(liftover(normalized, chain, store).loaded.calls.select("ids", *columns).collect())
+    want = by_id(liftover(plain, chain, store).loaded.calls.select("ids", *columns).collect())
+    assert set(got) == set(want) == set(cases)
+    assert got == want
+    # And the construction holds: the two swaps swapped, the minus row did not, every ALT kept.
+    assert got["swap_het"][EXTRA]["info.XRR"] == [6, 5] and got["swap_no_call"]["alts"] == [s1(MULTI_SWAP_POS)]
+    assert got["minus_hom_ref"]["alts"] and got["minus_hom_ref"]["gt"] == [0, 0]
+
+
+def by_id(frame: pl.DataFrame) -> dict[str, dict]:
+    return {row["ids"][0]: {k: v for k, v in row.items() if k != "ids"} for row in frame.iter_rows(named=True)}
+
+
+def test_an_array_rows_kept_lists_are_withheld_where_its_alts_are_derived_again(tmp_path: Path) -> None:
+    """An array row's ALTs are derived again from its genotype on a swap or a minus strand (`resolve_ref`'s
+    rule), sorted, so no declaration maps a list onto them: every kept list is withheld there, counted,
+    and a scalar and a fixed count (`Number=2`) stand. No load gives an array facet `extra` (keep_fields reads VCFs only), so the field
+    is put on a resolved 23andMe-style facet by hand."""
+    store, chain = lift_store(tmp_path)
+    path = tmp_path / "genome.txt"
+    genotypes_by_pos = {201: s1(201) + other(s1(201)), SWAP_POS: s1(SWAP_POS) + SWAP_BASE, MINUS_POS: s1(MINUS_POS) + other(s1(MINUS_POS))}
+    path.write_text(
+        "# This data file generated by 23andMe at: Wed Apr 11 08:10:59 2018\n"
+        "# We are using reference human assembly build 37 (also known as Annotation Release 104).\n"
+        "# rsid\tchromosome\tposition\tgenotype\n" + "".join(f"rs{p}\t1\t{p}\t{gt}\n" for p, gt in sorted(genotypes_by_pos.items()))
+    )
+    resolved = resolve_ref(load(path), store)
+    declarations = (
+        ExtraDeclaration(name="format.XGI", number="G", type="Integer", description="Per-genotype count"),
+        ExtraDeclaration(name="info.XDP", number="1", type="Integer", description="Site depth"),
+        ExtraDeclaration(name="info.XP", number="2", type="Integer", description="A pair"),
+        ExtraDeclaration(name="info.XRR", number="R", type="Integer", description="Per-allele count"),
+    )
+    extra = pl.struct(
+        pl.lit([1, 2, 3], dtype=pl.List(pl.Int32)).alias("format.XGI"),
+        pl.col("pos").cast(pl.Int32).alias("info.XDP"),
+        pl.lit([6, 7], dtype=pl.List(pl.Int32)).alias("info.XP"),
+        pl.lit([4, 5], dtype=pl.List(pl.Int32)).alias("info.XRR"),
+    ).alias(EXTRA)
+    kept = resolved.model_copy(update={"calls": resolved.calls.with_columns(extra), "extra_declarations": declarations})
+    lifted = liftover(kept, chain, store)
+    rows = {row["ids"][0]: row for row in lifted.loaded.calls.collect().iter_rows(named=True)}
+    report = {row["ids"][0]: row for row in lifted.report.collect().iter_rows(named=True)}
+    moved = {rsid for rsid, row in report.items() if row["lift_swapped"] or row["lift_strand"] == "-"}
+    assert moved == {f"rs{SWAP_POS}", f"rs{MINUS_POS}"}
+    for rsid, row in rows.items():
+        values = row[EXTRA]
+        # A scalar and a fixed count are the site's, not an allele's: they stand on every row.
+        assert (values["info.XDP"], values["info.XP"]) == (int(rsid[2:]), [6, 7])
+        assert (values["format.XGI"], values["info.XRR"]) == ((None, None) if rsid in moved else ([1, 2, 3], [4, 5]))
+    assert any(w.startswith("2 row(s) had kept list field(s) in extra (keep_fields) withheld: an array row's ALTs") for w in lifted.loaded.warnings), lifted.loaded.warnings
 
 
 def written_back(loaded: Loaded, path: Path) -> Loaded:

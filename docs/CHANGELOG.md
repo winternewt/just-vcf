@@ -4,6 +4,31 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An opt-in `keep_fields` round trip on a public whole genome** (RM313). `tests/test_keep_fields_public.py`
+  loads Livia Zaharia's DRAGEN genome (Zenodo 19487816) with twelve kept keys, one of each Number (1, 4,
+  A, R, G, `.`, a Flag) and Type, writes it with `write_vcf` and loads it again: the declarations, the
+  struct's dtype and every row's `extra` come back equal (5,064,598 calls, about 2.5 minutes). It reads
+  the new opt-in `JUST_VCF_PUBLIC_GENOMES_DIR` and skips without it.
+
+- **`liftover` reads a VCF facet's rows as VCF rows after `normalize` or a lift** (audit 20; no schema
+  version change, `LIFT_VERSION` 19, so a lifted facet's `facet_id` changes). **Fix**: a row with no
+  `source_ref` was lifted as an array row, its ALTs derived again from the genotype, and `normalize` and
+  `liftover` clear `source_ref` on every row they move. So a normalized or already-lifted VCF facet's
+  no-call lost its ALT on a swap, a hom-ref call lost its ALT on a minus strand, and a swapped row's kept
+  Number R and A lists stayed on the old alleles, unwarned. A facet the VCF loader read (by its
+  `format_id`) now has no array rows; its rows swap and complement in place. An array row whose ALTs are
+  derived again keeps no `extra` list there but a fixed count, counted. Tests: `tests/test_keep_fields_steps.py`.
+
+- **`liftover` carries a kept FORMAT Number=G list through a REF/ALT swap** (RM313, SCHEMA Decision 9
+  B; no schema version change, no `LIFT_VERSION` bump). **Behaviour change**: where RM312 withheld it,
+  a swapped row now reorders the list by the genotype permutation the swap implies, at the ploidy the
+  call's GT shows (haploid, diploid, any ploidy). A list whose length is not that ploidy's genotype
+  count is withheld, counted with the per-allele lists that miss theirs; one on a call whose GT shows no
+  ploidy (no GT, or `.`) is withheld under a warning of its own. An INFO G list stays withheld, and G
+  stays withheld on `normalize`'s split and `rejoin_split`'s join. A lift whose input carries declared
+  `extra` fields keys its spill by the rule too (`liftover.EXTRA_RULE` 2), so a spill RM312 wrote is not
+  reused. Tests: `tests/test_keep_fields_steps.py`.
+
 - **A merge part's kept values keep their declaration when a later part's retry leaves the key out**
   (audit 20). `Loaded.extra_declarations` was taken from the shared header after every part of a
   freeBayes+VarScan2 merge, so where VarScan2's column held a value polars-bio cannot parse and its

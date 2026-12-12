@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM314 — Non-VCF formats that state a REF are lifted as array rows after `normalize`
-**State:** unattended: RM313's residual, a defect against what liftover says it does · **Owner:** lead
+**State:** building: an Opus builder on branch rm314, a per-row marker of a REF the source stated · **Owner:** lead
 
 Severity: medium · Status: open (filed 2026-12-12 by the lead, from RM313's build). `liftover` routes a row by
 whether its facet came from the VCF loader (RM313, fe6c2ba); a row of a non-VCF format that states its REF (the

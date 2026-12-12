@@ -445,6 +445,18 @@ each push, `grep -n "merge pending" docs/ROADMAP.md` and rewrite each to its mer
 between two same-day branches: keep both, the later merge's entry on top. A closing report names counts, never
 an unmoved item, and has no "nothing to build" closer.
 
+**Merge recipe (retro of 2026-12-11, desk #721):** `git worktree add -b merge-X .worktrees/merge-X origin/main`,
+lock it, `git merge --no-ff BRANCH`, `uv sync --all-extras`; compare `uv run pytest --co -q | tail -1` with the main
+clone's before the suite (a lower count is not green); the suite on both majors as one `run_in_background` call,
+never `... && (suite) &`; archive the item and file residuals in the worktree (`item-next.py` from the main clone,
+then `git checkout -- docs/ROADMAP.md` there, kit #1142); `grep "merge pending"`; push `HEAD:main`; remove the
+merge worktree and the builder's, `git branch -d` each. Keep a review's report under `data/interim/`, never only in
+the scratchpad (a reboot wiped audit 20's first run). **Builder brief template:** the item and the files to read
+first; `uv sync --all-extras` first; touched tests on both majors, full suite once on the lock, serial until desk
+#722 settles `-n 4`; commit by path, one semantic block with its CHANGELOG line under `## Unreleased`, trailer
+`Seat: just-vcf/lead (builder)` + Co-Authored-By; no ROADMAP edits; version/cache-key decisions said; a short
+report (branch, commits, tests, veto calls, residuals).
+
 **2026-12-11:** RM310 merged (a01ebd2; suite 3116 passed on both majors, run after the polars-bio repair); the
 builder's calls for veto are in its commits 7a1d904..6d443fd (store refuses `extra`, `facet_id` unchanged by
 `keep_fields`, list fields withheld where alleles move). RM312 filed for its residual. 0.1.0 built from a01ebd2 and

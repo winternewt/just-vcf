@@ -14,7 +14,7 @@ import polars as pl
 import polars_bio as pb
 import pytest
 
-from just_vcf import load, write_vcf, write_vcf_zarr
+from just_vcf import load, rejoin_split, write_vcf, write_vcf_zarr
 from just_vcf.formats import REGISTRY, get_spec
 from just_vcf.loaders.vcf import CARRIED_COLUMNS, FORMAT_KEYS, FORMATS, INFO_KEYS, SPLIT_INFO_KEY, SPLIT_MARKER_ID
 from just_vcf.loading import LOADABLE_FORMATS
@@ -604,6 +604,31 @@ def test_a_sentinel_element_of_a_kept_list_is_written_missing_alone(tmp_path: Pa
             "the rest of the list kept"
         ) in written.warnings, (name, written.warnings)
     assert stored(written.path, "variant_XL")[0] == ["p", MISSING] and stored(written.path, "variant_XA")[1] == [2, MISSING]
+
+
+def test_an_unknown_flag_is_written_as_not_set_only_with_a_warning_counting_it(tmp_path: Path) -> None:
+    """`rejoin_split` withholds a Flag its split rows disagree on (null: unknown). VCF and VCF Zarr cannot
+    say an unknown Flag, so both writers write it not set, and say how many, by field; never silently."""
+    meta = (*META, '##INFO=<ID=OLD_MULTIALLELIC,Number=1,Type=String,Description="Original chr:pos:ref:alt encoding">')
+    records = (
+        "chr1\t100\t.\tA\tT\t50\tPASS\tOLD_MULTIALLELIC=chr1:100:A/G/T;DB\tGT\t0/1",
+        "chr1\t100\t.\tA\tG\t50\tPASS\tOLD_MULTIALLELIC=chr1:100:A/G/T\tGT\t1/0",
+        "chr1\t200\t.\tC\tG\t50\tPASS\tDB\tGT\t0/1",
+        "chr1\t300\t.\tG\tA\t50\tPASS\t.\tGT\t0/1",
+    )
+    rejoined = rejoin_split(load(write(tmp_path, meta=meta, records=records), keep_fields=["info.DB"]))
+    flags = extra_of(rejoined).sort("pos")["info.DB"].to_list()
+    assert flags == [None, True, False]
+    unknown = flags.count(None)
+    for written in (write_vcf(rejoined, tmp_path / "out.vcf", compress=False), write_vcf_zarr(rejoined, tmp_path / "out.vcz")):
+        assert [w for w in written.warnings if "unknown (null)" in w] == [
+            f"{unknown} unknown (null) value(s) of kept Flag field(s) in extra (keep_fields) written as not set by "
+            f"{'write_vcf' if written.path.suffix == '.vcf' else 'write_vcf_zarr'}, which cannot say a Flag is unknown: info.DB ({unknown})"
+        ], written.warnings
+    assert stored(tmp_path / "out.vcz", "variant_DB") == [[bool(flag)] for flag in flags]
+    # Nothing to say where every Flag is known.
+    plain = load(write(tmp_path, meta=meta, records=records[2:], name="plain.vcf"), keep_fields=["info.DB"])
+    assert not any("unknown (null)" in w for w in write_vcf(plain, tmp_path / "plain.out.vcf", compress=False).warnings)
 
 
 def test_a_description_s_quotes_and_backslashes_are_written_back_as_the_source_wrote_them(tmp_path: Path) -> None:

@@ -528,6 +528,9 @@ def write_vcf(
     alt_lines = [f'##ALT=<ID={block_allele.value.strip("<>")},Description="{_BLOCK_ALT_DESCRIPTION}">'] if blocks_written else []
     header = _header(facet, sample_name, names, declared, header_stats, alt_lines, extra)
     rows = calls.filter(pl.col("_unwritable").is_null()) if skipped else calls
+    if flags := [declaration.name for declaration in extra if declaration.type == "Flag"]:
+        unknown = rows.select(pl.col(EXTRA).struct.field(name).is_null().sum().alias(name) for name in flags).collect().row(0, named=True)
+        warnings += unknown_flags_warning(unknown, "write_vcf")
     lines = rows.select(
         _line(names.mapping, stats["ploidy"], stats["v45"], bool(mates), extra).alias("line"),
         "chrom",
@@ -1071,6 +1074,20 @@ def extra_written(
     return written, warnings
 
 
+def unknown_flags_warning(unknown: dict[str, int], writer: str) -> list[str]:
+    """The one warning for the kept Flag values a writer wrote as not set though they are unknown (null:
+    `rejoin_split` withholds a Flag its rows disagree on), with the count per field (`unknown`, by field
+    name; a field with none is not named). A Flag is set or not: VCF has no missing Flag, and VCF Zarr's
+    boolean array no missing value, so neither file can say unknown, and the writer says so here."""
+    named = {name: count for name, count in unknown.items() if count}
+    if not named:
+        return []
+    return [
+        f"{sum(named.values())} unknown (null) value(s) of kept Flag field(s) in extra (keep_fields) written as not set by "
+        f"{writer}, which cannot say a Flag is unknown: " + ", ".join(f"{name} ({count})" for name, count in named.items())
+    ]
+
+
 def _extra_line(declaration: ExtraDeclaration) -> str:
     """The meta line a kept key is written under: its own Number, Type and Description, the Description's
     backslashes and quotes escaped again."""
@@ -1104,7 +1121,7 @@ def extra_text(declaration: ExtraDeclaration) -> pl.Expr:
 
 def _extra_info(declaration: ExtraDeclaration) -> pl.Expr:
     """A kept INFO key's entry: `KEY=value`, the bare key for a Flag that is set, null where the record
-    held none (a Flag not set)."""
+    held none (a Flag not set, or unknown, which `write_vcf` counts in `unknown_flags_warning`)."""
     if declaration.type == "Flag":
         return pl.when(pl.col(EXTRA).struct.field(declaration.name).fill_null(False)).then(pl.lit(declaration.key))
     text = extra_text(declaration)

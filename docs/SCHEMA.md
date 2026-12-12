@@ -2152,7 +2152,10 @@ one more `calls` column, `extra`, after the shared ones:
   how a step carries `extra` does not enter a derived facet's id either.
 - **Written back out (RM312).** `write_vcf` writes each field under its own declaration line, after
   the writer's own INFO and FORMAT keys, its values in the INFO column (`KEY=value`, a Flag as its bare
-  key where set) or the sample column, a list comma-joined with `.` per missing element. Text is
+  key where set; an unknown Flag, null where `rejoin_split` withheld one its rows disagree on, is
+  written not set, since VCF has no missing Flag, and counted per field in one warning: audit 20, it
+  was written so silently; `write_vcf_zarr`'s boolean array has no missing value either, and says the
+  same) or the sample column, a list comma-joined with `.` per missing element. Text is
   percent-encoded where VCF 4.3 gives a character a meaning (`%`, `;`, `=`, `,`, `:`, tab, line ends),
   and a text value that is `.` is written `%2E`: polars-bio decodes each, and reads a bare `.` as
   missing (checked 2026-12-11). A load with the same `keep_fields` reads the file back to the same

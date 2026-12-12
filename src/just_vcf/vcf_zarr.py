@@ -98,6 +98,7 @@ from just_vcf.writing import (
     _vectors_indexable,
     _written_ref,
     extra_written,
+    unknown_flags_warning,
 )
 
 logger = logging.getLogger(__name__)
@@ -583,7 +584,7 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
     """Each `extra` field `write_vcf` would write (`extra_written`) as an array, `call_KEY` (FORMAT) or
     `variant_KEY` (INFO), with the column of the rows that holds its values and the warnings. Its
     Description is the array's; Integer `<i4`, Float `<f4`, text `|O`, a Flag `|b1` (false where not
-    set); a list on `alt_alleles` (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed
+    set, and where unknown, counted: a boolean array has no missing value); a list on `alt_alleles` (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed
     count, `.`), as wide as its longest value. A field no written row holds a value of is not written,
     as the writer's own fields are not. A value VCF Zarr reads as its own sentinel (an Integer -1 or -2,
     text `.` or empty) is written missing, a list's element by element in its place; a per-allele list
@@ -596,6 +597,7 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
     # beside INFO CIPOS) at another width gets a dimension of its own.
     dim_widths = {f"{key}_dim": width for name, key in (("_cipos", "CIPOS"), ("_ciend", "CIEND")) if (width := rows[name].list.len().max() or 0)}
     clashing: list[str] = []
+    unknown_flags: dict[str, int] = {}
     alts = pl.col("_alleles").list.len() - 1
     for declaration in extra:
         name = f"{'call' if declaration.namespace == 'FORMAT' else 'variant'}_{declaration.key}"
@@ -611,6 +613,7 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
         column = f"_kept:{name}"
         if dtype == "|b1":
             columns.append(value.fill_null(False).alias(column))
+            unknown_flags[declaration.name] = rows.select(value.is_null().sum()).item()
         else:
             sentinels = [_INT_MISSING, _INT_FILL] if dtype == "<i4" else [_STR_MISSING, _STR_FILL] if dtype == "|O" else []
             expected = {"A": alts, "R": alts + 1}.get(declaration.number) if listed else None
@@ -664,6 +667,7 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
                 description=declaration.description,
             )
         )
+    warnings += unknown_flags_warning(unknown_flags, "write_vcf_zarr")
     if clashing:
         warnings.append(
             f"{len(clashing)} kept field(s) in extra (keep_fields) not written by write_vcf_zarr: an array name VCF Zarr "

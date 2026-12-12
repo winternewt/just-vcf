@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An unknown kept Flag is written as not set only with a warning** (audit 20). `rejoin_split`
+  withholds a Flag its split rows disagree on (null), and `write_vcf` and `write_vcf_zarr` wrote it as
+  not set without a word, turning unknown into a negative. Neither VCF nor VCF Zarr's boolean array can
+  say an unknown Flag, so it is still written not set, now with one warning per write counting such
+  values by field: `N unknown (null) value(s) of kept Flag field(s) in extra (keep_fields) written as
+  not set by WRITER, which cannot say a Flag is unknown: info.DB (N)`. Tests: `tests/test_keep_fields.py`.
+
 - **`write_vcf_zarr` writes a kept list's sentinel element missing alone** (audit 20). An element VCF
   Zarr reads as its own missing or fill value (text `.`, an Integer -1 or -2) blanked the whole list on
   its row, so INFO `XL=p,%2E` lost `p` and a Number=A `[2, -1]` lost the 2. Now only that element is

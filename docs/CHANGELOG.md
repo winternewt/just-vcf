@@ -4,6 +4,24 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A per-row marker of a REF the source stated, `calls.source_ref_read`** (RM314; schema 0.0.27;
+  `LIFT_VERSION` 20, `MINT_VERSION` 5; every step's cache re-keyed by the schema version). Every loader
+  sets it (True where it read a `source_ref`, False on array rows and on a site table's row whose REF
+  text is unreadable), every step carries it, and `rejoin_split` and `consensus` write True on the rows
+  they state. **Behaviour change**: `liftover` routes a row by it, so a Color, CGI, CASAVA, SOAPsnp, Big
+  Y, GET-Evidence, Nirvana or key=value row that `normalize` moved (clearing `source_ref`) swaps and
+  complements as the stated row it is, where it was read as an array row and a homozygous call swapped
+  lost its ALT. RM313's per-facet VCF routing is gone as a route; it stays as the fallback for a row
+  whose marker is null, counted in the warnings. `mint_vrs_ids` reads an `I`/`D` allele as an array code
+  only on an array row. `resolve_ref` infers no build from a facet whose every row states its REF: a VCF
+  with no meta lines (`vcf_no_meta`, no version line) was sent into inference from its rows, scored none
+  and was refused for that; it is now refused for stating neither contig lengths nor an assembly, the
+  same `ReferenceMismatchError`. A store of 0.0.26 migrates with the column filled where its rows prove
+  it (a row holding a `source_ref`, a VCF loader's facet, a genotype table, a facet read from a file),
+  null and named (`FilledUnknown`) on a derived non-VCF facet's rows with no `source_ref`. Minor: an
+  added column. Tests: `tests/test_source_ref_read.py`, `tests/test_load_seams.py`,
+  `tests/test_store_migration.py`.
+
 - **An opt-in `keep_fields` round trip on a public whole genome** (RM313). `tests/test_keep_fields_public.py`
   loads Livia Zaharia's DRAGEN genome (Zenodo 19487816) with twelve kept keys, one of each Number (1, 4,
   A, R, G, `.`, a Flag) and Type, writes it with `write_vcf` and loads it again: the declarations, the

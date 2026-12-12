@@ -34,7 +34,7 @@ from just_vcf.loaders.text import (
     single_position_end,
     two_field_alleles,
 )
-from just_vcf.schema import CALLS, EvidenceBasis, conform
+from just_vcf.schema import CALLS, SOURCE_REF_READ, EvidenceBasis, conform
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +227,8 @@ def _read_appended(tail: pl.DataFrame, after_rows: int) -> Appended:
 def to_calls_frame(calls: pl.DataFrame, facet_id: str) -> pl.LazyFrame:
     """`read_calls` rows as a `calls` frame for `facet_id`."""
     return conform(
-        calls.lazy().drop("source_chrom").with_columns(pl.lit(facet_id).alias("facet_id")),
+        # A genotype table states no REF: every row's alleles are derived from its genotype (RM314).
+        calls.lazy().drop("source_chrom").with_columns(pl.lit(facet_id).alias("facet_id"), pl.lit(False).alias(SOURCE_REF_READ)),
         CALLS,
     )
 

@@ -290,10 +290,12 @@ NEEDS_PYSAM = frozenset({"bcf"})
 
 
 class Case:
-    def __init__(self, facets: pl.DataFrame, links: pl.DataFrame, links_schema: pl.Schema) -> None:
+    def __init__(self, facets: pl.DataFrame, links: pl.DataFrame, links_schema: pl.Schema, marked: pl.DataFrame) -> None:
         self.facets = facets
         self.links = links
         self.links_schema = links_schema
+        self.marked = marked
+        """Per `source_ref_read` value and `source_ref` stated or not, the rows (RM314)."""
 
 
 @pytest.fixture(scope="module")
@@ -308,8 +310,9 @@ def loads(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Case]:
             if case_id in NEEDS_PYSAM and pysam is None:
                 continue
             loaded = load(build(tmp_path_factory.mktemp(case_id)), subject=SUBJECT)
-            facets, links = pl.collect_all([loaded.facets, loaded.links])
-            out[case_id] = Case(facets, links, loaded.links.collect_schema())
+            marked = loaded.calls.group_by(pl.col("source_ref_read"), pl.col("source_ref").is_not_null().alias("stated")).len()
+            facets, links, marked = pl.collect_all([loaded.facets, loaded.links, marked])
+            out[case_id] = Case(facets, links, loaded.links.collect_schema(), marked)
     return out
 
 
@@ -351,6 +354,22 @@ def test_every_loadable_format_has_a_case() -> None:
 @pytest.mark.parametrize("case_id", list(CASES))
 def test_every_null_facet_column_has_a_reason(loads: dict[str, Case], case_id: str) -> None:
     assert _unexplained(_case(loads, case_id).facets) == []
+
+
+@pytest.mark.parametrize("case_id", list(CASES))
+def test_every_loader_marks_whether_it_read_each_rows_ref(loads: dict[str, Case], case_id: str) -> None:
+    """RM314: `calls.source_ref_read` is set on every row by the loader that wrote it, True exactly where
+    it read a `source_ref`. `conform` would add a forgotten column as nulls and every schema test would
+    still pass, so the guard reads the values."""
+    marked = _case(loads, case_id).marked
+    assert marked.height and marked["source_ref_read"].null_count() == 0
+    assert marked["source_ref_read"].equals(marked["stated"], check_names=False)
+
+
+def test_the_loaders_mark_both_kinds_of_row(loads: dict[str, Case]) -> None:
+    """Across the examples both kinds occur: rows whose REF the source stated, and array rows."""
+    values = {value for case in loads.values() for value in case.marked["source_ref_read"].to_list()}
+    assert values == {True, False}
 
 
 @pytest.mark.parametrize("case_id", list(CASES))

@@ -31,7 +31,7 @@ from just_vcf.loaders.text import (
     past_gt,
     tab_fields,
 )
-from just_vcf.schema import CALLS, EvidenceBasis, RefCheck, canonical_chrom_expr, conform
+from just_vcf.schema import CALLS, EvidenceBasis, RefCheck, canonical_chrom_expr, conform, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
@@ -163,4 +163,4 @@ def warnings_for(counts: dict, prefix: str) -> list[str]:
 
 def to_calls_frame(calls: pl.LazyFrame, facet_id: str) -> pl.LazyFrame:
     """`caller_rows` output as a `calls` frame for `facet_id`."""
-    return conform(calls.drop("source_chrom").with_columns(pl.lit(facet_id).alias("facet_id")), CALLS)
+    return conform(calls.drop("source_chrom").with_columns(pl.lit(facet_id).alias("facet_id"), source_ref_read_at_load()), CALLS)

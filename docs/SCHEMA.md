@@ -75,6 +75,17 @@ records the comparison in `ref_check`:
   before: the id minted there is the one vrs-python mints over `N` bases (RM271);
 - null: there is no `source_ref` to compare (arrays).
 
+**Whether the source stated REF** (0.0.27, RM314) is `source_ref_read`, set by the loader on every row:
+True where it read a REF from the source (any value: CGI's empty REF of an insertion point and a REF of
+only `N` included), False where the source gave none it could read (an array row, and a site table's
+row whose REF text is unreadable, in a facet whose other rows state theirs). It says whose alleles the
+row holds: the source's, or ones `resolve_ref` derived from the genotype against the reference. Every
+step carries it, since `normalize` and `liftover` clear `source_ref` on every row they move: a null
+`source_ref` alone says nothing about a moved row. A reader that must tell an array row from a stated
+one (`liftover`'s swap and minus strand, `mint_vrs_ids`' array codes, `resolve_ref`'s build inference)
+reads the marker (`schema.array_row`); null means not known, which only a store migrated from before
+0.0.27 holds ("Store migration"), and there the reader falls back to the rule before it, counted.
+
 What each reader does with `unstated` follows one rule: **a sequence ALT on an `unstated` row is not
 read** (`schema.unstated_sequence_alt`). It was spelled against the `N`, not against `ref`, so set
 beside the reference's base it would be an allele the source never wrote (`N` → `NAC` read as `C` →
@@ -1005,7 +1016,8 @@ With Decisions 1–5 as recommended:
 | `end_pos` | `u32` | the length of the REF span is unknown (a 23andMe `I`/`D` row, a Living DNA run-together indel before RM3, an insertion point before `resolve_ref` reads its anchor). 1-based, inclusive. Rule below |
 | `ids` | `list[str]` | the source had no id. rsids, 23andMe `i` ids and VCF `ID` split on `;` |
 | `ref` | `str` | the assembly sequence has not been read yet (charter 10). Only ever filled from the sequence |
-| `source_ref` | `str` | the source wrote no REF (arrays). What the file wrote, as written |
+| `source_ref` | `str` | the source wrote no REF (arrays), or a step moved the row (`normalize`, `liftover` clear it). What the file wrote, as written |
+| `source_ref_read` | `bool` | not known: a row a store migrated from before 0.0.27 could not prove ("Store migration"). True where the loader read a REF from the source for the row, whatever its value; False where the source gave none it could read (an array row, a site table's row whose REF text is unreadable). Set by every loader, carried by every step, never cleared by a move (Decision 2, RM314) |
 | `ref_check` | `Enum` | there is no `source_ref` to compare, or it is the empty REF of an insertion point whose anchor `resolve_ref` read (no base to compare). `not_run`, `match`, `mismatch` or `unstated` (a source REF of only `N` over bases the reference reads, Decision 2) |
 | `alts` | `list[str]` | the source did not say (a non-VCF row before RM3), or RM3 withheld it: an array row of a `strand_check = mixed` facet whose genotype reads differently on the two strands keeps `ref` and has `alts` and `gt` null (Decision 2). `[]` = a stated monomorphic record (ALT `.`). Symbolic alleles and `*` kept verbatim, except `<NON_REF>`, which is written `<*>` |
 | `source_alleles` | `list[str]` | the source gave no vector to index (Decision 2) |
@@ -1254,7 +1266,8 @@ from the same collection (`ref_seqcol_digest`) of the same store. In order:
    and `source_alleles` follow the new spelling (same order, so the vectors stay indexed), and
    `source_ref`, `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null: they described
    the representation the source wrote, at the position it wrote it. A `ref_check = match` here would be
-   bases read from the sequence compared with that same sequence. Rows whose REF was not shown to
+   bases read from the sequence compared with that same sequence. `source_ref_read` stays: the row's
+   alleles are still the ones the source stated, respelled (RM314). Rows whose REF was not shown to
    match pass through, counted, and so do rows whose ALT is no VCF allele. A deletion written without
    its anchor base, ALT the empty allele (an upload's `-`, F12; CGI's native deletions; Genos's `-`), is
    anchored on the base before when its REF was read (`CT>""` at 30 becomes `GCT>G` at 29) and then
@@ -1376,13 +1389,15 @@ holding that collection and the target.
    lifted span. Where it equals the parent's REF (carried across, complemented on a minus block), the
    alleles stay; where it equals an ALT, that ALT and the old REF swap places in the allele list and the
    genotype indices follow (`0/1` becomes `1/0`); where it equals none, the row is not lifted. Array rows
-   (no `source_ref`) take their ALTs from the genotype against the new REF, sorted, as `resolve_ref`
-   derives them, and keep no `extra` list there but a fixed count, counted (no declaration maps a list
-   onto ALTs derived again). A facet read from a VCF (its `format_id` one of the VCF loader's, which
-   holds for a file stating no version too) has no array rows: a row `normalize` or an earlier lift cleared
-   `source_ref` on swaps and complements as the VCF row it is, every ALT kept (`LIFT_VERSION` 19,
-   audit 20; before, a no-call, or a hom-ref call on a minus strand, lost its ALT, and a swapped row's
-   kept lists stayed on the old alleles).
+   (`source_ref_read` False: the source stated no REF) take their ALTs from the genotype against the new
+   REF, sorted, as `resolve_ref` derives them, and keep no `extra` list there but a fixed count, counted
+   (no declaration maps a list onto ALTs derived again). Every other row swaps and complements as the
+   stated row it is, every ALT kept, though `normalize` or an earlier lift cleared its `source_ref`
+   (`LIFT_VERSION` 20, RM314: a Color, CGI or site-table row trimmed by `normalize` was read as an array
+   row, so a homozygous call swapped lost its ALT; `LIFT_VERSION` 19, audit 20, had settled it for VCF
+   facets alone, by `format_id`). A row whose marker is null (a migrated store's) is routed by that rule
+   instead, counted in the warnings: none an array row in a facet the VCF loader read, else a row with no
+   `source_ref` is one.
 
    **A minus-strand indel is re-anchored** when its alleles all start with one base (VCF's padding
    base): reverse-complemented, that base ends every allele instead, so it is dropped from each and the
@@ -1397,8 +1412,8 @@ holding that collection and the target.
    and lifts complemented in place like an MNV. A re-anchored indel is not left-aligned on the target
    by `liftover`: the shift that was leftmost on the source is rightmost on the target. Run
    `normalize` on the lifted facet to left-align it there ("Normalizing", step 2).
-4. **What a lifted row carries.** `source_ref`, `ref_check`, `source_gt`, `vrs_allele_ids` and
-   `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
+4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
+   `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
    representation on the source assembly (the intervals are offsets a minus-strand block would
    reverse). A symbolic SV keeps them, mirrored on a minus strand ("Lifting symbolic SVs" below). `gt`
    indexes `[ref] + alts`. `gl`, `gp`, `ad` and the order of `source_alleles` are the parent's (Decision
@@ -3338,8 +3353,10 @@ a step fails it.
 | 0.0.23 → 0.0.24 | calls | adds `sv_claim` (null) after `alt_copy_numbers` | facets whose `dropped_fields` list INFO `SVCLAIM` (a VCF 4.5 SV file, and anything derived from it): `sv_claim` null means not read, not "no claim", so `concordance` does not decompose their `<DEL>` and `<DUP>` (each counted as a claim not read) until the source is loaded again |
 | 0.0.24 → 0.0.25 | calls | adds `svlen` (null) after `sv_claim` | facets holding a row with a symbolic `<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>` or `<INS>` (`Caveat.rows`): SVLEN was read into `end_pos` and not kept, so `svlen` null there means not known, not "stated none"; `concordance` sizes their `<INS>` pairs by type and distance only and `write_vcf` writes no `<INS>` SVLEN until the source is loaded again (into a new store: the store refuses the reloaded facet as other rows, RM305) |
 | 0.0.25 → 0.0.26 | none | nothing: `calls.extra` (`keep_fields`) is opt-in and a store never holds it | none |
+| 0.0.26 → 0.0.27 | calls | adds `source_ref_read` after `source_ref`, filled where the stored row proves it (the step reads each row's facet): True on a row holding a `source_ref`, and on every row of a facet the VCF loader read (it reads REF on every record); False on every row of a genotype table (`rsid_table` and `table` loaders, which read no REF), and on a row with no `source_ref` in a facet read from a file (no `derived_from`, or a stated lineage; not a consensus), where no step has cleared it; null otherwise | facets a step made from another format (a normalized or lifted Color, CGI, site-table, Nirvana or key=value facet, a lifted consensus) holding a row with no `source_ref` (`Caveat.rows`): such a row may be a stated row the step moved or one whose source stated no REF, so `source_ref_read` is null for not known and `liftover` routes it by the rule before 0.0.27, counted, until the source is loaded again and the steps repeated |
 
-A step never invents a value: an added column is null, and where that null (or a value an older loader
+A step never invents a value: an added column is null, except where the stored row itself proves its
+value (0.0.27's `source_ref_read`, the first step that reads each row's facet), and where that null (or a value an older loader
 left) reads differently from what a load of the same source gives today, the facets it applies to are
 named, with the reason. Loading the source again is the only way to get those values, into a new store:
 the migrated one refuses it beside the facet it holds, as rows that differ (RM305). Rejected:
@@ -4476,6 +4493,20 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **One calls column, 0.0.27** (2026-12-12, RM314: a per-row marker of a REF the source stated):
+  `calls.source_ref_read` (`bool`, after `source_ref`), set by every loader (True where it read a
+  `source_ref`, False elsewhere) and carried by every step (`rejoin_split` and `consensus` write True on
+  the rows they state), so `normalize` and `liftover` clearing `source_ref` no longer turns a stated row
+  into an array row (Decision 2). A store of 0.0.26 migrates with the column filled where its rows prove
+  it, null and named elsewhere ("Store migration"). **Behaviour changes**: `liftover` routes a row by
+  the marker (`LIFT_VERSION` 20): a Color, CGI, site-table, Nirvana or key=value row `normalize` moved
+  swaps as stated, keeping its ALTs, where it was read as an array row (a homozygous call lost its
+  ALT); `mint_vrs_ids` reads an `I`/`D` allele as an array code only on an array row (`MINT_VERSION` 5);
+  `resolve_ref` infers no build from the rows of a facet whose every row states its REF, so a VCF with
+  no meta lines is refused for stating neither contig lengths nor an assembly, where it was refused for
+  scoring none of its rows (the same `ReferenceMismatchError`, the reason now the right one). Minor: an
+  added column.
 
 - **No version change** (2026-12-12, audit 20: `extra` through the steps and the writers, Decision 9 B;
   the VCF Zarr export): no frame changes. **Behaviour changes**: `normalize` drops duplicates on the

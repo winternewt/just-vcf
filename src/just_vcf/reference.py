@@ -76,6 +76,7 @@ from just_vcf.schema import (
     AssemblyLabelBasis,
     RefCheck,
     StrandCheck,
+    array_row,
     calls_columns,
     calls_schema,
     canonical_chrom,
@@ -585,11 +586,14 @@ def _infer_from_rows(store: ReferenceStore, loaded: Loaded, facet: dict, candida
 
     None when the facet needs no inference (it states one or the other). Raises `ReferenceMismatchError`
     when it needs one and its rows do not settle it, with the scores, rather than reading an unchecked
-    reference. Only array rows (no source REF) are scored: for a VCF, `ref_check` would then confirm
-    the very comparison that chose its build.
+    reference. Only array rows (`schema.array_row`: no REF read from the source) are scored: for a row
+    whose source stated its REF, `ref_check` would then confirm the very comparison that chose its build.
+    So a facet whose every row states its REF needs none either, whatever its format (a VCF with no meta
+    lines, which states no version, RM314): `_plan` then refuses it for stating neither lengths nor an
+    assembly, rather than inference for scoring none of its rows.
     """
     stated_lengths = any(entry["length"] is not None for entry in facet["header_contigs"] or [])
-    if facet["assembly_label"] is not None or stated_lengths or facet["vcf_version"] is not None:
+    if facet["assembly_label"] is not None or stated_lengths or _rows_state_ref(loaded):
         return None
     sample = sample_snv_rows(loaded.calls)
     bases = {digest: _bases_at(store, digest, sample) for digest in candidates}
@@ -603,10 +607,18 @@ def _infer_from_rows(store: ReferenceStore, loaded: Loaded, facet: dict, candida
     return inference
 
 
+def _rows_state_ref(loaded: Loaded) -> bool:
+    """Whether the facet has rows and the source stated the REF of every one (no `schema.array_row`).
+    `resolve_ref` reads a facet as loaded, whose `source_ref` no step has cleared, so the marker's
+    fallback, where a migrated row has none, is exact here."""
+    rows, arrays = loaded.calls.select(pl.len(), array_row().sum()).collect().row(0)
+    return rows > 0 and arrays == 0
+
+
 def _check_strand(store: ReferenceStore, loaded: Loaded, facet: dict, digest: str) -> StrandResult | None:
     """The strand an array facet's genotypes are on (F13), from the same row sample F9 scores, against
-    the collection REF is read from. None for a VCF, whose REF the source wrote."""
-    if facet["vcf_version"] is not None:
+    the collection REF is read from. None for a facet whose every row states its REF (`_rows_state_ref`)."""
+    if _rows_state_ref(loaded):
         return None
     sample = sample_snv_rows(loaded.calls)
     if sample.is_empty():

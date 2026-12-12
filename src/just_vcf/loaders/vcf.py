@@ -41,7 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
-from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype
+from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
@@ -2688,6 +2688,6 @@ def dropped_fields(header: Header, data: list[bytes] = ()) -> list[str]:
 
 def to_frames(calls: pl.LazyFrame, blocks: pl.LazyFrame, facet_id: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
     return (
-        conform(calls.with_columns(pl.lit(facet_id).alias("facet_id")), calls_schema(calls.collect_schema())),
+        conform(calls.with_columns(pl.lit(facet_id).alias("facet_id"), source_ref_read_at_load()), calls_schema(calls.collect_schema())),
         conform(blocks.with_columns(pl.lit(facet_id).alias("facet_id")), BLOCKS),
     )

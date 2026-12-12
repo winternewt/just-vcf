@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.26"
+SCHEMA_VERSION = "0.0.27"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -60,6 +60,38 @@ def unstated_sequence_alt() -> pl.Expr:
     where `ref_check` is null (an array row) or `alts` is."""
     sequence = pl.col("alts").list.eval(pl.element().str.to_uppercase().str.contains(SEQUENCE_ALLELE)).list.any()
     return ((pl.col("ref_check") == RefCheck.UNSTATED.value) & sequence).fill_null(False)
+
+
+SOURCE_REF_READ = "source_ref_read"
+"""The `calls` column saying whether the loader read a REF from the source for the row (0.0.27, RM314):
+True where it did (any value, CGI's empty REF of an insertion point and a REF of only `N` included: the
+row's alleles are the source's), False where the source gave none it could read (an array row, a site
+table's row whose REF text was unreadable: its alleles are derived from the genotype against the REF
+`resolve_ref` reads), null where it is not known (a row a store migrated from an earlier version could
+not prove, Decision 6). Set by every loader and carried by every step: `normalize` and `liftover` clear
+`source_ref` on every row they move, so `source_ref` alone no longer says which rows are array rows."""
+
+
+def source_ref_read_at_load() -> pl.Expr:
+    """A loader's `source_ref_read`: True on each row it wrote a `source_ref` for, False on the rest.
+    Every loader sets it so before any step can clear `source_ref` (RM314)."""
+    return pl.col("source_ref").is_not_null().alias(SOURCE_REF_READ)
+
+
+def array_row(vcf: bool = False) -> pl.Expr:
+    """True on a `calls` row whose alleles are derived from its genotype, not stated by the source: one
+    whose loader read no REF (`source_ref_read` False). Where the marker is null (unknown: a migrated
+    row, Decision 6) the rule before it is read, which a moved row can defeat: none in a facet the VCF
+    loader read (`vcf`), else a row with no `source_ref`. A caller that routes by it counts the rows
+    `array_row_unknown` selects and says so."""
+    fallback = pl.lit(False) if vcf else pl.col("source_ref").is_null()
+    return pl.when(pl.col(SOURCE_REF_READ).is_not_null()).then(~pl.col(SOURCE_REF_READ)).otherwise(fallback)
+
+
+def array_row_unknown() -> pl.Expr:
+    """True on a `calls` row whose `source_ref_read` is null, so that `array_row` read it by the rule
+    before the marker: its count goes into the reader's warnings, never passed over."""
+    return pl.col(SOURCE_REF_READ).is_null()
 
 
 class EvidenceBasis(str, Enum):
@@ -299,6 +331,7 @@ CALLS = pl.Schema(
         "ids": pl.List(pl.String),
         "ref": pl.String,
         "source_ref": pl.String,
+        "source_ref_read": pl.Boolean,
         "ref_check": enum_dtype(RefCheck),
         "alts": pl.List(pl.String),
         "source_alleles": pl.List(pl.String),

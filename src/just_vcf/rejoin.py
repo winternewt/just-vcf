@@ -220,6 +220,8 @@ def _join(rows: list[dict]) -> dict | str:
         end_pos=first["pos"] + len(ref) - 1,
         ids=sorted({value for row in rows for value in row["ids"] or []}) or None,
         source_ref=ref,
+        # Every row of the group has a source REF (checked above): the joined alleles are the source's.
+        source_ref_read=True,
         ref_check=RefCheck.NOT_RUN.value,
         alts=alts,
         gt=gt,

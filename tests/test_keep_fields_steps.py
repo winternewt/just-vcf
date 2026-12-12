@@ -120,12 +120,13 @@ def test_normalize_drops_duplicates_on_the_schema_s_columns_and_withholds_a_kept
     tmp_path: Path, store: ReferenceStore
 ) -> None:
     """Two records that state the same call are one row whatever `keep_fields` asks for: the derived facet's
-    rows do not depend on it. Where the duplicates disagree on a kept value (two site depths) it is
-    withheld on the row kept, counted; a value they agree on stays."""
+    rows do not depend on it. Where the duplicates disagree on a kept value (two site depths, two lists,
+    a pair one states and the other does not) it is withheld on the row kept, counted; a value they agree
+    on stays."""
     a = at("1", 50)
     records = [
-        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=14;XAF=0.25\tGT:JDP\t0/1:21",
-        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=15;XAF=0.25\tGT:JDP\t0/1:21",
+        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=14;XAF=0.25;XP=1,2;XU=s\tGT:JDP\t0/1:21",
+        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=15;XAF=0.3;XU=s\tGT:JDP\t0/1:21",
         f"1\t120\t.\t{at('1', 120)}\t{other(at('1', 120))}\t50\tPASS\tXDP=30\tGT:JDP\t0/1:9",
     ]
     path = tmp_path / "dup.vcf"
@@ -138,7 +139,9 @@ def test_normalize_drops_duplicates_on_the_schema_s_columns_and_withholds_a_kept
     assert with_keep.calls.drop(EXTRA).collect().equals(without.calls.collect())
     (row,) = extra_of_rows(with_keep.calls.filter(pl.col("pos") == 50))
     agreed = {name for name in KEEP if len({repr(r[name]) for r in parent}) == 1}
-    assert row["info.XDP"] is None and {name: row[name] for name in agreed} == {name: parent[0][name] for name in agreed}
+    assert set(KEEP) - agreed == {"info.XDP", "info.XAF", "info.XP"} and "info.XU" in agreed
+    assert all(row[name] is None for name in set(KEEP) - agreed)
+    assert {name: row[name] for name in agreed} == {name: parent[0][name] for name in agreed}
     assert "1 row(s) kept of duplicates that disagree on kept value(s) in extra (keep_fields): those values withheld" in with_keep.warnings, with_keep.warnings
     assert extra_of_rows(with_keep.calls.filter(pl.col("pos") == 120)) == extra_of_rows(kept.calls.filter(pl.col("pos") == 120))
 

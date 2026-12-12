@@ -584,12 +584,14 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
     """Each `extra` field `write_vcf` would write (`extra_written`) as an array, `call_KEY` (FORMAT) or
     `variant_KEY` (INFO), with the column of the rows that holds its values and the warnings. Its
     Description is the array's; Integer `<i4`, Float `<f4`, text `|O`, a Flag `|b1` (false where not
-    set, and where unknown, counted: a boolean array has no missing value); a list on `alt_alleles` (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed
-    count, `.`), as wide as its longest value. A field no written row holds a value of is not written,
-    as the writer's own fields are not. A value VCF Zarr reads as its own sentinel (an Integer -1 or -2,
-    text `.` or empty) is written missing, a list's element by element in its place; a per-allele list
-    that does not hold its declared count is written missing on its row; each counted. A key whose array name VCF Zarr uses for another field is left out,
-    counted."""
+    set, and where unknown, counted: a boolean array has no missing value); a list on `alt_alleles`
+    (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed count, `.`), as wide as its
+    longest value (`_write_store` widens one on a shared dimension to the dimension's size). A field no
+    written row holds a value of is not written, as the writer's own fields are not. A value VCF Zarr
+    reads as its own sentinel (an Integer -1 or -2, text `.` or empty) is written missing, a list's
+    element by element in its place; a per-allele list that does not hold its declared count is written
+    missing on its row; each counted. A key whose array name VCF Zarr uses for another field is left
+    out, counted."""
     arrays: list[_KeptArray] = []
     columns: list[pl.Expr] = []
     warnings: list[str] = []

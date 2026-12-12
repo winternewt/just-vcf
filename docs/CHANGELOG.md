@@ -4,6 +4,17 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`normalize` drops duplicates on the schema's columns alone** (audit 20). Duplicate removal compared
+  `extra` too, so two records that state the same call and differ only in a kept value (two site
+  depths) stayed two rows: the rows behind one derived `facet_id` depended on `keep_fields`, and
+  `write_vcf` wrote two records for one allele. Now the derived facet has the same rows with
+  `keep_fields` or without; where the duplicates disagree on a kept value the row kept withholds it
+  (null), counted in `N row(s) kept of duplicates that disagree on kept value(s) in extra
+  (keep_fields): those values withheld`, as `rejoin_split` withholds a disagreeing scalar. No
+  `NORMALIZE_VERSION` bump (without `extra` the rows are the same, and the version names the derived
+  facet); the spill's key carries the rule instead (`_EXTRA_RULE`), so a spill with `extra` written
+  before is not reused. Tests: `tests/test_keep_fields_steps.py`.
+
 - **A kept key the writer writes itself is left out, named** (audit 20). A hand-built `Loaded` whose
   `extra` declares a key `write_vcf` writes from the frames (FORMAT DP, INFO CN) had its value replace
   the writer's own and its line declare the key a second time; in `write_vcf_zarr` it named an array the

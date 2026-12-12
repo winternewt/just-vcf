@@ -2145,11 +2145,18 @@ one more `calls` column, `extra`, after the shared ones:
     withholds every list, declared or not: its alleles are ones no file wrote.
 
   A scalar stands on a split row (an INFO value is the site's, a FORMAT value the sample's); a joined
-  row keeps a scalar where its rows agree, else withholds it, counted. `normalize` and `liftover` key
+  row keeps a scalar where its rows agree, else withholds it, counted. `normalize` drops duplicates on
+  the schema's columns alone, never on `extra` (audit 20, 2026-12-12: two records differing only in a
+  kept value were kept as two rows, so a derived facet's rows depended on `keep_fields`); where the
+  duplicates disagree on a kept value, the row kept withholds it, counted, as a joined row does, and a
+  value they agree on stays. `normalize` and `liftover` key
   their spill by the declarations as well as by their input's bytes where the input carries `extra`, so
-  a generation written before RM312 (which withheld every list) is not reused; `rejoin_split`'s key is
+  a generation written before RM312 (which withheld every list) is not reused; `normalize`'s key also
+  holds the rule it carries `extra` by (`_EXTRA_RULE`, 2 from the duplicate rule above), so a generation
+  an earlier rule wrote is not reused either; `rejoin_split`'s key is
   its result's bytes already. No step version is bumped: `keep_fields` does not enter `facet_id`, and
-  how a step carries `extra` does not enter a derived facet's id either.
+  how a step carries `extra` does not enter a derived facet's id either; without `extra` the rows are
+  the same.
 - **Written back out (RM312).** `write_vcf` writes each field under its own declaration line, after
   the writer's own INFO and FORMAT keys, its values in the INFO column (`KEY=value`, a Flag as its bare
   key where set; an unknown Flag, null where `rejoin_split` withheld one its rows disagree on, is

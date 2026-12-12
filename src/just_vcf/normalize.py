@@ -213,14 +213,22 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
     )
 
 
+_EXTRA_RULE = 2
+"""How `normalize` carries `extra`, in the spill's key wherever the input has it (`_keyed`): 2 drops
+duplicates on the schema's columns alone and withholds a kept value they disagree on (audit 20, 2026-12-12).
+A generation written before held a row per kept value, and is not found by a run of this rule. Not a
+`NORMALIZE_VERSION` bump: without `extra` the rows are the same, and that version names the derived facet."""
+
+
 def _keyed(facet: dict, loaded: Loaded) -> dict:
-    """What a normalize spill is keyed by beside its input's bytes: the facet, and the declarations of a
-    kept `extra` (RM312), which decide how its lists are split. Without `extra` the key is the facet
-    alone, as before; with it, a generation written before the declarations were carried (which
-    withheld every list) is not found for a run that carries them."""
-    if EXTRA not in loaded.calls.collect_schema() or not loaded.extra_declarations:
+    """What a normalize spill is keyed by beside its input's bytes: the facet, and, where the input
+    carries `extra`, the declarations (RM312), which decide how its lists are split, and `_EXTRA_RULE`.
+    Without `extra` the key is the facet alone, as before; with it, a generation an earlier rule wrote is
+    not found."""
+    if EXTRA not in loaded.calls.collect_schema():
         return facet
-    return {**facet, "_extra_declarations": [declaration.model_dump() for declaration in loaded.extra_declarations]}
+    declarations = [declaration.model_dump() for declaration in loaded.extra_declarations]
+    return {**facet, "_extra_declarations": declarations, "_extra_rule": _EXTRA_RULE}
 
 
 def _derived_id(parent_id: str, digest: str) -> str:
@@ -262,17 +270,18 @@ def _normalize_contig(
     # wrote the row, not what it says, so they do not make two rows differ. Which of them is kept is
     # read from `ref_check` first (`_KEPT_FIRST`), then canonical order, which puts a row with
     # `source_ref` first, so of a moved indel and its unmoved twin the unmoved one is kept. The kept
-    # row stays at its own place in canonical order.
-    subset = [name for name in ordered.columns if name not in _POSITIONAL]
+    # row stays at its own place in canonical order. `extra` (keep_fields) is not what a row states
+    # either: the rows of a derived facet are the same with it or without it, and a kept value the
+    # duplicates disagree on is withheld on the row kept (`_extra_agreed`), as `rejoin_split` withholds one.
+    subset = [name for name in ordered.columns if name not in _POSITIONAL and name != EXTRA]
     rank = pl.col("ref_check").cast(pl.String).replace_strict(_KEPT_FIRST, return_dtype=pl.UInt8).fill_null(_KEPT_FIRST_NULL)
-    unique = (
-        ordered.with_row_index("_order")
-        .with_columns(rank.alias("_rank"))
-        .sort("_rank", maintain_order=True)
-        .unique(subset=subset, keep="first", maintain_order=True)
-        .sort("_order")
-        .drop("_order", "_rank")
-    )
+    keyed = ordered.with_row_index("_order").with_columns(rank.alias("_rank")).sort("_rank", maintain_order=True)
+    unique = keyed.unique(subset=subset, keep="first", maintain_order=True)
+    if EXTRA in ordered.columns and unique.height < ordered.height:
+        unique = keyed.with_columns(_extra_agreed(ordered.schema, subset)).unique(subset=subset, keep="first", maintain_order=True)
+        counts["extra_duplicates_disagree"] += int(unique["_disagree"].sum())
+        unique = unique.drop("_disagree")
+    unique = unique.sort("_order").drop("_order", "_rank")
     counts["duplicates"] += ordered.height - unique.height
     written_ref = pl.coalesce(pl.col("ref"), pl.col("source_ref"))
     conflicts = (
@@ -283,6 +292,16 @@ def _normalize_contig(
     counts["conflict_sites"] += conflicts.height
     counts["conflict_rows"] += int(conflicts["rows"].sum()) if conflicts.height else 0
     return unique
+
+
+def _extra_agreed(schema: pl.Schema, subset: list[str]) -> list[pl.Expr]:
+    """`extra` with each field null on every row of a group of duplicates (rows equal on `subset`) whose
+    rows disagree on it (a null against a value is a disagreement, as in `rejoin_split`), and `_disagree`,
+    true on a row that lost a value so."""
+    fields = {field.name: pl.col(EXTRA).struct.field(field.name) for field in schema[EXTRA].fields}
+    disagree = {name: value.n_unique().over(subset) > 1 for name, value in fields.items()}
+    withheld = {name: pl.when(disagree[name]).then(None).otherwise(value) for name, value in fields.items()}
+    return [*extra_rebuilt(schema, withheld), pl.any_horizontal(list(disagree.values())).alias("_disagree")]
 
 
 _SYMBOLIC = r"^<|\[|\]"
@@ -724,6 +743,11 @@ def _warnings(counts: Counter[str]) -> list[str]:
         )
     if counts["duplicates"]:
         lines.append(f"{counts['duplicates']} exact duplicate row(s) dropped")
+    if counts["extra_duplicates_disagree"]:
+        lines.append(
+            f"{counts['extra_duplicates_disagree']} row(s) kept of duplicates that disagree on kept value(s) in extra "
+            "(keep_fields): those values withheld"
+        )
     if counts["conflict_sites"]:
         lines.append(
             f"{counts['conflict_rows']} row(s) at {counts['conflict_sites']} position(s) state the same allele and differ "

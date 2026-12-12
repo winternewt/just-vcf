@@ -260,17 +260,27 @@ GENOTYPE_KEEP = ["format.XGI", "info.XIG"]
 THIRD = next(b for b in "ACGT" if b not in (s1(MULTI_SWAP_POS), MULTI_ALT_1, MULTI_BASE))
 
 
-def vcf_genotype_index(genotype: tuple[int, ...]) -> int:
-    """VCF's index of a genotype in a Number=G list, by the spec's closed forms: haploid `a` at `a`,
-    diploid `j/k` (j <= k) at `k(k+1)/2 + j`."""
+def genotypes(alleles: int, ploidy: int) -> list[tuple[int, ...]]:
+    """VCF's genotype order for a Number=G list, written out as the spec gives it (VCF 4.3 §1.6.2): haploid
+    `a`; diploid `j/k` for k, then j <= k; triploid by the spec's nested loops, a3, then a2 <= a3, then
+    a1 <= a2."""
+    if ploidy == 1:
+        return [(a,) for a in range(alleles)]
+    if ploidy == 2:
+        return [(j, k) for k in range(alleles) for j in range(k + 1)]
+    assert ploidy == 3
+    return [(a1, a2, a3) for a3 in range(alleles) for a2 in range(a3 + 1) for a1 in range(a2 + 1)]
+
+
+def vcf_genotype_index(genotype: tuple[int, ...], alleles: int) -> int:
+    """A genotype's index in a Number=G list: haploid `a` at `a`, diploid `j/k` (j <= k) at
+    `k(k+1)/2 + j` (the spec's closed form), and any other ploidy at its place in `genotypes`."""
     if len(genotype) == 1:
         return genotype[0]
-    j, k = sorted(genotype)
-    return k * (k + 1) // 2 + j
-
-
-def genotypes(alleles: int, ploidy: int) -> list[tuple[int, ...]]:
-    return [(a,) for a in range(alleles)] if ploidy == 1 else [(j, k) for k in range(alleles) for j in range(k + 1)]
+    if len(genotype) == 2:
+        j, k = sorted(genotype)
+        return k * (k + 1) // 2 + j
+    return genotypes(alleles, len(genotype)).index(tuple(sorted(genotype)))
 
 
 def lift_genotype_lists(tmp_path: Path, alts: list[str], pos: int, gt: str, values: list[int]):
@@ -306,13 +316,17 @@ def lift_genotype_lists(tmp_path: Path, alts: list[str], pos: int, gt: str, valu
         ([MULTI_ALT_1, MULTI_BASE, THIRD], MULTI_SWAP_POS, "./."),
         ([MULTI_ALT_1, MULTI_BASE], MULTI_SWAP_POS, "1"),
         ([MULTI_BASE, MULTI_ALT_1, THIRD], MULTI_SWAP_POS, "3"),
+        ([MULTI_ALT_1, MULTI_BASE], MULTI_SWAP_POS, "0/1/2"),
     ],
-    ids=["biallelic-diploid", "biallelic-haploid", "two-alts-second", "two-alts-first", "three-alts", "three-alts-no-call", "two-alts-haploid", "three-alts-haploid"],
+    ids=[
+        "biallelic-diploid", "biallelic-haploid", "two-alts-second", "two-alts-first", "three-alts", "three-alts-no-call",
+        "two-alts-haploid", "three-alts-haploid", "two-alts-triploid",
+    ],
 )
 def test_liftover_reorders_a_format_genotype_list_by_the_swaps_genotype_permutation(tmp_path: Path, alts: list[str], pos: int, gt: str) -> None:
     """RM313: a FORMAT Number=G list on a swapped call follows its genotypes. REF and ALT `k` change
     places, so genotype `g` becomes the genotype its alleles name with 0 and `k` exchanged, at the
-    ploidy the call's GT shows; the expected order is built here from the spec's closed forms."""
+    ploidy the call's GT shows; the expected order is built here from the spec's closed forms and loops."""
     ploidy = len(gt.split("/"))
     count = len(genotypes(len(alts) + 1, ploidy))
     values = [10 * (i + 1) for i in range(count)]
@@ -323,11 +337,12 @@ def test_liftover_reorders_a_format_genotype_list_by_the_swaps_genotype_permutat
     expected = [None] * count
     for genotype in genotypes(len(alts) + 1, ploidy):
         renamed = tuple(k if a == 0 else 0 if a == k else a for a in genotype)
-        expected[vcf_genotype_index(renamed)] = values[vcf_genotype_index(genotype)]
+        expected[vcf_genotype_index(renamed, len(alts) + 1)] = values[vcf_genotype_index(genotype, len(alts) + 1)]
     assert after[EXTRA]["format.XGI"] == expected
     # The called genotype keeps its value: the old index of the old GT holds what the new index of the new GT holds.
     if all(g is not None for g in before["gt"]):
-        assert after[EXTRA]["format.XGI"][vcf_genotype_index(tuple(after["gt"]))] == values[vcf_genotype_index(tuple(before["gt"]))]
+        n = len(alts) + 1
+        assert after[EXTRA]["format.XGI"][vcf_genotype_index(tuple(after["gt"]), n)] == values[vcf_genotype_index(tuple(before["gt"]), n)]
     # An INFO list over the genotypes is the site's, and no one call's GT tells its ploidy: withheld.
     assert after[EXTRA]["info.XIG"] is None
     assert any(w.startswith("1 row(s) had kept list field(s) in extra (keep_fields) withheld: a swapped row") for w in warnings), warnings

@@ -8,14 +8,17 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM313 — `keep_fields`: Number=G lists through a liftover swap, and a round trip on a public genome
-**State:** building: an Opus builder in a worktree, started 2026-12-12 while the person is away · **Owner:** lead
+## RM314 — Non-VCF formats that state a REF are lifted as array rows after `normalize`
+**State:** unattended: RM313's residual, a defect against what liftover says it does · **Owner:** lead
 
-Severity: low · Status: open (filed 2026-12-11 by the lead). RM312 (merge caa4b6f) withholds a Number=G list on
-every step where alleles move. On a liftover REF/ALT swap the genotype order is a fixed permutation, so the values
-could be reordered rather than withheld (a split stays withheld: one ALT's slice of a G vector may be a partial
-distribution). Also untried: an opt-in round trip, `load(keep_fields)` → `write_vcf` → `load`, on a public WGS
-VCF (the Zenodo genomes the sibling suites use), where RM312's tests are synthetic inline VCFs only.
+Severity: medium · Status: open (filed 2026-12-12 by the lead, from RM313's build). `liftover` routes a row by
+whether its facet came from the VCF loader (RM313, fe6c2ba); a row of a non-VCF format that states its REF (the
+Color variant set, CGI, the CASAVA, SOAPsnp and FTDNA Big Y tables) still takes the array path once `normalize`
+or a lift cleared its `source_ref`. Reproduced by the builder: a Color "Homozygous" row trimmed by `normalize`
+and then lifted at a swap comes out with `alts []`, where the untrimmed row gives `['G']`. A fix needs a per-row
+(or per-facet) marker of "REF stated by the source" that survives `normalize`: a schema change, minor if added.
+Beside it: `reference.py` (~591) reads `vcf_version is not None` as "is a VCF", so `vcf_no_meta` is forced into
+assembly inference; the same marker would settle both.
 
 ## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
 **State:** waits until 2026-12-13: the person uploads 0.1.0 (`uv publish dist/just_vcf-0.1.0*`, built from a01ebd2; not on PyPI at 2026-12-12 03:25 UTC), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead

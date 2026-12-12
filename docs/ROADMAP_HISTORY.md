@@ -2,6 +2,27 @@
 Shipped roadmap items, moved here from [ROADMAP.md](ROADMAP.md) with their rationale. Nothing is
 deleted; it is relocated.
 
+## RM313 — `keep_fields`: Number=G lists through a liftover swap, and a round trip on a public genome
+**State:** done in fe6c2ba, residuals: RM314 · **Owner:** lead
+
+Severity: low · Status: open (filed 2026-12-11 by the lead). RM312 (merge caa4b6f) withholds a Number=G list on
+every step where alleles move. On a liftover REF/ALT swap the genotype order is a fixed permutation, so the values
+could be reordered rather than withheld (a split stays withheld: one ALT's slice of a G vector may be a partial
+distribution). Also untried: an opt-in round trip, `load(keep_fields)` → `write_vcf` → `load`, on a public WGS
+VCF (the Zenodo genomes the sibling suites use), where RM312's tests are synthetic inline VCFs only.
+
+**Built on branch rm313** (2026-12-12, merge fe6c2ba): `liftover` reorders a kept FORMAT Number=G list on a
+REF/ALT swap by the genotype permutation, at the ploidy the call's GT shows; a length mismatch, or a call with no
+ploidy in its GT, is withheld, counted. INFO G lists stay withheld, and G stays withheld on a split and a join.
+`liftover.EXTRA_RULE` 2 keys the spill. An opt-in round trip (`tests/test_keep_fields_public.py`,
+`JUST_VCF_PUBLIC_GENOMES_DIR`) on the public DRAGEN genome (Zenodo 19487816), twelve kept keys of every Number
+and Type: 5,064,598 calls back equal. Audit 20's liftover finding is on the same branch: a facet the VCF loader
+read (`format_id`) has no array rows, so a normalized or lifted VCF facet's rows swap and complement in place
+(`LIFT_VERSION` 19, so every lifted facet's id changes); an array row whose ALTs are derived again keeps only
+fixed-count kept lists. The builder's calls for veto: `LIFT_VERSION` 19; no bump for the G change (the spill key
+only); INFO G withheld; ploidy from GT only; array rows' per-allele lists withheld, not mapped; routing by
+`format_id`, not `vcf_version`.
+
 ## RM312 — `keep_fields`' values written back out, and a CLI flag for it
 **State:** done in caa4b6f, residuals: RM313 · **Owner:** lead
 

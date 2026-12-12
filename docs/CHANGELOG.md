@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A merge part's kept values keep their declaration when a later part's retry leaves the key out**
+  (audit 20). `Loaded.extra_declarations` was taken from the shared header after every part of a
+  freeBayes+VarScan2 merge, so where VarScan2's column held a value polars-bio cannot parse and its
+  retry left a kept key out, freeBayes's facet kept that key's values with no declaration, and both
+  writers left them out. The declarations are now taken as each part's read is done: a key some part
+  read has one, a key no part read has none. Tests: `tests/test_keep_fields.py`.
+
 - **`rejoin_split` reads a split row's null per-allele list as missing values** (audit 20). `normalize`
   nulls a split row's Number A or R list where every value it cut is missing, and `rejoin_split` then
   withheld the whole joined list: `AF=0.5,.` split and joined back lost the 0.5. A null list now gives a

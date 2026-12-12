@@ -294,6 +294,29 @@ def test_a_merge_keeps_sf_beside_the_rows_it_selects(tmp_path: Path) -> None:
         assert "INFO/SF" not in facet["dropped_fields"] and "INFO/AC" not in facet["dropped_fields"]
 
 
+def test_a_merge_part_read_before_another_s_retry_keeps_its_declaration(tmp_path: Path) -> None:
+    """Two callers' columns, one header: freeBayes's part reads FORMAT XL, then VarScan2's column holds a
+    value polars-bio cannot parse and its retry leaves XL out. freeBayes's values keep their declaration;
+    VarScan2's facet has none of them and lists XL dropped. A key no part read would have none."""
+    meta = [*MERGE_META, '##FORMAT=<ID=XL,Number=.,Type=Integer,Description="A kept list">']
+    records = [
+        "chr1\t752566\t.\tG\tA\t425.3\tPASS\tAC=2;SF=0,1\tGT:XL\t0/1:1,2\t0/1:x,3",
+        "chr1\t776546\t.\tA\tG\t.\tPASS\tAC=1;SF=1\tGT:XL\t./.:.\t0/1:4,5",
+    ]
+    path = tmp_path / "merge.vcf"
+    path.write_text("\n".join([*meta, f"{MERGE_COLUMNS}\tFB\tVS", *records]) + "\n")
+    for attempt in ("cold", "warm"):
+        loaded = load(path, keep_fields=["format.XL"])
+        facets = {row["caller"]: row for row in loaded.facets.collect().iter_rows(named=True)}
+        values = {
+            caller: loaded.calls.filter(pl.col("facet_id") == facet["facet_id"]).select(pl.col(EXTRA).struct.field("format.XL")).collect().to_series().to_list()
+            for caller, facet in facets.items()
+        }
+        assert values == {"freeBayes": [[1, 2]], "VarScan2": [None, None]}, attempt
+        assert "FORMAT/XL" in facets["VarScan2"]["dropped_fields"] and "FORMAT/XL" not in facets["freeBayes"]["dropped_fields"]
+        assert [(d.name, d.number, d.type) for d in loaded.extra_declarations] == [("format.XL", ".", "Integer")], attempt
+
+
 def test_a_bcf_keeps_fields_as_its_text_does(tmp_path: Path) -> None:
     pysam = pytest.importorskip("pysam", reason="pysam (the [reference] extra) writes the BCF")
     text = write(tmp_path)

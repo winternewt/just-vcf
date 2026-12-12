@@ -2108,8 +2108,10 @@ one more `calls` column, `extra`, after the shared ones:
   rather than fail the load. A BCF's declarations are its text header's. The
   declarations describe fields, not a facet: every step that passes `extra` on passes them with it
   (`resolve_ref`, `mint_vrs_ids`, `normalize`, `rejoin_split`, `liftover`), and a derived facet keeps
-  its parent's. They are taken once the load's retries are done, so a key a retry left out is not
-  described. A field is read through its declaration only where the declaration reads as the field's
+  its parent's. They are taken as each part's read is done, its retries with it, so a key a retry left
+  out is not described, and a key some part read is: in a two-caller merge (Decision 8) whose second
+  part's retry left a key out, the first part's values keep their declaration (audit 20: they were
+  taken after every part, which left those values undescribed and so unwritten). A field is read through its declaration only where the declaration reads as the field's
   dtype (`extra_declared`); a struct widened across files (`Person.of`) or built by hand is not, and
   nothing is guessed for it. Minor and additive: a new optional field of `Loaded`, defaulting to none;
   no frame changes, so no `SCHEMA_VERSION` bump and no store step, and `facet_id` is untouched.

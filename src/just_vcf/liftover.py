@@ -130,6 +130,7 @@ from just_vcf.schema import (
     extra_lists_withheld,
     extra_per_allele,
     extra_per_genotype,
+    extra_rebuilt,
     extra_unfit_warning,
     extra_withheld_warning,
     unstated_sequence_alt,
@@ -137,7 +138,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 18
+LIFT_VERSION = 19
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -155,7 +156,9 @@ so a chain repeating only part of another's blocks no longer leaves it `split_ac
 span's piece when its abutting or overlapping blocks of the mapping cover it together, so blocks split
 by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16; 18: schema 0.0.25's
 `svlen` carried on an `<INS>` and where the lift kept an SV's extent length, withheld on its other alleles
-where it changed, and on a swapped row).
+where it changed, and on a swapped row; 19: a row of a VCF facet with no `source_ref`, which `normalize`
+or an earlier lift cleared, swaps and complements as a VCF row, no longer as an array row whose ALTs are
+derived again from the genotype (audit 20: a no-call, or a hom-ref call on a minus strand, lost its ALT)).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -509,7 +512,8 @@ def liftover(
         done = spill.find(key)
         if done is None:
             done = _lift_into(
-                spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest, declared
+                spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest, declared,
+                vcf=facet["vcf_version"] is not None,
             )
     calls_parts = done.files("calls")
     report_parts = done.files("report")
@@ -600,6 +604,7 @@ def _lift_into(
     source_digest: str,
     target_digest: str,
     declarations: tuple[ExtraDeclaration, ...] = (),
+    vcf: bool = False,
 ) -> cache.Committed:
     """Lift the staged `calls` and `blocks` into the spill's stage, and commit it as the generation `key`.
 
@@ -614,7 +619,7 @@ def _lift_into(
     lifted_parts: list[Path] = []
     report_parts: list[Path] = []
     for index, batch in enumerate(canonical_batches(sizes)):
-        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations)
+        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations, vcf)
         report_parts.append(spill.stage / f"report-{index:05d}.parquet")
         report.write_parquet(report_parts[-1], row_group_size=SPILL_ROW_GROUP)
         if lifted.height:
@@ -657,6 +662,7 @@ def _lift_group(
     facet_id: str,
     counts: Counter[str],
     declarations: tuple[ExtraDeclaration, ...] = (),
+    vcf: bool = False,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The rows of a group of whole source contigs (`batch`, in canonical order; `rows` by contig,
     taken out as they are lifted): (the report rows,
@@ -676,13 +682,13 @@ def _lift_group(
         unfit = [chrom for chrom in batch if source_ok.get(chrom) is fit]
         if unfit:
             unfit_rows = pl.concat([rows.pop(chrom) for chrom in unfit], how="vertical")
-            report = _lift_contig(unfit_rows, unfit[0], chain, source_ok, store, targets, facet_id, counts, {}, declarations)[0]
+            report = _lift_contig(unfit_rows, unfit[0], chain, source_ok, store, targets, facet_id, counts, {}, declarations, vcf)[0]
             # Contig by contig as they went in, each in the parent's order.
             reports |= {chrom: frame for (chrom,), frame in report.partition_by("chrom", as_dict=True, maintain_order=True).items()}
     covered = [chrom for chrom in batch if source_ok.get(chrom)]
     mates = _mate_places([rows[chrom] for chrom in covered], chain, source_ok, targets)
     for chrom in covered:
-        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations)
+        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations, vcf)
         lifted.append(rows_lifted)
     report = pl.concat([reports[chrom] for chrom in batch], how="vertical")
     return report, pl.concat(lifted, how="vertical") if lifted else pl.DataFrame()
@@ -904,11 +910,13 @@ def _lift_contig(
     counts: Counter[str],
     mates: "dict[tuple[str, int], _MateFate]",
     declarations: tuple[ExtraDeclaration, ...] = (),
+    vcf: bool = False,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """One source contig's rows: (the report rows, the lifted `calls` rows). `source_ok` is every
     source contig's fitness (`_check_source`): a breakend's mate may lie on any of them. `mates` is
     where each breakend mate the rows name lands (`_mate_places`). `declarations` are a kept `extra`'s
-    (`Loaded.extra_declarations`), which a swapped row's lists follow (`_swap`)."""
+    (`Loaded.extra_declarations`), which a swapped row's lists follow (`_swap`). `vcf` says the facet
+    was read from a VCF, so none of its rows is an array row (`_lifted_rows`)."""
     contig_ok = source_ok.get(chrom)
     counts["rows"] += rows.height
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
@@ -992,7 +1000,7 @@ def _lift_contig(
     )
     lifted = pl.concat(
         [
-            _lifted_rows(work.filter(ok & ~pl.col("_sv") & ~pl.col("_bnd")), facet_id, chrom, counts, declarations),
+            _lifted_rows(work.filter(ok & ~pl.col("_sv") & ~pl.col("_bnd")), facet_id, chrom, counts, declarations, vcf),
             _lifted_sv_rows(work.filter(ok & pl.col("_sv")), facet_id, chrom, counts),
             _lifted_bnd_rows(work.filter(ok & pl.col("_bnd")), facet_id, chrom, counts),
         ],
@@ -1772,9 +1780,14 @@ def _reanchored(rows: pl.DataFrame) -> pl.DataFrame:
 
 
 def _lifted_rows(
-    work: pl.DataFrame, facet_id: str, source_chrom: str, counts: Counter[str], declarations: tuple[ExtraDeclaration, ...] = ()
+    work: pl.DataFrame, facet_id: str, source_chrom: str, counts: Counter[str], declarations: tuple[ExtraDeclaration, ...] = (), vcf: bool = False
 ) -> pl.DataFrame:
-    """The lifted `calls` rows from placed, read, kept-or-swapped parent rows."""
+    """The lifted `calls` rows from placed, read, kept-or-swapped parent rows.
+
+    An array row (no `source_ref` in a facet not read from a VCF) takes its ALTs from its genotype
+    again where it swaps or lies on a minus strand, as `resolve_ref` derives them. A VCF facet has
+    none, though `normalize` and `liftover` clear `source_ref` on every row they move (`vcf`, audit 20):
+    its rows swap by `_swap`, keeping every ALT."""
     if work.is_empty():
         return pl.DataFrame(schema=calls_schema(work.schema))
     minus = pl.col("_minus")
@@ -1783,7 +1796,15 @@ def _lifted_rows(
     gap = pl.col("_gap").fill_null(False)
     lifted_ref = pl.when(gap).then(pl.col("_gap_ref")).otherwise(_complement(pl.col("ref"), minus))
     moved_contig = pl.col("_q_chrom") != source_chrom
-    array = pl.col("source_ref").is_null()
+    array = pl.lit(False) if vcf else pl.col("source_ref").is_null()
+    # An array row's ALTs derived again are sorted and only the observed ones: no declaration maps a kept
+    # list onto them, so every list is withheld there, counted (a scalar stands, as on a swap).
+    rederived = array & (pl.col("_swap") | minus)
+    lists = [field.name for field in work.schema[EXTRA].fields if isinstance(field.dtype, pl.List)] if EXTRA in work.schema else []
+    if lists:
+        held = pl.any_horizontal(pl.col(EXTRA).struct.field(name).is_not_null() for name in lists).fill_null(False)
+        counts["extra_lists_rederived"] += int(work.select((rederived & held).sum()).item())
+        work = work.with_columns(*extra_rebuilt(work.schema, {name: pl.when(rederived).then(None).otherwise(pl.col(EXTRA).struct.field(name)) for name in lists}))
     counts["lifted"] += work.height
     counts["minus"] += int(work["_minus"].sum())
     counts["reanchored"] += int(work["_reanchor"].sum()) + int(work["_gap_reanchor"].fill_null(False).sum())
@@ -1794,7 +1815,7 @@ def _lifted_rows(
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
     counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
-    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & extra_lists_held(work.schema, declarations, genotypes=True)).sum()).item())
+    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & ~array & extra_lists_held(work.schema, declarations, genotypes=True)).sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
     out = work.with_columns(
         pl.lit(facet_id).alias("facet_id"),
@@ -1825,7 +1846,7 @@ def _lifted_rows(
         # A kept list (keep_fields) that may run over the alleles a swap reorders, but not as its declaration
         # says it does (an INFO G, `.`, undeclared), is withheld there, as dosage is; a per-allele one and a
         # FORMAT per-genotype one follow (`_swap`).
-        *extra_lists_withheld(work.schema, pl.col("_swap"), declarations, genotypes=True),
+        *extra_lists_withheld(work.schema, pl.col("_swap") & ~array, declarations, genotypes=True),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
@@ -1958,6 +1979,11 @@ def _warnings(
         lines.append(
             f"{counts['extra_g_no_ploidy']} swapped row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) "
             "withheld: the call has no genotype to show the ploidy its genotypes are ordered at (no GT, or a GT of `.`)"
+        )
+    if counts["extra_lists_rederived"]:
+        lines.append(
+            f"{counts['extra_lists_rederived']} row(s) had kept list field(s) in extra (keep_fields) withheld: an array row's ALTs "
+            "were derived again from its genotype on the target (a swap or a minus strand), sorted, and no declaration maps a list onto them"
         )
     if counts["minus"]:
         lines.append(f"{counts['minus']} lifted row(s) on minus-strand chain blocks: alleles reverse-complemented")

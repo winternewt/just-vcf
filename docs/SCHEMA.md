@@ -1377,7 +1377,11 @@ holding that collection and the target.
    alleles stay; where it equals an ALT, that ALT and the old REF swap places in the allele list and the
    genotype indices follow (`0/1` becomes `1/0`); where it equals none, the row is not lifted. Array rows
    (no `source_ref`) take their ALTs from the genotype against the new REF, sorted, as `resolve_ref`
-   derives them.
+   derives them, and keep no `extra` list there, counted (no declaration maps a list onto ALTs derived
+   again). A facet read from a VCF has no array rows: a row `normalize` or an earlier lift cleared
+   `source_ref` on swaps and complements as the VCF row it is, every ALT kept (`LIFT_VERSION` 19,
+   audit 20; before, a no-call, or a hom-ref call on a minus strand, lost its ALT, and a swapped row's
+   kept lists stayed on the old alleles).
 
    **A minus-strand indel is re-anchored** when its alleles all start with one base (VCF's padding
    base): reverse-complemented, that base ends every allele instead, so it is dropped from each and the

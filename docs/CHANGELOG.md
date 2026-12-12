@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` reads a VCF facet's rows as VCF rows after `normalize` or a lift** (audit 20; no schema
+  version change, `LIFT_VERSION` 19, so a lifted facet's `facet_id` changes). **Fix**: a row with no
+  `source_ref` was lifted as an array row, its ALTs derived again from the genotype, and `normalize` and
+  `liftover` clear `source_ref` on every row they move. So a normalized or already-lifted VCF facet's
+  no-call lost its ALT on a swap, a hom-ref call lost its ALT on a minus strand, and a swapped row's kept
+  Number R and A lists stayed on the old alleles, unwarned. A facet with a `vcf_version` now has no array
+  rows; its rows swap and complement in place. An array row whose ALTs are derived again keeps no
+  `extra` list there, counted. Tests: `tests/test_keep_fields_steps.py`.
+
 - **`liftover` carries a kept FORMAT Number=G list through a REF/ALT swap** (RM313, SCHEMA Decision 9
   B; no schema version change, no `LIFT_VERSION` bump). **Behaviour change**: where RM312 withheld it,
   a swapped row now reorders the list by the genotype permutation the swap implies, at the ploidy the

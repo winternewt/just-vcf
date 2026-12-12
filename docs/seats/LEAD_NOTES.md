@@ -459,3 +459,16 @@ alleles, `--keep-field` (exit 12 for a split-marker key). The builder's veto cal
 RM313 filed `unattended` (G lists through a swap, a public-genome round trip). Merge 6 of 6: audit 20
 (0b32220..2aabf8f) running as a tri-review over the repo-prep copy in the scratchpad. `item-next.py` run from a
 worktree still reserves in the main clone's ROADMAP: revert that line there and write the entry in the worktree.
+
+**2026-12-12:** audit 20 done (0b32220..2aabf8f, tri-review over the repo-prep copy; report kept in
+`data/interim/audit20/`, git-ignored; the reboot had wiped the scratchpad's first run). Taken and fixed: eight on
+audit20-fix (merge b5a5613: Zarr dimension sizes, sentinel per element, unknown Flag warned, writer-key collisions,
+normalize dedup on schema columns, rejoin's A pad, two-caller declarations, Zarr test decoder) and the liftover
+array-path routing on rm313 (merge fe6c2ba, `LIFT_VERSION` 19, every lifted facet id changes). Refused: the
+REPEATED_ALLELE split_signal clearing (design), the BLAS cap under concurrent threads (speed), the CLI printing
+kept field names (the user's own args). RM313 merged in fe6c2ba (G lists reordered on a swap; public DRAGEN round
+trip, 5.06M calls equal; `JUST_VCF_PUBLIC_GENOMES_DIR`). Suite 3152 passed, 86 skipped, 8 xfailed on both majors.
+RM314 filed `unattended` (non-VCF REF-stating formats lifted as array rows after normalize; needs a schema marker).
+Audit 21 at 2 of 6. RM311: 0.1.0 not on PyPI at 2026-12-12 03:25 UTC, waits until 2026-12-13. Power cuts: october
+shuts down Mon 2026-12-14 09:50 CET and Tue 2026-12-15 08:20 CET; no suite or builder may be mid-run then.
+`JUST_VCF_RELATEDNESS_SITES_DIR` stays out of conftest's OPT_IN on purpose (public somalier sites, `.env` fallback).

@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`rejoin_split` reads a split row's null per-allele list as missing values** (audit 20). `normalize`
+  nulls a split row's Number A or R list where every value it cut is missing, and `rejoin_split` then
+  withheld the whole joined list: `AF=0.5,.` split and joined back lost the 0.5. A null list now gives a
+  missing value for each of its row's alleles, as a row with no `svlen` does, so the joined list is
+  `[0.5, .]` again. Tests: `tests/test_keep_fields_steps.py`.
+
 - **`normalize` drops duplicates on the schema's columns alone** (audit 20). Duplicate removal compared
   `extra` too, so two records that state the same call and differ only in a kept value (two site
   depths) stayed two rows: the rows behind one derived `facet_id` depended on `keep_fields`, and

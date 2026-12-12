@@ -221,6 +221,28 @@ def test_rejoin_joins_per_allele_lists_keeps_agreeing_values_and_withholds_the_r
     assert "1 re-joined site(s) had kept value(s) in extra (keep_fields) withheld: its rows disagree on them" in rejoined.warnings
 
 
+def test_normalize_then_rejoin_gives_back_a_per_allele_list_with_a_missing_value(tmp_path: Path, store: ReferenceStore) -> None:
+    """`normalize` nulls a split row's per-allele list where its values are all missing (`AF=0.5,.` gives
+    the second ALT's row none); `rejoin_split` reads that row as missing for its ALT, never as a reason
+    to lose the other ALT's value."""
+    b = at("1", 120)
+    alts = [other(b), next(x for x in "ACGT" if x not in (b, other(b)))]
+    record = f"1\t120\t.\t{b}\t{','.join(alts)}\t50\tPASS\tXAF=0.5,.;XRR=.,6,.\tGT\t1/2"
+    path = tmp_path / "missing.vcf"
+    path.write_text("\n".join([*with_kept(NORMALIZE_HEADER), record]) + "\n")
+    loaded = load(path, keep_fields=KEEP)
+    _, parent = parent_values(loaded, 120)
+    assert parent["info.XAF"][1] is None and parent["info.XRR"][0] is None
+    normalized = normalize(resolve_ref(loaded, store), store)
+    assert normalized.calls.select(pl.len()).collect().item() == 2
+    rejoined = rejoin_split(normalized)
+    row = rejoined.calls.select("alts", EXTRA).collect().row(0, named=True)
+    assert sorted(row["alts"]) == sorted(alts)
+    assert row[EXTRA]["info.XAF"] == pytest.approx([parent["info.XAF"][alts.index(alt)] for alt in row["alts"]], nan_ok=True)
+    assert row[EXTRA]["info.XRR"] == [parent["info.XRR"][0], *[parent["info.XRR"][alts.index(alt) + 1] for alt in row["alts"]]]
+    assert not any("per-allele list(s) in extra (keep_fields) withheld" in w for w in rejoined.warnings), rejoined.warnings
+
+
 def lift_input(tmp_path: Path) -> tuple[Loaded, Path, ReferenceStore]:
     """A plain SNV, a swapped SNV and a swapped multi-allelic site, resolved, with the chain and the store."""
     store = ReferenceStore.open(tmp_path / "store")

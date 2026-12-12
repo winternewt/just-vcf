@@ -2126,7 +2126,9 @@ one more `calls` column, `extra`, after the shared ones:
   - **Number A** (one value per ALT) and **Number R** (REF's value, then one per ALT) follow their
     alleles. `normalize`'s split row takes its ALT's value (`[A[k-1]]`) and REF's beside it for R
     (`[R[0], R[k]]`); `rejoin_split`'s joined row takes each split row's value in the joined `alts`
-    order, as it joins `alt_copy_numbers`, and for R the REF value every row states alike; `liftover`'s
+    order, as it joins `alt_copy_numbers`, and for R the REF value every row states alike, a row whose
+    list is null giving a missing value for each of its alleles, as a row with no `svlen` does (audit 20:
+    such a row withheld the whole list, so `AF=0.5,.` split by `normalize` and joined back lost 0.5); `liftover`'s
     swapped row exchanges REF's value with the swapped ALT's for R. A Number A list holds no value for
     REF, so on a swapped row the ALT that became REF loses its value (it has no place in a list over
     the ALTs) and the old REF, now that ALT, has none: missing there, counted. A list that does not

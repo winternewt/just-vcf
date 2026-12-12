@@ -276,12 +276,16 @@ def _joined_extra(rows: list[dict], joined: dict, lists: frozenset[str], per_all
 
 def _joined_per_allele(given: list, extended: list[list[str]], alts: list[str], number: str) -> list | None:
     """One per-allele `extra` field over a joined row's alleles, from each split row's own: Number A in
-    `alts` order (`_per_alt`), Number R REF's value first, which every row must state alike. Null where a
-    row does not give its declared count, rows sharing an ALT disagree on it, or every value is missing."""
+    `alts` order (`_per_alt`), Number R REF's value first, which every row must state alike. A row whose
+    list is null states its values missing (`normalize` nulls a split row's list where every value it cut
+    is missing, as a source writing `.` reads), one per allele of its own, as `_join` reads a row with no
+    `svlen`. Null where a row does not give its declared count, rows sharing an ALT disagree on it, or
+    every value is missing."""
+    given = [[None] * (len(row_alts) + (number == "R")) if item is None else item for item, row_alts in zip(given, extended)]
     if number == "A":
         joined = _per_alt([{"value": item} for item in given], extended, alts, "value", 1)
     else:
-        if any(item is None or len(item) < 1 for item in given) or len({item[0] for item in given}) > 1:
+        if any(len(item) < 1 for item in given) or len({item[0] for item in given}) > 1:
             return None
         rest = _per_alt([{"value": item[1:]} for item in given], extended, alts, "value", 1)
         joined = None if rest is None else [given[0][0], *rest]

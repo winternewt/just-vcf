@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An opt-in `keep_fields` round trip on a public whole genome** (RM313). `tests/test_keep_fields_public.py`
+  loads Livia Zaharia's DRAGEN genome (Zenodo 19487816) with twelve kept keys, one of each Number (1, 4,
+  A, R, G, `.`, a Flag) and Type, writes it with `write_vcf` and loads it again: the declarations, the
+  struct's dtype and every row's `extra` come back equal (5,064,598 calls, about 2.5 minutes). It reads
+  the new opt-in `JUST_VCF_PUBLIC_GENOMES_DIR` and skips without it.
+
 - **`liftover` reads a VCF facet's rows as VCF rows after `normalize` or a lift** (audit 20; no schema
   version change, `LIFT_VERSION` 19, so a lifted facet's `facet_id` changes). **Fix**: a row with no
   `source_ref` was lifted as an array row, its ALTs derived again from the genotype, and `normalize` and

@@ -14,6 +14,7 @@ OPT_IN = (
     "JUST_VCF_TEST_REFERENCE_DIR",
     "JUST_VCF_TEST_CHAIN_DIR",
     "JUST_VCF_T2T_1KGP_DIR",
+    "JUST_VCF_PUBLIC_GENOMES_DIR",
 )
 """The variables that point tests at private genomes and real reference data. Each is empty unless the
 shell running pytest sets it: a repo `.env` never opts a run in (the CLI's `load_dotenv` keeps a value
@@ -98,6 +99,13 @@ def t2t_1kgp_dir() -> Path:
     """`JUST_VCF_T2T_1KGP_DIR`, the per-sample cuts of the 1000 Genomes T2T-CHM13 callset that
     `scripts/t2t_1kgp_karyotype.py` writes (RM286), read like `samples_dir`."""
     return _opt_in_dir("JUST_VCF_T2T_1KGP_DIR")
+
+
+@pytest.fixture(scope="session")
+def public_genomes_dir() -> Path:
+    """`JUST_VCF_PUBLIC_GENOMES_DIR`, the consented-public whole genomes the sibling suites use (Zenodo
+    18370498 and 19487816, as just-prs caches them), read like `samples_dir`."""
+    return _opt_in_dir("JUST_VCF_PUBLIC_GENOMES_DIR")
 
 
 @pytest.fixture(scope="session")

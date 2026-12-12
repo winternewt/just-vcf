@@ -34,7 +34,7 @@ from just_vcf.formats import get_spec
 from just_vcf.formats.spec import FormatSpec
 from just_vcf.loaders.table import TableLayoutError, _canonical_names, _columns, _split
 from just_vcf.loaders.text import chrom_columns, ids_expr
-from just_vcf.schema import BLOCKS, CALLS, EvidenceBasis, RefCheck, conform
+from just_vcf.schema import BLOCKS, CALLS, EvidenceBasis, RefCheck, conform, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ def spec_for(format_id: str) -> FormatSpec:
 
 def to_calls_frame(calls: pl.DataFrame, facet_id: str) -> pl.LazyFrame:
     """`read_site_table` rows as a `calls` frame for `facet_id`."""
-    return conform(calls.drop("source_chrom").lazy().with_columns(pl.lit(facet_id).alias("facet_id")), CALLS)
+    return conform(calls.drop("source_chrom").lazy().with_columns(pl.lit(facet_id).alias("facet_id"), source_ref_read_at_load()), CALLS)
 
 
 def to_blocks_frame(blocks: pl.DataFrame, facet_id: str) -> pl.LazyFrame:

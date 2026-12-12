@@ -39,7 +39,7 @@ from just_vcf import cache
 from just_vcf.callset import NOT_A_VARIANT
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, bounded_groups, cache_dir
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _span, _store_for
-from just_vcf.schema import SCHEMA_VERSION, RefCheck, calls_columns, calls_schema, empty
+from just_vcf.schema import SCHEMA_VERSION, SOURCE_REF_READ, RefCheck, array_row, calls_columns, calls_schema, empty
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,10 @@ always refuses and deprecates `strict`. Drop it, and pass nothing, once the floo
 MINT_VERSION = 4
 """Part of the spill key: bumped whenever the rule changes what `mint_vrs_ids` writes (4: a row whose
 source REF states no base, `ref_check = unstated`, has its REF slot minted and a sequence ALT withheld
-as `ref_unstated`, F23)."""
+as `ref_unstated`, F23). Not bumped by RM314, which reads an `I`/`D` allele as an array's code by
+`source_ref_read` rather than a null `source_ref`: no stated row holding one is ever moved (`normalize`
+moves only base sequences, and `liftover` leaves such a row behind as `allele_not_sequence`), so the
+ids are the same."""
 
 VRS_LAYOUT = 1
 """How a VRS spill's id files hold the ids, a key in its manifest and in its generation's key: 1 is one
@@ -93,7 +96,7 @@ _SEQUENCE = r"^[ACGTN]*$"
 """A sequence allele. The empty allele (`schema.EMPTY_ALLELE`) is one: VRS's zero-length literal, the
 ALT of a deletion written without its anchor base, minted like the anchored spelling of the same event."""
 _ID_LIST = pl.List(pl.String)
-_READ = ["chrom", "pos", "ref", "source_ref", "ref_check", "alts", "gt_alleles"]
+_READ = ["chrom", "pos", "ref", "source_ref", SOURCE_REF_READ, "ref_check", "alts", "gt_alleles"]
 """The `calls` columns minting reads."""
 
 
@@ -124,7 +127,9 @@ def _allele_kind(allele: pl.Expr) -> pl.Expr:
         .then(pl.lit("sv_no_vrs_model"))
         .when(upper.str.contains("?", literal=True))
         .then(pl.lit("partial_call"))
-        .when(upper.is_in(["I", "D"]) & pl.col("source_ref").is_null())
+        # An array's indel code, on a row whose alleles the source did not state (RM314: the marker, the one
+        # rule for "array row"; a null `source_ref` says the same on every row that can hold `I` or `D`).
+        .when(upper.is_in(["I", "D"]) & array_row())
         .then(pl.lit("array_code"))
         .when(~upper.str.contains(_SEQUENCE))
         .then(pl.lit("not_sequence"))
@@ -134,7 +139,7 @@ def _allele_kind(allele: pl.Expr) -> pl.Expr:
 
 def _row_reason() -> pl.Expr:
     """Why no allele of the row can have an id, read from the row's other columns; null when none."""
-    array_code = pl.col("source_ref").is_null() & pl.col("gt_alleles").list.eval(pl.element().is_in(["I", "D"])).list.any().fill_null(False)
+    array_code = array_row() & pl.col("gt_alleles").list.eval(pl.element().is_in(["I", "D"])).list.any().fill_null(False)
     return (
         pl.when(array_code & pl.col("ref").is_null())
         .then(pl.lit("array_code"))

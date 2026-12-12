@@ -603,7 +603,8 @@ def _migrate_facets(where: Path, stage: Path, manifest: StoreManifest, chain: tu
                     caveat.rows is None or frames[caveat.frame].filter(caveat.rows).select(pl.len()).collect().item()
                 ):
                     applies.setdefault((at, which), []).append(entry.facet_id)
-            frames = {name: step.apply(name, frame) for name, frame in frames.items()}
+            # A step that reads each row's facet reads the facets frame as the step finds it.
+            frames = {name: step.apply(name, frame, frames["facets"]) for name, frame in frames.items()}
         target = stage / _FACETS_DIR / entry.facet_id
         target.mkdir()
         _sink_facet(target, frames)

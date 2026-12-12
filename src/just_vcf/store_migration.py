@@ -6,12 +6,14 @@ is a pure function per frame, `LazyFrame -> LazyFrame`, that turns the frame as 
 wrote it into the frame as the next version's do; a frame the bump did not change passes through. The
 shapes come from docs/SCHEMA.md, "Changes since sign-off"; "Store migration" there has the table.
 
-A step never invents a value. A column the bump added is filled null. Where that null, or a value an
-older loader wrote, reads differently from what a load of the same source gives today (a VCF header's
-method chain was not read, so `method_steps` null there is "not read", not "not a VCF"), the step
-names the facets it applies to and why, as a `FilledUnknown` in the migration's report and the store's
-manifest; `Store.loaded()` repeats it as a warning. Loading the source again is the only way to get
-those values.
+A step never invents a value. A column the bump added is filled null, except where the stored row
+itself proves the value (0.0.27's `source_ref_read`: a row holding a `source_ref`, a facet the VCF
+loader read, a genotype table's), for which a step may read each row's facet (`by_facet`). Where that
+null, or a value an older loader wrote, reads differently from what a load of the same source gives
+today (a VCF header's method chain was not read, so `method_steps` null there is "not read", not "not
+a VCF"), the step names the facets it applies to and why, as a `FilledUnknown` in the migration's
+report and the store's manifest; `Store.loaded()` repeats it as a warning. Loading the source again is
+the only way to get those values.
 
 Each step states its dtypes as they were at its own version, not as `schema` has them now, so a later
 bump that grows an enum again does not change what an earlier step writes. The suite checks the chain
@@ -26,8 +28,11 @@ from datetime import datetime
 import polars as pl
 from pydantic import BaseModel, ConfigDict
 
+from just_vcf.links import MULTI_PARENT_RELATIONS, STATED_RELATIONS
 from just_vcf.loaders.cgi import FORMATS as CGI_FORMATS
 from just_vcf.loaders.cgi import MASTER_VAR
+from just_vcf.loaders.rsid_table import FORMATS as RSID_TABLE_FORMATS
+from just_vcf.loaders.table import FORMATS as TABLE_FORMATS
 from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS
 from just_vcf.schema import SCHEMA_VERSION
 
@@ -35,6 +40,8 @@ STORE_FIRST_VERSION = "0.0.14"
 """The schema version the store shipped under (merge 6830fb7, 2026-10-23): no store is older."""
 
 FrameStep = Callable[[pl.LazyFrame], pl.LazyFrame]
+FacetStep = Callable[[pl.LazyFrame, pl.LazyFrame], pl.LazyFrame]
+"""A step that reads each row's facet: `(frame, facets) -> frame`, `facets` as the step finds it."""
 
 
 class FilledUnknown(BaseModel):
@@ -104,11 +111,19 @@ class MigrationStep:
     to_version: str
     summary: str
     frames: Mapping[str, FrameStep] = field(default_factory=dict)
+    by_facet: Mapping[str, FacetStep] = field(default_factory=dict)
+    """Frames whose step reads each row's facet (joined on `facet_id`), in place of `frames`."""
     added: tuple[str, ...] = ()
     retyped: tuple[str, ...] = ()
     caveats: tuple[Caveat, ...] = ()
 
-    def apply(self, name: str, frame: pl.LazyFrame) -> pl.LazyFrame:
+    def apply(self, name: str, frame: pl.LazyFrame, facets: pl.LazyFrame | None = None) -> pl.LazyFrame:
+        """`frame` migrated; `facets` is the facets frame as this step finds it, which a `by_facet`
+        step reads (refused without it)."""
+        if name in self.by_facet:
+            if facets is None:
+                raise ValueError(f"the step to {self.to_version} reads each {name} row's facet: pass the facets frame")
+            return self.by_facet[name](frame, facets)
         step = self.frames.get(name)
         return frame if step is None else step(frame)
 
@@ -166,6 +181,41 @@ _SV_CLAIM_0024 = pl.List(pl.Enum(["D", "J", "DJ"]))
 _REF_CHECK_0022 = pl.Enum(["not_run", "match", "mismatch", "unstated"])
 _SVLEN_ALLELE_0025 = pl.col("alts").list.eval(pl.element().str.contains(r"^<(DEL|DUP|INV|CNV|CN\d+|INS)(:[^>]*)?>$")).list.any().fill_null(False)
 """A row holding an ALT VCF 4.5 defines SVLEN for, as 0.0.25's loader reads it (`loaders.vcf._SVLEN_PATTERN`)."""
+
+_VCF_LOADER = _VCF.fill_null(False)
+"""`_VCF`, False on a facet with no `format_id` (a consensus, and any facet a step made from one)."""
+_GENOTYPE_TABLE = pl.col("format_id").is_in(sorted(RSID_TABLE_FORMATS | TABLE_FORMATS)).fill_null(False)
+_FROM_FILE = (pl.col("derived_from").is_null() & ~pl.col("relation").fill_null("").is_in(sorted(MULTI_PARENT_RELATIONS))) | pl.col(
+    "relation"
+).fill_null("").is_in(sorted(STATED_RELATIONS))
+"""A facet read from a file, whose rows no step made: no `derived_from`, or a lineage the caller stated
+(`links.STATED_RELATIONS`, as `normalize` reads it), and not a consensus or merge of several facets."""
+
+
+def _source_ref_read_0027(calls: pl.LazyFrame, facets: pl.LazyFrame) -> pl.LazyFrame:
+    """0.0.27's `source_ref_read`, right after `source_ref`, from what each stored row proves (RM314):
+    True on a row holding a `source_ref` (a loader wrote it, or a step that states its alleles itself,
+    `rejoin_split` and `consensus`), and on every row of a facet the VCF loader read (it reads a REF on
+    every record; `normalize` or `liftover` may have cleared it since); False on every row of a genotype
+    table (its loaders read no REF, and its steps derive none) and, in a facet read from a file
+    (`_FROM_FILE`), on a row with none (no step has cleared it). Null on the rest: a row with no
+    `source_ref` in a facet a step made from another format, which may be a stated row moved or one
+    whose REF the source never stated (named by the step's caveat)."""
+    names = calls.collect_schema().names()
+    if "source_ref_read" in names:
+        raise ValueError("column(s) source_ref_read already present: not the shape this step migrates")
+    kinds = facets.select("facet_id", _VCF_LOADER.alias("_vcf"), _GENOTYPE_TABLE.alias("_table"), _FROM_FILE.alias("_file"))
+    joined = calls.join(kinds, on="facet_id", how="left", maintain_order="left")
+    marker = (
+        pl.when(pl.col("source_ref").is_not_null() | pl.col("_vcf"))
+        .then(True)
+        .when(pl.col("_table") | pl.col("_file"))
+        .then(False)
+        .otherwise(None)
+    )
+    at = names.index("source_ref") + 1
+    return joined.select(*names[:at], marker.cast(pl.Boolean).alias("source_ref_read"), *names[at:])
+
 
 _RELOAD = "load the source again to read them"
 _READ = pl.col("ref_seqcol_digest").is_not_null()
@@ -381,6 +431,26 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
         "0.0.25",
         "0.0.26",
         "keep_fields' opt-in calls.extra (Decision 9 B), which a store never holds: no stored frame changes",
+    ),
+    MigrationStep(
+        "0.0.26",
+        "0.0.27",
+        "whether the loader read a REF from the source for each row: calls.source_ref_read",
+        by_facet={"calls": _source_ref_read_0027},
+        added=("calls.source_ref_read",),
+        caveats=(
+            Caveat(
+                "calls",
+                ("source_ref_read",),
+                ~_VCF_LOADER & ~_GENOTYPE_TABLE & ~_FROM_FILE,
+                "a facet a step made (normalize, liftover) from a format that states its REF on some rows and not on others "
+                "keeps no sign of which of its rows with no source_ref the source stated: source_ref_read null there means "
+                "not known, so liftover routes those rows by the rule before 0.0.27 (no source_ref: an array row, its ALTs "
+                "derived again from its genotype on a swap or a minus strand), counted in its warnings; load the source again "
+                "and repeat the steps to route them by the marker",
+                rows=pl.col("source_ref").is_null(),
+            ),
+        ),
     ),
 )
 """One step per schema version bump since the store shipped, in order."""

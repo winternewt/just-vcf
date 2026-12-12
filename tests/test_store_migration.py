@@ -42,7 +42,7 @@ from test_unstated_ref import RECORDS
 from test_unstated_ref import vcf as unstated_vcf
 from test_unstated_ref import write_fasta as unstated_fasta
 
-VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26")
+VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27")
 """Every schema version a store can have been written under: the store shipped under 0.0.14 (merge
 6830fb7, 2026-10-23, between 0.0.14's merge 04c5db3 and 0.0.15's 8b72a46)."""
 
@@ -56,8 +56,15 @@ ADDED: dict[str, dict[str, tuple[str, ...]]] = {
     "0.0.23": {"calls": ("imputation_r2", "imputation_empirical_r2")},
     "0.0.24": {"calls": ("sv_claim",)},
     "0.0.25": {"calls": ("svlen",)},
+    "0.0.27": {"calls": ("source_ref_read",)},
 }
 """The columns each bump since the store shipped added (SCHEMA.md "Changes since sign-off")."""
+
+PROVEN = frozenset({"source_ref_read"})
+"""Added columns a step fills from what the stored row proves (0.0.27, RM314) rather than null. On a
+facet read from a file, which every fixture here is, the proof is whole: the migrated value is the one a
+load today gives, kept from the load by `_nulled`. tests/test_source_ref_read.py covers the facets a
+step made."""
 
 KINDS_BEFORE_0017 = pl.List(pl.Enum(["ps", "psl"]))
 """`calls.phase_set_kinds` before 0.0.17 added `cgi_haplink`."""
@@ -137,8 +144,11 @@ def _shaped(name: str, frame: pl.DataFrame, version: str) -> pl.DataFrame:
 
 
 def _nulled(name: str, frame: pl.DataFrame, version: str) -> pl.DataFrame:
-    """`frame` with every column a bump after `version` added set null: what a migration can give."""
-    later = [column for bump, frames in ADDED.items() if _key(bump) > _key(version) for column in frames.get(name, ())]
+    """`frame` with every column a bump after `version` added set null, but a `PROVEN` one, which keeps
+    the load's value: what a migration can give."""
+    later = [
+        column for bump, frames in ADDED.items() if _key(bump) > _key(version) for column in frames.get(name, ()) if column not in PROVEN
+    ]
     return frame.with_columns(pl.lit(None, dtype=frame.schema[column]).alias(column) for column in later)
 
 
@@ -177,17 +187,18 @@ def test_the_chain_runs_from_the_stores_first_version_to_this_one() -> None:
     assert [(step.from_version, step.to_version) for step in MIGRATIONS] == list(zip(VERSIONS, VERSIONS[1:]))
     assert migration_chain(STORE_FIRST_VERSION) == MIGRATIONS
     assert migration_chain(SCHEMA_VERSION) == ()
+    frames = {name: _shaped(name, pl.DataFrame(schema=schema), STORE_FIRST_VERSION).lazy() for name, schema in SCHEMAS.items()}
+    for step in MIGRATIONS:
+        frames = {name: step.apply(name, frame, frames["facets"]) for name, frame in frames.items()}
     for name, schema in SCHEMAS.items():
-        frame = _shaped(name, pl.DataFrame(schema=schema), STORE_FIRST_VERSION).lazy()
-        for step in MIGRATIONS:
-            frame = step.apply(name, frame)
-        assert frame.collect_schema() == schema, name
+        assert frames[name].collect_schema() == schema, name
 
 
 def test_each_steps_added_and_retyped_columns_are_what_it_does() -> None:
     for step in MIGRATIONS:
         before = {name: _shaped(name, pl.DataFrame(schema=schema), step.from_version).schema for name, schema in SCHEMAS.items()}
-        after = {name: step.apply(name, pl.LazyFrame(schema=before[name])).collect_schema() for name in FRAMES}
+        facets = pl.LazyFrame(schema=before["facets"])
+        after = {name: step.apply(name, pl.LazyFrame(schema=before[name]), facets).collect_schema() for name in FRAMES}
         added = [f"{name}.{column}" for name in FRAMES for column in after[name] if column not in before[name]]
         retyped = [
             f"{name}.{column}" for name in FRAMES for column in before[name] if after[name][column] != before[name][column]
@@ -200,11 +211,12 @@ def test_each_step_turns_one_versions_frames_into_the_next(tmp_path: Path, step)
     sources = _sources(tmp_path)
     cgi = [facet_id for facet_id, format_id in _facet_ids(sources).items() if format_id in CGI_FORMATS]
     current = {name: pl.concat([getattr(loaded, name).collect() for loaded in sources]) for name in FRAMES}
+    facets = _shaped("facets", _as_left("facets", current["facets"], step.from_version, cgi, []), step.from_version).lazy()
     for name, frame in current.items():
         left = _as_left(name, frame, step.from_version, cgi, [])
         old = _shaped(name, left, step.from_version)
         want = _shaped(name, _nulled(name, left, step.from_version), step.to_version)
-        got = step.apply(name, old.lazy()).collect()
+        got = step.apply(name, old.lazy(), facets).collect()
         assert got.schema == want.schema, name
         assert got.equals(want), name
     assert current["calls"]["phase_set_kinds"].explode(empty_as_null=False).drop_nulls().len() > 0, "the enum cast meets values"
@@ -376,7 +388,7 @@ def test_an_sv_facet_migrated_to_0024_has_its_claims_named_not_read(tmp_path: Pa
     facet_id = claims.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26"]
+    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27"]
     # Its <DEL> and <DUP> rows are named again by the step to 0.0.25: svlen was not kept before it.
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.24", "calls", ("sv_claim",), (facet_id,)),
@@ -400,7 +412,7 @@ def test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept(tmp_path: P
     facet_id = lengths.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26"]
+    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27"]
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.25", "calls", ("svlen",), (facet_id,))
     ]
@@ -446,6 +458,10 @@ def test_a_version_no_store_was_written_under_has_no_migration(tmp_path: Path, v
 
 def _failing(monkeypatch: pytest.MonkeyPatch, frame: str, broken: Callable[[pl.LazyFrame], pl.LazyFrame]) -> None:
     step = MIGRATIONS[-1]
+    if frame in step.by_facet:
+        by_facet = step.by_facet[frame]
+        monkeypatch.setitem(step.by_facet, frame, lambda lazy, facets: broken(by_facet(lazy, facets)))
+        return
     original = step.frames.get(frame, lambda lazy: lazy)
     monkeypatch.setitem(step.frames, frame, lambda lazy: broken(original(lazy)))
 

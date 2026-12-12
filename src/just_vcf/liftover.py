@@ -122,6 +122,8 @@ from just_vcf.schema import (
     AssemblyLabelBasis,
     ExtraDeclaration,
     RefCheck,
+    array_row,
+    array_row_unknown,
     calls_columns,
     calls_schema,
     canonical_chrom,
@@ -139,7 +141,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 19
+LIFT_VERSION = 20
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -159,7 +161,10 @@ by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16; 
 `svlen` carried on an `<INS>` and where the lift kept an SV's extent length, withheld on its other alleles
 where it changed, and on a swapped row; 19: a row of a VCF facet with no `source_ref`, which `normalize`
 or an earlier lift cleared, swaps and complements as a VCF row, no longer as an array row whose ALTs are
-derived again from the genotype (audit 20: a no-call, or a hom-ref call on a minus strand, lost its ALT)).
+derived again from the genotype (audit 20: a no-call, or a hom-ref call on a minus strand, lost its ALT);
+20: schema 0.0.27's `source_ref_read` routes a row as an array row or a stated one, so a moved row of a
+non-VCF format that states its REF (Color, CGI, the CASAVA, SOAPsnp and Big Y tables, Nirvana, the
+key=value table) swaps as stated, RM314).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -917,7 +922,7 @@ def _lift_contig(
     source contig's fitness (`_check_source`): a breakend's mate may lie on any of them. `mates` is
     where each breakend mate the rows name lands (`_mate_places`). `declarations` are a kept `extra`'s
     (`Loaded.extra_declarations`), which a swapped row's lists follow (`_swap`). `vcf` says the facet
-    was read from a VCF, so none of its rows is an array row (`_lifted_rows`)."""
+    was read by the VCF loader: the fallback for a row whose `source_ref_read` is unknown (`_lifted_rows`)."""
     contig_ok = source_ok.get(chrom)
     counts["rows"] += rows.height
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
@@ -1785,10 +1790,13 @@ def _lifted_rows(
 ) -> pl.DataFrame:
     """The lifted `calls` rows from placed, read, kept-or-swapped parent rows.
 
-    An array row (no `source_ref` in a facet not read from a VCF) takes its ALTs from its genotype
-    again where it swaps or lies on a minus strand, as `resolve_ref` derives them. A VCF facet has
-    none, though `normalize` and `liftover` clear `source_ref` on every row they move (`vcf`, audit 20):
-    its rows swap by `_swap`, keeping every ALT."""
+    An array row (`source_ref_read` False: its loader read no REF, so its alleles were derived from its
+    genotype) takes its ALTs from its genotype again where it swaps or lies on a minus strand, as
+    `resolve_ref` derives them. Every other row swaps by `_swap`, keeping every ALT, though `normalize`
+    and `liftover` cleared its `source_ref` (RM314). A row whose marker is null (a store migrated from
+    before schema 0.0.27 could not prove it) is read by the rule before the marker (`schema.array_row`:
+    none in a facet the VCF loader read, `vcf`, audit 20; else no `source_ref`), counted where it decides
+    the row (a swap or a minus strand)."""
     if work.is_empty():
         return pl.DataFrame(schema=calls_schema(work.schema))
     minus = pl.col("_minus")
@@ -1797,7 +1805,8 @@ def _lifted_rows(
     gap = pl.col("_gap").fill_null(False)
     lifted_ref = pl.when(gap).then(pl.col("_gap_ref")).otherwise(_complement(pl.col("ref"), minus))
     moved_contig = pl.col("_q_chrom") != source_chrom
-    array = pl.lit(False) if vcf else pl.col("source_ref").is_null()
+    array = array_row(vcf)
+    counts["array_unknown"] += int(work.select((array_row_unknown() & (pl.col("_swap") | minus)).sum()).item())
     # An array row's ALTs derived again are sorted and only the observed ones: no declaration maps a kept
     # list onto them, so every list is withheld there, counted; a scalar and a fixed count (`Number=2`)
     # stand, as on a swap.
@@ -1858,8 +1867,8 @@ def _lifted_rows(
     swapped = out.filter(pl.col("_swap") & ~pl.col("_array"))
     if swapped.height:
         out = pl.concat([out.filter(~(pl.col("_swap") & ~pl.col("_array"))), _swap(swapped, declarations, counts)], how="vertical")
-    # Array rows (no source REF) take their ALTs from the genotype against the new REF, as resolve_ref
-    # derives them: the observed alleles other than REF, sorted, with `gt` indexing `[ref] + alts`.
+    # Array rows (no REF read from the source) take their ALTs from the genotype against the new REF, as
+    # resolve_ref derives them: the observed alleles other than REF, sorted, with `gt` indexing `[ref] + alts`.
     redo = pl.col("_array") & (pl.col("_swap") | pl.col("_minus"))
     if out.select(redo.any()).item():
         out = _derive_array_alleles(out.with_columns(redo.alias("_array")), Counter())
@@ -1982,6 +1991,13 @@ def _warnings(
         lines.append(
             f"{counts['extra_g_no_ploidy']} swapped row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) "
             "withheld: the call has no genotype to show the ploidy its genotypes are ordered at (no GT, or a GT of `.`)"
+        )
+    if counts["array_unknown"]:
+        lines.append(
+            f"{counts['array_unknown']} swapped or minus-strand row(s) had source_ref_read unknown (a store migrated from before "
+            "schema 0.0.27 could not tell whether the source stated their REF): routed by the rule before it, a facet read "
+            "by the VCF loader as stated, any other row with no source_ref as an array row whose ALTs are derived again from "
+            "its genotype; load the source again to route them by the marker"
         )
     if counts["extra_lists_rederived"]:
         lines.append(

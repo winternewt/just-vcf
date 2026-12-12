@@ -4460,6 +4460,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-12, audit 20: `extra` through the steps and the writers, Decision 9 B;
+  the VCF Zarr export): no frame changes. **Behaviour changes**: `normalize` drops duplicates on the
+  schema's columns alone and withholds a kept value they disagree on (its spill key carries
+  `_EXTRA_RULE`; no `NORMALIZE_VERSION` bump, the rows without `extra` are the same); `rejoin_split`
+  reads a split row's null per-allele list as missing values; a merge part's kept values keep their
+  declaration past a later part's retry; both writers leave out a kept key they write themselves and
+  count an unknown Flag written not set; `write_vcf_zarr` gives each dimension one size and writes a
+  list's sentinel element missing alone. Patch.
+
 - **No version change** (2026-12-11, RM312: `keep_fields`' declarations, Decision 9 B): no frame
   changes. `Loaded` gains `extra_declarations`, each kept key's Number, Type and Description, empty
   without `keep_fields`. **Behaviour change**: `write_vcf` and `write_vcf_zarr` write `extra` back out

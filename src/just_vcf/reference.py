@@ -51,6 +51,7 @@ from just_vcf.assembly import RowsInference, infer_assembly_from_rows, sample_sn
 from just_vcf import cache, callset
 from just_vcf.contig_names import scaffold_names
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches
+from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS
 from just_vcf.probes import (
     IdGate,
     IdOrientation,
@@ -76,6 +77,7 @@ from just_vcf.schema import (
     AssemblyLabelBasis,
     RefCheck,
     StrandCheck,
+    array_row,
     calls_columns,
     calls_schema,
     canonical_chrom,
@@ -585,11 +587,15 @@ def _infer_from_rows(store: ReferenceStore, loaded: Loaded, facet: dict, candida
 
     None when the facet needs no inference (it states one or the other). Raises `ReferenceMismatchError`
     when it needs one and its rows do not settle it, with the scores, rather than reading an unchecked
-    reference. Only array rows (no source REF) are scored: for a VCF, `ref_check` would then confirm
-    the very comparison that chose its build.
+    reference. Only array rows are scored (`sample_snv_rows`: no `source_ref`, which on a facet as
+    loaded is `schema.array_row`): for a row whose source stated its REF, `ref_check` would then confirm
+    the very comparison that chose its build. So no facet whose rows state their REF is inferred
+    (`_states_ref`): a VCF, a VCF with no meta lines too, which states no version (RM314), and any other
+    format whose every row states it. `_plan` then refuses one that states neither lengths nor an
+    assembly for that, rather than inference for scoring none of its rows.
     """
     stated_lengths = any(entry["length"] is not None for entry in facet["header_contigs"] or [])
-    if facet["assembly_label"] is not None or stated_lengths or facet["vcf_version"] is not None:
+    if facet["assembly_label"] is not None or stated_lengths or _states_ref(loaded, facet):
         return None
     sample = sample_snv_rows(loaded.calls)
     bases = {digest: _bases_at(store, digest, sample) for digest in candidates}
@@ -603,10 +609,21 @@ def _infer_from_rows(store: ReferenceStore, loaded: Loaded, facet: dict, candida
     return inference
 
 
+def _states_ref(loaded: Loaded, facet: dict) -> bool:
+    """Whether the facet's source states the REF of its rows: a facet the VCF loader read (every record
+    has a REF, and a VCF of blocks alone has no row to tell by), or one with rows, every one stating
+    it (no `schema.array_row`). `resolve_ref` reads a facet as loaded, whose `source_ref` no step has
+    cleared, so the marker's fallback, where a migrated row has none, is exact here."""
+    if facet["format_id"] in VCF_FORMATS:
+        return True
+    rows, arrays = loaded.calls.select(pl.len(), array_row().sum()).collect().row(0)
+    return rows > 0 and arrays == 0
+
+
 def _check_strand(store: ReferenceStore, loaded: Loaded, facet: dict, digest: str) -> StrandResult | None:
     """The strand an array facet's genotypes are on (F13), from the same row sample F9 scores, against
-    the collection REF is read from. None for a VCF, whose REF the source wrote."""
-    if facet["vcf_version"] is not None:
+    the collection REF is read from. None for a facet whose source states its REF (`_states_ref`)."""
+    if _states_ref(loaded, facet):
         return None
     sample = sample_snv_rows(loaded.calls)
     if sample.is_empty():

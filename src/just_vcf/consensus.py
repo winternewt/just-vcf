@@ -73,6 +73,7 @@ from just_vcf.schema import (
     FACETS,
     LINKS,
     SCHEMA_VERSION,
+    SOURCE_REF_READ,
     AbsenceMeans,
     EvidenceBasis,
     RefCheck,
@@ -1335,6 +1336,9 @@ def _calls(done: pl.DataFrame, facet_id: str) -> pl.DataFrame:
         (pl.col("pos").cast(pl.Int64) + pl.max_horizontal(ref.str.len_chars().cast(pl.Int64), pl.lit(1)) - 1).cast(pl.UInt32).alias("end_pos"),
         pl.when(pl.col("_read")).then(ref).alias("ref"),
         ref.alias("source_ref"),
+        # The consensus states each row's REF and ALT itself: never an array row's alleles, derived from a
+        # genotype (RM314), so a step that clears `source_ref` keeps them.
+        pl.lit(True).alias(SOURCE_REF_READ),
         pl.lit(RefCheck.NOT_RUN.value).alias("ref_check"),
         pl.concat_list("alt").alias("alts"),
         pl.concat_list(ref, "alt").alias("source_alleles"),

@@ -4,6 +4,26 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A per-row marker of a REF the source stated, `calls.source_ref_read`** (RM314; schema 0.0.27;
+  `LIFT_VERSION` 20; every step's spill re-keyed by the schema version its name and key carry). Every
+  loader sets it (True where it read a `source_ref`, False on array rows and on a site table's row whose
+  REF text is unreadable), every step carries it, and `rejoin_split` and `consensus` write True on the
+  rows they state. **Behaviour change**: `liftover` routes a row by it, so a non-VCF row that states its
+  REF (Color, CGI, the CASAVA, SOAPsnp, Big Y and GET-Evidence tables, Nirvana, the key=value table) and
+  that `normalize` moved, clearing `source_ref`, swaps and complements as the stated row it is, where it
+  was read as an array row and a homozygous call swapped lost its ALT (shown on Color, CGI `var` and
+  Nirvana; a GET-Evidence facet's rows that state no `ref_allele` stay array rows beside the ones that
+  do). RM313's per-facet VCF routing is gone as a route; it stays as the fallback for a row whose marker
+  is null, counted in the warnings. `resolve_ref` infers no build from a facet whose source states its
+  rows' REF (a VCF loader's, or one whose every row states it): a VCF with no meta lines (`vcf_no_meta`,
+  no version line) was sent into inference from its rows, scored none and was refused for that; it is
+  now refused for stating neither contig lengths nor an assembly, the same `ReferenceMismatchError`.
+  `mint_vrs_ids` reads an `I`/`D` allele as an array code by the marker, with the same ids (no stated row
+  holding one is ever moved). A store of 0.0.26 migrates with the column filled where its rows prove it
+  (a row holding a `source_ref`, a VCF loader's facet, a genotype table, a facet read from a file), null
+  and named (`FilledUnknown`) on a derived non-VCF facet's rows with no `source_ref`. Minor: an added
+  column. Tests: `tests/test_source_ref_read.py`, `tests/test_load_seams.py`, `tests/test_store_migration.py`.
+
 - **An opt-in `keep_fields` round trip on a public whole genome** (RM313). `tests/test_keep_fields_public.py`
   loads Livia Zaharia's DRAGEN genome (Zenodo 19487816) with twelve kept keys, one of each Number (1, 4,
   A, R, G, `.`, a Flag) and Type, writes it with `write_vcf` and loads it again: the declarations, the

@@ -75,7 +75,7 @@ from typing import BinaryIO
 import polars as pl
 
 from just_vcf.loaders.text import tab_fields
-from just_vcf.schema import BLOCKS, CALLS, BlockKind, EvidenceBasis, PhaseSetKind, RefCheck, canonical_chrom_expr, conform
+from just_vcf.schema import BLOCKS, CALLS, BlockKind, EvidenceBasis, PhaseSetKind, RefCheck, canonical_chrom_expr, conform, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
@@ -639,6 +639,6 @@ def range_frames(rows: pl.DataFrame, format_id: str) -> tuple[pl.DataFrame, pl.D
 
 def to_frames(calls: pl.LazyFrame, blocks: pl.LazyFrame, facet_id: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
     return (
-        conform(calls.drop("source_chrom", "ad_withheld").with_columns(pl.lit(facet_id).alias("facet_id")), CALLS),
+        conform(calls.drop("source_chrom", "ad_withheld").with_columns(pl.lit(facet_id).alias("facet_id"), source_ref_read_at_load()), CALLS),
         conform(blocks.drop("source_chrom").with_columns(pl.lit(facet_id).alias("facet_id")), BLOCKS),
     )

@@ -21,6 +21,7 @@ from just_vcf.schema import CALLS, EXTRA
 from test_consensus import SEQ as CONSENSUS_SEQ
 from test_consensus import TRIANGLE, snv
 from test_consensus import write_vcf as consensus_vcf
+from test_keep_fields import as_stored, dimension_sizes, stored
 from test_liftover import HEADER as LIFT_HEADER
 from test_liftover import MULTI_ALT_1, MULTI_BASE, MULTI_SWAP_POS, SOURCE, SWAP_BASE, SWAP_POS, TARGET, chain_text, other, s1
 from test_liftover import write_fasta as write_lift_fasta
@@ -275,24 +276,22 @@ def test_the_writers_write_extra_back_under_its_declarations_through_every_step(
     calls = normalized.calls.collect()
     held = {name for name in KEEP if calls[EXTRA].struct.field(name).is_not_null().any()}
     named = {name: f"{'call' if name.startswith('format.') else 'variant'}_{name.split('.', 1)[1]}" for name in held}
-    assert set(named.values()) <= set(zarr.arrays)
+    assert set(named.values()) <= set(zarr.arrays) and any(name.startswith("format.") for name in held)
+    sizes = dimension_sizes(zarr.path)
+    assert sizes["alleles"] == calls["alts"].list.len().max() + 1
+    declared = {d.name: d for d in normalized.extra_declarations}
+    # Element by element from the bytes, INFO and FORMAT alike: a value in another place, or padding where
+    # a value is missing, fails here (a reader dropping the sentinels first would see neither).
+    for name in sorted(held):
+        attrs = json.loads((zarr.path / named[name] / ".zattrs").read_text())
+        assert attrs["description"] == declared[name].description
+        dtype = json.loads((zarr.path / named[name] / ".zarray").read_text())["dtype"]
+        width = sizes[attrs["_ARRAY_DIMENSIONS"][-1]] if isinstance(declared[name].dtype, pl.List) else None
+        want = [as_stored(value, dtype, width) for value in calls[EXTRA].struct.field(name).to_list()]
+        assert stored(zarr.path, named[name]) == want, name
+    # polars-bio, an independent reader, reads the store.
     back = pb.scan_vcf_zarr(str(zarr.path), use_zero_based=False, info_fields=[n.split(".", 1)[1] for n in held if n.startswith("info.")]).collect()
-    for name in sorted(n for n in held if n.startswith("info.")):
-        key = name.split(".", 1)[1]
-        assert json.loads((zarr.path / named[name] / ".zattrs").read_text())["description"] == next(
-            d.description for d in normalized.extra_declarations if d.name == name
-        )
-        want = calls[EXTRA].struct.field(name).to_list()
-        got = back[key].to_list()
-        assert [zarr_value(g, w) for g, w in zip(got, want)] == [zarr_value(w, w) for w in want], name
-
-
-def zarr_value(value, like):
-    """A value as the store's reader gives it back, sentinels and padding read as missing."""
-    if isinstance(value, list):
-        values = [v for v in value if not (v is None or v == -1 or v == -2 or v == "." or v == "" or (isinstance(v, float) and v != v))]
-        return [round(v, 5) if isinstance(v, float) else v for v in values] or None
-    return None if value in (None, -1, -2, ".") else value
+    assert back.height == calls.height
 
 
 def test_a_two_facet_comparison_takes_one_side_with_extra_and_one_without(tmp_path: Path, store: ReferenceStore) -> None:

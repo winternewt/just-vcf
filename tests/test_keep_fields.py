@@ -4,6 +4,7 @@ FORMAT DP, FORMAT JDP and AF, a Flag and a String."""
 
 import gzip
 import json
+import math
 import re
 import struct
 import zipfile
@@ -24,6 +25,7 @@ from test_load_fbvs import COLUMNS as MERGE_COLUMNS
 from test_load_fbvs import FB_ONLY, FB_SHARED, VS_ONLY
 from test_load_fbvs import META as MERGE_META
 from test_spill_streams import fallback_nodes
+from test_vcf_zarr import vlen
 
 META = (
     "##fileformat=VCFv4.2",
@@ -428,6 +430,62 @@ def test_a_field_without_a_declaration_of_its_own_type_is_not_written(tmp_path: 
     assert "##INFO=<ID=DP," not in text and "##FORMAT=<ID=JDP" in text
     bare = write_vcf(loaded.model_copy(update={"extra_declarations": ()}), tmp_path / "bare.vcf", compress=False)
     assert any(w.endswith("no declaration (Number, Type, Description): format.JDP, info.DP, info.NOPE") for w in bare.warnings)
+
+
+MISSING, FILL = "<missing>", "<fill>"
+"""VCF Zarr's two sentinels as `stored` reads them: no value, and padding past a row's own length."""
+
+
+def stored(root: Path, array: str) -> list[list]:
+    """An array's values per variant, decoded from its chunks' bytes: an integer -1 or text `.` as
+    MISSING, -2 or empty text as FILL, a float as its 32 bits (its NaN sentinels as MISSING and FILL), so
+    a value moved to another place, or blanked, shows where it is."""
+    meta = json.loads((root / array / ".zarray").read_text())
+    variants, per_row, chunk = meta["shape"][0], math.prod(meta["shape"][1:]), meta["chunks"][0]
+    trailing = ".0" * (len(meta["shape"]) - 1)
+    values: list = []
+    for index in range(-(-variants // chunk)):
+        raw = gzip.decompress((root / array / f"{index}{trailing}").read_bytes())
+        values += decoded(meta["dtype"], raw)
+    return [values[row * per_row : (row + 1) * per_row] for row in range(variants)]
+
+
+def decoded(dtype: str, raw: bytes) -> list:
+    if dtype == "|O":
+        return [MISSING if v == "." else FILL if v == "" else v for v in vlen(raw)]
+    if dtype == "|b1":
+        return [bool(b) for b in raw]
+    if dtype == "<f4":
+        return [MISSING if v == 0x7F800001 else FILL if v == 0x7F800002 else v for v in struct.unpack(f"<{len(raw) // 4}I", raw)]
+    return [MISSING if v == -1 else FILL if v == -2 else v for v in struct.unpack(f"<{len(raw) // 4}i", raw)]
+
+
+def as_stored(value, dtype: str, width: int | None) -> list:
+    """What `stored` should read for one row's value: a list element by element, MISSING where it holds
+    none or holds a value VCF Zarr reads as a sentinel, FILL past its end to `width`; a scalar as one."""
+
+    def one(v):
+        if v is None or (dtype == "<i4" and v in (-1, -2)) or (dtype == "|O" and v in (".", "")):
+            return MISSING
+        return struct.unpack("<I", struct.pack("<f", v))[0] if dtype == "<f4" else v
+
+    if width is None:
+        return [bool(value)] if dtype == "|b1" else [one(value)]
+    if value is None:
+        return [MISSING] * width
+    return [one(v) for v in value] + [FILL] * (width - len(value))
+
+
+def dimension_sizes(root: Path) -> dict[str, int]:
+    """Each dimension's size over every array of the store; fails where two arrays give one dimension two sizes."""
+    sizes: dict[str, set[int]] = {}
+    for zarray in root.glob("*/.zarray"):
+        shape = json.loads(zarray.read_text())["shape"]
+        dims = json.loads((zarray.parent / ".zattrs").read_text())["_ARRAY_DIMENSIONS"]
+        for dim, size in zip(dims, shape):
+            sizes.setdefault(dim, set()).add(size)
+    assert all(len(found) == 1 for found in sizes.values()), {dim: found for dim, found in sizes.items() if len(found) > 1}
+    return {dim: found.pop() for dim, found in sizes.items()}
 
 
 def test_write_vcf_zarr_writes_extra_as_arrays_under_their_declarations(tmp_path: Path) -> None:

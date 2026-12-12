@@ -21,6 +21,7 @@ from just_vcf.schema import CALLS, EXTRA
 from test_consensus import SEQ as CONSENSUS_SEQ
 from test_consensus import TRIANGLE, snv
 from test_consensus import write_vcf as consensus_vcf
+from test_keep_fields import as_stored, dimension_sizes, stored
 from test_liftover import HEADER as LIFT_HEADER
 from test_liftover import MULTI_ALT_1, MULTI_BASE, MULTI_SWAP_POS, SOURCE, SWAP_BASE, SWAP_POS, TARGET, chain_text, other, s1
 from test_liftover import write_fasta as write_lift_fasta
@@ -115,6 +116,40 @@ def test_normalize_carries_per_allele_lists_with_their_alt_and_withholds_the_res
     assert any(w.startswith(f"{held} row(s) had kept list field(s) in extra (keep_fields) withheld: a split row holds one ALT") for w in normalized.warnings), normalized.warnings
 
 
+def test_normalize_drops_duplicates_on_the_schema_s_columns_and_withholds_a_kept_value_they_disagree_on(
+    tmp_path: Path, store: ReferenceStore
+) -> None:
+    """Two records that state the same call are one row whatever `keep_fields` asks for: the derived facet's
+    rows do not depend on it. Where the duplicates disagree on a kept value (two site depths, two lists,
+    a pair one states and the other does not) it is withheld on the row kept, counted; a value they agree
+    on stays."""
+    a = at("1", 50)
+    records = [
+        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=14;XAF=0.25;XP=1,2;XU=s\tGT:JDP\t0/1:21",
+        f"1\t50\t.\t{a}\t{other(a)}\t50\tPASS\tXDP=15;XAF=0.3;XU=s\tGT:JDP\t0/1:21",
+        f"1\t120\t.\t{at('1', 120)}\t{other(at('1', 120))}\t50\tPASS\tXDP=30\tGT:JDP\t0/1:9",
+    ]
+    path = tmp_path / "dup.vcf"
+    path.write_text("\n".join([*with_kept(NORMALIZE_HEADER), *records]) + "\n")
+    kept, plain = load(path, keep_fields=KEEP), load(path)
+    parent = extra_of_rows(kept.calls.filter(pl.col("pos") == 50))
+    assert len(parent) == 2 and len({row["info.XDP"] for row in parent}) == 2
+    with_keep, without = normalize(resolve_ref(kept, store), store), normalize(resolve_ref(plain, store), store)
+    assert with_keep.facets.collect()["facet_id"].item() == without.facets.collect()["facet_id"].item()
+    assert with_keep.calls.drop(EXTRA).collect().equals(without.calls.collect())
+    (row,) = extra_of_rows(with_keep.calls.filter(pl.col("pos") == 50))
+    agreed = {name for name in KEEP if len({repr(r[name]) for r in parent}) == 1}
+    assert set(KEEP) - agreed == {"info.XDP", "info.XAF", "info.XP"} and "info.XU" in agreed
+    assert all(row[name] is None for name in set(KEEP) - agreed)
+    assert {name: row[name] for name in agreed} == {name: parent[0][name] for name in agreed}
+    assert "1 row(s) kept of duplicates that disagree on kept value(s) in extra (keep_fields): those values withheld" in with_keep.warnings, with_keep.warnings
+    assert extra_of_rows(with_keep.calls.filter(pl.col("pos") == 120)) == extra_of_rows(kept.calls.filter(pl.col("pos") == 120))
+
+
+def extra_of_rows(frame: pl.LazyFrame) -> list[dict]:
+    return frame.select(EXTRA).collect()[EXTRA].to_list()
+
+
 def test_normalize_withholds_a_per_allele_list_that_does_not_hold_its_count(tmp_path: Path, store: ReferenceStore) -> None:
     b = at("1", 120)
     alts = [other(b), next(x for x in "ACGT" if x not in (b, other(b)))]
@@ -187,6 +222,28 @@ def test_rejoin_joins_per_allele_lists_keeps_agreeing_values_and_withholds_the_r
     assert any(w.startswith("1 row(s) had kept list field(s) in extra (keep_fields) withheld: a re-joined site") for w in rejoined.warnings), rejoined.warnings
     assert any(w.startswith("1 re-joined site(s) had kept per-allele list(s) in extra (keep_fields) withheld") for w in rejoined.warnings)
     assert "1 re-joined site(s) had kept value(s) in extra (keep_fields) withheld: its rows disagree on them" in rejoined.warnings
+
+
+def test_normalize_then_rejoin_gives_back_a_per_allele_list_with_a_missing_value(tmp_path: Path, store: ReferenceStore) -> None:
+    """`normalize` nulls a split row's per-allele list where its values are all missing (`AF=0.5,.` gives
+    the second ALT's row none); `rejoin_split` reads that row as missing for its ALT, never as a reason
+    to lose the other ALT's value."""
+    b = at("1", 120)
+    alts = [other(b), next(x for x in "ACGT" if x not in (b, other(b)))]
+    record = f"1\t120\t.\t{b}\t{','.join(alts)}\t50\tPASS\tXAF=0.5,.;XRR=.,6,.\tGT\t1/2"
+    path = tmp_path / "missing.vcf"
+    path.write_text("\n".join([*with_kept(NORMALIZE_HEADER), record]) + "\n")
+    loaded = load(path, keep_fields=KEEP)
+    _, parent = parent_values(loaded, 120)
+    assert parent["info.XAF"][1] is None and parent["info.XRR"][0] is None
+    normalized = normalize(resolve_ref(loaded, store), store)
+    assert normalized.calls.select(pl.len()).collect().item() == 2
+    rejoined = rejoin_split(normalized)
+    row = rejoined.calls.select("alts", EXTRA).collect().row(0, named=True)
+    assert sorted(row["alts"]) == sorted(alts)
+    assert row[EXTRA]["info.XAF"] == pytest.approx([parent["info.XAF"][alts.index(alt)] for alt in row["alts"]], nan_ok=True)
+    assert row[EXTRA]["info.XRR"] == [parent["info.XRR"][0], *[parent["info.XRR"][alts.index(alt) + 1] for alt in row["alts"]]]
+    assert not any("per-allele list(s) in extra (keep_fields) withheld" in w for w in rejoined.warnings), rejoined.warnings
 
 
 def lift_input(tmp_path: Path) -> tuple[Loaded, Path, ReferenceStore]:
@@ -275,24 +332,22 @@ def test_the_writers_write_extra_back_under_its_declarations_through_every_step(
     calls = normalized.calls.collect()
     held = {name for name in KEEP if calls[EXTRA].struct.field(name).is_not_null().any()}
     named = {name: f"{'call' if name.startswith('format.') else 'variant'}_{name.split('.', 1)[1]}" for name in held}
-    assert set(named.values()) <= set(zarr.arrays)
+    assert set(named.values()) <= set(zarr.arrays) and any(name.startswith("format.") for name in held)
+    sizes = dimension_sizes(zarr.path)
+    assert sizes["alleles"] == calls["alts"].list.len().max() + 1
+    declared = {d.name: d for d in normalized.extra_declarations}
+    # Element by element from the bytes, INFO and FORMAT alike: a value in another place, or padding where
+    # a value is missing, fails here (a reader dropping the sentinels first would see neither).
+    for name in sorted(held):
+        attrs = json.loads((zarr.path / named[name] / ".zattrs").read_text())
+        assert attrs["description"] == declared[name].description
+        dtype = json.loads((zarr.path / named[name] / ".zarray").read_text())["dtype"]
+        width = sizes[attrs["_ARRAY_DIMENSIONS"][-1]] if isinstance(declared[name].dtype, pl.List) else None
+        want = [as_stored(value, dtype, width) for value in calls[EXTRA].struct.field(name).to_list()]
+        assert stored(zarr.path, named[name]) == want, name
+    # polars-bio, an independent reader, reads the store.
     back = pb.scan_vcf_zarr(str(zarr.path), use_zero_based=False, info_fields=[n.split(".", 1)[1] for n in held if n.startswith("info.")]).collect()
-    for name in sorted(n for n in held if n.startswith("info.")):
-        key = name.split(".", 1)[1]
-        assert json.loads((zarr.path / named[name] / ".zattrs").read_text())["description"] == next(
-            d.description for d in normalized.extra_declarations if d.name == name
-        )
-        want = calls[EXTRA].struct.field(name).to_list()
-        got = back[key].to_list()
-        assert [zarr_value(g, w) for g, w in zip(got, want)] == [zarr_value(w, w) for w in want], name
-
-
-def zarr_value(value, like):
-    """A value as the store's reader gives it back, sentinels and padding read as missing."""
-    if isinstance(value, list):
-        values = [v for v in value if not (v is None or v == -1 or v == -2 or v == "." or v == "" or (isinstance(v, float) and v != v))]
-        return [round(v, 5) if isinstance(v, float) else v for v in values] or None
-    return None if value in (None, -1, -2, ".") else value
+    assert back.height == calls.height
 
 
 def test_a_two_facet_comparison_takes_one_side_with_extra_and_one_without(tmp_path: Path, store: ReferenceStore) -> None:

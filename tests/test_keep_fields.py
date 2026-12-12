@@ -4,6 +4,7 @@ FORMAT DP, FORMAT JDP and AF, a Flag and a String."""
 
 import gzip
 import json
+import math
 import re
 import struct
 import zipfile
@@ -13,7 +14,7 @@ import polars as pl
 import polars_bio as pb
 import pytest
 
-from just_vcf import load, write_vcf, write_vcf_zarr
+from just_vcf import load, rejoin_split, write_vcf, write_vcf_zarr
 from just_vcf.formats import REGISTRY, get_spec
 from just_vcf.loaders.vcf import CARRIED_COLUMNS, FORMAT_KEYS, FORMATS, INFO_KEYS, SPLIT_INFO_KEY, SPLIT_MARKER_ID
 from just_vcf.loading import LOADABLE_FORMATS
@@ -24,6 +25,7 @@ from test_load_fbvs import COLUMNS as MERGE_COLUMNS
 from test_load_fbvs import FB_ONLY, FB_SHARED, VS_ONLY
 from test_load_fbvs import META as MERGE_META
 from test_spill_streams import fallback_nodes
+from test_vcf_zarr import vlen
 
 META = (
     "##fileformat=VCFv4.2",
@@ -292,6 +294,29 @@ def test_a_merge_keeps_sf_beside_the_rows_it_selects(tmp_path: Path) -> None:
         assert "INFO/SF" not in facet["dropped_fields"] and "INFO/AC" not in facet["dropped_fields"]
 
 
+def test_a_merge_part_read_before_another_s_retry_keeps_its_declaration(tmp_path: Path) -> None:
+    """Two callers' columns, one header: freeBayes's part reads FORMAT XL, then VarScan2's column holds a
+    value polars-bio cannot parse and its retry leaves XL out. freeBayes's values keep their declaration;
+    VarScan2's facet has none of them and lists XL dropped. A key no part read would have none."""
+    meta = [*MERGE_META, '##FORMAT=<ID=XL,Number=.,Type=Integer,Description="A kept list">']
+    records = [
+        "chr1\t752566\t.\tG\tA\t425.3\tPASS\tAC=2;SF=0,1\tGT:XL\t0/1:1,2\t0/1:x,3",
+        "chr1\t776546\t.\tA\tG\t.\tPASS\tAC=1;SF=1\tGT:XL\t./.:.\t0/1:4,5",
+    ]
+    path = tmp_path / "merge.vcf"
+    path.write_text("\n".join([*meta, f"{MERGE_COLUMNS}\tFB\tVS", *records]) + "\n")
+    for attempt in ("cold", "warm"):
+        loaded = load(path, keep_fields=["format.XL"])
+        facets = {row["caller"]: row for row in loaded.facets.collect().iter_rows(named=True)}
+        values = {
+            caller: loaded.calls.filter(pl.col("facet_id") == facet["facet_id"]).select(pl.col(EXTRA).struct.field("format.XL")).collect().to_series().to_list()
+            for caller, facet in facets.items()
+        }
+        assert values == {"freeBayes": [[1, 2]], "VarScan2": [None, None]}, attempt
+        assert "FORMAT/XL" in facets["VarScan2"]["dropped_fields"] and "FORMAT/XL" not in facets["freeBayes"]["dropped_fields"]
+        assert [(d.name, d.number, d.type) for d in loaded.extra_declarations] == [("format.XL", ".", "Integer")], attempt
+
+
 def test_a_bcf_keeps_fields_as_its_text_does(tmp_path: Path) -> None:
     pysam = pytest.importorskip("pysam", reason="pysam (the [reference] extra) writes the BCF")
     text = write(tmp_path)
@@ -430,6 +455,62 @@ def test_a_field_without_a_declaration_of_its_own_type_is_not_written(tmp_path: 
     assert any(w.endswith("no declaration (Number, Type, Description): format.JDP, info.DP, info.NOPE") for w in bare.warnings)
 
 
+MISSING, FILL = "<missing>", "<fill>"
+"""VCF Zarr's two sentinels as `stored` reads them: no value, and padding past a row's own length."""
+
+
+def stored(root: Path, array: str) -> list[list]:
+    """An array's values per variant, decoded from its chunks' bytes: an integer -1 or text `.` as
+    MISSING, -2 or empty text as FILL, a float as its 32 bits (its NaN sentinels as MISSING and FILL), so
+    a value moved to another place, or blanked, shows where it is."""
+    meta = json.loads((root / array / ".zarray").read_text())
+    variants, per_row, chunk = meta["shape"][0], math.prod(meta["shape"][1:]), meta["chunks"][0]
+    trailing = ".0" * (len(meta["shape"]) - 1)
+    values: list = []
+    for index in range(-(-variants // chunk)):
+        raw = gzip.decompress((root / array / f"{index}{trailing}").read_bytes())
+        values += decoded(meta["dtype"], raw)
+    return [values[row * per_row : (row + 1) * per_row] for row in range(variants)]
+
+
+def decoded(dtype: str, raw: bytes) -> list:
+    if dtype == "|O":
+        return [MISSING if v == "." else FILL if v == "" else v for v in vlen(raw)]
+    if dtype == "|b1":
+        return [bool(b) for b in raw]
+    if dtype == "<f4":
+        return [MISSING if v == 0x7F800001 else FILL if v == 0x7F800002 else v for v in struct.unpack(f"<{len(raw) // 4}I", raw)]
+    return [MISSING if v == -1 else FILL if v == -2 else v for v in struct.unpack(f"<{len(raw) // 4}i", raw)]
+
+
+def as_stored(value, dtype: str, width: int | None) -> list:
+    """What `stored` should read for one row's value: a list element by element, MISSING where it holds
+    none or holds a value VCF Zarr reads as a sentinel, FILL past its end to `width`; a scalar as one."""
+
+    def one(v):
+        if v is None or (dtype == "<i4" and v in (-1, -2)) or (dtype == "|O" and v in (".", "")):
+            return MISSING
+        return struct.unpack("<I", struct.pack("<f", v))[0] if dtype == "<f4" else v
+
+    if width is None:
+        return [bool(value)] if dtype == "|b1" else [one(value)]
+    if value is None:
+        return [MISSING] * width
+    return [one(v) for v in value] + [FILL] * (width - len(value))
+
+
+def dimension_sizes(root: Path) -> dict[str, int]:
+    """Each dimension's size over every array of the store; fails where two arrays give one dimension two sizes."""
+    sizes: dict[str, set[int]] = {}
+    for zarray in root.glob("*/.zarray"):
+        shape = json.loads(zarray.read_text())["shape"]
+        dims = json.loads((zarray.parent / ".zattrs").read_text())["_ARRAY_DIMENSIONS"]
+        for dim, size in zip(dims, shape):
+            sizes.setdefault(dim, set()).add(size)
+    assert all(len(found) == 1 for found in sizes.values()), {dim: found for dim, found in sizes.items() if len(found) > 1}
+    return {dim: found.pop() for dim, found in sizes.items()}
+
+
 def test_write_vcf_zarr_writes_extra_as_arrays_under_their_declarations(tmp_path: Path) -> None:
 
     records = (*RECORDS, "chr1\t400\t.\tT\tC\t50\tPASS\tDP=-1;TAG=%2E\tGT:JDP\t0/1:-2")
@@ -475,6 +556,131 @@ def test_write_vcf_zarr_writes_extra_as_arrays_under_their_declarations(tmp_path
         row = [0x7F800001] * max(widths) if value is None else [struct.unpack("<I", struct.pack("<f", v))[0] for v in value]
         want += row + [0x7F800002] * (max(widths) - len(row))
     assert bits == want
+
+
+def test_every_array_on_one_zarr_dimension_has_its_one_size(tmp_path: Path) -> None:
+    """`genotypes` is as wide as the widest list on it, GL's or a kept Number=G field's, and every array on
+    it is padded to that width; `alleles` likewise, AD's beside `variant_allele`'s. Here GL and AD are on
+    the biallelic row only, a kept G list on the triallelic one (6 values), another on the biallelic one."""
+    meta = (
+        *META,
+        '##FORMAT=<ID=GL,Number=G,Type=Float,Description="Genotype likelihoods">',
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">',
+        '##FORMAT=<ID=XG,Number=G,Type=Integer,Description="Per genotype, kept">',
+        '##FORMAT=<ID=XH,Number=G,Type=Integer,Description="Per genotype too, kept">',
+    )
+    records = (
+        "chr1\t100\t.\tA\tG\t50\tPASS\t.\tGT:GL:AD:XH\t0/1:-0.1,-0.2,-0.3:5,6:1,2,3",
+        "chr1\t200\t.\tC\tT,G\t50\tPASS\t.\tGT:XG\t1/2:1,2,3,4,5,6",
+        "chr1\t300\t.\tG\tA,T\t50\tPASS\t.\tGT:AD\t1/2:1,2,3",
+    )
+    loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=["format.XG", "format.XH"])
+    calls = loaded.calls.collect()
+    root = write_vcf_zarr(loaded, tmp_path / "out.vcz").path
+    sizes = dimension_sizes(root)
+    widest = max(len(v) for name in ("gl", "gp") for v in calls[name].to_list() if v is not None)
+    widest = max(widest, *(len(v) for name in ("format.XG", "format.XH") for v in calls[EXTRA].struct.field(name).to_list() if v is not None))
+    assert sizes["genotypes"] == widest and sizes["alleles"] == calls["alts"].list.len().max() + 1
+    assert stored(root, "call_GL") == [as_stored(value, "<f4", widest) for value in calls["gl"].to_list()]
+    assert stored(root, "call_AD") == [as_stored(value, "<i4", sizes["alleles"]) for value in calls["ad"].to_list()]
+    for name in ("format.XG", "format.XH"):
+        want = [as_stored(value, "<i4", widest) for value in calls[EXTRA].struct.field(name).to_list()]
+        assert stored(root, f"call_{name.split('.')[1]}") == want, name
+    # An AD that is not one value per allele (no loader writes one: VCF's nulls it) would run past the
+    # row's place in `alleles` and shift the rows after it: left out there, counted.
+    longer = pl.lit([5, 6, 7, 8], dtype=pl.List(pl.UInt32))
+    by_hand = loaded.calls.with_columns(pl.when(pl.col("pos") == 100).then(longer).otherwise(pl.col("ad")).alias("ad"))
+    written = write_vcf_zarr(loaded.model_copy(update={"calls": by_hand}), tmp_path / "ad.vcz")
+    assert "1 row(s) had AD that is not one value per written allele; left out of AD" in written.warnings, written.warnings
+    assert dimension_sizes(written.path)["alleles"] == 3
+    assert stored(written.path, "call_AD") == [[MISSING] * 3, [MISSING] * 3, [1, 2, 3]]
+    # A kept FORMAT CIPOS of no fixed length beside the writer's INFO CIPOS (two per ALT): a dimension of its own.
+    meta = (
+        *META,
+        '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">',
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
+        '##INFO=<ID=CIPOS,Number=.,Type=Integer,Description="Interval around POS">',
+        '##FORMAT=<ID=CIPOS,Number=.,Type=Integer,Description="Per sample, kept">',
+    )
+    records = ("chr1\t100\t.\tA\t<DEL>\t50\tPASS\tSVTYPE=DEL;END=200;CIPOS=-5,5\tGT:CIPOS\t0/1:1,2,3",)
+    loaded = load(write(tmp_path, meta=meta, records=records, name="sv.vcf"), keep_fields=["format.CIPOS"])
+    root = write_vcf_zarr(loaded, tmp_path / "sv.vcz").path
+    assert dimension_sizes(root) and stored(root, "call_CIPOS") == [[1, 2, 3]] and stored(root, "variant_CIPOS") == [[-5, 5]]
+    assert json.loads((root / "call_CIPOS" / ".zattrs").read_text())["_ARRAY_DIMENSIONS"][-1] == "call_CIPOS_dim"
+
+
+def test_a_sentinel_element_of_a_kept_list_is_written_missing_alone(tmp_path: Path) -> None:
+    """An element VCF Zarr reads as its own sentinel (text `.`, an Integer -1 or -2) is written missing in
+    its place, counted by element; the list's other values stay where they were."""
+    meta = (
+        *META,
+        '##INFO=<ID=XL,Number=.,Type=String,Description="Tags, kept">',
+        '##INFO=<ID=XA,Number=A,Type=Integer,Description="Per ALT, kept">',
+        '##FORMAT=<ID=YA,Number=A,Type=Integer,Description="Per ALT per sample, kept">',
+    )
+    records = (
+        "chr1\t100\t.\tA\tG\t50\tPASS\tXL=p,%2E;XA=-2\tGT:YA\t0/1:-1",
+        "chr1\t200\t.\tC\tT,G\t50\tPASS\tXL=q;XA=2,-1\tGT:YA\t1/2:7,-2",
+    )
+    loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=["info.XL", "info.XA", "format.YA"])
+    values = extra_of(loaded)
+    assert values["info.XL"].to_list()[0] == ["p", "."] and values["info.XA"].to_list() == [[-2], [2, -1]]
+    written = write_vcf_zarr(loaded, tmp_path / "out.vcz")
+    sizes = dimension_sizes(written.path)
+    for name, array, dtype in (("info.XL", "variant_XL", "|O"), ("info.XA", "variant_XA", "<i4"), ("format.YA", "call_YA", "<i4")):
+        width = sizes[json.loads((written.path / array / ".zattrs").read_text())["_ARRAY_DIMENSIONS"][-1]]
+        assert stored(written.path, array) == [as_stored(value, dtype, width) for value in values[name].to_list()], name
+        count = sum(as_stored(value, dtype, None if value is None else len(value)).count(MISSING) - (value or []).count(None) for value in values[name].to_list())
+        assert count and (
+            f"{count} element(s) of {name} (keep_fields) that VCF Zarr reads as a missing or fill value; written missing there, "
+            "the rest of the list kept"
+        ) in written.warnings, (name, written.warnings)
+    assert stored(written.path, "variant_XL")[0] == ["p", MISSING] and stored(written.path, "variant_XA")[1] == [2, MISSING]
+
+
+def test_an_unknown_flag_is_written_as_not_set_only_with_a_warning_counting_it(tmp_path: Path) -> None:
+    """`rejoin_split` withholds a Flag its split rows disagree on (null: unknown). VCF and VCF Zarr cannot
+    say an unknown Flag, so both writers write it not set, and say how many, by field; never silently."""
+    meta = (*META, '##INFO=<ID=OLD_MULTIALLELIC,Number=1,Type=String,Description="Original chr:pos:ref:alt encoding">')
+    records = (
+        "chr1\t100\t.\tA\tT\t50\tPASS\tOLD_MULTIALLELIC=chr1:100:A/G/T;DB\tGT\t0/1",
+        "chr1\t100\t.\tA\tG\t50\tPASS\tOLD_MULTIALLELIC=chr1:100:A/G/T\tGT\t1/0",
+        "chr1\t200\t.\tC\tG\t50\tPASS\tDB\tGT\t0/1",
+        "chr1\t300\t.\tG\tA\t50\tPASS\t.\tGT\t0/1",
+    )
+    rejoined = rejoin_split(load(write(tmp_path, meta=meta, records=records), keep_fields=["info.DB"]))
+    flags = extra_of(rejoined).sort("pos")["info.DB"].to_list()
+    assert flags == [None, True, False]
+    unknown = flags.count(None)
+    for written in (write_vcf(rejoined, tmp_path / "out.vcf", compress=False), write_vcf_zarr(rejoined, tmp_path / "out.vcz")):
+        assert [w for w in written.warnings if "unknown (null)" in w] == [
+            f"{unknown} unknown (null) value(s) of kept Flag field(s) in extra (keep_fields) written as not set by "
+            f"{'write_vcf' if written.path.suffix == '.vcf' else 'write_vcf_zarr'}, which cannot say a Flag is unknown: info.DB ({unknown})"
+        ], written.warnings
+    assert stored(tmp_path / "out.vcz", "variant_DB") == [[bool(flag)] for flag in flags]
+    # Nothing to say where every Flag is known.
+    plain = load(write(tmp_path, meta=meta, records=records[2:], name="plain.vcf"), keep_fields=["info.DB"])
+    assert not any("unknown (null)" in w for w in write_vcf(plain, tmp_path / "plain.out.vcf", compress=False).warnings)
+
+
+def test_a_kept_key_the_writer_writes_itself_is_left_out_named(tmp_path: Path) -> None:
+    """A load refuses a carried key (`format.DP`), but a hand-built `Loaded` can declare one: the writer's
+    own value stands, one header line declares the key, and the kept field is left out, named."""
+    loaded = load(write(tmp_path), keep_fields=["format.JDP", "info.DP"])
+    renamed = {"format.JDP": "format.DP", "info.DP": "info.CN"}
+    calls = loaded.calls.with_columns(pl.col(EXTRA).struct.rename_fields(["format.DP", "info.CN"]))
+    declarations = tuple(d.model_copy(update={"name": renamed[d.name]}) for d in loaded.extra_declarations)
+    built = loaded.model_copy(update={"calls": calls, "extra_declarations": declarations})
+    assert [field.name for field in calls.collect_schema()[EXTRA].fields] == ["format.DP", "info.CN"]
+    written = write_vcf(built, tmp_path / "out.vcf", compress=False)
+    reason = "a key the writer writes from the frames' own columns: format.DP, info.CN"
+    assert f"2 kept field(s) in extra (keep_fields) not written by write_vcf: {reason}" in written.warnings, written.warnings
+    lines = (tmp_path / "out.vcf").read_text().splitlines()
+    assert sum(line.startswith("##FORMAT=<ID=DP,") for line in lines) == 1 and not any(line.startswith("##INFO=<ID=CN,") for line in lines)
+    assert load(tmp_path / "out.vcf").calls.select("pos", "dp").collect().equals(loaded.calls.select("pos", "dp").collect())
+    zarr = write_vcf_zarr(built, tmp_path / "out.vcz")
+    assert f"2 kept field(s) in extra (keep_fields) not written by write_vcf_zarr: {reason}" in zarr.warnings, zarr.warnings
+    assert stored(zarr.path, "call_DP") == [as_stored(dp, "<i4", None) for dp in loaded.calls.collect()["dp"].to_list()]
 
 
 def test_a_description_s_quotes_and_backslashes_are_written_back_as_the_source_wrote_them(tmp_path: Path) -> None:

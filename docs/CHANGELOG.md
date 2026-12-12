@@ -4,6 +4,63 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A merge part's kept values keep their declaration when a later part's retry leaves the key out**
+  (audit 20). `Loaded.extra_declarations` was taken from the shared header after every part of a
+  freeBayes+VarScan2 merge, so where VarScan2's column held a value polars-bio cannot parse and its
+  retry left a kept key out, freeBayes's facet kept that key's values with no declaration, and both
+  writers left them out. The declarations are now taken as each part's read is done: a key some part
+  read has one, a key no part read has none. Tests: `tests/test_keep_fields.py`.
+
+- **`rejoin_split` reads a split row's null per-allele list as missing values** (audit 20). `normalize`
+  nulls a split row's Number A or R list where every value it cut is missing, and `rejoin_split` then
+  withheld the whole joined list: `AF=0.5,.` split and joined back lost the 0.5. A null list now gives a
+  missing value for each of its row's alleles, as a row with no `svlen` does, so the joined list is
+  `[0.5, .]` again. Tests: `tests/test_keep_fields_steps.py`.
+
+- **`normalize` drops duplicates on the schema's columns alone** (audit 20). Duplicate removal compared
+  `extra` too, so two records that state the same call and differ only in a kept value (two site
+  depths) stayed two rows: the rows behind one derived `facet_id` depended on `keep_fields`, and
+  `write_vcf` wrote two records for one allele. Now the derived facet has the same rows with
+  `keep_fields` or without; where the duplicates disagree on a kept value the row kept withholds it
+  (null), counted in `N row(s) kept of duplicates that disagree on kept value(s) in extra
+  (keep_fields): those values withheld`, as `rejoin_split` withholds a disagreeing scalar. No
+  `NORMALIZE_VERSION` bump (without `extra` the rows are the same, and the version names the derived
+  facet); the spill's key carries the rule instead (`_EXTRA_RULE`), so a spill with `extra` written
+  before is not reused. Tests: `tests/test_keep_fields_steps.py`.
+
+- **A kept key the writer writes itself is left out, named** (audit 20). A hand-built `Loaded` whose
+  `extra` declares a key `write_vcf` writes from the frames (FORMAT DP, INFO CN) had its value replace
+  the writer's own and its line declare the key a second time; in `write_vcf_zarr` it named an array the
+  writer writes too. Both writers now leave such a field out with the reason `a key the writer writes
+  from the frames' own columns`. A load never gave one: `keep_fields` refuses a carried key.
+  Tests: `tests/test_keep_fields.py`.
+
+- **An unknown kept Flag is written as not set only with a warning** (audit 20). `rejoin_split`
+  withholds a Flag its split rows disagree on (null), and `write_vcf` and `write_vcf_zarr` wrote it as
+  not set without a word, turning unknown into a negative. Neither VCF nor VCF Zarr's boolean array can
+  say an unknown Flag, so it is still written not set, now with one warning per write counting such
+  values by field: `N unknown (null) value(s) of kept Flag field(s) in extra (keep_fields) written as
+  not set by WRITER, which cannot say a Flag is unknown: info.DB (N)`. Tests: `tests/test_keep_fields.py`.
+
+- **`write_vcf_zarr` writes a kept list's sentinel element missing alone** (audit 20). An element VCF
+  Zarr reads as its own missing or fill value (text `.`, an Integer -1 or -2) blanked the whole list on
+  its row, so INFO `XL=p,%2E` lost `p` and a Number=A `[2, -1]` lost the 2. Now only that element is
+  written missing, in its place, and the warning counts elements:
+  `N element(s) of NAME (keep_fields) that VCF Zarr reads as a missing or fill value; written missing
+  there, the rest of the list kept`. A scalar's warning is unchanged. Tests: `tests/test_keep_fields.py`.
+
+- **`write_vcf_zarr` gives each dimension one size** (audit 20). `genotypes` is as wide as the widest
+  list on it, GL's, GP's or a kept Number=G field's, and `call_AD` is as wide as `variant_allele`'s
+  `alleles`; each array on a dimension is padded to it with the fill value. Before, each of these
+  arrays was sized from its own widest row, so one dimension could have two sizes (3 and 6 for a
+  kept G list beside GL), which a reader aligning arrays by dimension cannot open. A kept key named as
+  one of the writer's own dimensions (FORMAT CIPOS beside INFO CIPOS) at another width gets a
+  dimension of its own, and a store that would still give a dimension two sizes is refused before it
+  is written. **Behaviour change** for a store with such rows: AD and GL are wider, padded. An AD that
+  is not one value per written allele (no loader writes one; VCF's nulls it) is left out on its row,
+  counted, since on the shared `alleles` width it would run into the next row's place, and a row
+  longer than its array is refused rather than written. Tests: `tests/test_keep_fields.py`.
+
 - **`just-vcf load` and `convert` take a repeatable `--keep-field`** (RM312), passed to `load`'s
   `keep_fields`. `load` reports, per facet, the rows holding each kept field (`kept_fields`), never a
   value; `convert` carries the fields through its steps and writes them back out. A name the library

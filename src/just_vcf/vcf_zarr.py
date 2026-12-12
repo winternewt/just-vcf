@@ -98,6 +98,7 @@ from just_vcf.writing import (
     _vectors_indexable,
     _written_ref,
     extra_written,
+    unknown_flags_warning,
 )
 
 logger = logging.getLogger(__name__)
@@ -223,6 +224,9 @@ def write_vcf_zarr(
                 f"{clashing} row(s) with a {key} offset of -1 or -2, which VCF Zarr reads as a missing or fill "
                 f"value in an integer array; their {key} written missing"
             )
+    ad_unfit = rows.filter(pl.col("_ad_unfit")).height
+    if ad_unfit:
+        warnings.append(f"{ad_unfit} row(s) had AD that is not one value per written allele; left out of AD")
     hq_unfit = rows.filter(pl.col("_hq_unfit")).height
     if hq_unfit:
         warnings.append(f"{hq_unfit} row(s) had haplotype qualities that are not one per GT allele; left out of HQ")
@@ -287,7 +291,10 @@ def _columns() -> list[pl.Expr]:
         pl.when(pl.col("hq").list.len() == pl.col("gt").list.len()).then(pl.col("hq")).alias("_HQ"),
         (pl.col("hq").is_not_null() & ~(pl.col("hq").list.len() == pl.col("gt").list.len()).fill_null(False)).alias("_hq_unfit"),
         pl.col("dp"),
-        pl.when(indexable).then(pl.col("ad")).alias("_AD"),
+        # One depth per written allele, on `alleles`: a list of another length says nowhere which allele
+        # each value is for (no loader writes one; VCF's nulls it), and is left out, counted.
+        pl.when(indexable & _ad_fits()).then(pl.col("ad")).alias("_AD"),
+        (indexable & pl.col("ad").is_not_null() & ~_ad_fits()).alias("_ad_unfit"),
         pl.when(indexable).then(pl.col("gl")).alias("_GL"),
         pl.when(indexable).then(pl.col("gp")).alias("_GP"),
         indexable.alias("_indexable"),
@@ -309,6 +316,11 @@ def _columns() -> list[pl.Expr]:
         pl.col("svlen"),
         pl.col("split_signal").is_not_null().alias("_split"),
     ]
+
+
+def _ad_fits() -> pl.Expr:
+    """True where `ad` holds one value per written allele (REF and each ALT)."""
+    return (pl.col("ad").list.len() == pl.col("alts").list.len() + 1).fill_null(False)
 
 
 def _sentinel_offset(name: str) -> pl.Expr:
@@ -374,9 +386,22 @@ def _write_store(
     filter_ids = ["PASS", *filters]
     contigs = names.contigs
     written: list[str] = []
+    # One size per dimension, whichever arrays it is on: `alleles` and `alt_alleles` from the widest
+    # row's alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and
+    # every array on one padded to it. A dimension two arrays give two sizes is a store no reader can
+    # align; `sized` refuses it rather than write one.
+    genotypes = max([rows[f"_{key}"].list.len().max() or 0 for key in ("GL", "GP")] + [field.width for field in kept if field.dims[-1] == "genotypes"])
+    dim_widths = {"alleles": alleles, "alt_alleles": alleles - 1, "genotypes": genotypes}
+    sizes: dict[str, int] = {}
+
+    def sized(name: str, dims: list[str], shape: list[int]) -> None:
+        for dim, size in zip(dims, shape):
+            if sizes.setdefault(dim, size) != size:
+                raise RuntimeError(f"{name}: dimension {dim} would be {size} wide beside another array's {sizes[dim]}")
 
     def array_of(name: str, dims: list[str], dtype: str, width: tuple[int, ...], encode, fill, description: str | None = None) -> None:
         """One array over the variants: `encode(part)` gives a chunk's flat values, row-major."""
+        sized(name, dims, [variants, *width])
         _write_meta(root / name, [variants, *width], [chunk, *width], dtype, fill, dims, description)
         per_row = prod(width)
         for index, start in enumerate(range(0, variants, chunk)):
@@ -389,6 +414,7 @@ def _write_store(
 
     def fixed(name: str, dims: list[str], dtype: str, values: list, fill) -> None:
         """A small array of its own dimension, in one chunk."""
+        sized(name, dims, [len(values)])
         _write_meta(root / name, [len(values)], [max(len(values), 1)], dtype, fill, dims, None)
         if values:
             _write_chunk(root / name / "0", _encode(dtype, values))
@@ -502,8 +528,8 @@ def _write_store(
                 _DESCRIPTIONS[key],
             )
     for key, dtype, dim in (("AD", "<i4", "alleles"), ("GL", "<f4", "genotypes"), ("GP", "<f4", "genotypes")):
-        width = rows[f"_{key}"].list.len().max() or 0
-        if width:
+        if rows[f"_{key}"].list.len().max():
+            width = dim_widths[dim]
             array_of(
                 f"call_{key}",
                 ["variants", "samples", dim],
@@ -514,8 +540,9 @@ def _write_store(
                 _DESCRIPTIONS[key],
             )
     for field in kept:
-        # Per ALT on `alt_alleles`, per allele on `alleles`, as VCF Zarr shapes `Number=A` and `R` (CN above).
-        width = {"alt_alleles": alleles - 1, "alleles": alleles}.get(field.dims[-1], field.width)
+        # Per ALT on `alt_alleles`, per allele on `alleles`, per genotype on `genotypes`, as VCF Zarr shapes
+        # `Number=A`, `R` and `G` (CN, AD and GL above), each as wide as its dimension.
+        width = dim_widths.get(field.dims[-1], field.width)
         if field.listed:
             shape: tuple[int, ...] = (1, width) if field.format else (width,)
             encode = lambda part, column=field.column, width=width: _padded(part[column], width)  # noqa: E731
@@ -568,17 +595,22 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
     """Each `extra` field `write_vcf` would write (`extra_written`) as an array, `call_KEY` (FORMAT) or
     `variant_KEY` (INFO), with the column of the rows that holds its values and the warnings. Its
     Description is the array's; Integer `<i4`, Float `<f4`, text `|O`, a Flag `|b1` (false where not
-    set); a list on `alt_alleles` (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed
-    count, `.`), as wide as its longest value. A field no written row holds a value of is not written,
-    as the writer's own fields are not. A value VCF Zarr reads as its own sentinel (an Integer -1 or -2,
-    text `.` or empty) is written missing on its row, and so is a per-allele list that does not hold its
-    declared count; each counted. A key whose array name VCF Zarr uses for another field is left out,
-    counted."""
+    set, and where unknown, counted: a boolean array has no missing value); a list on `alt_alleles`
+    (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed count, `.`), as wide as its
+    longest value (`_write_store` widens one on a shared dimension to the dimension's size). A field no
+    written row holds a value of is not written, as the writer's own fields are not. A value VCF Zarr
+    reads as its own sentinel (an Integer -1 or -2, text `.` or empty) is written missing, a list's
+    element by element in its place; a per-allele list that does not hold its declared count is written
+    missing on its row; each counted. A key whose array name VCF Zarr uses for another field is left
+    out, counted."""
     arrays: list[_KeptArray] = []
     columns: list[pl.Expr] = []
     warnings: list[str] = []
-    dim_widths: dict[str, int] = {}
+    # The writer's own dimensions of this kind first, so a kept key named as one of them (FORMAT CIPOS
+    # beside INFO CIPOS) at another width gets a dimension of its own.
+    dim_widths = {f"{key}_dim": width for name, key in (("_cipos", "CIPOS"), ("_ciend", "CIEND")) if (width := rows[name].list.len().max() or 0)}
     clashing: list[str] = []
+    unknown_flags: dict[str, int] = {}
     alts = pl.col("_alleles").list.len() - 1
     for declaration in extra:
         name = f"{'call' if declaration.namespace == 'FORMAT' else 'variant'}_{declaration.key}"
@@ -594,17 +626,29 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
         column = f"_kept:{name}"
         if dtype == "|b1":
             columns.append(value.fill_null(False).alias(column))
+            unknown_flags[declaration.name] = rows.select(value.is_null().sum()).item()
         else:
-            element = pl.element() if listed else value
             sentinels = [_INT_MISSING, _INT_FILL] if dtype == "<i4" else [_STR_MISSING, _STR_FILL] if dtype == "|O" else []
-            clash = (value.list.eval(element.is_in(sentinels)).list.any() if listed else element.is_in(sentinels)).fill_null(False) if sentinels else pl.lit(False)
             expected = {"A": alts, "R": alts + 1}.get(declaration.number) if listed else None
             misfit = (value.is_not_null() & (value.list.len() != expected)).fill_null(False) if expected is not None else pl.lit(False)
-            columns.append(pl.when(clash | misfit).then(None).otherwise(value).alias(column))
-            clashes, misfits = rows.select(clash.sum().alias("clashes"), misfit.sum().alias("misfits")).row(0)
+            if not sentinels:
+                clash, cleared = pl.lit(0), value
+            elif listed:
+                # Element by element: only the element that reads as a sentinel is written missing, in its
+                # place, so the list keeps its length and the rest of its values where they were.
+                clash = value.list.eval(pl.element().is_in(sentinels)).list.sum().fill_null(0)
+                cleared = value.list.eval(pl.when(pl.element().is_in(sentinels)).then(None).otherwise(pl.element()))
+            else:
+                clash = value.is_in(sentinels).fill_null(False).cast(pl.UInt32)
+                cleared = pl.when(clash > 0).then(None).otherwise(value)
+            columns.append(pl.when(misfit).then(None).otherwise(cleared).alias(column))
+            clashes, misfits = rows.select(pl.when(misfit).then(0).otherwise(clash).sum().alias("clashes"), misfit.sum().alias("misfits")).row(0)
             if clashes:
                 warnings.append(
-                    f"{clashes} row(s) with a value of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or "
+                    f"{clashes} element(s) of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or fill value; "
+                    "written missing there, the rest of the list kept"
+                    if listed
+                    else f"{clashes} row(s) with a value of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or "
                     "fill value; written missing there"
                 )
             if misfits:
@@ -636,6 +680,7 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
                 description=declaration.description,
             )
         )
+    warnings += unknown_flags_warning(unknown_flags, "write_vcf_zarr")
     if clashing:
         warnings.append(
             f"{len(clashing)} kept field(s) in extra (keep_fields) not written by write_vcf_zarr: an array name VCF Zarr "
@@ -651,11 +696,14 @@ def _fill(dtype: str) -> object:
 
 def _padded(column: pl.Series, width: int) -> list:
     """A list column as flat values, `width` per row: `None` for a missing element (a null list is
-    missing throughout), `_PAD` past the row's own length."""
+    missing throughout), `_PAD` past the row's own length. A row longer than `width` would shift every
+    row after it, so it is refused, never written."""
     flat: list = []
     for value in column.to_list():
         if value is None:
             flat.extend([None] * width)
+        elif len(value) > width:
+            raise RuntimeError(f"{column.name}: a row of {len(value)} values on an array {width} wide")
         else:
             flat.extend(value)
             flat.extend([_PAD] * (width - len(value)))

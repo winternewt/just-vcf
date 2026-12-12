@@ -2108,8 +2108,10 @@ one more `calls` column, `extra`, after the shared ones:
   rather than fail the load. A BCF's declarations are its text header's. The
   declarations describe fields, not a facet: every step that passes `extra` on passes them with it
   (`resolve_ref`, `mint_vrs_ids`, `normalize`, `rejoin_split`, `liftover`), and a derived facet keeps
-  its parent's. They are taken once the load's retries are done, so a key a retry left out is not
-  described. A field is read through its declaration only where the declaration reads as the field's
+  its parent's. They are taken as each part's read is done, its retries with it, so a key a retry left
+  out is not described, and a key some part read is: in a two-caller merge (Decision 8) whose second
+  part's retry left a key out, the first part's values keep their declaration (audit 20: they were
+  taken after every part, which left those values undescribed and so unwritten). A field is read through its declaration only where the declaration reads as the field's
   dtype (`extra_declared`); a struct widened across files (`Person.of`) or built by hand is not, and
   nothing is guessed for it. Minor and additive: a new optional field of `Loaded`, defaulting to none;
   no frame changes, so no `SCHEMA_VERSION` bump and no store step, and `facet_id` is untouched.
@@ -2126,7 +2128,9 @@ one more `calls` column, `extra`, after the shared ones:
   - **Number A** (one value per ALT) and **Number R** (REF's value, then one per ALT) follow their
     alleles. `normalize`'s split row takes its ALT's value (`[A[k-1]]`) and REF's beside it for R
     (`[R[0], R[k]]`); `rejoin_split`'s joined row takes each split row's value in the joined `alts`
-    order, as it joins `alt_copy_numbers`, and for R the REF value every row states alike; `liftover`'s
+    order, as it joins `alt_copy_numbers`, and for R the REF value every row states alike, a row whose
+    list is null giving a missing value for each of its alleles, as a row with no `svlen` does (audit 20:
+    such a row withheld the whole list, so `AF=0.5,.` split by `normalize` and joined back lost 0.5); `liftover`'s
     swapped row exchanges REF's value with the swapped ALT's for R. A Number A list holds no value for
     REF, so on a swapped row the ALT that became REF loses its value (it has no place in a list over
     the ALTs) and the old REF, now that ALT, has none: missing there, counted. A list that does not
@@ -2145,25 +2149,41 @@ one more `calls` column, `extra`, after the shared ones:
     withholds every list, declared or not: its alleles are ones no file wrote.
 
   A scalar stands on a split row (an INFO value is the site's, a FORMAT value the sample's); a joined
-  row keeps a scalar where its rows agree, else withholds it, counted. `normalize` and `liftover` key
+  row keeps a scalar where its rows agree, else withholds it, counted. `normalize` drops duplicates on
+  the schema's columns alone, never on `extra` (audit 20, 2026-12-12: two records differing only in a
+  kept value were kept as two rows, so a derived facet's rows depended on `keep_fields`); where the
+  duplicates disagree on a kept value, the row kept withholds it, counted, as a joined row does, and a
+  value they agree on stays. `normalize` and `liftover` key
   their spill by the declarations as well as by their input's bytes where the input carries `extra`, so
-  a generation written before RM312 (which withheld every list) is not reused; `rejoin_split`'s key is
+  a generation written before RM312 (which withheld every list) is not reused; `normalize`'s key also
+  holds the rule it carries `extra` by (`_EXTRA_RULE`, 2 from the duplicate rule above), so a generation
+  an earlier rule wrote is not reused either; `rejoin_split`'s key is
   its result's bytes already. No step version is bumped: `keep_fields` does not enter `facet_id`, and
-  how a step carries `extra` does not enter a derived facet's id either.
+  how a step carries `extra` does not enter a derived facet's id either; without `extra` the rows are
+  the same.
 - **Written back out (RM312).** `write_vcf` writes each field under its own declaration line, after
   the writer's own INFO and FORMAT keys, its values in the INFO column (`KEY=value`, a Flag as its bare
-  key where set) or the sample column, a list comma-joined with `.` per missing element. Text is
+  key where set; an unknown Flag, null where `rejoin_split` withheld one its rows disagree on, is
+  written not set, since VCF has no missing Flag, and counted per field in one warning: audit 20, it
+  was written so silently; `write_vcf_zarr`'s boolean array has no missing value either, and says the
+  same) or the sample column, a list comma-joined with `.` per missing element. Text is
   percent-encoded where VCF 4.3 gives a character a meaning (`%`, `;`, `=`, `,`, `:`, tab, line ends),
   and a text value that is `.` is written `%2E`: polars-bio decodes each, and reads a bare `.` as
   missing (checked 2026-12-11). A load with the same `keep_fields` reads the file back to the same
   values and declarations. A field is left out, named in one warning per reason, where it has no
   declaration, one that does not read as its dtype, a key VCF 4.3 does not allow (a 4.2 file's), or a
   key the written version (4.3, or 4.5 with a PSL phase set) reserves with another Type, which
-  polars-bio refuses on reading the file back (a 4.2 file's INFO AF declared Integer). A guessed
+  polars-bio refuses on reading the file back (a 4.2 file's INFO AF declared Integer), or a key the
+  writer writes itself from the frames (FORMAT DP, INFO CN, any key it can write, used or not), which a
+  load cannot keep but a hand-built `Loaded` can declare: written, it replaced the writer's own value
+  and the header declared the key twice (audit 20). A guessed
   declaration would read back as the file's own. `write_vcf_zarr` writes the same fields as
   `variant_KEY` and `call_KEY` arrays, the Description the array's, a Number A list on `alt_alleles`, R
-  on `alleles`, G on `genotypes`, any other on `KEY_dim`, as it writes CN, AD and GL; a value that is
-  the spec's own sentinel (an Integer -1 or -2, text `.` or empty) is written missing, counted.
+  on `alleles`, G on `genotypes`, each as wide as its dimension, any other on `KEY_dim` (on the
+  array's own `call_KEY_dim` or `variant_KEY_dim` where the writer's own `KEY_dim`, or the other
+  namespace's, is another width), as it writes CN, AD and GL; a value that is the spec's own sentinel
+  (an Integer -1 or -2, text `.` or empty) is written missing, counted, and in a list only that element,
+  in its place, the rest of the list kept (audit 20: the whole list was blanked, so `XL=p,%2E` lost `p`).
 - **Other steps.** `Person.of` holds several facets' calls as one frame, and one `keep_fields` list
   over many files gives several shapes (each file's declarations type its fields; a key one file does
   not declare is text there; a facet loaded without the list has none): where the shapes differ it
@@ -3389,8 +3409,16 @@ beside it and renamed into place.
   `call_GL`, `call_GP`, `call_DS`, `call_PS` (PS-kind sets as integers), `call_FT`, `call_CN`,
   `variant_SVTYPE`, `variant_CIPOS`, `variant_CIEND`, `variant_CN`, `variant_SVLEN` and
   `variant_JUST_VCF_SPLIT`. AD, GL
-  and GP are written only where they are indexed over the written REF and ALTs. `variant_CIPOS` and
-  `variant_CIEND` (2026-10-26) hold `cipos` and `ciend` as the frame does, two offsets per ALT in ALT
+  and GP are written only where they are indexed over the written REF and ALTs. **A dimension has one
+  size** over the store (audit 20, 2026-12-12): `alleles` and `alt_alleles` from the widest row's
+  alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and every
+  array on one is padded to it with the fill value; AD was sized from its own widest row, narrower than
+  `variant_allele` where the widest row had none, and GL, GP and a kept G list each from their own. An
+  AD that is not one value per written allele (no loader writes one) is left out on its row, counted. A
+  store whose dimension two arrays give two sizes, or a row longer than its array, is refused before it
+  is written, never shipped.
+  `variant_CIPOS` and `variant_CIEND` (2026-10-26) hold `cipos` and `ciend` as the frame does, two
+  offsets per ALT in ALT
   order, `<i4` on a dimension of their own (`CIPOS_dim`, `CIEND_dim`; the spec lets a `Number=.` field
   name any). An offset of -1 or -2 is a real value there but the spec's integer missing and fill, which
   a reader can only take as "no value" (the spec does not say so; it fixes the sentinels for every
@@ -4431,6 +4459,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-12, audit 20: `extra` through the steps and the writers, Decision 9 B;
+  the VCF Zarr export): no frame changes. **Behaviour changes**: `normalize` drops duplicates on the
+  schema's columns alone and withholds a kept value they disagree on (its spill key carries
+  `_EXTRA_RULE`; no `NORMALIZE_VERSION` bump, the rows without `extra` are the same); `rejoin_split`
+  reads a split row's null per-allele list as missing values; a merge part's kept values keep their
+  declaration past a later part's retry; both writers leave out a kept key they write themselves and
+  count an unknown Flag written not set; `write_vcf_zarr` gives each dimension one size and writes a
+  list's sentinel element missing alone. Patch.
 
 - **No version change** (2026-12-11, RM312: `keep_fields`' declarations, Decision 9 B): no frame
   changes. `Loaded` gains `extra_declarations`, each kept key's Number, Type and Description, empty

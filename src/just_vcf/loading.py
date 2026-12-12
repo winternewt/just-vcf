@@ -944,6 +944,10 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
     facet_stats: list[dict] = []
     calls_parts: list[pl.LazyFrame] = []
     blocks_parts: list[pl.LazyFrame] = []
+    # Each kept key some part read, with its declaration, taken as that part's read is done: a later
+    # part's retry leaves a key out of the shared header (`Header.unparsed`), not out of the parts that
+    # read it before, whose rows keep its values.
+    declared: dict[str, ExtraDeclaration] = {}
     for part in parts:
         part_warnings: list[str] = []
         facet_id = _facet_id(source_sha256, sniffed.member, sniffed.format, options=part.options)
@@ -961,6 +965,8 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                 records, stats = _read_text_records(sniffed, header, missing, data, copy, origin, part, part_warnings, facet_id)
             calls, blocks, row_warnings = vcf.to_rows(records, header, stats, text_gt=not binary, gl_phred=gl_phred)
             part_warnings += row_warnings
+            for declaration in vcf.kept_declarations(header) if header.keep else ():
+                declared.setdefault(declaration.name, declaration)
 
             calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
             # Spilled in canonical order a part at a time, never with a global sort (`_spill_files`).
@@ -1059,8 +1065,8 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         blocks=_concat([blocks_parts[i] for i in order]),
         links=kin_links([facets[i]["facet_id"] for i in order if facets[i]["relation"] == CALLER_SPLIT], CALLER_SPLIT),
         warnings=tuple(warnings),
-        # After every part's read: a retry leaves a kept key out of `kept_keys` (`Header.unparsed`).
-        extra_declarations=vcf.kept_declarations(header) if header.keep else (),
+        # Sorted by name, as `extra`'s fields are; a key no part read has none.
+        extra_declarations=tuple(declared[name] for name in sorted(declared)),
     )
 
 

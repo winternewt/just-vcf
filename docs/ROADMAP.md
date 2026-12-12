@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
-**State:** waits until 2026-12-13: the person uploads 0.1.0 (`uv publish dist/just_vcf-0.1.0*`, built from a01ebd2; not on PyPI at 2026-12-12 03:25 UTC), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead
+**State:** waits until 2026-12-16: the person uploads 0.1.0 (`uv publish dist/just_vcf-0.1.0*`, built from a01ebd2; not on PyPI at 2026-12-12 23:50 UTC), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead
 
 Severity: high · Status: open (filed 2026-12-11 by triage from S5, docs/FEEDBACK.md)
 

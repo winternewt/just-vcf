@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`write_vcf_zarr` writes a kept list's sentinel element missing alone** (audit 20). An element VCF
+  Zarr reads as its own missing or fill value (text `.`, an Integer -1 or -2) blanked the whole list on
+  its row, so INFO `XL=p,%2E` lost `p` and a Number=A `[2, -1]` lost the 2. Now only that element is
+  written missing, in its place, and the warning counts elements:
+  `N element(s) of NAME (keep_fields) that VCF Zarr reads as a missing or fill value; written missing
+  there, the rest of the list kept`. A scalar's warning is unchanged. Tests: `tests/test_keep_fields.py`.
+
 - **`write_vcf_zarr` gives each dimension one size** (audit 20). `genotypes` is as wide as the widest
   list on it, GL's, GP's or a kept Number=G field's, and `call_AD` is as wide as `variant_allele`'s
   `alleles`; each array on a dimension is padded to it with the fill value. Before, each of these

@@ -577,6 +577,35 @@ def test_every_array_on_one_zarr_dimension_has_its_one_size(tmp_path: Path) -> N
     assert json.loads((root / "call_CIPOS" / ".zattrs").read_text())["_ARRAY_DIMENSIONS"][-1] == "call_CIPOS_dim"
 
 
+def test_a_sentinel_element_of_a_kept_list_is_written_missing_alone(tmp_path: Path) -> None:
+    """An element VCF Zarr reads as its own sentinel (text `.`, an Integer -1 or -2) is written missing in
+    its place, counted by element; the list's other values stay where they were."""
+    meta = (
+        *META,
+        '##INFO=<ID=XL,Number=.,Type=String,Description="Tags, kept">',
+        '##INFO=<ID=XA,Number=A,Type=Integer,Description="Per ALT, kept">',
+        '##FORMAT=<ID=YA,Number=A,Type=Integer,Description="Per ALT per sample, kept">',
+    )
+    records = (
+        "chr1\t100\t.\tA\tG\t50\tPASS\tXL=p,%2E;XA=-2\tGT:YA\t0/1:-1",
+        "chr1\t200\t.\tC\tT,G\t50\tPASS\tXL=q;XA=2,-1\tGT:YA\t1/2:7,-2",
+    )
+    loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=["info.XL", "info.XA", "format.YA"])
+    values = extra_of(loaded)
+    assert values["info.XL"].to_list()[0] == ["p", "."] and values["info.XA"].to_list() == [[-2], [2, -1]]
+    written = write_vcf_zarr(loaded, tmp_path / "out.vcz")
+    sizes = dimension_sizes(written.path)
+    for name, array, dtype in (("info.XL", "variant_XL", "|O"), ("info.XA", "variant_XA", "<i4"), ("format.YA", "call_YA", "<i4")):
+        width = sizes[json.loads((written.path / array / ".zattrs").read_text())["_ARRAY_DIMENSIONS"][-1]]
+        assert stored(written.path, array) == [as_stored(value, dtype, width) for value in values[name].to_list()], name
+        count = sum(as_stored(value, dtype, None if value is None else len(value)).count(MISSING) - (value or []).count(None) for value in values[name].to_list())
+        assert count and (
+            f"{count} element(s) of {name} (keep_fields) that VCF Zarr reads as a missing or fill value; written missing there, "
+            "the rest of the list kept"
+        ) in written.warnings, (name, written.warnings)
+    assert stored(written.path, "variant_XL")[0] == ["p", MISSING] and stored(written.path, "variant_XA")[1] == [2, MISSING]
+
+
 def test_a_description_s_quotes_and_backslashes_are_written_back_as_the_source_wrote_them(tmp_path: Path) -> None:
     line = '##INFO=<ID=QT,Number=.,Type=String,Description="A \\"quoted\\" tag, back\\\\slash">'
     records = ("chr1\t100\t.\tA\tG\t50\tPASS\tQT=a,b\tGT:DP\t0/1:8",)

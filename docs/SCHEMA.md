@@ -2165,7 +2165,8 @@ one more `calls` column, `extra`, after the shared ones:
   on `alleles`, G on `genotypes`, each as wide as its dimension, any other on `KEY_dim` (on the
   array's own `call_KEY_dim` or `variant_KEY_dim` where the writer's own `KEY_dim`, or the other
   namespace's, is another width), as it writes CN, AD and GL; a value that is the spec's own sentinel
-  (an Integer -1 or -2, text `.` or empty) is written missing, counted.
+  (an Integer -1 or -2, text `.` or empty) is written missing, counted, and in a list only that element,
+  in its place, the rest of the list kept (audit 20: the whole list was blanked, so `XL=p,%2E` lost `p`).
 - **Other steps.** `Person.of` holds several facets' calls as one frame, and one `keep_fields` list
   over many files gives several shapes (each file's declarations type its fields; a key one file does
   not declare is text there; a facet loaded without the list has none): where the shapes differ it

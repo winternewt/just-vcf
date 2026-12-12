@@ -586,8 +586,8 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
     set); a list on `alt_alleles` (Number A), `alleles` (R), `genotypes` (G), or `KEY_dim` (a fixed
     count, `.`), as wide as its longest value. A field no written row holds a value of is not written,
     as the writer's own fields are not. A value VCF Zarr reads as its own sentinel (an Integer -1 or -2,
-    text `.` or empty) is written missing on its row, and so is a per-allele list that does not hold its
-    declared count; each counted. A key whose array name VCF Zarr uses for another field is left out,
+    text `.` or empty) is written missing, a list's element by element in its place; a per-allele list
+    that does not hold its declared count is written missing on its row; each counted. A key whose array name VCF Zarr uses for another field is left out,
     counted."""
     arrays: list[_KeptArray] = []
     columns: list[pl.Expr] = []
@@ -612,16 +612,27 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
         if dtype == "|b1":
             columns.append(value.fill_null(False).alias(column))
         else:
-            element = pl.element() if listed else value
             sentinels = [_INT_MISSING, _INT_FILL] if dtype == "<i4" else [_STR_MISSING, _STR_FILL] if dtype == "|O" else []
-            clash = (value.list.eval(element.is_in(sentinels)).list.any() if listed else element.is_in(sentinels)).fill_null(False) if sentinels else pl.lit(False)
             expected = {"A": alts, "R": alts + 1}.get(declaration.number) if listed else None
             misfit = (value.is_not_null() & (value.list.len() != expected)).fill_null(False) if expected is not None else pl.lit(False)
-            columns.append(pl.when(clash | misfit).then(None).otherwise(value).alias(column))
-            clashes, misfits = rows.select(clash.sum().alias("clashes"), misfit.sum().alias("misfits")).row(0)
+            if not sentinels:
+                clash, cleared = pl.lit(0), value
+            elif listed:
+                # Element by element: only the element that reads as a sentinel is written missing, in its
+                # place, so the list keeps its length and the rest of its values where they were.
+                clash = value.list.eval(pl.element().is_in(sentinels)).list.sum().fill_null(0)
+                cleared = value.list.eval(pl.when(pl.element().is_in(sentinels)).then(None).otherwise(pl.element()))
+            else:
+                clash = value.is_in(sentinels).fill_null(False).cast(pl.UInt32)
+                cleared = pl.when(clash > 0).then(None).otherwise(value)
+            columns.append(pl.when(misfit).then(None).otherwise(cleared).alias(column))
+            clashes, misfits = rows.select(pl.when(misfit).then(0).otherwise(clash).sum().alias("clashes"), misfit.sum().alias("misfits")).row(0)
             if clashes:
                 warnings.append(
-                    f"{clashes} row(s) with a value of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or "
+                    f"{clashes} element(s) of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or fill value; "
+                    "written missing there, the rest of the list kept"
+                    if listed
+                    else f"{clashes} row(s) with a value of {declaration.name} (keep_fields) that VCF Zarr reads as a missing or "
                     "fill value; written missing there"
                 )
             if misfits:

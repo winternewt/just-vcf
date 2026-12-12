@@ -491,3 +491,12 @@ unreadable-REF rows in one facet, so a per-facet flag would misroute), carried t
 migrated store) falls back to RM313's format routing, counted; schema 0.0.27 with a migration step; the builder also
 checks `vcf_no_meta` in assembly inference (`sample_snv_rows` keeps only null-`source_ref` rows). Merge it with the
 recipe above before the Mon 09:50 CET power cut. RM311's check is due 2026-12-13.
+
+**2026-12-12, 09:10 CET:** RM314 merged (952e379, archived; suite 3200 passed, 86 skipped, 8 xfailed on both majors).
+The builder's calls for veto: `consensus` and `rejoin_split` write `source_ref_read` True; the 0.0.27 migration proves
+more than null (True where `source_ref` is set or the facet is a VCF loader's, False on genotype-table facets and on a
+null-`source_ref` row of a facet read from a file; null, FilledUnknown, only on derived non-VCF facets); no
+NORMALIZE/REJOIN/CONSENSUS/RESOLVE/MINT bump (spills keyed by SCHEMA_VERSION); `vcf_no_meta` now refused for the
+right reason (it states neither lengths nor an assembly). The tqdm flake went to the liaison (P26, desk #723).
+Local main had the liaison's two ledger commits beside the merge: joined by be063f8. Audit 21 at 3 of 6. No item is
+unattended; the next date is 2026-12-13 (RM311, RM5's panel).

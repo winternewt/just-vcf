@@ -427,7 +427,7 @@ def by_id(frame: pl.DataFrame) -> dict[str, dict]:
 def test_an_array_rows_kept_lists_are_withheld_where_its_alts_are_derived_again(tmp_path: Path) -> None:
     """An array row's ALTs are derived again from its genotype on a swap or a minus strand (`resolve_ref`'s
     rule), sorted, so no declaration maps a list onto them: every kept list is withheld there, counted,
-    and a scalar stands. No load gives an array facet `extra` (keep_fields reads VCFs only), so the field
+    and a scalar and a fixed count (`Number=2`) stand. No load gives an array facet `extra` (keep_fields reads VCFs only), so the field
     is put on a resolved 23andMe-style facet by hand."""
     store, chain = lift_store(tmp_path)
     path = tmp_path / "genome.txt"
@@ -441,11 +441,13 @@ def test_an_array_rows_kept_lists_are_withheld_where_its_alts_are_derived_again(
     declarations = (
         ExtraDeclaration(name="format.XGI", number="G", type="Integer", description="Per-genotype count"),
         ExtraDeclaration(name="info.XDP", number="1", type="Integer", description="Site depth"),
+        ExtraDeclaration(name="info.XP", number="2", type="Integer", description="A pair"),
         ExtraDeclaration(name="info.XRR", number="R", type="Integer", description="Per-allele count"),
     )
     extra = pl.struct(
         pl.lit([1, 2, 3], dtype=pl.List(pl.Int32)).alias("format.XGI"),
         pl.col("pos").cast(pl.Int32).alias("info.XDP"),
+        pl.lit([6, 7], dtype=pl.List(pl.Int32)).alias("info.XP"),
         pl.lit([4, 5], dtype=pl.List(pl.Int32)).alias("info.XRR"),
     ).alias(EXTRA)
     kept = resolved.model_copy(update={"calls": resolved.calls.with_columns(extra), "extra_declarations": declarations})
@@ -456,7 +458,8 @@ def test_an_array_rows_kept_lists_are_withheld_where_its_alts_are_derived_again(
     assert moved == {f"rs{SWAP_POS}", f"rs{MINUS_POS}"}
     for rsid, row in rows.items():
         values = row[EXTRA]
-        assert values["info.XDP"] == int(rsid[2:])
+        # A scalar and a fixed count are the site's, not an allele's: they stand on every row.
+        assert (values["info.XDP"], values["info.XP"]) == (int(rsid[2:]), [6, 7])
         assert (values["format.XGI"], values["info.XRR"]) == ((None, None) if rsid in moved else ([1, 2, 3], [4, 5]))
     assert any(w.startswith("2 row(s) had kept list field(s) in extra (keep_fields) withheld: an array row's ALTs") for w in lifted.loaded.warnings), lifted.loaded.warnings
 

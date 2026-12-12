@@ -109,7 +109,7 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf import cache
 from just_vcf.breakends import parse_breakend, turned
 from just_vcf.links import LIFTOVER_TO, derived_links
-from just_vcf.loaders.vcf import _SV_LENGTH_TYPES
+from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS, _SV_LENGTH_TYPES
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches, canonical_parts
 from just_vcf.reference import PRIMARY, Contig, ReferenceMismatchError, ReferenceStore, _derive_array_alleles, _span, _store_for
 from just_vcf.schema import (
@@ -126,6 +126,7 @@ from just_vcf.schema import (
     calls_schema,
     canonical_chrom,
     empty,
+    extra_declared,
     extra_lists_held,
     extra_lists_withheld,
     extra_per_allele,
@@ -513,7 +514,7 @@ def liftover(
         if done is None:
             done = _lift_into(
                 spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest, declared,
-                vcf=facet["vcf_version"] is not None,
+                vcf=facet["format_id"] in VCF_FORMATS,
             )
     calls_parts = done.files("calls")
     report_parts = done.files("report")
@@ -1798,9 +1799,11 @@ def _lifted_rows(
     moved_contig = pl.col("_q_chrom") != source_chrom
     array = pl.lit(False) if vcf else pl.col("source_ref").is_null()
     # An array row's ALTs derived again are sorted and only the observed ones: no declaration maps a kept
-    # list onto them, so every list is withheld there, counted (a scalar stands, as on a swap).
+    # list onto them, so every list is withheld there, counted; a scalar and a fixed count (`Number=2`)
+    # stand, as on a swap.
     rederived = array & (pl.col("_swap") | minus)
-    lists = [field.name for field in work.schema[EXTRA].fields if isinstance(field.dtype, pl.List)] if EXTRA in work.schema else []
+    fixed = {name for name, declaration in extra_declared(work.schema, declarations).items() if declaration.number.isdigit()}
+    lists = [field.name for field in work.schema[EXTRA].fields if isinstance(field.dtype, pl.List) and field.name not in fixed] if EXTRA in work.schema else []
     if lists:
         held = pl.any_horizontal(pl.col(EXTRA).struct.field(name).is_not_null() for name in lists).fill_null(False)
         counts["extra_lists_rederived"] += int(work.select((rederived & held).sum()).item())

@@ -48,11 +48,13 @@ _EQUAL_HEIGHTS: dict[str, bool] = {"strict": True} if int(pl.__version__.split("
 pads the shorter frame unless `strict=True` (and warns that its default will change), polars 2.x
 always refuses and deprecates `strict`. Drop it, and pass nothing, once the floor is polars 2."""
 
-MINT_VERSION = 5
+MINT_VERSION = 4
 """Part of the spill key: bumped whenever the rule changes what `mint_vrs_ids` writes (4: a row whose
 source REF states no base, `ref_check = unstated`, has its REF slot minted and a sequence ALT withheld
-as `ref_unstated`, F23; 5: an `I`/`D` allele is an array's code only on an array row, `source_ref_read`
-False, so a stated row `normalize` or `liftover` moved is no longer read as one, RM314)."""
+as `ref_unstated`, F23). Not bumped by RM314, which reads an `I`/`D` allele as an array's code by
+`source_ref_read` rather than a null `source_ref`: no stated row holding one is ever moved (`normalize`
+moves only base sequences, and `liftover` leaves such a row behind as `allele_not_sequence`), so the
+ids are the same."""
 
 VRS_LAYOUT = 1
 """How a VRS spill's id files hold the ids, a key in its manifest and in its generation's key: 1 is one
@@ -125,8 +127,8 @@ def _allele_kind(allele: pl.Expr) -> pl.Expr:
         .then(pl.lit("sv_no_vrs_model"))
         .when(upper.str.contains("?", literal=True))
         .then(pl.lit("partial_call"))
-        # An array's indel code, on a row whose alleles the source did not state (RM314: not `source_ref`
-        # null, which a stated row `normalize` or `liftover` moved has too).
+        # An array's indel code, on a row whose alleles the source did not state (RM314: the marker, the one
+        # rule for "array row"; a null `source_ref` says the same on every row that can hold `I` or `D`).
         .when(upper.is_in(["I", "D"]) & array_row())
         .then(pl.lit("array_code"))
         .when(~upper.str.contains(_SEQUENCE))

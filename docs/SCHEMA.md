@@ -4502,10 +4502,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   it, null and named elsewhere ("Store migration"). **Behaviour changes**: `liftover` routes a row by
   the marker (`LIFT_VERSION` 20): a Color, CGI, site-table, Nirvana or key=value row `normalize` moved
   swaps as stated, keeping its ALTs, where it was read as an array row (a homozygous call lost its
-  ALT); `mint_vrs_ids` reads an `I`/`D` allele as an array code only on an array row (`MINT_VERSION` 5);
-  `resolve_ref` infers no build from the rows of a facet whose every row states its REF, so a VCF with
-  no meta lines is refused for stating neither contig lengths nor an assembly, where it was refused for
-  scoring none of its rows (the same `ReferenceMismatchError`, the reason now the right one). Minor: an
+  ALT); `resolve_ref` infers no build from the rows of a facet whose source states their REF (a VCF
+  loader's, or one whose every row states it), so a VCF with no meta lines is refused for stating
+  neither contig lengths nor an assembly, where it was refused for scoring none of its rows (the same
+  `ReferenceMismatchError`, the reason now the right one); `mint_vrs_ids` reads an `I`/`D` allele as an
+  array code by the marker, with the same ids, since no stated row holding one is ever moved. Minor: an
   added column.
 
 - **No version change** (2026-12-12, audit 20: `extra` through the steps and the writers, Decision 9 B;

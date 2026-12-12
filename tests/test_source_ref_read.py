@@ -27,10 +27,15 @@ from test_load_cgi import LOCI as CGI_EXAMPLE_LOCI
 from test_load_cgi import Locus, Seg, var_text
 from test_load_cgi import write as write_cgi
 from test_load_site_tables import COLOR_HEAD_NEW
-from test_store import SUBJECT
+from test_store import SUBJECT, _resolved_cgi
 from test_store_migration import _old_store, _read_back
 from test_liftover import MULTI_BASE, MULTI_SWAP_POS, SOURCE, SWAP_BASE, SWAP_POS, TARGET, chain_text, s1
+from test_liftover import gap_lifted, lifted_from_cases, sv_lifted
 from test_liftover import write_fasta as write_lift_fasta
+from test_liftover_bnd import SOURCE as BND_SOURCE
+from test_liftover_bnd import TARGET as BND_TARGET
+from test_liftover_bnd import chain_text as bnd_chain_text
+from test_liftover_bnd import lift_cases as lift_bnd_cases
 
 UNKNOWN_WARNING = "swapped or minus-strand row(s) had source_ref_read unknown"
 
@@ -110,6 +115,37 @@ def test_a_normalized_cgi_row_lifts_as_the_same_row_written_plainly(tmp_path: Pa
     assert got == want
     swapped = next(row for row in got if row[LIFTED.index("ref")] == SWAP_BASE)
     assert swapped[LIFTED.index("alts")] == [s1(SWAP_POS)] and swapped[LIFTED.index("gt")] == [0, 0]
+
+
+def nirvana_file(path: Path, ref: str, alt: str, genotype: str) -> Path:
+    """An Illumina Annotation Engine JSON stating GRCh37, one position at `SWAP_POS` on chr1."""
+    position = (
+        f'{{"chromosome":"chr1","refAllele":"{ref}","position":{SWAP_POS},"quality":40.0,"filters":["PASS"],"altAlleles":["{alt}"],'
+        f'"samples":[{{"totalDepth":30,"genotypeQuality":40,"genotype":"{genotype}"}}]}}'
+    )
+    path.write_text(
+        '{"header":{"annotator":"Illumina Annotation Engine 1.5.1.0","creationTime":"2016-12-02 12:36:47","genomeAssembly":"GRCh37",'
+        f'"schemaVersion":4,"dataVersion":"84.22.36","samples":["S1"]}},"positions":[\n{position}\n]}}\n'
+    )
+    return path
+
+
+def test_a_normalized_nirvana_row_lifts_as_the_same_row_written_plainly(tmp_path: Path) -> None:
+    """Nirvana's JSON states each position's REF as a VCF does, its genotype kept as text only (no `gt`
+    to index): a homozygous row trimmed by `normalize` and lifted at a swap keeps its ALT, as the row
+    written plainly does. The key=value table, the other non-VCF loader of VCF-shaped rows, states no
+    build, so `resolve_ref` refuses it without one and it gets no case here; its marker at load is in
+    tests/test_load_seams.py."""
+    store, chain = lift_store(tmp_path)
+    tail = s1(SWAP_POS + 1)
+    padded = nirvana_file(tmp_path / "padded.json", s1(SWAP_POS) + tail, SWAP_BASE + tail, "1/1")
+    plain = nirvana_file(tmp_path / "plain.json", s1(SWAP_POS), SWAP_BASE, "1/1")
+    normalized = normalize(resolve_ref(load(padded), store), store)
+    assert normalized.calls.select("ref", "alts", "source_ref", SOURCE_REF_READ).collect().rows() == [(s1(SWAP_POS), [SWAP_BASE], None, True)]
+    got, _ = lifted_rows(normalized, chain, store)
+    want, _ = lifted_rows(resolve_ref(load(plain), store), chain, store)
+    assert got == want
+    assert got[0][LIFTED.index("ref")] == SWAP_BASE and got[0][LIFTED.index("alts")] == [s1(SWAP_POS)]
 
 
 def test_one_site_table_holds_both_kinds_and_each_row_lifts_by_its_own(tmp_path: Path) -> None:
@@ -281,3 +317,75 @@ def test_derived_facets_migrated_to_0027_keep_the_marker_where_their_rows_prove_
         assert proven.join(rows, on=["pos"], how="inner").filter(pl.col("source_ref_read") != pl.col("source_ref_read_right")).height == 0
         unknown = migrated.filter(pl.col("source_ref_read").is_null())
         assert unknown["pos"].to_list() == ([SWAP_POS] if facet_id == color_id else []), facet_id
+
+
+def test_a_vcf_of_reference_blocks_alone_is_not_inferred_from_its_rows(tmp_path: Path) -> None:
+    """A VCF holds no array row whether or not it has `calls` rows: one of reference blocks alone, with
+    no contig lengths and no build, reads REF as it did before RM314 (no row to check, nothing refused),
+    where a test of its rows alone would find none stating REF and send it into inference, which refuses
+    a facet with no rows to score."""
+    fasta = write_lift_fasta(tmp_path / "source.fa", SOURCE)
+    path = tmp_path / "blocks.g.vcf"
+    path.write_text(
+        "##fileformat=VCFv4.2\n"
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">\n'
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n'
+        f"1\t100\t.\t{s1(100)}\t<NON_REF>\t.\t.\tEND=200\tGT\t0/0\n"
+    )
+    loaded = load(path)
+    assert loaded.calls.collect().height == 0 and loaded.blocks.collect().height == 1
+    store = ReferenceStore.open(tmp_path / "store")
+    resolved = resolve_ref(loaded, store, collection=store.add_fasta(fasta))
+    assert resolved.facets.collect()["ref_seqcol_digest"].item() is not None
+
+
+def test_every_row_path_of_the_steps_carries_the_marker(tmp_path: Path) -> None:
+    """The marker is never null on a row a step writes, on every path a row can take: `liftover`'s swaps,
+    multi-allelic swaps, minus-strand rows re-anchored, rows lifted across a gap of one chain, symbolic
+    SVs and breakends; `normalize`'s split of a multi-allelic site and its anchoring of CGI's insertion
+    points; `rejoin_split`'s groups it joins and the ones it leaves as written. A null there would pass
+    every schema test and take the fallback unseen."""
+    store, chain = lift_store(tmp_path)
+
+    def marked(name: str, loaded: Loaded) -> None:
+        values = loaded.calls.select(SOURCE_REF_READ).collect().to_series()
+        assert values.len() and values.null_count() == 0 and values.all(), (name, values.value_counts())
+
+    for name in ("cases", "gap", "sv", "cgi"):
+        (tmp_path / name).mkdir()
+    resolved, lifted = lifted_from_cases(tmp_path / "cases", store, chain)
+    gap_resolved, gap = gap_lifted(tmp_path / "gap", store, chain)
+    sv_resolved, sv = sv_lifted(tmp_path / "sv", store, chain)
+    for name, loaded in (("cases", resolved), ("gap", gap_resolved), ("sv", sv_resolved)):
+        marked(f"{name} resolved", loaded)
+        marked(f"{name} normalized", normalize(loaded, store))
+    for name, result in (("cases", lifted), ("gap", gap), ("sv", sv)):
+        marked(f"{name} lifted", result.loaded)
+        marked(f"{name} lifted and normalized", normalize(result.loaded, store))
+    reasons = {row["lift_reason"] for row in lifted.report.collect().iter_rows(named=True)}
+    assert None in reasons, "rows were lifted"
+
+    bnd_store = ReferenceStore.open(tmp_path / "bnd_store")
+    bnd_source = bnd_store.add_fasta(write_lift_fasta(tmp_path / "bnd_source.fa", BND_SOURCE), assembly_label="GRCh37")
+    bnd_store.add_fasta(write_lift_fasta(tmp_path / "bnd_target.fa", BND_TARGET), assembly_label="GRCh38")
+    forward = tmp_path / "forward.chain"
+    forward.write_text(bnd_chain_text())
+    bnd_resolved, bnd = lift_bnd_cases(tmp_path, bnd_store, bnd_source, forward)
+    marked("breakends lifted", bnd.loaded)
+
+    split = tmp_path / "split.vcf"
+    split.write_text(
+        "##fileformat=VCFv4.2\n##contig=<ID=1,length=1000>\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n'
+        "1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t1/0\n1\t100\t.\tA\tT\t50\tPASS\t.\tGT\t0/1\n"
+        "1\t200\t.\tC\t<DEL>\t50\tPASS\t.\tGT\t1/0\n1\t200\t.\tC\tT\t50\tPASS\t.\tGT\t0/1\n"
+    )
+    rejoined = rejoin_split(load(split))
+    assert rejoined.calls.select(pl.len()).collect().item() == 3, "one group joined, one left as written"
+    marked("rejoined", rejoined)
+
+    _, cgi_resolved, cgi_store = _resolved_cgi(tmp_path / "cgi")
+    anchored = cgi_resolved.calls.filter(pl.col("source_ref") == "").select(pl.len()).collect().item()
+    assert anchored, "the CGI facet has insertion points"
+    marked("cgi resolved", cgi_resolved)
+    marked("cgi normalized", normalize(cgi_resolved, cgi_store))

@@ -161,6 +161,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P23 `replace` with a mapping holds every column of a streaming sink (2026-10-26) | polars, not polars-bio: `replace` and `replace_strict` run as a columnar function the streaming engine does not split; fixed in polars 2.2.0 (#30430), the lock on 2.1.0 | nothing to file; the #24393 comment is moot |
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
 | P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed: asked on desk #624 (2026-12-07); datafusion-bio-formats if filed |
+| P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | not filed; tqdm (`_get_free_pos`), and a smaller ask at polars-bio (close the bars) |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -184,6 +185,7 @@ another path is named.
 | P18 | 1-based `depth()` in block mode emits nothing for a run of coverage that reaches a contig's last base; 0-based and per-base mode count it | datafusion-bio-functions | per-base mode, folded into windows here (`coverage.py`) |
 | P22 | a key the scan drops for being undeclared (P1) still fails the whole scan when its value does not parse as the type the spec reserves for its name | datafusion-bio-formats | under 4.3+ the copy declares every undeclared reserved key `Number=.` and skips it (`c5daa78`, `READER_DEFINITIONS`); a Flag written with a value still fails, refused by name where read ahead (`b191114`) |
 | P25 | a VCF 4.2 header with two lines of one non-reserved key sharing an ID is refused whole; 4.2 has no unique-ID rule, and htslib keeps the first line silently (noodles #314) | datafusion-bio-formats | the header-refused retry onto a structural copy (`loaders/vcf.py:1213` `_register`, P8's), which drops the lines; the copy holds every sample (F36) |
+| P26 | `_get_free_pos` iterates `_instances` under a reentrant lock, so a bar's finalizer run by the GC inside the loop mutates the set on the same thread; seen once in a suite run | tqdm | none yet; `TQDM_DISABLE=1` before tqdm's import, or `pb.set_progress_bar(False)` on 0.38.0, takes the trigger away (the lead's call) |
 
 ### Feature requests: works as designed, we want more
 
@@ -194,6 +196,7 @@ another path is named.
 | P10 | move the noodles fork past 0.91.0, which parses `Number=P` | datafusion-bio-formats | as above |
 | P19 | block-mode `depth()` emits contig by contig, as per-base mode does (22.6 GB peak on a 27 GB BAM against per-base mode's 13.3 GB) | datafusion-bio-functions | per-base mode (`coverage.py`) |
 | P13 | warn or refuse when `write_vcf`/`sink_vcf` drop an undeclared column; see open pb #474 | polars-bio | nothing until we write VCF through polars-bio |
+| P26 | close each processed-rows bar when its stream ends (`io.py:5020`, `range_op_io.py:161`, `utils.py:102`, `pileup_op.py:195`), so none waits for a finalizer | polars-bio | as above |
 | P21 | name the key in every INFO/FORMAT parse error, as the list-valued paths already do | datafusion-bio-formats | the retry without a named key (`loaders/vcf.py:262`, `:609`); a keyless refusal still refuses the file |
 | P23 | `replace` and `replace_strict` streamed batch by batch, as an elementwise map is | pola-rs/polars | `schema.canonical_chrom_expr` maps per batch (`map_batches(..., is_elementwise=True)`, `85dcebd`); `tests/test_spill_streams.py` flips when polars streams it, and does on 2.2.0 |
 | P24 | a grouped `median` over a column filtered by a `concat_list` mask must not panic when the list column is all null | pola-rs/polars (#31086, another user's; fix #31088 open) | none yet: the lock stays on polars 2.1.0; `karyotype.measure` (`karyotype.py:951`, `sequence_alt`) panics on 2.2.0 |
@@ -843,6 +846,75 @@ alone stands. **File at datafusion-bio-formats**: asked on desk #624 (2026-12-07
 Filed: not filed · Last checked: 2026-12-11, reproduced on the lock again, every case as above, with the venv's
 `polars_bio.abi3.so` matching the wheel's RECORD (the 12-07 run had loaded a copy the /data disk had damaged in
 4 pages, found and repaired 2026-12-11)
+
+## P26 — A new progress bar can raise `Set changed size during iteration` when the GC finalizes another
+
+Seen with polars-bio 0.37.0, tqdm 4.70.1, Python 3.13.16 and polars 2.1.0 (2026-12-12), relayed by the lead: once,
+in a full serial suite run, `tests/test_concordance_bnd.py::test_mates_on_two_records_count_once` raised
+`RuntimeError: Set changed size during iteration` in tqdm's `_get_free_pos`, reached from polars-bio's
+`_overlap_source` (`io.py:5020`, `progress_bar = tqdm(unit="rows")`). It passed alone and in the next full run.
+
+Repro, deterministic, tqdm alone (`forced.py`, below): three open bars, a fourth left unclosed in a dead
+reference cycle, the cyclic GC off; a fifth bar is created while a trace function runs `gc.collect()` once at the
+`yield` of `WeakSet.__iter__`, which is where an automatic collection can land (CPython 3.12+ runs the GC at
+eval-breaker points, a loop's backward jump among them). It raises `RuntimeError: Set changed size during
+iteration`. The same script under `TQDM_DISABLE=1` does not. A brute-force run without the forced collection
+(20,000 leaked bars at `gc.set_threshold(1, 1, 1)`) never hit it: the window is a collection that starts inside
+the loop.
+
+```python
+import gc, io, sys
+from tqdm import tqdm
+class Holder: pass
+gc.disable()
+live = [tqdm(file=io.StringIO()) for _ in range(3)]
+h = Holder(); h.self = h; h.bar = tqdm(file=io.StringIO()); del h   # an unclosed bar in a dead cycle
+def tracer(frame, event, arg):          # gc.collect() once, at WeakSet.__iter__'s yield
+    if frame.f_code.co_name == "__iter__" and frame.f_code.co_filename.endswith("_weakrefset.py"):
+        def local(f, ev, a):
+            if ev == "line" and not getattr(tracer, "done", False) and f.f_lineno == 70:
+                tracer.done = True; gc.collect()
+            return local
+        return local
+sys.settrace(tracer)
+tqdm(file=io.StringIO())                # RuntimeError: Set changed size during iteration
+```
+
+(70 is the `yield item` line of `_weakrefset.py` on 3.13.16; the run on record matched the line by its text.)
+
+Root cause, tqdm 4.70.1: `__init__` calls `_get_free_pos` under `cls._lock` (`tqdm/std.py:1095`–`:1097`), which
+iterates the WeakSet `cls._instances` (`:683`). A cyclic collection that runs inside that loop first calls the
+weakref callbacks of the dead bars, which the WeakSet defers while it is iterated (`_weakrefset.py:43`), then
+runs their finalizers: `tqdm.__del__` (`:1153`) → `close` → `_decr_instances` (`:688`), whose `with cls._lock`
+is re-entered on the same thread, the lock being reentrant, and whose `cls._instances.remove` (`:699`) first
+commits the deferred removals (`_weakrefset.py:110`–`:112`). The set under iteration loses an entry, and the
+next step of the loop raises. The lock was added for exactly this error across threads (tqdm PR #754, merged
+2019-06-18, superseding #700; issue #481 was the monitor thread's form); a finalizer on the same thread is the
+case it cannot exclude. polars-bio's share: none of its four bars is ever closed (`io.py:5020`,
+`range_op_io.py:161`, `utils.py:102`, `pileup_op.py:195` in 0.37.0; the same in 0.38.0 through
+`_progress.row_progress_bar`), so a bar's removal from `_instances` rides on its finalizer. A finished scan
+frees its bar by reference count at once (checked: five collects, an early `head(1)` and a failing collect leave
+no bar open), so only a bar caught in a reference cycle reaches the GC; which one did in the suite run is not
+known, and any tqdm user's bar would do.
+
+Mitigation: none in place. The trigger goes when no bar stays open: `TQDM_DISABLE=1` in the environment before
+tqdm is first imported (tqdm reads its `TQDM_` defaults at import, checked: set after the import it does
+nothing), or `pb.set_progress_bar(False)` from polars-bio 0.38.0 (#506, the `datafusion.bio.progress_bar`
+option). A disabled bar still calls `_get_free_pos` but leaves `_instances` at once, so with every bar disabled
+the set stays empty and no bar is left for a finalizer. Whether the suite, or the library for its callers, turns
+polars-bio's bar off is the lead's call; the bar also prints a line to stderr on every collect.
+
+*Upstream (2026-12-12).* tqdm's tracker, searched for "_get_free_pos", "changed size during iteration",
+"WeakSet _instances" and the GC: #481 (2017, the monitor thread iterating unlocked, closed) and PRs #332, #700 and
+#754 (the cross-thread race, fixed by the lock in #754); nothing on a finalizer re-entering on the same thread.
+tqdm 4.70.1 is the newest release. polars-bio: #504 (closed 2026-11-17) and #428 (closed 2026-08-02) asked for a
+way to turn the bar off, not for closing it; nothing on this error. No spec applies. **Real bug at tqdm**: the
+smallest fix is a snapshot taken without running Python code, `{abs(i.pos) for i in [r() for r in
+set(cls._instances.data)] if ...}` (a C-level `set` copy has no eval-breaker point), or a retry on
+`RuntimeError`, in `_get_free_pos` and in `_decr_instances`' `filter` over `_instances` (`:707`–`:709`), which has
+the same shape. **A smaller ask at polars-bio**: close each row bar when its stream ends (`try`/`finally`
+around the loop of `_overlap_source` and its three siblings), so a bar's removal does not wait for a finalizer.
+Filed: not filed · Last checked: 2026-12-12, reproduced on the lock (tqdm 4.70.1, Python 3.13.16)
 
 ## Harvested and closed without an entry (2026-09-30)
 

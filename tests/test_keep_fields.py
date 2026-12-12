@@ -535,6 +535,48 @@ def test_write_vcf_zarr_writes_extra_as_arrays_under_their_declarations(tmp_path
     assert bits == want
 
 
+def test_every_array_on_one_zarr_dimension_has_its_one_size(tmp_path: Path) -> None:
+    """`genotypes` is as wide as the widest list on it, GL's or a kept Number=G field's, and every array on
+    it is padded to that width; `alleles` likewise, AD's beside `variant_allele`'s. Here GL and AD are on
+    the biallelic row only, a kept G list on the triallelic one (6 values), another on the biallelic one."""
+    meta = (
+        *META,
+        '##FORMAT=<ID=GL,Number=G,Type=Float,Description="Genotype likelihoods">',
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">',
+        '##FORMAT=<ID=XG,Number=G,Type=Integer,Description="Per genotype, kept">',
+        '##FORMAT=<ID=XH,Number=G,Type=Integer,Description="Per genotype too, kept">',
+    )
+    records = (
+        "chr1\t100\t.\tA\tG\t50\tPASS\t.\tGT:GL:AD:XH\t0/1:-0.1,-0.2,-0.3:5,6:1,2,3",
+        "chr1\t200\t.\tC\tT,G\t50\tPASS\t.\tGT:XG\t1/2:1,2,3,4,5,6",
+    )
+    loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=["format.XG", "format.XH"])
+    calls = loaded.calls.collect()
+    root = write_vcf_zarr(loaded, tmp_path / "out.vcz").path
+    sizes = dimension_sizes(root)
+    widest = max(len(v) for name in ("gl", "gp") for v in calls[name].to_list() if v is not None)
+    widest = max(widest, *(len(v) for name in ("format.XG", "format.XH") for v in calls[EXTRA].struct.field(name).to_list() if v is not None))
+    assert sizes["genotypes"] == widest and sizes["alleles"] == calls["alts"].list.len().max() + 1
+    assert stored(root, "call_GL") == [as_stored(value, "<f4", widest) for value in calls["gl"].to_list()]
+    assert stored(root, "call_AD") == [as_stored(value, "<i4", sizes["alleles"]) for value in calls["ad"].to_list()]
+    for name in ("format.XG", "format.XH"):
+        want = [as_stored(value, "<i4", widest) for value in calls[EXTRA].struct.field(name).to_list()]
+        assert stored(root, f"call_{name.split('.')[1]}") == want, name
+    # A kept FORMAT CIPOS of no fixed length beside the writer's INFO CIPOS (two per ALT): a dimension of its own.
+    meta = (
+        *META,
+        '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">',
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
+        '##INFO=<ID=CIPOS,Number=.,Type=Integer,Description="Interval around POS">',
+        '##FORMAT=<ID=CIPOS,Number=.,Type=Integer,Description="Per sample, kept">',
+    )
+    records = ("chr1\t100\t.\tA\t<DEL>\t50\tPASS\tSVTYPE=DEL;END=200;CIPOS=-5,5\tGT:CIPOS\t0/1:1,2,3",)
+    loaded = load(write(tmp_path, meta=meta, records=records, name="sv.vcf"), keep_fields=["format.CIPOS"])
+    root = write_vcf_zarr(loaded, tmp_path / "sv.vcz").path
+    assert dimension_sizes(root) and stored(root, "call_CIPOS") == [[1, 2, 3]] and stored(root, "variant_CIPOS") == [[-5, 5]]
+    assert json.loads((root / "call_CIPOS" / ".zattrs").read_text())["_ARRAY_DIMENSIONS"][-1] == "call_CIPOS_dim"
+
+
 def test_a_description_s_quotes_and_backslashes_are_written_back_as_the_source_wrote_them(tmp_path: Path) -> None:
     line = '##INFO=<ID=QT,Number=.,Type=String,Description="A \\"quoted\\" tag, back\\\\slash">'
     records = ("chr1\t100\t.\tA\tG\t50\tPASS\tQT=a,b\tGT:DP\t0/1:8",)

@@ -2162,8 +2162,10 @@ one more `calls` column, `extra`, after the shared ones:
   polars-bio refuses on reading the file back (a 4.2 file's INFO AF declared Integer). A guessed
   declaration would read back as the file's own. `write_vcf_zarr` writes the same fields as
   `variant_KEY` and `call_KEY` arrays, the Description the array's, a Number A list on `alt_alleles`, R
-  on `alleles`, G on `genotypes`, any other on `KEY_dim`, as it writes CN, AD and GL; a value that is
-  the spec's own sentinel (an Integer -1 or -2, text `.` or empty) is written missing, counted.
+  on `alleles`, G on `genotypes`, each as wide as its dimension, any other on `KEY_dim` (on the
+  array's own `call_KEY_dim` or `variant_KEY_dim` where the writer's own `KEY_dim`, or the other
+  namespace's, is another width), as it writes CN, AD and GL; a value that is the spec's own sentinel
+  (an Integer -1 or -2, text `.` or empty) is written missing, counted.
 - **Other steps.** `Person.of` holds several facets' calls as one frame, and one `keep_fields` list
   over many files gives several shapes (each file's declarations type its fields; a key one file does
   not declare is text there; a facet loaded without the list has none): where the shapes differ it
@@ -3389,8 +3391,14 @@ beside it and renamed into place.
   `call_GL`, `call_GP`, `call_DS`, `call_PS` (PS-kind sets as integers), `call_FT`, `call_CN`,
   `variant_SVTYPE`, `variant_CIPOS`, `variant_CIEND`, `variant_CN`, `variant_SVLEN` and
   `variant_JUST_VCF_SPLIT`. AD, GL
-  and GP are written only where they are indexed over the written REF and ALTs. `variant_CIPOS` and
-  `variant_CIEND` (2026-10-26) hold `cipos` and `ciend` as the frame does, two offsets per ALT in ALT
+  and GP are written only where they are indexed over the written REF and ALTs. **A dimension has one
+  size** over the store (audit 20, 2026-12-12): `alleles` and `alt_alleles` from the widest row's
+  alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and every
+  array on one is padded to it with the fill value; AD was sized from its own widest row, narrower than
+  `variant_allele` where the widest row had none, and GL, GP and a kept G list each from their own. A
+  store whose dimension two arrays give two sizes is refused before it is written, never shipped.
+  `variant_CIPOS` and `variant_CIEND` (2026-10-26) hold `cipos` and `ciend` as the frame does, two
+  offsets per ALT in ALT
   order, `<i4` on a dimension of their own (`CIPOS_dim`, `CIEND_dim`; the spec lets a `Number=.` field
   name any). An offset of -1 or -2 is a real value there but the spec's integer missing and fill, which
   a reader can only take as "no value" (the spec does not say so; it fixes the sentinels for every

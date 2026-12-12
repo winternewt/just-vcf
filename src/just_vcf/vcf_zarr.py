@@ -374,9 +374,22 @@ def _write_store(
     filter_ids = ["PASS", *filters]
     contigs = names.contigs
     written: list[str] = []
+    # One size per dimension, whichever arrays it is on: `alleles` and `alt_alleles` from the widest
+    # row's alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and
+    # every array on one padded to it. A dimension two arrays give two sizes is a store no reader can
+    # align; `sized` refuses it rather than write one.
+    genotypes = max([rows[f"_{key}"].list.len().max() or 0 for key in ("GL", "GP")] + [field.width for field in kept if field.dims[-1] == "genotypes"])
+    dim_widths = {"alleles": alleles, "alt_alleles": alleles - 1, "genotypes": genotypes}
+    sizes: dict[str, int] = {}
+
+    def sized(name: str, dims: list[str], shape: list[int]) -> None:
+        for dim, size in zip(dims, shape):
+            if sizes.setdefault(dim, size) != size:
+                raise RuntimeError(f"{name}: dimension {dim} would be {size} wide beside another array's {sizes[dim]}")
 
     def array_of(name: str, dims: list[str], dtype: str, width: tuple[int, ...], encode, fill, description: str | None = None) -> None:
         """One array over the variants: `encode(part)` gives a chunk's flat values, row-major."""
+        sized(name, dims, [variants, *width])
         _write_meta(root / name, [variants, *width], [chunk, *width], dtype, fill, dims, description)
         per_row = prod(width)
         for index, start in enumerate(range(0, variants, chunk)):
@@ -389,6 +402,7 @@ def _write_store(
 
     def fixed(name: str, dims: list[str], dtype: str, values: list, fill) -> None:
         """A small array of its own dimension, in one chunk."""
+        sized(name, dims, [len(values)])
         _write_meta(root / name, [len(values)], [max(len(values), 1)], dtype, fill, dims, None)
         if values:
             _write_chunk(root / name / "0", _encode(dtype, values))
@@ -502,8 +516,8 @@ def _write_store(
                 _DESCRIPTIONS[key],
             )
     for key, dtype, dim in (("AD", "<i4", "alleles"), ("GL", "<f4", "genotypes"), ("GP", "<f4", "genotypes")):
-        width = rows[f"_{key}"].list.len().max() or 0
-        if width:
+        if rows[f"_{key}"].list.len().max():
+            width = dim_widths[dim]
             array_of(
                 f"call_{key}",
                 ["variants", "samples", dim],
@@ -514,8 +528,9 @@ def _write_store(
                 _DESCRIPTIONS[key],
             )
     for field in kept:
-        # Per ALT on `alt_alleles`, per allele on `alleles`, as VCF Zarr shapes `Number=A` and `R` (CN above).
-        width = {"alt_alleles": alleles - 1, "alleles": alleles}.get(field.dims[-1], field.width)
+        # Per ALT on `alt_alleles`, per allele on `alleles`, per genotype on `genotypes`, as VCF Zarr shapes
+        # `Number=A`, `R` and `G` (CN, AD and GL above), each as wide as its dimension.
+        width = dim_widths.get(field.dims[-1], field.width)
         if field.listed:
             shape: tuple[int, ...] = (1, width) if field.format else (width,)
             encode = lambda part, column=field.column, width=width: _padded(part[column], width)  # noqa: E731
@@ -577,7 +592,9 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
     arrays: list[_KeptArray] = []
     columns: list[pl.Expr] = []
     warnings: list[str] = []
-    dim_widths: dict[str, int] = {}
+    # The writer's own dimensions of this kind first, so a kept key named as one of them (FORMAT CIPOS
+    # beside INFO CIPOS) at another width gets a dimension of its own.
+    dim_widths = {f"{key}_dim": width for name, key in (("_cipos", "CIPOS"), ("_ciend", "CIEND")) if (width := rows[name].list.len().max() or 0)}
     clashing: list[str] = []
     alts = pl.col("_alleles").list.len() - 1
     for declaration in extra:

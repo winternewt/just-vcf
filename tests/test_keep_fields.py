@@ -572,6 +572,7 @@ def test_every_array_on_one_zarr_dimension_has_its_one_size(tmp_path: Path) -> N
     records = (
         "chr1\t100\t.\tA\tG\t50\tPASS\t.\tGT:GL:AD:XH\t0/1:-0.1,-0.2,-0.3:5,6:1,2,3",
         "chr1\t200\t.\tC\tT,G\t50\tPASS\t.\tGT:XG\t1/2:1,2,3,4,5,6",
+        "chr1\t300\t.\tG\tA,T\t50\tPASS\t.\tGT:AD\t1/2:1,2,3",
     )
     loaded = load(write(tmp_path, meta=meta, records=records), keep_fields=["format.XG", "format.XH"])
     calls = loaded.calls.collect()
@@ -585,6 +586,14 @@ def test_every_array_on_one_zarr_dimension_has_its_one_size(tmp_path: Path) -> N
     for name in ("format.XG", "format.XH"):
         want = [as_stored(value, "<i4", widest) for value in calls[EXTRA].struct.field(name).to_list()]
         assert stored(root, f"call_{name.split('.')[1]}") == want, name
+    # An AD that is not one value per allele (no loader writes one: VCF's nulls it) would run past the
+    # row's place in `alleles` and shift the rows after it: left out there, counted.
+    longer = pl.lit([5, 6, 7, 8], dtype=pl.List(pl.UInt32))
+    by_hand = loaded.calls.with_columns(pl.when(pl.col("pos") == 100).then(longer).otherwise(pl.col("ad")).alias("ad"))
+    written = write_vcf_zarr(loaded.model_copy(update={"calls": by_hand}), tmp_path / "ad.vcz")
+    assert "1 row(s) had AD that is not one value per written allele; left out of AD" in written.warnings, written.warnings
+    assert dimension_sizes(written.path)["alleles"] == 3
+    assert stored(written.path, "call_AD") == [[MISSING] * 3, [MISSING] * 3, [1, 2, 3]]
     # A kept FORMAT CIPOS of no fixed length beside the writer's INFO CIPOS (two per ALT): a dimension of its own.
     meta = (
         *META,

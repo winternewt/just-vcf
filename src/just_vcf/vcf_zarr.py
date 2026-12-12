@@ -224,6 +224,9 @@ def write_vcf_zarr(
                 f"{clashing} row(s) with a {key} offset of -1 or -2, which VCF Zarr reads as a missing or fill "
                 f"value in an integer array; their {key} written missing"
             )
+    ad_unfit = rows.filter(pl.col("_ad_unfit")).height
+    if ad_unfit:
+        warnings.append(f"{ad_unfit} row(s) had AD that is not one value per written allele; left out of AD")
     hq_unfit = rows.filter(pl.col("_hq_unfit")).height
     if hq_unfit:
         warnings.append(f"{hq_unfit} row(s) had haplotype qualities that are not one per GT allele; left out of HQ")
@@ -288,7 +291,10 @@ def _columns() -> list[pl.Expr]:
         pl.when(pl.col("hq").list.len() == pl.col("gt").list.len()).then(pl.col("hq")).alias("_HQ"),
         (pl.col("hq").is_not_null() & ~(pl.col("hq").list.len() == pl.col("gt").list.len()).fill_null(False)).alias("_hq_unfit"),
         pl.col("dp"),
-        pl.when(indexable).then(pl.col("ad")).alias("_AD"),
+        # One depth per written allele, on `alleles`: a list of another length says nowhere which allele
+        # each value is for (no loader writes one; VCF's nulls it), and is left out, counted.
+        pl.when(indexable & _ad_fits()).then(pl.col("ad")).alias("_AD"),
+        (indexable & pl.col("ad").is_not_null() & ~_ad_fits()).alias("_ad_unfit"),
         pl.when(indexable).then(pl.col("gl")).alias("_GL"),
         pl.when(indexable).then(pl.col("gp")).alias("_GP"),
         indexable.alias("_indexable"),
@@ -310,6 +316,11 @@ def _columns() -> list[pl.Expr]:
         pl.col("svlen"),
         pl.col("split_signal").is_not_null().alias("_split"),
     ]
+
+
+def _ad_fits() -> pl.Expr:
+    """True where `ad` holds one value per written allele (REF and each ALT)."""
+    return (pl.col("ad").list.len() == pl.col("alts").list.len() + 1).fill_null(False)
 
 
 def _sentinel_offset(name: str) -> pl.Expr:
@@ -685,11 +696,14 @@ def _fill(dtype: str) -> object:
 
 def _padded(column: pl.Series, width: int) -> list:
     """A list column as flat values, `width` per row: `None` for a missing element (a null list is
-    missing throughout), `_PAD` past the row's own length."""
+    missing throughout), `_PAD` past the row's own length. A row longer than `width` would shift every
+    row after it, so it is refused, never written."""
     flat: list = []
     for value in column.to_list():
         if value is None:
             flat.extend([None] * width)
+        elif len(value) > width:
+            raise RuntimeError(f"{column.name}: a row of {len(value)} values on an array {width} wide")
         else:
             flat.extend(value)
             flat.extend([_PAD] * (width - len(value)))

@@ -56,8 +56,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   kept G list beside GL), which a reader aligning arrays by dimension cannot open. A kept key named as
   one of the writer's own dimensions (FORMAT CIPOS beside INFO CIPOS) at another width gets a
   dimension of its own, and a store that would still give a dimension two sizes is refused before it
-  is written. **Behaviour change** for a store with such rows: AD and GL are wider, padded.
-  Tests: `tests/test_keep_fields.py`.
+  is written. **Behaviour change** for a store with such rows: AD and GL are wider, padded. An AD that
+  is not one value per written allele (no loader writes one; VCF's nulls it) is left out on its row,
+  counted, since on the shared `alleles` width it would run into the next row's place, and a row
+  longer than its array is refused rather than written. Tests: `tests/test_keep_fields.py`.
 
 - **`just-vcf load` and `convert` take a repeatable `--keep-field`** (RM312), passed to `load`'s
   `keep_fields`. `load` reports, per facet, the rows holding each kept field (`kept_fields`), never a

@@ -3413,8 +3413,10 @@ beside it and renamed into place.
   size** over the store (audit 20, 2026-12-12): `alleles` and `alt_alleles` from the widest row's
   alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and every
   array on one is padded to it with the fill value; AD was sized from its own widest row, narrower than
-  `variant_allele` where the widest row had none, and GL, GP and a kept G list each from their own. A
-  store whose dimension two arrays give two sizes is refused before it is written, never shipped.
+  `variant_allele` where the widest row had none, and GL, GP and a kept G list each from their own. An
+  AD that is not one value per written allele (no loader writes one) is left out on its row, counted. A
+  store whose dimension two arrays give two sizes, or a row longer than its array, is refused before it
+  is written, never shipped.
   `variant_CIPOS` and `variant_CIEND` (2026-10-26) hold `cipos` and `ciend` as the frame does, two
   offsets per ALT in ALT
   order, `<i4` on a dimension of their own (`CIPOS_dim`, `CIEND_dim`; the spec lets a `Number=.` field

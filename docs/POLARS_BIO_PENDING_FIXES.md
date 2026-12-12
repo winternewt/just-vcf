@@ -161,7 +161,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P23 `replace` with a mapping holds every column of a streaming sink (2026-10-26) | polars, not polars-bio: `replace` and `replace_strict` run as a columnar function the streaming engine does not split; fixed in polars 2.2.0 (#30430), the lock on 2.1.0 | nothing to file; the #24393 comment is moot |
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
 | P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed: asked on desk #624 (2026-12-07); datafusion-bio-formats if filed |
-| P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | not filed; tqdm (`_get_free_pos`), and a smaller ask at polars-bio (close the bars) |
+| P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | not filed: asked on desk #723 (2026-12-12); tqdm (`_get_free_pos`), and a smaller ask at polars-bio (close the bars) |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -914,7 +914,7 @@ set(cls._instances.data)] if ...}` (a C-level `set` copy has no eval-breaker poi
 `RuntimeError`, in `_get_free_pos` and in `_decr_instances`' `filter` over `_instances` (`:707`–`:709`), which has
 the same shape. **A smaller ask at polars-bio**: close each row bar when its stream ends (`try`/`finally`
 around the loop of `_overlap_source` and its three siblings), so a bar's removal does not wait for a finalizer.
-Filed: not filed · Last checked: 2026-12-12, reproduced on the lock (tqdm 4.70.1, Python 3.13.16)
+Filed: not filed: asked on desk #723 (2026-12-12), default not filed · Last checked: 2026-12-12, reproduced on the lock (tqdm 4.70.1, Python 3.13.16)
 
 ## Harvested and closed without an entry (2026-09-30)
 

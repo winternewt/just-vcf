@@ -2134,21 +2134,34 @@ one more `calls` column, `extra`, after the shared ones:
     row, counted; a list left with only missing values is null, as a source writing `.` reads.
   - **A fixed count** (`Number=2`) stands on a split or swapped row, as a scalar does: it is the site's
     or the sample's, not an allele's. A joined row keeps it, as a scalar, where its rows agree.
-  - **Number G, `.`, and any list with no declaration** are withheld on the row and counted in one
-    warning, as before. A slice of a G list for one ALT is part of a vector over the genotypes that may
-    be a distribution (a posterior over part of the genotypes is not one, which is why `normalize`
-    withholds GP), and a join cannot rebuild the cross-ALT genotypes, as `rejoin_split` does not rebuild
-    GL. A G list could be reordered on a swap, but the step would then carry G on a swap and withhold it
-    on a split, a rule per step for a field no consumer has asked for: withheld everywhere. A `.` list
-    may or may not run over the alleles.
+  - **Number G on a swap** (RM313, 2026-12-12): `liftover`'s swapped row reorders a FORMAT list over
+    the genotypes by the permutation the swap implies. REF and ALT `k` change places, so the value of
+    each genotype moves to the genotype its alleles name once 0 and `k` are exchanged, in VCF's order
+    (haploid `a` at `a`, diploid `j/k` at `k(k+1)/2 + j`, any ploidy by the spec's nested order), at the
+    ploidy the call's GT shows. The whole vector moves, so a distribution stays one. A list whose length
+    is not the genotype count at that ploidy over the row's alleles (`<*>` included) is withheld,
+    counted with the per-allele lists that miss their count; one on a call whose GT shows no ploidy (no
+    GT, or `.`, which reads as none) is withheld under its own count. An INFO list declared G stays
+    withheld: it is the site's, and no one call's GT tells its ploidy. Rejected: inferring the ploidy
+    from the list's length, which guesses where the file stated a genotype; withholding G on a swap too
+    (RM312's rule), which drops a vector the swap leaves whole. `gl`, `gp` and `ad` stay unreordered for
+    another reason that does not hold here: they are indexed over `source_alleles`, which keeps the
+    source's order beside them (Decision 2), while `extra` has no index of its own and a Number R list
+    already follows `[ref] + alts`.
+  - **Number G on a split or a join, `.`, and any list with no declaration** are withheld on the row
+    and counted in one warning, as before. A slice of a G list for one ALT is part of a vector over the
+    genotypes that may be a distribution (a posterior over part of the genotypes is not one, which is
+    why `normalize` withholds GP), and a join cannot rebuild the cross-ALT genotypes, as `rejoin_split`
+    does not rebuild GL. A `.` list may or may not run over the alleles.
   - `resolve_ref`'s split of a concatenated genotype (an array's, which no load keeps a field for)
     withholds every list, declared or not: its alleles are ones no file wrote.
 
   A scalar stands on a split row (an INFO value is the site's, a FORMAT value the sample's); a joined
   row keeps a scalar where its rows agree, else withholds it, counted. `normalize` and `liftover` key
   their spill by the declarations as well as by their input's bytes where the input carries `extra`, so
-  a generation written before RM312 (which withheld every list) is not reused; `rejoin_split`'s key is
-  its result's bytes already. No step version is bumped: `keep_fields` does not enter `facet_id`, and
+  a generation written before RM312 (which withheld every list) is not reused, and `liftover` by the rule
+  it carries them under too (`EXTRA_RULE`, 2 since RM313's G lists), so neither is one RM312 wrote;
+  `rejoin_split`'s key is its result's bytes already. No step version is bumped: `keep_fields` does not enter `facet_id`, and
   how a step carries `extra` does not enter a derived facet's id either.
 - **Written back out (RM312).** `write_vcf` writes each field under its own declaration line, after
   the writer's own INFO and FORMAT keys, its values in the INFO column (`KEY=value`, a Flag as its bare

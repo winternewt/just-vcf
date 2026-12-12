@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` carries a kept FORMAT Number=G list through a REF/ALT swap** (RM313, SCHEMA Decision 9
+  B; no schema version change, no `LIFT_VERSION` bump). **Behaviour change**: where RM312 withheld it,
+  a swapped row now reorders the list by the genotype permutation the swap implies, at the ploidy the
+  call's GT shows (haploid, diploid, any ploidy). A list whose length is not that ploidy's genotype
+  count is withheld, counted with the per-allele lists that miss theirs; one on a call whose GT shows no
+  ploidy (no GT, or `.`) is withheld under a warning of its own. An INFO G list stays withheld, and G
+  stays withheld on `normalize`'s split and `rejoin_split`'s join. A lift whose input carries declared
+  `extra` fields keys its spill by the rule too (`liftover.EXTRA_RULE` 2), so a spill RM312 wrote is not
+  reused. Tests: `tests/test_keep_fields_steps.py`.
+
 - **`just-vcf load` and `convert` take a repeatable `--keep-field`** (RM312), passed to `load`'s
   `keep_fields`. `load` reports, per facet, the rows holding each kept field (`kept_fields`), never a
   value; `convert` carries the fields through its steps and writes them back out. A name the library

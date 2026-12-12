@@ -466,20 +466,32 @@ def extra_per_allele(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclar
     return {name: declaration.number for name, declaration in declared.items() if declaration.number in EXTRA_PER_ALLELE}
 
 
-def extra_list_fields(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration] = ()) -> list[str]:
+def extra_per_genotype(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration]) -> list[str]:
+    """The FORMAT fields of `extra` declared per genotype (Number `G`): the lists `liftover`'s swap
+    reorders by the genotype permutation the swap implies, at the ploidy the call's GT shows (RM313). An
+    INFO list declared G is not one of them: it is the site's, and no one call's GT tells its ploidy."""
+    declared = extra_declared(frame_schema, declarations)
+    return [name for name, declaration in declared.items() if declaration.number == "G" and declaration.namespace == "FORMAT"]
+
+
+def extra_list_fields(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration] = (), *, genotypes: bool = False) -> list[str]:
     """The list fields of `extra` a step that splits, joins or reorders a row's alleles withholds: a list
     over the genotypes (Number `G`), whose slice for one ALT is part of a vector that may be a
     distribution (a posterior over part of the genotypes is not one, as `normalize` withholds GP); a list
     of no fixed length (`.`), which may or may not run over the alleles; and any list with no declaration
     (`extra_declared`). A per-allele list (`extra_per_allele`) is carried by the step, and a fixed count
-    (`Number=2`) stands as a scalar does: it is the site's or the sample's, not an allele's."""
+    (`Number=2`) stands as a scalar does: it is the site's or the sample's, not an allele's. `genotypes`
+    is for a step that only reorders a row's alleles (`liftover`'s swap): it carries a FORMAT list over
+    the genotypes too (`extra_per_genotype`), so such a list is not named here."""
     if EXTRA not in frame_schema:
         return []
     declared = extra_declared(frame_schema, declarations)
+    carried = set(extra_per_genotype(frame_schema, declarations)) if genotypes else set()
     return [
         field.name
         for field in frame_schema[EXTRA].fields
         if isinstance(field.dtype, pl.List)
+        and field.name not in carried
         and not (field.name in declared and (declared[field.name].number in EXTRA_PER_ALLELE or declared[field.name].number.isdigit()))
     ]
 
@@ -500,19 +512,22 @@ def extra_rebuilt(frame_schema: pl.Schema, fields: dict[str, pl.Expr]) -> list[p
     ]
 
 
-def extra_lists_withheld(frame_schema: pl.Schema, where: pl.Expr, declarations: Sequence[ExtraDeclaration] = ()) -> list[pl.Expr]:
+def extra_lists_withheld(
+    frame_schema: pl.Schema, where: pl.Expr, declarations: Sequence[ExtraDeclaration] = (), *, genotypes: bool = False
+) -> list[pl.Expr]:
     """`extra` with each list field `extra_list_fields` names null where `where` holds (a row whose
     alleles a step split, joined or reordered), the rest as they are; nothing for a frame without such a
-    field. A value that cannot be told to follow its allele is withheld, never guessed."""
+    field. A value that cannot be told to follow its allele is withheld, never guessed. `genotypes` as for
+    `extra_list_fields`."""
     struct = pl.col(EXTRA).struct
-    lists = extra_list_fields(frame_schema, declarations)
+    lists = extra_list_fields(frame_schema, declarations, genotypes=genotypes)
     return extra_rebuilt(frame_schema, {name: pl.when(where).then(None).otherwise(struct.field(name)) for name in lists})
 
 
-def extra_lists_held(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration] = ()) -> pl.Expr:
+def extra_lists_held(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration] = (), *, genotypes: bool = False) -> pl.Expr:
     """True on a row where any field `extra_list_fields` names holds a value: what `extra_lists_withheld`
-    would withhold there, for its count. False on a frame with none."""
-    lists = extra_list_fields(frame_schema, declarations)
+    would withhold there, for its count. False on a frame with none. `genotypes` as for `extra_list_fields`."""
+    lists = extra_list_fields(frame_schema, declarations, genotypes=genotypes)
     if not lists:
         return pl.lit(False)
     return pl.any_horizontal(pl.col(EXTRA).struct.field(name).is_not_null() for name in lists).fill_null(False)
@@ -527,11 +542,12 @@ def extra_withheld_warning(rows: int, step: str) -> str:
 
 
 def extra_unfit_warning(rows: int, step: str) -> str:
-    """The one warning a step gives for the rows whose per-allele `extra` lists (`extra_per_allele`) it
-    withheld because a list did not hold the count its Number declares."""
+    """The one warning a step gives for the rows whose per-allele `extra` lists (`extra_per_allele`), or
+    per-genotype ones on a swap (`extra_per_genotype`), it withheld because a list did not hold the count
+    its Number declares."""
     return (
         f"{rows} row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: {step}, and the list does not "
-        "hold one value per ALT (Number=A) or per allele (Number=R) as declared"
+        "hold one value per ALT (Number=A), per allele (Number=R) or per genotype at the call's ploidy (Number=G) as declared"
     )
 
 

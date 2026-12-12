@@ -95,10 +95,11 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import re
 from collections import Counter
 from collections.abc import Callable
-from itertools import pairwise
+from itertools import combinations_with_replacement, pairwise
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -128,6 +129,7 @@ from just_vcf.schema import (
     extra_lists_held,
     extra_lists_withheld,
     extra_per_allele,
+    extra_per_genotype,
     extra_unfit_warning,
     extra_withheld_warning,
     unstated_sequence_alt,
@@ -156,7 +158,14 @@ by a `size 0 0` gap line no longer leave a row `split_across_chains`, audit 16; 
 where it changed, and on a swapped row).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
-key covers it instead (the declarations are in its key)."""
+key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
+
+EXTRA_RULE = 2
+"""How a swapped row carries `calls.extra`, in a lift spill's key wherever the input carries declared
+fields, so a generation an earlier rule wrote for the same input is not reused (`LIFT_VERSION` stays, as
+it names the derived facet): 1 (RM312, keyed by the declarations alone) carried Number A and R lists per
+allele and withheld every G list; 2 (RM313) reorders a FORMAT G list by the swap's genotype permutation.
+A lift without `extra` is keyed as before."""
 
 RELATION = LIFTOVER_TO
 """The derived facet's `relation`: the Cat-VRS term, verbatim (charter, GA4GH from the start)."""
@@ -491,9 +500,11 @@ def liftover(
         loaded.blocks.sink_parquet(staged_blocks, row_group_size=SPILL_ROW_GROUP)
         named = {"chain_name": chain.name, "labels": [store.assembly_label(source_digest), store.assembly_label(target_digest)]}
         # A kept `extra`'s declarations decide how a swapped row's lists follow their alleles (RM312): in the
-        # key, so a generation written before they were carried (which withheld every list) is not found.
+        # key, so a generation written before they were carried (which withheld every list) is not found;
+        # with the rule they are carried by (`EXTRA_RULE`), so neither is one an earlier rule wrote.
         declared = loaded.extra_declarations if EXTRA in loaded.calls.collect_schema() else ()
-        keyed = {**facet, "_lift": named, **({"_extra_declarations": [d.model_dump() for d in declared]} if declared else {})}
+        carried = {"_extra_declarations": [d.model_dump() for d in declared], "_extra_rule": EXTRA_RULE} if declared else {}
+        keyed = {**facet, "_lift": named, **carried}
         key = spill.key([staged, staged_blocks], keyed)
         done = spill.find(key)
         if done is None:
@@ -1783,7 +1794,7 @@ def _lifted_rows(
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
     counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
-    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & extra_lists_held(work.schema, declarations)).sum()).item())
+    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & extra_lists_held(work.schema, declarations, genotypes=True)).sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
     out = work.with_columns(
         pl.lit(facet_id).alias("facet_id"),
@@ -1812,8 +1823,9 @@ def _lifted_rows(
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("sv_claim")).alias("sv_claim"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("svlen")).alias("svlen"),
         # A kept list (keep_fields) that may run over the alleles a swap reorders, but not as its declaration
-        # says it does (G, `.`, undeclared), is withheld there, as dosage is; a per-allele one follows (`_swap`).
-        *extra_lists_withheld(work.schema, pl.col("_swap"), declarations),
+        # says it does (an INFO G, `.`, undeclared), is withheld there, as dosage is; a per-allele one and a
+        # FORMAT per-genotype one follow (`_swap`).
+        *extra_lists_withheld(work.schema, pl.col("_swap"), declarations, genotypes=True),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
@@ -1837,10 +1849,14 @@ def _swap(rows: pl.DataFrame, declarations: tuple[ExtraDeclaration, ...] = (), c
     A kept per-allele list (`extra_per_allele`, SCHEMA.md Decision 9 B) follows: a Number R list swaps
     REF's value with that ALT's; a Number A list, which holds no value for REF, keeps every other ALT's
     and is missing at that ALT, now the old REF, whose value it never held (the swapped ALT's own value
-    has no place in a list over the ALTs). A list that does not hold its declared count is withheld.
-    Each is counted in `counts` (`extra_a_swapped`, `extra_lists_unfit`)."""
+    has no place in a list over the ALTs). A FORMAT list over the genotypes (`extra_per_genotype`, RM313)
+    is reordered by the genotype permutation the swap implies, at the ploidy the call's GT shows
+    (`_swapped_genotypes`). A list that does not hold its declared count is withheld, and a G list on a
+    call with no genotype to show its ploidy (no GT, or `.`, which reads as none). Each is counted in `counts` (`extra_a_swapped`,
+    `extra_lists_unfit`, `extra_g_no_ploidy`)."""
     per_allele = extra_per_allele(rows.schema, declarations)
-    kept = rows[EXTRA].to_list() if per_allele else []
+    per_genotype = extra_per_genotype(rows.schema, declarations)
+    kept = rows[EXTRA].to_list() if per_allele or per_genotype else []
     alts_out: list[list[str]] = []
     gts_out: list[list[int | None] | None] = []
     for index, (old_ref, alts, gt, new_ref) in enumerate(rows.select("_lifted_ref", "alts", "gt", "ref").iter_rows()):
@@ -1849,19 +1865,24 @@ def _swap(rows: pl.DataFrame, declarations: tuple[ExtraDeclaration, ...] = (), c
         swapped[k - 1] = old_ref
         alts_out.append(swapped)
         gts_out.append(None if gt is None else [None if g is None else k if g == 0 else 0 if g == k else g for g in gt])
-        if per_allele and kept[index] is not None:
-            kept[index] = _swapped_extra(kept[index], per_allele, k, len(alts), counts if counts is not None else Counter())
+        if kept and kept[index] is not None:
+            kept[index] = _swapped_extra(
+                kept[index], per_allele, per_genotype, k, len(alts), None if gt is None else len(gt), counts if counts is not None else Counter()
+            )
     swapped_rows = rows.with_columns(pl.Series("alts", alts_out, dtype=CALLS["alts"]), pl.Series("gt", gts_out, dtype=CALLS["gt"]))
-    if per_allele:
+    if kept:
         swapped_rows = swapped_rows.with_columns(pl.Series(EXTRA, kept, dtype=rows.schema[EXTRA]))
     return swapped_rows
 
 
-def _swapped_extra(extra: dict, per_allele: dict[str, str], k: int, n: int, counts: Counter[str]) -> dict:
-    """One swapped row's `extra` with its per-allele lists following REF and ALT `k` of its `n` ALTs
-    (`_swap`), a list left with no value missing whole, as a source writing `.` reads."""
+def _swapped_extra(
+    extra: dict, per_allele: dict[str, str], per_genotype: list[str], k: int, n: int, ploidy: int | None, counts: Counter[str]
+) -> dict:
+    """One swapped row's `extra` with its per-allele lists following REF and ALT `k` of its `n` ALTs and
+    its per-genotype lists reordered at `ploidy` (`_swap`), a list left with no value missing whole, as a
+    source writing `.` reads."""
     out = dict(extra)
-    unfit = dropped = False
+    unfit = dropped = no_ploidy = False
     for name, number in per_allele.items():
         values = extra[name]
         if values is None:
@@ -1876,9 +1897,40 @@ def _swapped_extra(extra: dict, per_allele: dict[str, str], k: int, n: int, coun
             dropped = dropped or values[k - 1] is not None
             moved[k - 1] = None
         out[name] = moved if any(value is not None for value in moved) else None
+    for name in per_genotype:
+        values = extra[name]
+        if values is None:
+            continue
+        if not ploidy:
+            out[name], no_ploidy = None, True
+            continue
+        if len(values) != math.comb(n + ploidy, ploidy):
+            out[name], unfit = None, True
+            continue
+        out[name] = _swapped_genotypes(values, k, n + 1, ploidy)
     counts["extra_lists_unfit"] += unfit
     counts["extra_a_swapped"] += dropped
+    counts["extra_g_no_ploidy"] += no_ploidy
     return out
+
+
+def _genotype_order(alleles: int, ploidy: int) -> list[tuple[int, ...]]:
+    """VCF's genotype order over `alleles` alleles at `ploidy` (VCF 4.3 §1.6.2, Number=G): each genotype
+    as its allele indices ascending, ordered by the last index first, then the one before it, and so on.
+    Diploid `j/k` (j <= k) is at `k(k+1)/2 + j`; haploid `a` at `a`."""
+    return sorted(combinations_with_replacement(range(alleles), ploidy), key=lambda genotype: genotype[::-1])
+
+
+def _swapped_genotypes(values: list, k: int, alleles: int, ploidy: int) -> list:
+    """A per-genotype list over `alleles` alleles at `ploidy`, reordered for REF and ALT `k` changing
+    places: the value of each genotype moves to the genotype its alleles name once 0 and `k` swap."""
+    order = _genotype_order(alleles, ploidy)
+    index = {genotype: position for position, genotype in enumerate(order)}
+    moved = list(values)
+    for position, genotype in enumerate(order):
+        renamed = tuple(sorted(k if a == 0 else 0 if a == k else a for a in genotype))
+        moved[index[renamed]] = values[position]
+    return moved
 
 
 def _warnings(
@@ -1901,6 +1953,11 @@ def _warnings(
             f"{counts['extra_a_swapped']} swapped row(s) had a kept per-ALT list in extra (keep_fields, Number=A) lose the value of "
             "the ALT that became REF, which a list over the ALTs has no place for; the old REF, now that ALT, has no value "
             "there either: missing"
+        )
+    if counts["extra_g_no_ploidy"]:
+        lines.append(
+            f"{counts['extra_g_no_ploidy']} swapped row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) "
+            "withheld: the call has no genotype to show the ploidy its genotypes are ordered at (no GT, or a GT of `.`)"
         )
     if counts["minus"]:
         lines.append(f"{counts['minus']} lifted row(s) on minus-strand chain blocks: alleles reverse-complemented")

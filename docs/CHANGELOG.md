@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A kept key the writer writes itself is left out, named** (audit 20). A hand-built `Loaded` whose
+  `extra` declares a key `write_vcf` writes from the frames (FORMAT DP, INFO CN) had its value replace
+  the writer's own and its line declare the key a second time; in `write_vcf_zarr` it named an array the
+  writer writes too. Both writers now leave such a field out with the reason `a key the writer writes
+  from the frames' own columns`. A load never gave one: `keep_fields` refuses a carried key.
+  Tests: `tests/test_keep_fields.py`.
+
 - **An unknown kept Flag is written as not set only with a warning** (audit 20). `rejoin_split`
   withholds a Flag its split rows disagree on (null), and `write_vcf` and `write_vcf_zarr` wrote it as
   not set without a word, turning unknown into a negative. Neither VCF nor VCF Zarr's boolean array can

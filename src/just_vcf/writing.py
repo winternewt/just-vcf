@@ -286,6 +286,12 @@ def _svlen_text(v45: bool) -> pl.Expr:
     return pl.when(_svlen_stated().is_not_null()).then(text(stated)).when(_svlen_writable()).then(text(restated))
 
 
+_WRITTEN_KEYS = {"INFO": frozenset({"END", *_SV_INFO, SPLIT_INFO_KEY}), "FORMAT": frozenset(_FORMAT_DESCRIPTIONS)}
+"""Every key `write_vcf` can write from the frames' own columns, per namespace, whether or not a given
+facet uses it: a kept key named so is left out (`extra_written`). `write_vcf_zarr`'s own arrays are
+named from the same keys (`call_DP`, `variant_CN`)."""
+
+
 def _sv_info_values(v45: bool = False) -> dict[str, pl.Expr]:
     """Each SV INFO key's `KEY=value` text per row, null where the row has no value for it."""
     texts = {
@@ -1041,8 +1047,11 @@ def extra_written(
     (`Loaded.extra_declarations`), or one that does not read as the field's type (a struct widened
     across files, a frame built by hand), so nothing faithful can be written for it; its key is one
     VCF 4.3 does not allow (a 4.2 file's), or the written version (4.3, or 4.5 with a PSL phase set)
-    reserves it with another Type, which polars-bio refuses on reading the file back; or it is a FORMAT
-    Flag, which VCF does not allow. A guessed declaration would read back as the file's own."""
+    reserves it with another Type, which polars-bio refuses on reading the file back; it is a key the
+    writer writes itself (`_WRITTEN_KEYS`: FORMAT DP, INFO CN), whose value and header line would
+    otherwise be written twice, which a load cannot give (`keep_fields` refuses a carried key) but a
+    hand-built `Loaded` can; or it is a FORMAT Flag, which VCF does not allow. A guessed declaration
+    would read back as the file's own."""
     if EXTRA not in frame_schema:
         return [], []
     by_name = {declaration.name: declaration for declaration in declarations}
@@ -1059,6 +1068,8 @@ def extra_written(
             reason = "a declaration that does not read as the field's type"
         elif not VCF_KEY.match(declaration.key):
             reason = f"a key VCF {version[0]}.{version[1]} does not allow"
+        elif declaration.key in _WRITTEN_KEYS[declaration.namespace]:
+            reason = "a key the writer writes from the frames' own columns"
         elif reserved.get(f"{declaration.namespace}/{declaration.key}", declaration.type) != declaration.type:
             reason = f"VCF {version[0]}.{version[1]} reserves the key with another Type, which polars-bio refuses"
         elif declaration.namespace == "FORMAT" and declaration.type == "Flag":

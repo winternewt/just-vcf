@@ -2162,7 +2162,10 @@ one more `calls` column, `extra`, after the shared ones:
   values and declarations. A field is left out, named in one warning per reason, where it has no
   declaration, one that does not read as its dtype, a key VCF 4.3 does not allow (a 4.2 file's), or a
   key the written version (4.3, or 4.5 with a PSL phase set) reserves with another Type, which
-  polars-bio refuses on reading the file back (a 4.2 file's INFO AF declared Integer). A guessed
+  polars-bio refuses on reading the file back (a 4.2 file's INFO AF declared Integer), or a key the
+  writer writes itself from the frames (FORMAT DP, INFO CN, any key it can write, used or not), which a
+  load cannot keep but a hand-built `Loaded` can declare: written, it replaced the writer's own value
+  and the header declared the key twice (audit 20). A guessed
   declaration would read back as the file's own. `write_vcf_zarr` writes the same fields as
   `variant_KEY` and `call_KEY` arrays, the Description the array's, a Number A list on `alt_alleles`, R
   on `alleles`, G on `genotypes`, each as wide as its dimension, any other on `KEY_dim` (on the

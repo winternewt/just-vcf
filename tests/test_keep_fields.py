@@ -631,6 +631,26 @@ def test_an_unknown_flag_is_written_as_not_set_only_with_a_warning_counting_it(t
     assert not any("unknown (null)" in w for w in write_vcf(plain, tmp_path / "plain.out.vcf", compress=False).warnings)
 
 
+def test_a_kept_key_the_writer_writes_itself_is_left_out_named(tmp_path: Path) -> None:
+    """A load refuses a carried key (`format.DP`), but a hand-built `Loaded` can declare one: the writer's
+    own value stands, one header line declares the key, and the kept field is left out, named."""
+    loaded = load(write(tmp_path), keep_fields=["format.JDP", "info.DP"])
+    renamed = {"format.JDP": "format.DP", "info.DP": "info.CN"}
+    calls = loaded.calls.with_columns(pl.col(EXTRA).struct.rename_fields(["format.DP", "info.CN"]))
+    declarations = tuple(d.model_copy(update={"name": renamed[d.name]}) for d in loaded.extra_declarations)
+    built = loaded.model_copy(update={"calls": calls, "extra_declarations": declarations})
+    assert [field.name for field in calls.collect_schema()[EXTRA].fields] == ["format.DP", "info.CN"]
+    written = write_vcf(built, tmp_path / "out.vcf", compress=False)
+    reason = "a key the writer writes from the frames' own columns: format.DP, info.CN"
+    assert f"2 kept field(s) in extra (keep_fields) not written by write_vcf: {reason}" in written.warnings, written.warnings
+    lines = (tmp_path / "out.vcf").read_text().splitlines()
+    assert sum(line.startswith("##FORMAT=<ID=DP,") for line in lines) == 1 and not any(line.startswith("##INFO=<ID=CN,") for line in lines)
+    assert load(tmp_path / "out.vcf").calls.select("pos", "dp").collect().equals(loaded.calls.select("pos", "dp").collect())
+    zarr = write_vcf_zarr(built, tmp_path / "out.vcz")
+    assert f"2 kept field(s) in extra (keep_fields) not written by write_vcf_zarr: {reason}" in zarr.warnings, zarr.warnings
+    assert stored(zarr.path, "call_DP") == [as_stored(dp, "<i4", None) for dp in loaded.calls.collect()["dp"].to_list()]
+
+
 def test_a_description_s_quotes_and_backslashes_are_written_back_as_the_source_wrote_them(tmp_path: Path) -> None:
     line = '##INFO=<ID=QT,Number=.,Type=String,Description="A \\"quoted\\" tag, back\\\\slash">'
     records = ("chr1\t100\t.\tA\tG\t50\tPASS\tQT=a,b\tGT:DP\t0/1:8",)

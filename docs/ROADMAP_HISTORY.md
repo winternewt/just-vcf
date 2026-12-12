@@ -1695,3 +1695,17 @@ Download links answer two ways: older uploads are served directly, newer ones re
 collection page. The listing's participant cell can carry the original enrolment number
 (`huF06AD0, PGP113`), which the live test caught. Rows over 200 MB are skipped by default: the
 23andMe listing totals about 101 GB, and 19 of its files are multi-GB uploads.
+
+## RM314 — Non-VCF formats that state a REF are lifted as array rows after `normalize`
+**Ended:** 2026-12-12 · done in 952e379, residuals: none
+**State:** building: an Opus builder on branch rm314, a per-row marker of a REF the source stated · **Owner:** lead
+
+Severity: medium · Status: open (filed 2026-12-12 by the lead, from RM313's build). `liftover` routes a row by
+whether its facet came from the VCF loader (RM313, fe6c2ba); a row of a non-VCF format that states its REF (the
+Color variant set, CGI, the CASAVA, SOAPsnp and FTDNA Big Y tables) still takes the array path once `normalize`
+or a lift cleared its `source_ref`. Reproduced by the builder: a Color "Homozygous" row trimmed by `normalize`
+and then lifted at a swap comes out with `alts []`, where the untrimmed row gives `['G']`. A fix needs a per-row
+(or per-facet) marker of "REF stated by the source" that survives `normalize`: a schema change, minor if added.
+Beside it: `reference.py` (~591) reads `vcf_version is not None` as "is a VCF", so `vcf_no_meta` is forced into
+assembly inference; the same marker would settle both.
+

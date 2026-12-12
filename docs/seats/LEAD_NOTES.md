@@ -484,3 +484,10 @@ RM314 filed `unattended` (non-VCF REF-stating formats lifted as array rows after
 Audit 21 at 2 of 6. RM311: 0.1.0 not on PyPI at 2026-12-12 03:25 UTC, waits until 2026-12-13. Power cuts: october
 shuts down Mon 2026-12-14 09:50 CET and Tue 2026-12-15 08:20 CET; no suite or builder may be mid-run then.
 `JUST_VCF_RELATEDNESS_SITES_DIR` stays out of conftest's OPT_IN on purpose (public somalier sites, `.env` fallback).
+
+**2026-12-12, 07:10 CET:** RM314 building (2f5a4d4): an Opus builder in `.worktrees/rm314` (branch rm314, locked).
+The lead's calls in its brief, for veto: a per-row nullable `calls.source_ref_read` (site tables mix stated and
+unreadable-REF rows in one facet, so a per-facet flag would misroute), carried through normalize/lift; null (a
+migrated store) falls back to RM313's format routing, counted; schema 0.0.27 with a migration step; the builder also
+checks `vcf_no_meta` in assembly inference (`sample_snv_rows` keeps only null-`source_ref` rows). Merge it with the
+recipe above before the Mon 09:50 CET power cut. RM311's check is due 2026-12-13.

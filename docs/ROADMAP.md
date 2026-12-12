@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM313 — `keep_fields`: Number=G lists through a liftover swap, and a round trip on a public genome
-**State:** unattended: RM312's residual, decided by its build · **Owner:** lead
+**State:** building: an Opus builder in a worktree, started 2026-12-12 while the person is away · **Owner:** lead
 
 Severity: low · Status: open (filed 2026-12-11 by the lead). RM312 (merge caa4b6f) withholds a Number=G list on
 every step where alleles move. On a liftover REF/ALT swap the genotype order is a fixed permutation, so the values

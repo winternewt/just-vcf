@@ -500,3 +500,7 @@ NORMALIZE/REJOIN/CONSENSUS/RESOLVE/MINT bump (spills keyed by SCHEMA_VERSION); `
 right reason (it states neither lengths nor an assembly). The tqdm flake went to the liaison (P26, desk #723).
 Local main had the liaison's two ledger commits beside the merge: joined by be063f8. Audit 21 at 3 of 6. No item is
 unattended; the next date is 2026-12-13 (RM311, RM5's panel).
+
+**2026-12-13, 02:50 CET:** RM311 moved to 2026-12-16 (0.1.0 not on PyPI at 2026-12-12 23:50 UTC); RM5 to 2027-01-13
+(no 1000G/HGDP panel on Krypton or /data). Daily line posted. Nothing unattended; nothing running, so the power cuts
+(Mon 09:50, Tue 08:20 CET) meet no builder or suite. The pane's draft line keeps the v0.1.369 reload from being typed.

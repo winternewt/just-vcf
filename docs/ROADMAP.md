@@ -242,7 +242,7 @@ callers that state it (Sniffles, DELLY, VCF 4.5 writers). Not built: truvari's i
 (docs/SCHEMA.md, "Concordance between two facets").
 
 ## RM286 — T2T-CHM13
-**State:** blocked: desk #597 (may a T2T facet answer `x_copies` from its X depth line alone, Y withheld; default no, and then the item waits until 2027-03-06 for a public T2T-CHM13 callset with FORMAT DP that calls chrY in two-X genomes too: 1000 Genomes, SGDP and HPRC_PLUS all skip it for reported women). Measured on 1000 Genomes 2026-12-06, merged: T2T stays `uncalibrated_build` · **Owner:** lead
+**State:** waits until 2027-03-06: a public T2T-CHM13 callset with FORMAT DP that calls chrY in two-X genomes too (1000 Genomes, SGDP and HPRC_PLUS all skip it for reported women); desk #597 closed unanswered 2026-12-13, its default stands: no X-only T2T estimate, T2T stays `uncalibrated_build`. Measured on 1000 Genomes 2026-12-06, merged · **Owner:** lead
 
 Severity: low · Status: in progress (shipped 2026-10-23, merge 795874f, with the UCSC scaffold aliases it met as F19, merge cec1831. Measured 2026-12-06 on 201 samples of the 1000 Genomes T2T callset (merged 2026-12-06): the X depth separates the reported sexes, the Y line has no two-X side to calibrate against, so `ESTIMATE_BUILDS` does not take T2T-CHM13. Left: a T2T callset whose two-X genomes have chrY rows with DP; an X-only T2T estimate, desk #597; making store-chm13 the default test store or adding CHM13 to `store` is the lead's own call, no desk; made 2026-11-06: neither, store-chm13 stays its own opt-in store, since the default suite reads no store and `store` serves the GRCh37 and GRCh38 files nearly every input is)
 

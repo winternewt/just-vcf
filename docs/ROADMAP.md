@@ -393,7 +393,7 @@ gives callsets of known XX and XY karyotype carrying DP, which is what the calib
 public data, so aggregates and per-sample figures may be shown.
 
 ## RM1 — Final shape and plan
-**State:** waits until 2026-12-15: the charter is signed when the person chooses; looked at 2026-12-01, still a draft, looked at again then · **Owner:** user
+**State:** waits until 2026-12-29: the charter is signed when the person chooses; looked at 2026-12-15, still a draft, looked at again then · **Owner:** user
 
 Severity: blocker · Status: charter drafted, not signed
 

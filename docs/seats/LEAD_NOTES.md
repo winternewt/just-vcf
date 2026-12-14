@@ -504,3 +504,10 @@ unattended; the next date is 2026-12-13 (RM311, RM5's panel).
 **2026-12-13, 02:50 CET:** RM311 moved to 2026-12-16 (0.1.0 not on PyPI at 2026-12-12 23:50 UTC); RM5 to 2027-01-13
 (no 1000G/HGDP panel on Krypton or /data). Daily line posted. Nothing unattended; nothing running, so the power cuts
 (Mon 09:50, Tue 08:20 CET) meet no builder or suite. The pane's draft line keeps the v0.1.369 reload from being typed.
+
+**2026-12-14, 22:50 CET:** 0.1.0 on PyPI (20:30 UTC); v0.1.0 tagged at a01ebd2 and pushed; RM311 out (6e5c607);
+just-dna-lite's lead told its build/RM15 swap can merge. RM286 waits until 2027-03-06 (desk #597 lapsed on its
+default). Ordered the lead PyPI watcher (`[seat.lead.watch.pypi]`, kit L136/L137, with the post-publish branch
+sweep) from agents-kit/builder in #agent-chat>builder (650139048), on the person's word; commit its handoff as handed;
+no word back by 23:30 CET means look at its card. docs/DREAMS.md still untracked: the push to the public origin
+waits on the person's yes.

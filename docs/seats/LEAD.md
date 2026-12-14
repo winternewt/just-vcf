@@ -66,6 +66,11 @@ The role's steps, with these here:
   fixture, a repro, a note, a message. A private genome is worked through the library's counts and
   aggregates, never by printing its rows into the session, which sends them to the model provider.
   Code from outside the repository runs as `docs/TRUST.md` says.
+- **What the index publishes is heard**: the watcher `pypi` says each version of just-vcf published, yanked or gone,
+  and on a publish runs the branch sweep (`[on_publish.sweep]` in `.blueprints.toml`): merged temporary branches
+  (`rm*`, `audit*-fix`, `worktree-agent-*`, `merge-*`) deleted with `git branch -d`, unmerged ones left for the
+  person's `/seats:branch-sweep`. Never ask for a version already out; read the index first. Tracked: the watcher.
+  Taken in on the person's word, 2026-12-14, from the kit's seat-builder (L136, L137).
 
 ## Never
 

@@ -70,6 +70,11 @@ cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf lead"
 [seat.lead.watch.plan]
 cmd = "sh kit:bin/py.sh kit:classes/lead/plan-watch.py --plan docs/ROADMAP.md"
 
+# Each version of this repository's packages the index publishes, yanks or drops (the kit's L136): a publish no one
+# heard (0.1.0, 2026-12-14) is said, and starts the branch sweep below.
+[seat.lead.watch.pypi]
+cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py"
+
 [seat.lead.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 
@@ -90,3 +95,8 @@ cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf tooling"
 
 [seat.tooling.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
+
+# On each publish the pypi watcher reports, the merged temporary branches go (`git branch -d` only; an unmerged one
+# stays for the person's /seats:branch-sweep) (the kit's L137).
+[on_publish.sweep]
+cmd = "python3 kit:bin/branch-sweep.py --apply --pattern 'rm*' --pattern 'audit*-fix' --pattern 'worktree-agent-*' --pattern 'merge-*'"

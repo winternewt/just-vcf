@@ -8,21 +8,6 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
-**State:** waits until 2026-12-16: the person uploads 0.1.0 (`uv publish dist/just_vcf-0.1.0*`, built from a01ebd2; not on PyPI at 2026-12-12 23:50 UTC), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead
-
-Severity: high · Status: open (filed 2026-12-11 by triage from S5, docs/FEEDBACK.md)
-
-just-dna-lite pins only published packages, so its swap to `just_vcf.load` (its branch build/RM15) cannot
-merge until just-vcf 0.1.0 is on PyPI; the person asked that the lead prepare the release, and they publish
-it themselves. The prep was decided on desk #86 (2026-10-26) and done on 2026-10-27 and 2026-11-05
-(docs/MVP_READINESS.md row 22); every merge since has added its lines to the 0.1.0 section. Checked
-2026-12-11: PyPI has no `just-vcf` project. What this item asks of the lead is a check that main is
-ready to publish as it stands (`tests/test_package.py`, the README against what shipped since
-2026-11-05, both polars majors), and one line to the person saying so. S5 also reports `load` giving the
-same calls as just-dna-lite's reader on its two public genomes under polars 2.1.0 and polars-bio 0.38.0,
-one minor above this lock.
-
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead
 

@@ -1709,3 +1709,20 @@ and then lifted at a swap comes out with `alts []`, where the untrimmed row give
 Beside it: `reference.py` (~591) reads `vcf_version is not None` as "is a VCF", so `vcf_no_meta` is forced into
 assembly inference; the same marker would settle both.
 
+
+## RM311 — 0.1.0 on PyPI, for just-dna-lite's swap
+**Ended:** 2026-12-14 · done in v0.1.0 (a01ebd2), residuals: none; 0.1.0 on PyPI 2026-12-14 20:30 UTC, tag pushed
+**State:** waits until 2026-12-16: the person uploads 0.1.0 (`uv publish dist/just_vcf-0.1.0*`, built from a01ebd2; not on PyPI at 2026-12-12 23:50 UTC), then the lead cuts v0.1.0 at a01ebd2 and closes this item · **Owner:** lead
+
+Severity: high · Status: open (filed 2026-12-11 by triage from S5, docs/FEEDBACK.md)
+
+just-dna-lite pins only published packages, so its swap to `just_vcf.load` (its branch build/RM15) cannot
+merge until just-vcf 0.1.0 is on PyPI; the person asked that the lead prepare the release, and they publish
+it themselves. The prep was decided on desk #86 (2026-10-26) and done on 2026-10-27 and 2026-11-05
+(docs/MVP_READINESS.md row 22); every merge since has added its lines to the 0.1.0 section. Checked
+2026-12-11: PyPI has no `just-vcf` project. What this item asks of the lead is a check that main is
+ready to publish as it stands (`tests/test_package.py`, the README against what shipped since
+2026-11-05, both polars majors), and one line to the person saying so. S5 also reports `load` giving the
+same calls as just-dna-lite's reader on its two public genomes under polars 2.1.0 and polars-bio 0.38.0,
+one minor above this lock.
+

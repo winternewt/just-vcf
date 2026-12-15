@@ -162,6 +162,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
 | P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed: asked on desk #624 (2026-12-07); datafusion-bio-formats if filed |
 | P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | not filed: asked on desk #723 (2026-12-12); tqdm (`_get_free_pos`), and a smaller ask at polars-bio (close the bars) |
+| P27 the PyPI x86_64 wheels need AVX2, so `import polars_bio` dies with SIGILL on an older CPU (2026-12-15) | `publish_to_pypi.yml:206` builds them with `-Ctarget-cpu=skylake`, while the Bioconda recipe clears the flag as wrong for a redistributable package; just-vcf imports polars-bio at module top, so it dies too | polars-bio: filing on the person's word of 2026-12-15 |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -197,6 +198,7 @@ another path is named.
 | P19 | block-mode `depth()` emits contig by contig, as per-base mode does (22.6 GB peak on a 27 GB BAM against per-base mode's 13.3 GB) | datafusion-bio-functions | per-base mode (`coverage.py`) |
 | P13 | warn or refuse when `write_vcf`/`sink_vcf` drop an undeclared column; see open pb #474 | polars-bio | nothing until we write VCF through polars-bio |
 | P26 | close each processed-rows bar when its stream ends (`io.py:5020`, `range_op_io.py:161`, `utils.py:102`, `pileup_op.py:195`), so none waits for a finalizer | polars-bio | as above |
+| P27 | an x86_64 wheel that runs without AVX2 (a lower target, or a compat variant as polars has), and a CPU check before the native import | polars-bio | none, by the person's decision (RM315): "wait for them to accept/reject, do not build WA" |
 | P21 | name the key in every INFO/FORMAT parse error, as the list-valued paths already do | datafusion-bio-formats | the retry without a named key (`loaders/vcf.py:262`, `:609`); a keyless refusal still refuses the file |
 | P23 | `replace` and `replace_strict` streamed batch by batch, as an elementwise map is | pola-rs/polars | `schema.canonical_chrom_expr` maps per batch (`map_batches(..., is_elementwise=True)`, `85dcebd`); `tests/test_spill_streams.py` flips when polars streams it, and does on 2.2.0 |
 | P24 | a grouped `median` over a column filtered by a `concat_list` mask must not panic when the list column is all null | pola-rs/polars (#31086, another user's; fix #31088 open) | none yet: the lock stays on polars 2.1.0; `karyotype.measure` (`karyotype.py:951`, `sequence_alt`) panics on 2.2.0 |
@@ -915,6 +917,77 @@ set(cls._instances.data)] if ...}` (a C-level `set` copy has no eval-breaker poi
 the same shape. **A smaller ask at polars-bio**: close each row bar when its stream ends (`try`/`finally`
 around the loop of `_overlap_source` and its three siblings), so a bar's removal does not wait for a finalizer.
 Filed: not filed: asked on desk #723 (2026-12-12), default not filed · Last checked: 2026-12-12, reproduced on the lock (tqdm 4.70.1, Python 3.13.16)
+
+## P27 — The PyPI x86_64 wheels need AVX2, and the import dies without it
+
+Seen with polars-bio 0.38.0 (2026-12-15) on a Xeon E5-1620 v2 (no AVX2, FMA, BMI1/2, LZCNT or MOVBE), reported by
+just-dna-lite as S8: `import polars_bio` ends the process with an illegal instruction (exit 132), and `import just_vcf`
+with it (`loaders/vcf.py`, `coverage.py`). The crash is that machine's administrator's report, not re-run here: no CPU
+or emulator without AVX2 is at hand. Checked here: the published 0.38.0 linux wheel (sha256 `0ace8746…`) disassembles
+to 66,089 BMI2, 40,723 AVX2-class and 5,550 LZCNT instructions. The lock's 0.37.0 is built with the same flag
+(`publish_to_pypi.yml:137`, `:154`).
+
+Mitigation: none, by the person's decision (2026-12-15): "Ok then, submit upstream, wait for them to accept/reject, do
+not build WA". RM315 waits on the answer. If they accept, the floor moves to the release that carries the wheel; if they
+reject, a workaround is the person's decision again.
+
+*Upstream (2026-12-15).* polars-bio's tracker searched for AVX2, skylake, illegal instruction, SIGILL, target-cpu and
+x86-64-v2: no report. #462 (merged 2026-09-20) set the aarch64 wheel to `generic` because its tag cannot express a newer
+ISA, and kept `skylake` for x86_64 without a reason. Cause: `.github/workflows/publish_to_pypi.yml` at 0.38.0, `:206`
+(Linux), `:45` and `:248` (Windows), `:279` (macOS x86_64); the same on their default branch (`a870b2e`).
+`bioconda-recipe/build.sh:8-12` clears the flag, and Bioconda carries linux-64 0.38.0 built so (not tested here). A lower
+target costs speed: `superintervals` chooses its AVX2 code at compile time. **A feature request in form, a packaging
+defect in substance. File at polars-bio.**
+Filed: being filed 2026-12-15 · Last checked: 2026-12-15
+
+The text as posted:
+
+````markdown
+> *This request was written by an AI agent (Claude Code) and posted on the account holder's instruction. The crash was seen on a real machine; the workflow lines and the wheel's contents were checked against 0.38.0.*
+
+### Preliminary checks
+
+- [x] I searched existing issues and this has not been requested yet. (Searched: AVX2, skylake, illegal instruction, SIGILL, target-cpu, x86-64-v2. #462 is the closest; it set the aarch64 wheel to `generic` and kept `skylake` for x86_64.)
+
+### Problem / motivation
+
+The PyPI wheels for x86_64 are built with `-Ctarget-cpu=skylake`, so `import polars_bio` ends the process with an illegal instruction (SIGILL, exit code 132) on an x86_64 CPU without AVX2, FMA and BMI1/2. We hit it with polars-bio 0.38.0 on Linux, on a Xeon E5-1620 v2 (Ivy Bridge). The same machine runs `polars[rtcompat]==2.1.0` from PyPI.
+
+Nothing warns the user first. The wheel's tag (`manylinux_2_17_x86_64`) lets pip and uv install it on any x86_64 machine, and a SIGILL is not an exception, so a package that depends on polars-bio cannot catch it with `try: import polars_bio`.
+
+Where it comes from, in `.github/workflows/publish_to_pypi.yml` at tag 0.38.0 (the same on the default branch at a870b2e):
+
+- line 206, Linux x86_64: `-Ctarget-cpu=${{ matrix.target == 'aarch64' && 'generic' || 'skylake' }}`
+- lines 45 and 248, Windows: `TARGET_CPU: skylake`
+- line 279, macOS x86_64: `apple_cpu_target: "skylake"`
+
+The published Linux wheel does carry the newer instructions throughout: disassembling `polars_bio.abi3.so` from `polars_bio-0.38.0-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl` shows about 66,000 BMI2 instructions (`shlx`, `mulx`, `rorx`, ...).
+
+The repository already treats this as a problem in two other places:
+
+- Line 205 of the same workflow, on the aarch64 wheel: "manylinux aarch64 tags cannot express a newer ISA". The same is true of the x86_64 tag.
+- `bioconda-recipe/build.sh` unsets `RUSTFLAGS` because the flag "emits instructions that fault on older hardware", and builds "for the baseline architecture".
+
+### Proposed solution
+
+Either of these would solve it for us:
+
+1. **Build the PyPI x86_64 wheels for a lower target**, `x86-64-v2` or the default `x86-64`. This is the smallest change: the `skylake` values above.
+2. **Keep the Skylake wheel and publish a compatible variant beside it**, as polars does with `polars-runtime-compat` and the `polars[rtcompat]` extra.
+
+With either one, or on its own if neither suits you: **check the CPU before the native module loads** (`polars_bio/__init__.py`, line 9) and raise or warn with a message that names the missing features. polars does this in `polars/_cpu_check.py`. It would turn a silent crash into something a user can act on.
+
+Option 1 has a cost you will want to measure. `superintervals` picks its AVX2 code at compile time (`#[cfg(target_feature = "avx2")]`, `superintervals.rs` in datafusion-bio-functions v0.27.0), so a lower target would use the scalar path for interval joins on every x86_64 machine unless that becomes a runtime check. We have not benchmarked the difference.
+
+### Alternatives considered
+
+- **Building from source.** The 0.38.0 sdist built with `RUSTFLAGS="-Ctarget-cpu=x86-64-v2"` (Rust 1.95.0) imports on the affected machine and ran one `pb.overlap` there. It took about 35 minutes with 6 jobs, and every install on such a machine would need a Rust toolchain.
+- **The Bioconda package.** Its recipe targets the baseline, but it does not help projects that install from PyPI with pip or uv. We have not tested it on the affected machine.
+
+### Additional context
+
+We can test a wheel or a commit on the affected CPU and report back here.
+````
 
 ## Harvested and closed without an entry (2026-09-30)
 

@@ -44,7 +44,9 @@ ledger, `docs/POLARS_BIO_PENDING_FIXES.md` today; a second upstream gets its own
 
 The person; a symptom from the lead or triage. A final release of polars-bio, polars or gtars on PyPI is a
 line from the watcher `upstream-index` the day it is out (the kit's `drivers/pypi/watch-pypi.py`, the
-role's duty upstream-index); a filed issue's reply is found by the checks at each start (below). A pin move in `uv.lock`
+role's duty upstream-index). A comment or a state change on an issue this seat filed at polars-bio is a line from the
+watcher `polars-bio-issues`, which says only the numbers its `skip` in `.blueprints.toml` names: give the tooling seat
+each new filing's number. A filing elsewhere is found by the checks at each start (below). A pin move in `uv.lock`
 re-checks every open entry against the new release.
 
 ## Starting

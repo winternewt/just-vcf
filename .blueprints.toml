@@ -51,6 +51,13 @@ cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf upstream-liai
 [seat.upstream-liaison.watch.upstream-index]
 cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py --upstream --final polars-bio polars gtars"
 
+# The replies on what this seat filed at polars-bio: new comments and state changes on the issue numbers in
+# `skip` alone; every other issue's line is dropped, a refused read is still said. The next filing adds its
+# number, `(?:533|N)`, through the tooling seat, and the seat's watchdog restarts to read it.
+[seat.upstream-liaison.watch.polars-bio-issues]
+cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/polars-bio"
+skip = '^(?:info: )?#(?!(?:533)\b)\d+ '
+
 [seat.upstream-liaison.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 

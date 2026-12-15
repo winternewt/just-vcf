@@ -525,3 +525,10 @@ Nothing in flight; no worktree of the lead's. 15 merged builder worktrees sit un
 here, then: "Ok then, submit upstream, wait for them to accept/reject, do not build WA". Filed as polars-bio #533 (P27,
 upstream-liaison, who brings their answer); no code was written here. Looked at again 2026-12-29. A rejection puts the
 workaround back to the person, never built on our own. Nothing in flight.
+
+**2026-12-16, 00:15 CET:** the tooling seat retired to the lead (D2, ad91f8d): the lead holds `duties = "pin-mover
+automode-rules"`, the watcher commands, the leak gate's install and the repo's `issues` watcher. On a kit release
+announcement: `move-to-tag.py --take vN` from the pinned copy, then `--machine vN` and `watchdog.py follow --root .`,
+then leak-gate status and `automode.py --check` (steps in `docs/seats/TOOLING_NOTES.md`, item 1). Correspondence sends
+each new polars-bio filing's number for the `polars-bio-issues` skip; asked to reword three lines of its priming that
+still name tooling. Seats: lead and correspondence.

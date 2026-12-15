@@ -162,7 +162,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P24 a filter mask built on `concat_list` of a literal and an all-null list panics a grouped `median` (2026-11-24) | polars 2.2.0 regression, not polars-bio; 2.1.0 is fine; the likely change (#30604, a dedicated `concat_list` kernel) is not read | reported by another user as pola-rs/polars #31086 (likely the same defect); fix #31088 open; re-run at the next polars release |
 | P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed: asked on desk #624 (2026-12-07); datafusion-bio-formats if filed |
 | P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | not filed: asked on desk #723 (2026-12-12); tqdm (`_get_free_pos`), and a smaller ask at polars-bio (close the bars) |
-| P27 the PyPI x86_64 wheels need AVX2, so `import polars_bio` dies with SIGILL on an older CPU (2026-12-15) | `publish_to_pypi.yml:206` builds them with `-Ctarget-cpu=skylake`, while the Bioconda recipe clears the flag as wrong for a redistributable package; just-vcf imports polars-bio at module top, so it dies too | polars-bio: filing on the person's word of 2026-12-15 |
+| P27 the PyPI x86_64 wheels need AVX2, so `import polars_bio` dies with SIGILL on an older CPU (2026-12-15) | `publish_to_pypi.yml:206` builds them with `-Ctarget-cpu=skylake`, while the Bioconda recipe clears the flag as wrong for a redistributable package; just-vcf imports polars-bio at module top, so it dies too | filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -936,14 +936,14 @@ x86-64-v2: no report. #462 (merged 2026-09-20) set the aarch64 wheel to `generic
 ISA, and kept `skylake` for x86_64 without a reason. Cause: `.github/workflows/publish_to_pypi.yml` at 0.38.0, `:206`
 (Linux), `:45` and `:248` (Windows), `:279` (macOS x86_64); the same on their default branch (`a870b2e`).
 `bioconda-recipe/build.sh:8-12` clears the flag, and Bioconda carries linux-64 0.38.0 built so (not tested here). A lower
-target costs speed: `superintervals` chooses its AVX2 code at compile time. **A feature request in form, a packaging
+target may cost overlap speed: `coitrees` (the default algorithm) and `superintervals` choose their AVX2 code at compile time (not measured). **A feature request in form, a packaging
 defect in substance. File at polars-bio.**
-Filed: being filed 2026-12-15 · Last checked: 2026-12-15
+Filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) · Last checked: 2026-12-15, open, just posted
 
 The text as posted:
 
 ````markdown
-> *This request was written by an AI agent (Claude Code) and posted on the account holder's instruction. The crash was seen on a real machine; the workflow lines and the wheel's contents were checked against 0.38.0.*
+> *This request was written by an AI agent (Claude Code) and posted on the account holder's instruction. The crash and the source build below are relayed from a downstream project's machine; the workflow lines and the wheel's contents were checked directly against 0.38.0.*
 
 ### Preliminary checks
 
@@ -977,7 +977,7 @@ Either of these would solve it for us:
 
 With either one, or on its own if neither suits you: **check the CPU before the native module loads** (`polars_bio/__init__.py`, line 9) and raise or warn with a message that names the missing features. polars does this in `polars/_cpu_check.py`. It would turn a silent crash into something a user can act on.
 
-Option 1 has a cost you will want to measure. `superintervals` picks its AVX2 code at compile time (`#[cfg(target_feature = "avx2")]`, `superintervals.rs` in datafusion-bio-functions v0.27.0), so a lower target would use the scalar path for interval joins on every x86_64 machine unless that becomes a runtime check. We have not benchmarked the difference.
+Option 1 has a cost you will want to measure. `coitrees` 0.4.0 (`src/lib.rs`, lines 22-52), behind the default overlap algorithm, and `superintervals` (`superintervals.rs` in datafusion-bio-functions v0.27.0) both pick their AVX2 code at compile time with `#[cfg(target_feature = "avx2")]`. A lower target would give every x86_64 machine their non-AVX2 code, unless that becomes a runtime check. We have not benchmarked the difference.
 
 ### Alternatives considered
 

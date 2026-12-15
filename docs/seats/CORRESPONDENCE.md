@@ -32,8 +32,8 @@ part's, the former `TRIAGE.md` (2026-10-18, onto the kit's triage role 2026-10-1
 |---|---|
 | consumers | `just-prs`, `just-dna-lite`, anyone using the package |
 | the inbox | `docs/FEEDBACK.md`, its history `docs/FEEDBACK_HISTORY.md`, ids `S<n>` across both |
-| the loop's scripts | the kit's (`classes/triage/`, run as `LOOP.md` §2 says); a change the loop needs is a request to the tooling seat (`docs/seats/TOOLING.md`), never a patch here |
-| the watchers | `[seat.correspondence.watch.inbox]`, the kit's `watch-file.sh`, for an item left uncommitted; `[seat.correspondence.watch.inbox-commits]`, `watch-remote.sh --path docs/FEEDBACK.md`, for one a reporter pushed; their commands are the tooling seat's |
+| the loop's scripts | the kit's (`classes/triage/`, run as `LOOP.md` §2 says); a change the loop needs is a request to the lead, who holds the machinery since the tooling seat retired (D2), and to the kit through it, never a patch here |
+| the watchers | `[seat.correspondence.watch.inbox]`, the kit's `watch-file.sh`, for an item left uncommitted; `[seat.correspondence.watch.inbox-commits]`, `watch-remote.sh --path docs/FEEDBACK.md`, for one a reporter pushed; their commands are the lead's (D2) |
 | tracked work | an `RM<n>` in `docs/ROADMAP.md`, from `item-next.py` with `INDEX=docs/ROADMAP.md ITEM_PREFIX=RM` and `--note "…"`; the roadmap is the lead's beyond filing the item |
 | legality rules | `docs/CONSUMER_TRIAGE_LOOP.md`, this repository's runbook, where it says more than `LOOP.md` |
 | upstream | a symptom in polars-bio, datafusion-bio-formats or noodles is the liaison part's, below: the same context, no hand-off |
@@ -86,8 +86,8 @@ ledger, `docs/POLARS_BIO_PENDING_FIXES.md` today; a second upstream gets its own
 The person; a symptom from the lead, or one a consumer's report shows (the triage part, the same context). A final release of polars-bio, polars or gtars on PyPI is a
 line from the watcher `upstream-index` the day it is out (the kit's `drivers/pypi/watch-pypi.py`, the
 role's duty upstream-index). A comment or a state change on an issue this seat filed at polars-bio is a line from the
-watcher `polars-bio-issues`, which says only the numbers its `skip` in `.blueprints.toml` names: give the tooling seat
-each new filing's number. A filing elsewhere is found by the checks at each start (below). A pin move in `uv.lock`
+watcher `polars-bio-issues`, which says only the numbers its `skip` in `.blueprints.toml` names: give the lead
+each new filing's number (the tooling seat's until it retired, D2). A filing elsewhere is found by the checks at each start (below). A pin move in `uv.lock`
 re-checks every open entry against the new release.
 
 ### Starting, the liaison part

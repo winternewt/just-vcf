@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM315 — just-vcf on a CPU without AVX2
-**State:** waits until 2026-12-29: polars-bio's answer to the request for a baseline x86_64 wheel, which upstream-liaison files; looked at again then · **Owner:** lead
+**State:** waits until 2026-12-29: polars-bio's answer to the request for a baseline x86_64 wheel, https://github.com/biodatageeks/polars-bio/issues/533 (P27), filed 2026-12-15; looked at again then · **Owner:** lead
 
 Severity: high for that hardware, none elsewhere · Status: not started, no workaround built
 

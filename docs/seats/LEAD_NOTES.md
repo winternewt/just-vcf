@@ -520,3 +520,8 @@ other local-only files get a copy: default leave local) and #830 (say a draft-bl
 #just-vcf>lead only; goes ahead after 2026-12-18), kit #1291 (plan-next.py crash) and #1292 (reload re-wakes per pin).
 Retro mark at 2026-12-14. Plan: no item unattended or buildable; next dates RM1 2026-12-29, then the January waits.
 Nothing in flight; no worktree of the lead's. 15 merged builder worktrees sit unlocked under .claude/worktrees.
+
+**2026-12-15, 21:30 CET:** RM315 (S8): polars-bio's x86_64 wheels need AVX2. The person first suggested a workaround
+here, then: "Ok then, submit upstream, wait for them to accept/reject, do not build WA". Filed as polars-bio #533 (P27,
+upstream-liaison, who brings their answer); no code was written here. Looked at again 2026-12-29. A rejection puts the
+workaround back to the person, never built on our own. Nothing in flight.

@@ -8,6 +8,21 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM315 — just-vcf on a CPU without AVX2
+**State:** waits until 2026-12-29: polars-bio's answer to the request for a baseline x86_64 wheel, which upstream-liaison files; looked at again then · **Owner:** lead
+
+Severity: high for that hardware, none elsewhere · Status: not started, no workaround built
+
+polars-bio's PyPI x86_64 wheels are built with `-Ctarget-cpu=skylake` (`publish_to_pypi.yml`, tags 0.37.0 and 0.38.0), so
+`import polars_bio` ends the process with an illegal instruction on an older CPU, and `import just_vcf` with it
+(`loaders/vcf.py`, `coverage.py`). Reported as S8 by just-dna-lite, from a Xeon E5-1620 v2.
+
+The person, 2026-12-15, first suggested a workaround here with the request based on it, then: "Ok then, submit upstream,
+wait for them to accept/reject, do not build WA". If they accept, the floor moves to the release that carries the wheel.
+If they reject, whether to build a workaround is the person's decision again. What was learned for it: the process dies,
+so a guard must run before the import; every VCF read passes `loaders/vcf.py` `scan`, so a lazy import alone leaves VCF
+loading dead there; just-prs and reflex-mui-datagrid import `polars_bio` by name too.
+
 ## RM274 — Relatedness and families
 **State:** waits until 2027-01-04: a pedigree measured on real relatives, once docs/LIVE_SAMPLES.md names some, looked at again then; somalier's input stays as it is (desk #178 ended on its default, F35) · **Owner:** lead
 

@@ -3,8 +3,8 @@
 This repo runs the document-as-inbox triage loop. Its procedure (Step 0 through Step 5), the
 five-verdict routing, the scripts, both watchers and the gotchas found by running it are in the seats
 kit's runbook, `classes/triage/LOOP.md` in the kit copy this clone pins (`$BLUEPRINTS_KIT`, `CLAUDE.md` §8), and
-only there. The seat that runs it is primed from the kit's `classes/triage/TRIAGE.md` and
-[seats/TRIAGE.md](seats/TRIAGE.md). This file holds only what `LOOP.md` does not: the local
+only there. The seat that runs it, correspondence, is primed from the kit's `classes/triage/TRIAGE.md` and
+[seats/CORRESPONDENCE.md](seats/CORRESPONDENCE.md), its triage part. This file holds only what `LOOP.md` does not: the local
 parameters, the intake routes and the legality rules.
 
 Before the kit, the loop was read from the gist `TRIAGE_LOOP.md`, frozen at revision `96b69533`

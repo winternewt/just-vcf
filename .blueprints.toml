@@ -6,32 +6,6 @@ id = "just-vcf"
 # thing that must not leave, so an unseated session's issue or comment is checked too.
 forge_gate_unseated = true
 
-[seat.triage]
-# Answers consumer feedback (docs/seats/TRIAGE.md). The lead and the liaison relay a consumer report to
-# it; the tooling seat, a change to a loop script; a desk's secretary relays the person's answers.
-wake_from = "just-vcf/lead just-vcf/correspondence just-vcf/tooling */secretary"
-
-[seat.triage.watch.inbox]
-# One line when docs/FEEDBACK.md differs from HEAD and has settled (150 s unchanged), said once per
-# state, a restart included; paused off the remote's default branch. The kit's watcher (#76): the
-# command is the tooling seat's, the line triage's.
-cmd = "sh kit:drivers/git/watch-file.sh docs/FEEDBACK.md"
-
-[seat.triage.watch.inbox-commits]
-# One line when a commit to docs/FEEDBACK.md lands on origin's main that this clone's main does not
-# hold: a report committed elsewhere, which watch-file.sh cannot see (the file then matches HEAD). The
-# kit's trunk watcher, as its triage runbook sets it up; commits already in the local branch, such as
-# triage's own in this checkout, are not said.
-cmd = "sh kit:drivers/git/watch-remote.sh --path docs/FEEDBACK.md"
-
-# The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
-# questions under repo:just-vcf.
-[seat.triage.watch.desk]
-cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf triage"
-
-[seat.triage.zulip]
-pool = "~/.config/agent-seat-blueprints/zulip/pool"
-
 [seat.correspondence]
 # its role, kept when the seat was renamed from upstream-liaison (D165, D181)
 role = "upstream-liaison"
@@ -48,8 +22,7 @@ duties = "upstream-read"
 [seat.correspondence.watch.inbox]
 # One line when docs/FEEDBACK.md differs from HEAD and has settled (150 s unchanged), said once per
 # state, a restart included; paused off the remote's default branch. The kit's watcher (#76): the
-# command is the tooling seat's, the line this seat's triage part's. Moved from [seat.triage] (D318):
-# both run until triage stops its copy in the handover.
+# command is the tooling seat's, the line this seat's triage part's. Moved from [seat.triage] (D318).
 cmd = "sh kit:drivers/git/watch-file.sh docs/FEEDBACK.md"
 
 [seat.correspondence.watch.inbox-commits]
@@ -115,7 +88,7 @@ pool = "~/.config/agent-seat-blueprints/zulip/pool"
 # Owns the machinery (docs/seats/TOOLING.md): the triage loop's scripts, the watcher commands, the leak
 # gate's install, the kit's pin. Every seat here brings it a tool's fault; the kit's tooling seat may
 # reach it about an issue it filed there.
-wake_from = "just-vcf/triage just-vcf/correspondence just-vcf/lead agents-kit/tooling */secretary"
+wake_from = "just-vcf/correspondence just-vcf/lead agents-kit/tooling */secretary"
 
 # This repository's issues, where its tool requests live: each event a line.
 [seat.tooling.watch.issues]

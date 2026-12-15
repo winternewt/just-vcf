@@ -51,7 +51,7 @@ decision turned on. Delegation is for finding things, never for deciding them.
 Everything below is self-contained: no rule here requires following a link to know what you
 must not do. Links carry positive detail only.
 
-**Seats.** Four standing roles run here on the seats kit (`agent-seat-blueprints`). A session takes
+**Seats.** Standing roles run here on the seats kit (`agent-seat-blueprints`). A session takes
 one with `/seats:seat <seat>`; every seat shares this file, the kit's base and its own priming file in
 `docs/seats/`. `.blueprints.toml` declares the seats and who may wake each one, `team.toml` lists the
 people by chat account, and `docs/seats/README.md` has the table. The kit's plugin is pinned at local
@@ -61,15 +61,14 @@ this clone to another kit release, with the kit's `bin/move-to-tag.py`; the othe
 
 | Seat | Priming | Owns |
 |---|---|---|
-| triage | `docs/seats/TRIAGE.md` | the consumer inbox (`docs/FEEDBACK.md`, `docs/FEEDBACK_HISTORY.md`), the `S<n>` ids, the triage loop's runbook |
-| correspondence | `docs/seats/CORRESPONDENCE.md`, `docs/seats/CORRESPONDENCE_NOTES.md` | just-vcf's outside talk: polars-bio and the layers under it, via `docs/POLARS_BIO_PENDING_FIXES.md`, and the mirror under `data/interim/`; the consumer inbox once triage hands it over (the kit's D318, 2026-12-15) |
+| correspondence | `docs/seats/CORRESPONDENCE.md`, `docs/seats/CORRESPONDENCE_NOTES.md` | just-vcf's outside talk: polars-bio and the layers under it, via `docs/POLARS_BIO_PENDING_FIXES.md`, and the mirror under `data/interim/`; the consumer inbox (`docs/FEEDBACK.md`, `docs/FEEDBACK_HISTORY.md`), the `S<n>` ids and the triage loop's runbook, taken from the triage seat it absorbed (retired 2026-12-15, the kit's D318) |
 | lead | `docs/seats/LEAD.md`, `docs/seats/LEAD_NOTES.md` | the user's own coding sessions: the roadmap, the design, the build |
 | tooling | `docs/seats/TOOLING.md` | the machinery: the watcher commands in `.blueprints.toml`, the leak gate's install, the kit's pin in this clone; the triage loop's scripts are the kit's, and a fault in one goes through it to the kit |
 
-**The inbox watcher runs under the triage seat**: `.blueprints.toml` declares
-`[seat.triage.watch.inbox]`, so the seat's watchdog runs the kit's `drivers/git/watch-file.sh` on
+**The inbox watcher runs under the correspondence seat**: `.blueprints.toml` declares
+`[seat.correspondence.watch.inbox]`, so the seat's watchdog runs the kit's `drivers/git/watch-file.sh` on
 `docs/FEEDBACK.md` for as long as a session holds the seat and delivers each settle to it. The command
-is the tooling seat's; the line is triage's. Nothing arms it from a prompt, and the repo
+is the tooling seat's; the line is the correspondence seat's. Nothing arms it from a prompt, and the repo
 tracks no `.claude/settings.json`. The repo has no skills, agents or workflows of its own; the kit's
 come with its plugin.
 
@@ -512,7 +511,7 @@ is mitigated here but still owed upstream, which legitimately appears in two.
 
 - **All new markdown goes in `docs/`** — the only exceptions are this file and `README.md`.
 - **Every markdown file under `docs/` is named in UPPER_SNAKE** (`DOGFOODING.md`,
-  `POLARS_BIO_PENDING_FIXES.md`, `seats/TRIAGE.md`). Directories stay lowercase (`docs/seats/`).
+  `POLARS_BIO_PENDING_FIXES.md`, `seats/CORRESPONDENCE.md`). Directories stay lowercase (`docs/seats/`).
   A mixed tree makes every new name a guess, and a link typed from memory misses by case.
 - **`docs/` is the single ground truth.** This file duplicates from it only where a fact is needed to
   *orient* — and every prohibition lives here in full.
@@ -539,8 +538,8 @@ is mitigated here but still owed upstream, which legitimately appears in two.
 ### The consumer inbox
 
 `docs/FEEDBACK.md` holds **open** consumer items (`## Sn — …`); `docs/FEEDBACK_HISTORY.md` holds
-answered ones verbatim. **Empty inbox ⟹ nothing owed.** The triage seat (`docs/seats/TRIAGE.md`) runs
-it. The runbook is `docs/CONSUMER_TRIAGE_LOOP.md`. The loop's scripts and its inbox watcher are the seats
+answered ones verbatim. **Empty inbox ⟹ nothing owed.** The correspondence seat (`docs/seats/CORRESPONDENCE.md`, its triage
+part) runs it. The runbook is `docs/CONSUMER_TRIAGE_LOOP.md`. The loop's scripts and its inbox watcher are the seats
 kit's, run from the copy this clone is pinned to. The plugin's session-start hook exports that copy as
 `$BLUEPRINTS_KIT` into every session of this clone. A session without the plugin sets it by hand:
 `BLUEPRINTS_KIT=~/.claude/plugins/cache/agent-seat-blueprints/seats/<version>`, `<version>` being the

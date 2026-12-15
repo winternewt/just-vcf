@@ -12,12 +12,11 @@ taken one does the task it was given and takes no seat's work.
 
 | Seat | Priming | Notes | Reached by | What it does |
 |---|---|---|---|---|
-| **triage** | [TRIAGE.md](TRIAGE.md) | none: its state is `docs/FEEDBACK.md` | the inbox watcher; a relayed consumer report | Answers consumer feedback: triages, replies in the document, routes, archives. Owns the runbook. Never designs a major change unasked. |
 | **correspondence** (was upstream-liaison) | [CORRESPONDENCE.md](CORRESPONDENCE.md), on the kit's `correspondence` role (triage and liaison) | [CORRESPONDENCE_NOTES.md](CORRESPONDENCE_NOTES.md) | the inbox watchers; an upstream symptom from the lead; its watchers on polars-bio's releases and filed issues | Owns what we know about polars-bio and the layers under it: reproduces, locates, decides verdicts, drafts filings, never files without the user's go. Takes over the consumer inbox from triage (the kit's D318, 2026-12-15). |
-| **lead** | [LEAD.md](LEAD.md), on the kit's `lead` role | [LEAD_NOTES.md](LEAD_NOTES.md) | the user; an RM item from triage; a mitigation from the liaison | The user's own coding sessions: the roadmap, the design, the build. Hands upstream symptoms to the liaison and consumer reports to triage. |
+| **lead** | [LEAD.md](LEAD.md), on the kit's `lead` role | [LEAD_NOTES.md](LEAD_NOTES.md) | the user; an RM item or a mitigation from correspondence | The user's own coding sessions: the roadmap, the design, the build. Hands upstream symptoms and consumer reports to correspondence. |
 | **tooling** | [TOOLING.md](TOOLING.md), on the kit's `plumber` role | none: its state is its issues | a tool's fault from any seat; a kit release or reply | Owns the machinery: the watcher commands, the leak gate's install, the kit's pin (it alone moves it). The triage loop's scripts are the kit's; it files their faults and the kit's other gaps on the kit's issues. Never judges what its tools carry. |
 
-`.blueprints.toml` declares the four seats and who may wake each one. `team.toml` lists the people on
+`.blueprints.toml` declares the seats and who may wake each one. `team.toml` lists the people on
 the team by chat account. `docs/TRUST.md` is the trust register every seat checks before outside code
 runs here.
 
@@ -28,10 +27,10 @@ priming file: what is in flight, what it waits on, what it learned and has not y
 durable. It is rewritten to the present before a reset, not appended to, and committed by path. It
 holds state, not rules; a lesson still true next week moves into the priming file or `CLAUDE.md`.
 
-The lead has one. Triage, the liaison and the tooling seat have none, on purpose. The triage loop
-derives its state from `docs/FEEDBACK.md` by fingerprinting the reporter's text, the liaison's state is
-its ledger, and the tooling seat's is its issues. A notes file for any of them would be a second copy of
-state that already has one home.
+The lead and correspondence have one; correspondence's holds only what its two homes do not (the merge's
+phases, what waits on the person), since the triage loop derives its state from `docs/FEEDBACK.md` by
+fingerprinting the reporter's text and the liaison part's state is its ledger. The tooling seat has none,
+on purpose: its state is its issues.
 
 ## What stays true for every seat
 
@@ -43,7 +42,7 @@ Repeated from `CLAUDE.md` because these are the ones a seat is most likely to me
   Never `git stash drop` or `git stash clear`.
 - Another seat's uncommitted file is work in flight: commit your own paths by name; never stash,
   revert or commit theirs. The one exception is a consumer's item left uncommitted in the inbox, which
-  triage commits as it stands.
+  correspondence commits as it stands.
 - Never `uv pip install`; never bare `python`. The kit's triage scripts run through the kit's `bin/py.sh` (`CLAUDE.md` §8), never under `bash`.
 - Never edit or commit a sibling repo beyond appending an item to its `docs/FEEDBACK.md`.
 - Never run outside code without checking its standing in `docs/TRUST.md`.

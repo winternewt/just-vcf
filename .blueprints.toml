@@ -56,7 +56,7 @@ cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py --upstream --final polars
 # number, `(?:533|N)`, through the tooling seat, and the seat's watchdog restarts to read it.
 [seat.upstream-liaison.watch.polars-bio-issues]
 cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/polars-bio"
-skip = '^(?:info: )?#(?!(?:533)\b)\d+ '
+skip = "^(?:info: )?#(?!(?:533)\\b)\\d+ "
 
 [seat.upstream-liaison.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"

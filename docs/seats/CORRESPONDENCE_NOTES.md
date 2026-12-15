@@ -10,11 +10,13 @@ person's word through the kit's seat-builder (the kit's D318).
   role (65f1251), these notes. Not pushed: the grant has no push; the lead's next push carries them.
 - Phase 2, triage leads: its checklist is `docs/seats/TRIAGE_NOTES.md`, "Handover to just-vcf/correspondence";
   each item it sends is checked from this side before its `taken:` line.
+  All nine answered 2026-12-15 22:30Z (8357779: the inbox's address moved); the inbox watchers rang here, so
+  triage may stop its copies. Waiting on triage's answer to item 9 and its retire.
 - Phase 3, after triage's retire: drop `[seat.triage...]` and `just-vcf/triage` from the lead's and tooling's
   `wake_from`, `git rm docs/seats/TRIAGE.md`, fix the seat maps (`CLAUDE.md`, `docs/seats/README.md`), one
   `docs/DECISIONS.md` entry, one line in the channel and in `agent-chat`, `done:` to agents-kit/builder.
-- Outside the clone, for the desk's secretary (the key's holder): `seats.py mark` for the account's `seat` field and
-  its role groups `correspondence` and `upstream-liaison`; the desk's two open questions relabelled `seat:correspondence`.
+- Outside the clone: the account is marked just-vcf/correspondence (the secretary, 2026-12-15); the chat's plan has
+  no user groups, so a role mention reaches the seat by its table's role. The desk's two questions are relabelled.
 
 ## The triage part
 

@@ -567,12 +567,17 @@ datafusion-bio-functions:** an `Int32` (or `UInt32`) coverage column, or at leas
 
 *Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the repro re-run as drafted gives `-32766`. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 on datafusion-bio-functions v0.27.0.* Holds: the repro gives `-32766` in both modes, on 0.37.0 too. The pileup source is byte-identical at v0.27.0, v0.27.2 and `master` (`350bdb1`). polars-bio
+#522 (open, the maintainer's feature list, 2026-11-20) plans to widen `coverage` "with an overflow check"; the draft links it.
+Seen on private BAMs, so the repro is synthetic only. Draft: `docs/upstream_drafts/P17.md`, which replaces the one on
+desk #104.
+
 ## P18 — `depth()` block mode drops a run that reaches a contig's last base (1-based)
 
 Found by the lead seat (`test_coverage.py::test_a_read_on_a_contigs_last_base_is_counted`; on a real
 BAM the last window of 60 contigs read zero). Reproduced on 0.36.0 with a synthetic BAM (contigs of 100,
 50 and 40 bases): with reads on chrX 30–40 and 40–50 and one on all of chrY, 1-based block mode returns
-only chr1's block, nothing for chrX or chrY; `use_zero_based=True` returns all three, and
+chr1's block and chrX's 30–39 and 40–40, without chrX 41–50 and all of chrY (corrected 2026-12-16); `use_zero_based=True` returns all three, and
 `dense_mode="disable"` (the sparse path) returns all three in 1-based too. A contig whose reads stop
 one base short is fine.
 
@@ -581,8 +586,8 @@ so 1-based reads arrive with 1-based starts. The dense array is sized for 0-base
 length plus one sentinel (`bio-function-pileup/src/events.rs:184`). A 1-based read ending on the last
 base puts its `-1` at length + 1, which `apply_binary_cigar_to_depth` skips as out of range
 (`cigar.rs:206-209`). The run never closes, and the block walk emits a block only when the depth
-changes and has no flush at the end (`coverage.rs:165-201`), so the whole run is lost, back to the
-last base where the depth was zero. Per-base mode does not need the closing delta. A related fix,
+changes and has no flush at the end (`coverage.rs:165-201`), so the contig's last block is lost, back to the
+last change of depth (corrected 2026-12-16; this said back to the last zero). Per-base mode does not need the closing delta. A related fix,
 datafusion-bio-functions #204 and pb #427 (0-based blocks made half-open), touched only the block ends.
 
 Mitigation: just-vcf uses per-base mode and folds it into windows (`coverage.py`). Not filed.
@@ -594,6 +599,13 @@ dense merge drops a contig whose batches fail to build without an error (`physic
 `if let Ok(...)`).
 
 *Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the repro re-run as drafted still returns 3 rows in 1-based block mode, without `chrX 41-50` and `chrY 1-40`. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 on datafusion-bio-functions v0.27.0.* Holds, same on 0.37.0. The pileup source is byte-identical at v0.27.0, v0.27.2 and `master` (`350bdb1`). No duplicate. A public file shows it:
+PGP-HMS huCA4479, `https://my.pgp-hms.org/user_file/download/3908` (BAM, 902 MB): five contigs covered to their last
+base, five blocks fewer in 1-based output, MT's base 16,569 among them (the subagent's run, not repeated by the seat; the
+URL is built from the manifest's id and not fetched, since the site's certificate did not verify here). A flush after
+the loop is no fix by itself: the slice ends at the last written delta, so it would need the contig's length; the draft
+asks for `length + 2` entries. Draft: `docs/upstream_drafts/P18.md`.
 
 ## P19 — `depth()` block mode builds every contig's batches before emitting any
 
@@ -619,6 +631,10 @@ The repros for P17 and P18 were rerun as written on 0.36.0 with synthetic BAMs, 
 searched again: no duplicates. Nothing is posted until the person says so; record `Filed:` here then.
 
 *Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): not re-runnable on a small file; the block branch of `physical_exec.rs` (v0.25.0 `:410-437`) still builds every contig's batches before emitting. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 on datafusion-bio-functions v0.27.0.* Holds by reading the code, not re-run. The pileup source is byte-identical at v0.27.0, v0.27.2 and `master` (`350bdb1`). Block mode is
+`physical_exec.rs:421-441`, per-base `:410-420` and `:548-556`; the silent `let Ok(batches)` is `:424-434`. No duplicate.
+Draft: `docs/upstream_drafts/P19.md`, without the peak-memory figures above, which come from private BAMs.
 
 ## P20 — An indexed BAM `depth()` scan reads the file twice
 
@@ -912,6 +928,9 @@ nothing), or `pb.set_progress_bar(False)` from polars-bio 0.38.0 (#506, the `dat
 option). A disabled bar still calls `_get_free_pos` but leaves `_instances` at once, so with every bar disabled
 the set stays empty and no bar is left for a finalizer. Whether the suite, or the library for its callers, turns
 polars-bio's bar off is the lead's call; the bar also prints a line to stderr on every collect.
+
+*Python versions (2026-12-16, a subagent's runs).* The forced repro raises on Python 3.10, 3.12 and 3.13 and not on
+3.14, where `WeakSet` iterates a copy (python/cpython#123089). tqdm #1987 names 3.13 only.
 
 *Upstream (2026-12-12).* tqdm's tracker, searched for "_get_free_pos", "changed size during iteration",
 "WeakSet _instances" and the GC: #481 (2017, the monitor thread iterating unlocked, closed) and PRs #332, #700 and

@@ -53,6 +53,27 @@ seat asks to change at a pin bump.
   to building" (`CLAUDE.md` §10). When real data contradicts a rule the person accepted, reverse it,
   flag it, and say how to get the old one back.
 
+## The machinery
+
+Since 2026-12-15 this seat holds what the tooling seat held, which retired that day: the kit's duties `pin-mover` and
+`automode-rules` (the kit's `classes/plumber/PLUMBER.md`, "Duty:"), as the lead does in the sibling repositories. The
+person, to the kit's seat-builder: "Yes, thank it for the work and pioneering the new shape".
+
+- **The kit's pin in this clone.** This seat alone moves it (the kit's `bin/move-to-tag.py`), never back; the other
+  seats' watchdogs start the reloader. It moves when a release carries a fix a seat here waits on, or when the kit's
+  announcement says a release needs it.
+- **The watcher tables in `.blueprints.toml`** (`[seat.<name>.watch.<label>]`): their commands and skip patterns.
+  Which seats exist and who may wake them is the seat-builder's.
+- **The leak gate's install**: the kit's `bin/leak-gate install` shims in `.git/hooks/`, which run the gate of the kit
+  copy named in `.git/kit-gate`; `bin/move-to-tag.py` keeps that file current, and `bin/leak-gate status` says on, off
+  or broken. `core.hooksPath` stays unset: set, git would skip the shims (found 2026-12-06). The list itself
+  (`.leak_words`, git-ignored) is the person's; this seat never reads it out, prints it or commits it. The forge gate
+  checks every session's gh writes, seated or not: `[repo] forge_gate_unseated = true`.
+- **The triage loop's scripts are the kit's** (`classes/triage/`), run from the pinned copy. A fault in one, or in any
+  kit tool, is filed on the kit's issues (the skill `report-to-kit`) and the pin moved once a release carries the fix;
+  never patched here, never copied into `scripts/` to change it.
+- **This repository's issues**, where its own tool requests live, reach this seat through its `issues` watcher.
+
 ## Building
 
 The role's steps, with these here:

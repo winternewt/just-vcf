@@ -171,6 +171,11 @@ question: the same sitting asked the person nine times whether a swallowed error
 which is this seat's to decide.
 
 - One issue per defect per layer. Two defects in one function may share an issue (P6b and P7).
+- **A finding first seen on a public file is reproduced on that file first**, by its public URL (PGP-HMS, PGP-UK,
+  1000 Genomes, the Zenodo public genomes), read remotely where polars-bio can, and the synthetic repro comes second.
+  The person, 2026-12-16, of desk #624's draft: "instead of handwaving just point to a direct sample in the catalog
+  that triggers the bug (applies to all such cases)". A file from a private genome is never cited, and a PGP file is
+  cited by its download URL and participant id, never its local name, which can carry a real name.
 - Reformulate; do not forward: symptom, minimal repro, `path:line`, spec line, the smallest fix we
   can see, the related ids found in the search. Say we are relaying where a sibling found it first.
 - Record the issue URL in the entry the moment it exists, and a changelog line when filing changes how

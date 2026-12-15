@@ -150,7 +150,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P10 FORMAT `Number=LA/LR/LG/P/M` | spec-legal 4.5 header refuses the file; pinned noodles fork parses none; zaeleus master parses only `P` (since 0.91.0) | zaeleus/noodles (LA/LR/LG/M); dbf fork bump (P) |
 | P11 FILTER `.` read as `""` | intended-ish, undocumented; "not applied" becomes a value | polars-bio (docs), low |
 | P12 multi-allelic ALT joined with `\|` | intended (dbf #252), documented only in the dbf README | polars-bio (docs), low |
-| P13 `write_vcf` drops undeclared columns | write-side twin of P1; answered by recipe in pb #351; related open pb #474 | polars-bio |
+| P13 `write_vcf` drops undeclared columns | works through `set_source_metadata`; the account holder's own #351, closed as answered; related open pb #474 | don't file |
 | P14 fork after a polars-bio call hangs the child | inherent to native thread pools (plain Polars hangs too) | polars-bio (docs), low |
 | P15 haploid no-call GT `.` read as null (2026-10-22) | noodles maps `.` to missing before its GT parser; dbf writes null, same as no GT | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-formats if that changes |
 | P17 `depth()` wraps past 32,767 (2026-10-24) | an `i32` count cast `as i16` into an Int16 column | not filed: desk #161 closed on its default (2026-11-26); datafusion-bio-functions if that changes |
@@ -378,6 +378,11 @@ table on purpose, for `pb.sql`, so the ask is a lock around deregister, register
 `bgen` and `pgen` do. The registered table's metadata says 0-based, so it is consistent with itself; the docs and the
 global setting say otherwise. Two drafts for polars-bio: `docs/upstream_drafts/P6A.md` and `P6B.md`.
 
+*Is it a setting instead? (2026-12-16, asked by the person.)* No. On 0.38.0 `register_vcf` returns 99 for POS 100 with the
+global option `True` or `False`, set before or after, after a 1-based scan of the same file, and with metadata set on the
+`pb.sql` frame; SQL `SET` refuses the key. The live docs page promises 1-based and names no setting. The public way round it
+is `pb.from_polars(name, pb.scan_vcf(path))`. The draft says both.
+
 ## P7 — `register_vcf` cannot restrict FORMAT fields or samples
 
 Seen with polars-bio 0.36 (2026-09-30). `register_vcf` passes `format_fields=None` and `samples=None` to
@@ -402,6 +407,10 @@ left `register_vcf` hardcoding `None`, so the ask is parity with `register_bcf`.
 (the maintainer's, last updated 2026-03-06) would add both parameters to `register_vcf`, with `format_fields=None`
 reading no FORMAT at all; this entry said it only called them. Seen on a public file, PGP-HMS hu21731A's Genos exome.
 Draft, for polars-bio: `docs/upstream_drafts/P7.md`, which cites #334.
+
+*Is there another way already? (2026-12-16, asked by the person.)* Yes, a public one this entry lacked:
+`pb.from_polars(name, pb.scan_vcf(path, format_fields=…, samples=…))` and then `pb.sql` works, lazily too. So this is a
+convenience and parity request, not a missing capability; the draft says so.
 
 ## P8 — A backslash inside a quoted header value refuses the whole file
 
@@ -545,6 +554,10 @@ the dropped column names; cite #351 and #474.
 *Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0), synthetic and public files.* Holds; the branch is
 `src/write.rs:480-483`. The "assume INFO" fallback it counts on never runs from Python, which always passes write options
 (`io.py:4636`). #474 covers renamed columns only. Draft, for polars-bio: `docs/upstream_drafts/P13.md`.
+
+**Do not file (2026-12-16).** It is polars-bio #351 again, which the account holder opened on 2026-03-30: same symptom, answered
+with `set_source_metadata`, accepted ("Works like a charm, thanks!") and closed. The person asked for exactly this check.
+The redraft is withdrawn; it is in git at c8f0ad3.
 
 ## P14 — `fork()` after a polars-bio call hangs the child
 

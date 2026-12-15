@@ -511,3 +511,12 @@ default). Ordered the lead PyPI watcher (`[seat.lead.watch.pypi]`, kit L136/L137
 sweep) from agents-kit/builder in #agent-chat>builder (650139048), on the person's word; commit its handoff as handed;
 no word back by 23:30 CET means look at its card. docs/DREAMS.md still untracked: the push to the public origin
 waits on the person's yes.
+
+**2026-12-15, 19:30 CET (before a reset):** the PyPI watcher came in as handed (6bd121a) and runs (baseline 0.1.0);
+the sweep `[on_publish.sweep]` first acts at 0.1.1. Desk #722 lapsed on its default: pytest-xdist in the dev group,
+merges and builders at `-n 4` (6c3a49c; 3200 passed, 86 skipped, 8 xfailed on both majors, about 4 min each).
+RM1 waits until 2026-12-29. Retro of 2026-12-13/14 filed: epic desk #828, questions #829 (where docs/DREAMS.md and
+other local-only files get a copy: default leave local) and #830 (say a draft-blocked reload once per release, in
+#just-vcf>lead only; goes ahead after 2026-12-18), kit #1291 (plan-next.py crash) and #1292 (reload re-wakes per pin).
+Retro mark at 2026-12-14. Plan: no item unattended or buildable; next dates RM1 2026-12-29, then the January waits.
+Nothing in flight; no worktree of the lead's. 15 merged builder worktrees sit unlocked under .claude/worktrees.

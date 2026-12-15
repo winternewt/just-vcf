@@ -81,8 +81,16 @@ pool = "~/.config/agent-seat-blueprints/zulip/pool"
 
 [seat.lead]
 # The person's own coding sessions here (docs/seats/LEAD.md): the roadmap, the design, the build.
-# Triage hands it a fix too big for a pass; the liaison, a mitigation to change at a pin bump.
-wake_from = "just-vcf/triage just-vcf/correspondence just-vcf/tooling */secretary"
+# Correspondence hands it a consumer fix too big for a pass, or a mitigation to change at a pin bump; the kit's
+# tooling seat may reach it about an issue it filed.
+wake_from = "just-vcf/correspondence agents-kit/tooling */secretary"
+# The kit pin and the auto-mode rules are this seat's since the tooling seat retired (2026-12-15, docs/seats/LEAD.md,
+# "The machinery"); so only this seat wakes on a kit release, the others get the reloader (D148, D181).
+duties = "pin-mover automode-rules"
+
+# This repository's issues, where its tool requests live: each event a line. Moved from the retiring tooling seat.
+[seat.lead.watch.issues]
+cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py --origin"
 
 # The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
 # questions under repo:just-vcf.

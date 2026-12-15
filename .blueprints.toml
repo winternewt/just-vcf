@@ -9,7 +9,7 @@ forge_gate_unseated = true
 [seat.triage]
 # Answers consumer feedback (docs/seats/TRIAGE.md). The lead and the liaison relay a consumer report to
 # it; the tooling seat, a change to a loop script; a desk's secretary relays the person's answers.
-wake_from = "just-vcf/lead just-vcf/upstream-liaison just-vcf/tooling */secretary"
+wake_from = "just-vcf/lead just-vcf/correspondence just-vcf/tooling */secretary"
 
 [seat.triage.watch.inbox]
 # One line when docs/FEEDBACK.md differs from HEAD and has settled (150 s unchanged), said once per
@@ -32,7 +32,9 @@ cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf triage"
 [seat.triage.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 
-[seat.upstream-liaison]
+[seat.correspondence]
+# its role, kept when the seat was renamed from upstream-liaison (D165, D181)
+role = "upstream-liaison"
 # Owns what is known about polars-bio and the layers under it (docs/seats/UPSTREAM_LIAISON.md). Triage
 # and the lead hand it an upstream symptom; a desk's secretary relays the person's go for a filing.
 wake_from = "just-vcf/triage just-vcf/lead just-vcf/tooling */secretary"
@@ -42,29 +44,29 @@ roles = "liaison"
 
 # The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
 # questions under repo:just-vcf.
-[seat.upstream-liaison.watch.desk]
-cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf upstream-liaison"
+[seat.correspondence.watch.desk]
+cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf correspondence"
 
 # The key upstreams' final releases, heard from the package index the day they are out (the kit's
 # duty upstream-index, L136, L143): polars-bio, the polars it builds on, and gtars (G2 waits on its 0.11). --upstream runs none of
 # this repo's publish hooks; --final leaves pre-releases and dev builds unsaid.
-[seat.upstream-liaison.watch.upstream-index]
+[seat.correspondence.watch.upstream-index]
 cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py --upstream --final polars-bio polars gtars"
 
 # The replies on what this seat filed at polars-bio: new comments and state changes on the issue numbers in
 # `skip` alone; every other issue's line is dropped, a refused read is still said. The next filing adds its
 # number, `(?:533|N)`, through the tooling seat, and the seat's watchdog restarts to read it.
-[seat.upstream-liaison.watch.polars-bio-issues]
+[seat.correspondence.watch.polars-bio-issues]
 cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/polars-bio"
 skip = "^(?:info: )?#(?!(?:533)\\b)\\d+ "
 
-[seat.upstream-liaison.zulip]
+[seat.correspondence.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 
 [seat.lead]
 # The person's own coding sessions here (docs/seats/LEAD.md): the roadmap, the design, the build.
 # Triage hands it a fix too big for a pass; the liaison, a mitigation to change at a pin bump.
-wake_from = "just-vcf/triage just-vcf/upstream-liaison just-vcf/tooling */secretary"
+wake_from = "just-vcf/triage just-vcf/correspondence just-vcf/tooling */secretary"
 
 # The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
 # questions under repo:just-vcf.
@@ -89,7 +91,7 @@ pool = "~/.config/agent-seat-blueprints/zulip/pool"
 # Owns the machinery (docs/seats/TOOLING.md): the triage loop's scripts, the watcher commands, the leak
 # gate's install, the kit's pin. Every seat here brings it a tool's fault; the kit's tooling seat may
 # reach it about an issue it filed there.
-wake_from = "just-vcf/triage just-vcf/upstream-liaison just-vcf/lead agents-kit/tooling */secretary"
+wake_from = "just-vcf/triage just-vcf/correspondence just-vcf/lead agents-kit/tooling */secretary"
 
 # This repository's issues, where its tool requests live: each event a line.
 [seat.tooling.watch.issues]

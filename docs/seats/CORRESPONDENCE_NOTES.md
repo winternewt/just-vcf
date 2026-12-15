@@ -4,24 +4,16 @@ The state the seat's last holder left, a section per part (`docs/seats/CORRESPON
 Formed 2026-12-15 from just-vcf/upstream-liaison (renamed, 737d9b9) and just-vcf/triage (retiring into it), on the
 person's word through the kit's seat-builder (the kit's D318).
 
-## The merge, in progress (2026-12-15)
+## The merge, done (2026-12-15/16)
 
-- Phase 1, this seat: renamed (737d9b9), the merged priming (23fdf0e), the table with the inbox watchers and the
-  role (65f1251), these notes. Not pushed: the grant has no push; the lead's next push carries them.
-- Phase 2, triage leads: its checklist is `docs/seats/TRIAGE_NOTES.md`, "Handover to just-vcf/correspondence";
-  each item it sends is checked from this side before its `taken:` line.
-  All nine answered 2026-12-15 22:30Z (8357779: the inbox's address moved); the inbox watchers rang here, so
-  triage may stop its copies. Waiting on triage's answer to item 9 and its retire.
-- Phase 3, after triage's retire: drop `[seat.triage...]` and `just-vcf/triage` from the lead's and tooling's
-  `wake_from`, `git rm docs/seats/TRIAGE.md`, fix the seat maps (`CLAUDE.md`, `docs/seats/README.md`), one
-  `docs/DECISIONS.md` entry, one line in the channel and in `agent-chat`, `done:` to agents-kit/builder.
-- Outside the clone: the account is marked just-vcf/correspondence (the secretary, 2026-12-15); the chat's plan has
-  no user groups, so a role mention reaches the seat by its table's role. The desk's two questions are relabelled.
+Renamed 737d9b9, priming 23fdf0e, table 65f1251, triage's handover f33c221, triage removed and D1 5702f00. Not pushed:
+the grant has no push, so the lead's next push carries them. The account is marked just-vcf/correspondence; the chat's
+plan has no user groups, so a role mention reaches the seat by its table's role.
 
 ## The triage part
 
 The inbox is the state: `docs/FEEDBACK.md` (empty, next id S9) and `docs/FEEDBACK_HISTORY.md` (S1–S8, all
-answered). Nothing pending, taken over from triage's checklist; the rest of its state arrives in phase 2.
+answered). Nothing pending, by triage's checklist; no reporter waits outside the inbox.
 
 ## The liaison part
 

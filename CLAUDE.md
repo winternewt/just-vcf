@@ -62,7 +62,7 @@ this clone to another kit release, with the kit's `bin/move-to-tag.py`; the othe
 | Seat | Priming | Owns |
 |---|---|---|
 | triage | `docs/seats/TRIAGE.md` | the consumer inbox (`docs/FEEDBACK.md`, `docs/FEEDBACK_HISTORY.md`), the `S<n>` ids, the triage loop's runbook |
-| upstream-liaison | `docs/seats/UPSTREAM_LIAISON.md` | polars-bio and the layers under it, via `docs/POLARS_BIO_PENDING_FIXES.md`, and the mirror under `data/interim/` |
+| correspondence | `docs/seats/CORRESPONDENCE.md`, `docs/seats/CORRESPONDENCE_NOTES.md` | just-vcf's outside talk: polars-bio and the layers under it, via `docs/POLARS_BIO_PENDING_FIXES.md`, and the mirror under `data/interim/`; the consumer inbox once triage hands it over (the kit's D318, 2026-12-15) |
 | lead | `docs/seats/LEAD.md`, `docs/seats/LEAD_NOTES.md` | the user's own coding sessions: the roadmap, the design, the build |
 | tooling | `docs/seats/TOOLING.md` | the machinery: the watcher commands in `.blueprints.toml`, the leak gate's install, the kit's pin in this clone; the triage loop's scripts are the kit's, and a fault in one goes through it to the kit |
 

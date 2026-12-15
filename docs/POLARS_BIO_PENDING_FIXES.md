@@ -846,6 +846,12 @@ htslib reads them (the maintainer's demonstration in #314). The smallest ask: re
 non-reserved ID as htslib does (or refuse only under 4.3+), and say which ID was dropped; failing
 that, name the key and ID in the error. Under 4.3+ the refusal is spec-correct and the second ask
 alone stands. **File at datafusion-bio-formats**: asked on desk #624 (2026-12-07), default not filed.
+*Public sample (2026-12-16).* The whole public file triggers it, read remotely, no download:
+`pb.scan_vcf("https://human-pangenomics.s3.amazonaws.com/T2T/CHM13/assemblies/variants/1000_Genomes_Project/chm13v2.0/all_samples_3202/1KGP.CHM13v2.0.chrY.recalibrated.snp_indel.pass.vcf.gz").head(1).collect()`
+raises `ValueError: Failed to register table: IO error: invalid record value` on polars-bio 0.38.0 (polars 2.1.0); its
+header (a range read of the first 256 KB) declares `VCFv4.2` and two `##GATKCommandLine=<ID=ApplyVQSR,…>` lines. The
+draft cites this file as its repro, the synthetic one second (the person, 2026-12-16: point to a direct sample in the
+catalog that triggers the bug, in every such case).
 Filed: not filed · Last checked: 2026-12-11, reproduced on the lock again, every case as above, with the venv's
 `polars_bio.abi3.so` matching the wheel's RECORD (the 12-07 run had loaded a copy the /data disk had damaged in
 4 pages, found and repaired 2026-12-11)

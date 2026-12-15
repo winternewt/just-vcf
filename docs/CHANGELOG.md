@@ -4,6 +4,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The suite runs on four workers** (desk #722): pytest-xdist joins the dev group, and merges and
+  builders run `pytest -n 4` on both polars majors. Development only; the package is unchanged.
 - **A per-row marker of a REF the source stated, `calls.source_ref_read`** (RM314; schema 0.0.27;
   `LIFT_VERSION` 20; every step's spill re-keyed by the schema version its name and key carry). Every
   loader sets it (True where it read a `source_ref`, False on array rows and on a site table's row whose

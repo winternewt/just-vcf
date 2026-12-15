@@ -250,10 +250,11 @@ Sibling repos, read-only unless a task explicitly targets them:
 ```bash
 uv sync                      # core
 uv sync --all-extras         # + ancestry (numpy, threadpoolctl); reference (pysam) and liftover (pyliftover), unused
-nice -n 18 uv run pytest -vvv   # the suite; -vvv when diagnosing
+nice -n 18 uv run pytest -n 4  # the suite, on pytest-xdist's four workers; -vvv and no -n when diagnosing
 ```
 
-**Every test run starts with `nice -n 18`** and caps its workers at `-n 4` where it uses any; on this machine a hook
+**Every test run starts with `nice -n 18`** and caps its workers at `-n 4` where it uses any (pytest-xdist, a dev
+dependency since desk #722, 2026-12-15); on this machine a hook
 refuses a test command that does not (the person, 2026-11-19: "Make nice 19 tests a user-wide rule, fo real"; moved to 18
 on 2026-11-27: "So tests are to be nice 18 then", the hook accepting 15 to 19). Put the
 opt-in variables after it, through `env`: `nice -n 18 env JUST_VCF_SAMPLES_DIR=... uv run pytest ...`.
@@ -282,7 +283,7 @@ no polars pin of our own) still admits polars 1.4x, which just-prs runs on. The 
 the full suite twice: on the lock, and on polars 1.x through an overlay that leaves the project venv alone:
 
 ```bash
-nice -n 18 env JUST_VCF_SAMPLES_DIR= JUST_VCF_ANCESTRY_DIR= uv run --with polars==1.44.2 pytest -q -p no:cacheprovider
+nice -n 18 env JUST_VCF_SAMPLES_DIR= JUST_VCF_ANCESTRY_DIR= uv run --with polars==1.44.2 pytest -q -p no:cacheprovider -n 4
 ```
 
 A builder runs the touched tests both ways; the lead runs the full suite both ways before pushing a merge. Code that

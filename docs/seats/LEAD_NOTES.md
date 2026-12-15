@@ -452,8 +452,8 @@ never `... && (suite) &`; archive the item and file residuals in the worktree (`
 then `git checkout -- docs/ROADMAP.md` there, kit #1142); `grep "merge pending"`; push `HEAD:main`; remove the
 merge worktree and the builder's, `git branch -d` each. Keep a review's report under `data/interim/`, never only in
 the scratchpad (a reboot wiped audit 20's first run). **Builder brief template:** the item and the files to read
-first; `uv sync --all-extras` first; touched tests on both majors, full suite once on the lock, serial until desk
-#722 settles `-n 4`; commit by path, one semantic block with its CHANGELOG line under `## Unreleased`, trailer
+first; `uv sync --all-extras` first; touched tests on both majors, full suite once on the lock at `-n 4` (desk
+#722, 2026-12-15); commit by path, one semantic block with its CHANGELOG line under `## Unreleased`, trailer
 `Seat: just-vcf/lead (builder)` + Co-Authored-By; no ROADMAP edits; version/cache-key decisions said; a short
 report (branch, commits, tests, veto calls, residuals).
 

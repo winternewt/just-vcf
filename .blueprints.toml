@@ -11,9 +11,9 @@ forge_gate_unseated = true
 role = "upstream-liaison"
 # Holds just-vcf's outside talk both ways (docs/seats/CORRESPONDENCE.md): the consumers' inbox (the kit's triage role)
 # and polars-bio with the layers under it (the kit's liaison role), composed by the kit's correspondence role in its
-# library shape (the kit's D157, D318). The lead and the tooling seat hand it a consumer report or an upstream symptom;
+# library shape (the kit's D157, D318). The lead hands it a consumer report or an upstream symptom;
 # a desk's secretary relays the person's answers and go for a filing; fellow liaisons reach it as */correspondence.
-wake_from = "just-vcf/lead just-vcf/tooling */secretary */liaison */upstream-liaison */correspondence"
+wake_from = "just-vcf/lead */secretary */liaison */upstream-liaison */correspondence"
 roles = "correspondence"
 # The kit's correspondence preset gains upstream-read after v0.1.384 (D318); until this clone's pin passes that
 # release, the duty is named here so the liaison part keeps reading each upstream release.
@@ -22,7 +22,7 @@ duties = "upstream-read"
 [seat.correspondence.watch.inbox]
 # One line when docs/FEEDBACK.md differs from HEAD and has settled (150 s unchanged), said once per
 # state, a restart included; paused off the remote's default branch. The kit's watcher (#76): the
-# command is the tooling seat's, the line this seat's triage part's. Moved from [seat.triage] (D318).
+# command is the lead's (its pin-mover duty), the line this seat's triage part's. Moved from [seat.triage] (D318).
 cmd = "sh kit:drivers/git/watch-file.sh docs/FEEDBACK.md"
 
 [seat.correspondence.watch.inbox-commits]
@@ -44,7 +44,7 @@ cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py --upstream --final polars
 
 # The replies on what this seat filed at polars-bio: new comments and state changes on the issue numbers in
 # `skip` alone; every other issue's line is dropped, a refused read is still said. The next filing adds its
-# number, `(?:533|N)`, through the tooling seat, and the seat's watchdog restarts to read it.
+# number, `(?:533|N)`, through the lead, and the seat's watchdog restarts to read it.
 [seat.correspondence.watch.polars-bio-issues]
 cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/polars-bio"
 skip = "^(?:info: )?#(?!(?:533)\\b)\\d+ "
@@ -57,11 +57,11 @@ pool = "~/.config/agent-seat-blueprints/zulip/pool"
 # Correspondence hands it a consumer fix too big for a pass, or a mitigation to change at a pin bump; the kit's
 # tooling seat may reach it about an issue it filed.
 wake_from = "just-vcf/correspondence agents-kit/tooling */secretary"
-# The kit pin and the auto-mode rules come to this seat as the tooling seat retires (2026-12-15, docs/seats/LEAD.md,
-# "The machinery"). `duties = "pin-mover automode-rules"` goes here once the tooling seat's blocks are gone: until
-# then the punch-in refuses two pin-movers in one table (#86).
+# The kit pin and the auto-mode rules are this seat's since the tooling seat retired (2026-12-16, D2, docs/seats/LEAD.md,
+# "The machinery"); so only this seat wakes on a kit release, the others get the reloader (D148, D181).
+duties = "pin-mover automode-rules"
 
-# This repository's issues, where its tool requests live: each event a line. Moved from the retiring tooling seat.
+# This repository's issues, where its tool requests live: each event a line. Moved from the retired tooling seat (D2).
 [seat.lead.watch.issues]
 cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py --origin"
 
@@ -82,24 +82,6 @@ cmd = "sh kit:bin/py.sh kit:classes/lead/plan-watch.py --plan docs/ROADMAP.md"
 cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py"
 
 [seat.lead.zulip]
-pool = "~/.config/agent-seat-blueprints/zulip/pool"
-
-[seat.tooling]
-# Owns the machinery (docs/seats/TOOLING.md): the triage loop's scripts, the watcher commands, the leak
-# gate's install, the kit's pin. Every seat here brings it a tool's fault; the kit's tooling seat may
-# reach it about an issue it filed there.
-wake_from = "just-vcf/correspondence just-vcf/lead agents-kit/tooling */secretary"
-
-# This repository's issues, where its tool requests live: each event a line.
-[seat.tooling.watch.issues]
-cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py --origin"
-
-# The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
-# questions under repo:just-vcf.
-[seat.tooling.watch.desk]
-cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf tooling"
-
-[seat.tooling.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 
 # On each publish the pypi watcher reports, the merged temporary branches go (`git branch -d` only; an unmerged one

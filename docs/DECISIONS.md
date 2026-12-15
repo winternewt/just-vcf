@@ -16,3 +16,16 @@ the layers under it, and a consumer's report with an upstream cause was handed b
 one context, with each part keeping to its own files (`docs/seats/CORRESPONDENCE.md`, "Where the parts meet").
 
 Rejected: keeping two seats, triage and upstream-liaison, each with its own session, account and watchers.
+
+## D2 — The lead holds the machinery; the tooling seat retires (2026-12-16)
+
+The person, asked by the kit's seat-builder on 2026-12-15 whether just-vcf's tooling seat should retire as triage just
+had, its work to this repository's lead: "Yes, thank it for the work and pioneering the new shape". The lead took the
+kit's duties pin-mover and automode-rules, the watcher tables, the leak gate's install and this repository's issues
+watcher by the tooling seat's handover checklist (`docs/seats/TOOLING_NOTES.md`, c30ee3d); the tooling seat retired
+on 2026-12-16 and `docs/seats/TOOLING.md` went.
+
+Why: the machinery here is small (no scripts of its own since the triage loop's went to the kit), and the sibling
+repositories run it the same way, their lead holding the pin and the rules, the kit's tooling seat their plumber.
+
+Rejected: keeping a tooling seat of just-vcf's own, with its session, account and watchers, for a pin move a release.

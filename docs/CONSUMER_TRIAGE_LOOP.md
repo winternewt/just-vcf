@@ -19,7 +19,7 @@ Before the kit, the loop was read from the gist `TRIAGE_LOOP.md`, frozen at revi
   landing in its anchor section) are in the kit's copies.
 - The next id is pinned in the inbox header for a reporter who cannot run the kit's `--next`. The seat
   moves the pin in the commit that files each item; where the two disagree, `--next` wins.
-- The watchers' commands are the tooling seat's. Never start a watcher from the agent as well: nothing
+- The watchers' commands are the lead's (its pin-mover duty, since the tooling seat retired, D2). Never start a watcher from the agent as well: nothing
   stops a second one on the same file, and two wakers ring twice.
 
 ## Intake from Zulip and from other sessions

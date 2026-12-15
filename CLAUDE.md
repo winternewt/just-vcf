@@ -55,20 +55,19 @@ must not do. Links carry positive detail only.
 one with `/seats:seat <seat>`; every seat shares this file, the kit's base and its own priming file in
 `docs/seats/`. `.blueprints.toml` declares the seats and who may wake each one, `team.toml` lists the
 people by chat account, and `docs/seats/README.md` has the table. The kit's plugin is pinned at local
-scope in `.claude/settings.local.json`, which is untracked and git-ignored. Only the tooling seat moves
+scope in `.claude/settings.local.json`, which is untracked and git-ignored. Only the lead seat moves
 this clone to another kit release, with the kit's `bin/move-to-tag.py`; the other seats' sessions then
 `/reload-plugins` when it says so. Editing the ref in that file moves nothing.
 
 | Seat | Priming | Owns |
 |---|---|---|
 | correspondence | `docs/seats/CORRESPONDENCE.md`, `docs/seats/CORRESPONDENCE_NOTES.md` | just-vcf's outside talk: polars-bio and the layers under it, via `docs/POLARS_BIO_PENDING_FIXES.md`, and the mirror under `data/interim/`; the consumer inbox (`docs/FEEDBACK.md`, `docs/FEEDBACK_HISTORY.md`), the `S<n>` ids and the triage loop's runbook, taken from the triage seat it absorbed (retired 2026-12-15, the kit's D318) |
-| lead | `docs/seats/LEAD.md`, `docs/seats/LEAD_NOTES.md` | the user's own coding sessions: the roadmap, the design, the build |
-| tooling | `docs/seats/TOOLING.md` | the machinery: the watcher commands in `.blueprints.toml`, the leak gate's install, the kit's pin in this clone; the triage loop's scripts are the kit's, and a fault in one goes through it to the kit |
+| lead | `docs/seats/LEAD.md`, `docs/seats/LEAD_NOTES.md` | the user's own coding sessions: the roadmap, the design, the build; and the machinery, taken from the tooling seat (retired 2026-12-16, `docs/DECISIONS.md` D2): the watcher commands in `.blueprints.toml`, the leak gate's install, the kit's pin in this clone; a kit fault goes to the kit's issues |
 
 **The inbox watcher runs under the correspondence seat**: `.blueprints.toml` declares
 `[seat.correspondence.watch.inbox]`, so the seat's watchdog runs the kit's `drivers/git/watch-file.sh` on
 `docs/FEEDBACK.md` for as long as a session holds the seat and delivers each settle to it. The command
-is the tooling seat's; the line is the correspondence seat's. Nothing arms it from a prompt, and the repo
+is the lead's; the line is the correspondence seat's. Nothing arms it from a prompt, and the repo
 tracks no `.claude/settings.json`. The repo has no skills, agents or workflows of its own; the kit's
 come with its plugin.
 
@@ -158,13 +157,13 @@ without its reason gets rationalised away at 2 a.m.
   Everything under `/data/genomes` belongs to a named person: not even a 1000-line head of it goes into
   `assets/`. Tests point at `JUST_VCF_SAMPLES_DIR` and skip when it is absent. Consented-public data
   (PGP-HMS) is the fixture source once the leecher exists.
-- **Git: commit as you go; only the lead and tooling seats push.** Land each coherent block as its own commit, semantically
+- **Git: commit as you go; only the lead seat pushes.** Land each coherent block as its own commit, semantically
   grouped: a behaviour plus its test, doc and changelog line in one commit. No conventional-commit
   prefixes. Tagging and local branches are allowed. **Never** `git push`, publish to PyPI, or cut a
   release unless explicitly told, except the lead seat's grant in `docs/seats/LEAD.md` (push `main`
-  as a fast-forward, its own branches and pull requests, merge, tags: cut, moved or deleted) and the
-  tooling seat's in `docs/seats/TOOLING.md` (push `main` as a fast-forward, patch tags). Never delete a
-  branch without asking, except the lead's or the tooling seat's own, with `git branch -d`. No `--amend`, rebase,
+  as a fast-forward, its own branches and pull requests, merge, tags: cut, moved or deleted) (the tooling seat,
+  which also pushed, retired on 2026-12-16, D2). Never delete a
+  branch without asking, except the lead's own, with `git branch -d`. No `--amend`, rebase,
   `reset --hard` or force-anything; a mistake is fixed forward. **Never `git stash drop` /
   `git stash clear`**, even on explicit request. **Never `git add -A` or `git add .`** — it sweeps in
   `.env` files, editor swap files and junk; stage explicit paths and read `git status` first.

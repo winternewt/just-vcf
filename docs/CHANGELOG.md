@@ -4,6 +4,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The README states the CPU just-vcf needs** (S8, just-dna-lite): on x86-64, one with AVX2, since
+  polars-bio's PyPI wheels are built with `-Ctarget-cpu=skylake` and importing one on an older CPU ends the
+  process. Documentation only; a wheel that runs there is polars-bio's to publish, and RM315 waits on it.
 - **The suite runs on four workers** (desk #722): pytest-xdist joins the dev group, and merges and
   builders run `pytest -n 4` on both polars majors. Development only; the package is unchanged.
 - **A per-row marker of a REF the source stated, `calls.source_ref_read`** (RM314; schema 0.0.27;

@@ -60,6 +60,10 @@ pip install just-vcf
 uv add just-vcf
 ```
 
+On x86-64, a CPU with AVX2: polars-bio's published wheels are built for Intel Skylake, so on an older
+CPU `import just_vcf` ends the process with an illegal instruction (exit code 132 on Linux) and no Python
+error.
+
 Python 3.13 or later. Ancestry estimation (`just_vcf.ancestry`: PCA projection onto a reference
 panel with a block-jackknife standard error on each estimate, and `consensus` across several
 estimates, where one panel's methods count as one witness)

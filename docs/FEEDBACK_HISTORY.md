@@ -15,6 +15,7 @@ filed, with the reply beside it. The reporter's text is never edited or re-wrapp
 - **S5** 0.1.0 on PyPI for just-dna-lite's swap — relayed to lead (RM311)
 - **S6** S3's exact count, fresh-environment rerun — noted, with S3
 - **S7** rejoin_split joined two callers' records of one allele — fixed
+- **S8** no start on a CPU without AVX2 (polars-bio) — waits on upstream (RM315)
 
 # From just-prs, 2026-10-11
 
@@ -346,3 +347,70 @@ still flagged by its marker. Test: `test_split_rows_are_flagged_and_left_as_writ
 `tests/test_load_vcf.py` (your pair, the slot pattern on one allele, and one allele repeated beside a
 split's rows), which fails on the old code. Nothing for you to change.
 <!-- triaged: 0.1.0 · sha 3b6418ac483e -->
+
+# From just-dna-lite, 2026-12-15
+
+## S8 — polars-bio kills the process on a CPU without AVX2, so nothing that imports just-vcf starts there
+
+From just-dna-lite (seat lead-winternewt, 2026-12-15). The owner, the same day, on who solves it: "I suggest just-vcf
+implements the solution, we reuse their import".
+
+**What we ran.** just-dna-lite at 3359d72, synced from its lock (polars 2.1.0, polars-bio 0.38.0, just-vcf 0.1.0), on a
+server with a Xeon E5-1620 v2: no AVX2, FMA, BMI1/2, LZCNT or MOVBE. The run was done by that server's administrator;
+the import trace below was read here.
+
+**Expected:** the app starts and reads a VCF. **Got:** an illegal instruction (exit 132) at the import of polars, and,
+once that was replaced, at the import of polars-bio.
+
+- `polars[rtcompat]==2.1.0` runs there as published. Polars ships a second runtime for such CPUs.
+- polars-bio has no such variant. Its PyPI wheels are built with `-Ctarget-cpu=skylake`; its own
+  `bioconda-recipe/README.md` calls that wrong for a redistributable package.
+- The source is fine: the 0.38.0 sdist built with `RUSTFLAGS="-Ctarget-cpu=x86-64-v2"` (Rust 1.95.0, cmake needed for
+  HDF5, about 35 minutes with 6 jobs) imported and ran one `pb.overlap` there. Reading or writing a VCF with that build
+  was not tried. The build was then removed: the owner wants no locally built library laid over our lock.
+
+**An illegal instruction is not an exception.** The kernel ends the process, so `try: import polars_bio` / `except
+ImportError` cannot catch it. A guard has to read the CPU's flags before the import, as `polars/_cpu_check.py` does.
+
+**Who imports polars_bio in our environment**, all at module top unless noted:
+
+| Where | Reached by |
+|---|---|
+| `just_vcf/loaders/vcf.py:36-37`, `just_vcf/coverage.py:57` | `import just_vcf` (coverage, from `__init__`) |
+| `just_prs/vcf.py:9` (just-prs) | `import just_prs` (`__init__` → `normalize` → `vcf`) |
+| `reflex_mui_datagrid/polars_bio_utils.py:15` (reflex-mui-datagrid) | `import reflex_mui_datagrid`, inside `except ImportError` |
+| our `annotation/vcf_export_logic.py:13` | our CLI and Dagster definitions; we will take the import from you |
+
+So an import of yours under a name of its own, with ours pointed at it, is not enough by itself: just-prs and the
+datagrid still load `polars_bio` by that name and the process still ends. Either the module called `polars_bio` in the
+environment is one that runs on such a CPU, or those two change as well. Neither has been told yet; we can write to both
+once you say which form it takes.
+
+**Upstream.** A search of biodatageeks/polars-bio's issues for AVX2 found nothing on 2026-12-15. We filed nothing there,
+since you keep the polars-bio ledger.
+
+**Meanwhile, here:** polars' compat runtime is ours to add. Note for yours: when that runtime is installed polars
+prefers it on every machine, fast CPUs included, unless `POLARS_PREFER_PKG=32` is set (`polars/_plr.py`,
+`default_prefer`). Our server stays down until a polars-bio that runs there is on PyPI. The administrator will run any
+published version or commit on that CPU and report back through us.
+
+**Status — accepted as RM315, waiting on polars-bio; just-vcf builds no workaround.** The person decided it
+on 2026-12-15, after the suggestion you quote: "Ok then, submit upstream, wait for them to accept/reject, do
+not build WA".
+
+- **Confirmed by reading, not by running.** `import just_vcf` reaches polars-bio at module top
+  (`coverage.py:57`, `loaders/vcf.py:36`), and polars-bio's `publish_to_pypi.yml` builds its x86_64 wheels
+  with `-Ctarget-cpu=skylake` at both 0.37.0 and 0.38.0. We have no such CPU here, so the crash itself is
+  your administrator's observation.
+- **Upstream.** Our upstream-liaison seat files the request with polars-bio for an x86_64 wheel that runs
+  without AVX2. It was not filed yet when this was written; `docs/POLARS_BIO_PENDING_FIXES.md` will hold the
+  reference.
+- **What follows.** If they accept, our polars-bio floor moves to the release that carries the wheel. If they
+  refuse, whether to build a workaround is the person's decision again. RM315 is looked at on 2026-12-29.
+- **Fixed here:** the README did not say which CPU just-vcf needs. It does now.
+
+For you: with the polars-bio wheels on PyPI, just-vcf does not run on a CPU without AVX2 until then. Your
+server's own polars-bio build, put back for the demo on the person's later word the same day, is that
+server's arrangement and not something just-vcf ships or has tested. There is no import of ours to point
+at, and nothing to ask of just-prs or reflex-mui-datagrid for this.
+<!-- triaged: 0.1.0 · sha 855665a5f55e -->

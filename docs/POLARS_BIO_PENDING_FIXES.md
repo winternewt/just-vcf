@@ -9,9 +9,10 @@ A watcher now follows the releases (2026-11-16, 6f06b56): the seat holds the kit
 `upstream-index` watcher says a final release of polars-bio or polars on PyPI the day it is out. Each
 release is read against this ledger then, without waiting for `uv.lock` to move; the start check still
 compares the lock against the pin below, and a pin move still triggers the re-check pass. Trunk commits
-are not watched. The first filing is P27 (polars-bio #533, 2026-12-15); the kit's `watch-issues.py` follows
-a whole repository, not chosen issue numbers, so the tooling seat was asked for that filter. Until it is
-there, each start reads the `Filed:` issues by hand.
+are not watched. The first filing is P27 (polars-bio #533, 2026-12-15); since then the seat's watcher
+`polars-bio-issues` says each comment and state change on the issue numbers its `skip` in
+`.blueprints.toml` names (7d713b3, eeeb0bf). Each new filing's number goes to the tooling seat to add; a
+filing at another repository is read by hand at each start.
 
 Read marks, the last release read against this ledger:
 

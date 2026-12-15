@@ -402,9 +402,9 @@ not build WA".
   (`coverage.py:57`, `loaders/vcf.py:36`), and polars-bio's `publish_to_pypi.yml` builds its x86_64 wheels
   with `-Ctarget-cpu=skylake` at both 0.37.0 and 0.38.0. We have no such CPU here, so the crash itself is
   your administrator's observation.
-- **Upstream.** Our upstream-liaison seat files the request with polars-bio for an x86_64 wheel that runs
-  without AVX2. It was not filed yet when this was written; `docs/POLARS_BIO_PENDING_FIXES.md` will hold the
-  reference.
+- **Upstream.** Our upstream-liaison seat filed the request with polars-bio for an x86_64 wheel that runs
+  without AVX2: https://github.com/biodatageeks/polars-bio/issues/533, P27 in
+  `docs/POLARS_BIO_PENDING_FIXES.md`.
 - **What follows.** If they accept, our polars-bio floor moves to the release that carries the wheel. If they
   refuse, whether to build a workaround is the person's decision again. RM315 is looked at on 2026-12-29.
 - **Fixed here:** the README did not say which CPU just-vcf needs. It does now.

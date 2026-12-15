@@ -25,7 +25,7 @@ Before the kit, the loop was read from the gist `TRIAGE_LOOP.md`, frozen at revi
 ## Intake from Zulip and from other sessions
 
 A report can arrive as a message instead of a section: from another session on this machine, or on
-Zulip, a direct message to `just-vcf/triage` or a mention in `agent-chat`. The consumers' sessions
+Zulip, a direct message to `just-vcf/correspondence` (the triage seat until 2026-12-15, D318) or a mention in `agent-chat`. The consumers' sessions
 (just-prs, just-dna-lite) hold no seats, so they have no Zulip account. For them the inbox file and
 session-to-session messages are the routes; Zulip carries a person's report, or a seated repo's. It is
 filed before anything else is done

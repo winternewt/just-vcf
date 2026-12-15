@@ -164,6 +164,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P25 two header lines of one non-reserved key sharing an ID (`##GATKCommandLine=<ID=ApplyVQSR,…>` twice) refuse a VCF 4.2 file (2026-12-07) | noodles applies VCF 4.3's unique-ID rule to every version and leaves duplicates to the caller by design (noodles #314, closed 2026-10-28); dbf reads the header with noodles' strict `read_header` and has no fallback; the error also drops the ID | not filed: asked on desk #624 (2026-12-07); datafusion-bio-formats if filed |
 | P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | filed 2026-12-16: https://github.com/tqdm/tqdm/issues/1987 and https://github.com/biodatageeks/polars-bio/issues/534 |
 | P27 the PyPI x86_64 wheels need AVX2, so `import polars_bio` dies with SIGILL on an older CPU (2026-12-15) | `publish_to_pypi.yml:206` builds them with `-Ctarget-cpu=skylake`, while the Bioconda recipe clears the flag as wrong for a redistributable package; just-vcf imports polars-bio at module top, so it dies too | filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) |
+| P28 a text VCF over HTTPS registers, then panics on collect (2026-12-16) | dbf's scan has no HTTP arm (`unimplemented!`), though its header reader does | not filed, not drafted; datafusion-bio-formats |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -236,6 +237,12 @@ the key as String.
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: an undeclared INFO key and an undeclared FORMAT key are both dropped without a word.
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds. INFO is dropped at
+`physical_exec.rs:774` (an `if let` with no else), FORMAT at `:1888` and `:2517`; the `continue` cited above is the FORMAT path only.
+dbf PR #297 (the maintainer's, 2026-12-14, open) gives undeclared FORMAT keys a column and leaves INFO as it is, so the
+draft asks for INFO alone. Public sample: PGP-HMS hu297A5D's freeBayes+VarScan2 VCF, which shows the trait and is not the
+recorded origin. Draft: `docs/upstream_drafts/P1.md`.
+
 ## P2 — Headers that do not start with `##fileformat` are refused
 
 Seen with polars-bio 0.36. A VCF whose meta lines are sorted (`##fileformat` on line 199), or that has
@@ -296,6 +303,10 @@ indicator exactly when it differs from the implicit one, which reproduces the so
 GT. **File at datafusion-bio-formats.**
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: `|0/1/2` reads back as `0/1/2`.
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds, and the other way round too:
+`/0|1` reads `0|1`, which phases an allele the source left unphased. `physical_exec.rs:1900`, `:2536`. No duplicate. Synthetic only: no
+PGP-HMS VCF declares 4.4. Draft: `docs/upstream_drafts/P4.md`.
 
 ## P5 — Whether a column is INFO or FORMAT depends on what else the header declares
 
@@ -439,6 +450,11 @@ still fails `scan_vcf(...).collect()` on 0.36.0 with `Execution error: Missing v
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: a record at POS 0 fails the scan (`Missing variant start`).
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds, and two paths panic
+instead of erring: plain gzip (`physical_exec.rs:970`) and a projection of `end` alone with an SNV at POS 0 (`:871`); the remote
+reader has the same unwrap (`:1509`, read only). noodles #343 is closed (2026-10-28), by design. Public sample: PGP-HMS
+hu250634, download 1241 (96,945 of 2,391,739 records at POS 0, the subagent's count). Draft: `docs/upstream_drafts/P9.md`.
+
 ## P10 — FORMAT `Number=LA`, `LR`, `LG`, `P` or `M` refuses the whole file
 
 Found 2026-09-30 through just-dna-format (`docs/probes/METHYLATION_PACBIO.md:286-291`, quoting rastair,
@@ -573,6 +589,10 @@ datafusion-bio-formats**, citing the noodles ordering; the same one-line reorder
 or at zaeleus/noodles would fix it at the root.
 
 *Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 2 repro re-run as drafted still reads `.` as null. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds; `preserve_record_layout=True`
+tells the two apart through `_vcf_format_keys`. `physical_exec.rs:1916`, `:2552`. No duplicate. Public sample: PGP-HMS hu1B2689's
+Complete Genomics vcfBeta, X:2699521. Draft: `docs/upstream_drafts/P15.md`, which replaces the one on desk #140.
 
 ## P17 — `depth()` wraps a depth past 32,767
 
@@ -761,6 +781,11 @@ written on 0.36.0 with synthetic VCFs, and the trackers searched again: no dupli
 
 *Rechecked (2026-11-14).* Still true on polars-bio 0.37.0 (2026-11-07, on datafusion-bio-formats v1.15.0 and datafusion-bio-functions v0.24.0): the draft 1 repro re-run as drafted gives the same errors, and an undeclared `MQ` still fails the scan. The newest tags, formats v1.16.0 and functions v0.25.0 (both 2026-11-14), leave the code path unchanged apart from line numbers, and noodles stays at the same pin. Nobody has reported it. Not filed: desk #161 closed unanswered on 2026-11-26, so its default, nothing posted, is the decision. Should that change, the draft's version lines and code links move to the newest tags first.
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* P21 and (a) hold, and a declared
+scalar the caller did not select fails too: `format_fields=["GT"]` still fails on a bad `GQ`. `physical_exec.rs:763-774`,
+`:1882-1890`, `:2510-2520`. (b) is still dbf's stated choice. No duplicate. Synthetic only. One draft for P21 and (a):
+`docs/upstream_drafts/P21.md`, which replaces the one on desk #140.
+
 ## P23 — `replace` with a mapping holds every column of a streaming sink
 
 **Fixed upstream in polars 2.2.0** (2026-11-24), by #30430; the lock is on 2.1.0, and the mitigation
@@ -901,6 +926,9 @@ catalog that triggers the bug, in every such case).
 Filed: not filed · Last checked: 2026-12-11, reproduced on the lock again, every case as above, with the venv's
 `polars_bio.abi3.so` matching the wheel's RECORD (the 12-07 run had loaded a copy the /data disk had damaged in
 4 pages, found and repaired 2026-12-11)
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds on the public file and the
+synthetic cases. `storage.rs:203-216`, `:308-321`, `:620`. No duplicate. Draft: `docs/upstream_drafts/P25.md`.
 
 ## P26 — A new progress bar can raise `Set changed size during iteration` when the GC finalizes another
 
@@ -1044,6 +1072,19 @@ Option 1 has a cost you will want to measure. `coitrees` 0.4.0 (`src/lib.rs`, li
 
 We can test a wheel or a commit on the affected CPU and report back here.
 ````
+
+## P28 — Scanning a text VCF over HTTPS registers, then panics
+
+Seen with polars-bio 0.38.0 (2026-12-16) by the revalidation's subagent, on a public PGP-HMS Arvados URL:
+`pb.scan_vcf("https://….vcf.gz").head(1).collect()` panics with `not implemented: Unsupported storage type: HTTP`
+(dbf `physical_exec.rs:2758`, an `unimplemented!`). The header is read over HTTPS without trouble, so the failure comes
+only at the collect; `gs://` works. Not re-run by the seat beyond reading the line.
+
+Mitigation: none needed: just-vcf reads local files.
+
+*Upstream (2026-12-16).* dbf's and polars-bio's trackers searched for "Unsupported storage type" and "HTTP storage": no
+report. **A missing feature that should be an error, not a panic. File at datafusion-bio-formats**, not drafted.
+Filed: not filed · Last checked: 2026-12-16
 
 ## Harvested and closed without an entry (2026-09-30)
 

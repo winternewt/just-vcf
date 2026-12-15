@@ -272,6 +272,13 @@ fork's upstream; both points belong in one issue.
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: `<DEL>` with `SVLEN=30` at POS 200 gives `end=229`.
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0), synthetic and public files.* Holds: `<DEL>` with `SVLEN=30` at
+POS 200 ends at 229, and with `SVLEN=-30` the scan panics (dbf's `.unwrap()` on noodles' error, `physical_exec.rs:873`).
+A third case, new here: `<INS>` with `SVLEN=30` ends at 229 where htslib 1.24 gives 200, since noodles counts inserted
+bases as reference, so a plain +1 would make `<INS>` worse. just-vcf's `end_pos` is right in all three (230, 230, 200).
+`variant/record.rs:75-106` and `:149-193` are the same on zaeleus master (`640f4f2`). No duplicate. Draft, for
+zaeleus/noodles: `docs/upstream_drafts/P3.md`; its public files are stand-ins, not where it was found.
+
 ## P4 — The leading phase indicator of a GT is dropped
 
 Seen with polars-bio 0.36 (2026-09-30). `|0/1/2` comes back as `0/1/2`. Since VCF 4.4 the first phase
@@ -351,6 +358,15 @@ earliest dated record of both symptoms.
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* (a) Narrowed. `pl.collect_all` over four `scan_vcf` frames of one file no longer panics (30 runs): 0.37.0 registers every collect under its own `_pb_<fmt>_collect_<uuid>` lease, for every format (`polars_bio/io.py:4953-4970`). Concurrent `scan_vcf` calls from threads still race: eight threads scanning one file failed in 10 of 10 runs with `Failed to register table: Error during planning: No table named '<stem>'`. Schema discovery in `_read_file` takes a per-scan lease only for Cool, Stockholm, A2M and A3M (`io.py:5340-5345`) and registers VCF under its stem. The ask narrows to adding VCF (and the other file formats) to that tuple. (b) Still true: `register_vcf` returns `start=99` for POS 100.
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0), synthetic and public files.* (a) Holds at scan time,
+with no collect: eight threads over one file fail in every batch of ten, mostly `PanicException: … The table <stem>
+already exists`, the rest `No table named`. #494 (merged 2026-10-21) fixed the collect side and keeps the stem-named
+table on purpose, for `pb.sql`, so the ask is a lock around deregister, register and lookup rather than only a lease.
+(b) Holds and is wider: `register_bcf`, `gff`, `gtf`, `bed`, `bam` and `sam` are 0-based too, and take no
+`use_zero_based` (this entry said `register_bcf` did; it does not). `register_vcf_zarr`, `bigwig`, `bigbed`, `cool`,
+`bgen` and `pgen` do. The registered table's metadata says 0-based, so it is consistent with itself; the docs and the
+global setting say otherwise. Two drafts for polars-bio: `docs/upstream_drafts/P6A.md` and `P6B.md`.
+
 ## P7 — `register_vcf` cannot restrict FORMAT fields or samples
 
 Seen with polars-bio 0.36 (2026-09-30). `register_vcf` passes `format_fields=None` and `samples=None` to
@@ -370,6 +386,11 @@ left `register_vcf` hardcoding `None`, so the ask is parity with `register_bcf`.
 **File at polars-bio.** P6(b) is the same function and can go in the same issue.
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: `register_vcf` takes `info_fields` and no `format_fields` or `samples`.
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0), synthetic and public files.* Holds. Open PR #334
+(the maintainer's, last updated 2026-03-06) would add both parameters to `register_vcf`, with `format_fields=None`
+reading no FORMAT at all; this entry said it only called them. Seen on a public file, PGP-HMS hu21731A's Genos exome.
+Draft, for polars-bio: `docs/upstream_drafts/P7.md`, which cites #334.
 
 ## P8 — A backslash inside a quoted header value refuses the whole file
 
@@ -452,6 +473,11 @@ filings are unchanged.
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: a FORMAT key declared `Number=P` or `Number=LA` refuses the file (`invalid record`).
 
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0), synthetic and public files.* Holds for `LA`, `LR`, `LG`, `M`
+and `P`, `parse_number` now at `number.rs:31`. zaeleus master (`640f4f2`) parses `P` from 4.4 (noodles 0.114.0) and
+still not the other four, though its own header writer emits them. dbf v1.17.1 keeps the old fork pin. No duplicate.
+Two drafts: `docs/upstream_drafts/P10.md` (the four, zaeleus/noodles) and `P10_DBF.md` (`P`, a fork rebase at dbf).
+
 ## P11 — FILTER `.` comes back as an empty string
 
 Recorded in just-prs (`src/just_prs/normalize.py:50`) and in our CLAUDE.md §5; reproduced on 0.36.0: a
@@ -499,6 +525,10 @@ an explicit column-to-id mapping. A column declared in neither INFO nor FORMAT m
 the dropped column names; cite #351 and #474.
 
 *Rechecked (2026-11-17), on the lock: polars-bio 0.37.0, polars 2.1.0, synthetic files.* Still true: `write_vcf` leaves out a column the header metadata does not declare.
+
+*Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0), synthetic and public files.* Holds; the branch is
+`src/write.rs:480-483`. The "assume INFO" fallback it counts on never runs from Python, which always passes write options
+(`io.py:4636`). #474 covers renamed columns only. Draft, for polars-bio: `docs/upstream_drafts/P13.md`.
 
 ## P14 — `fork()` after a polars-bio call hangs the child
 

@@ -9,9 +9,9 @@ A watcher now follows the releases (2026-11-16, 6f06b56): the seat holds the kit
 `upstream-index` watcher says a final release of polars-bio or polars on PyPI the day it is out. Each
 release is read against this ledger then, without waiting for `uv.lock` to move; the start check still
 compares the lock against the pin below, and a pin move still triggers the re-check pass. Trunk commits
-and issue updates are still not watched: they are noise while nothing here is filed. Revisit at the
-first filing: a `watch-issues.py` filtered to the `Filed:` numbers would then replace the reply check at
-each start.
+are not watched. The first filing is P27 (polars-bio #533, 2026-12-15); the kit's `watch-issues.py` follows
+a whole repository, not chosen issue numbers, so the tooling seat was asked for that filter. Until it is
+there, each start reads the `Filed:` issues by hand.
 
 Read marks, the last release read against this ledger:
 
@@ -67,7 +67,7 @@ Read marks, the last release read against this ledger:
   flip test fails as meant and was left out. `join_where` with an equality is still an inner join with no
   IEJoin (synthetic probe; #30612 only speeds IEJoin itself). The lock cannot take 2.2.0 yet anyway:
   polars-bio 0.38.0 requires `polars>=1.40.0,<2.2`, and its main says the same (just-dna-compiler's
-  liaison, 2026-11-24 18:20Z).
+  liaison, 2026-11-24 18:20Z). Their PR #527 raises the bound to `<2.3`; open, not merged, on 2026-12-15.
 
 Fellow liaisons (the role's outbound step: poll them before a filing): none on this machine stands on
 polars-bio (checked 2026-11-16). just-prs and just-dna-lite lock it and run no seats; the seated

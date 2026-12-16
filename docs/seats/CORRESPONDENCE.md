@@ -206,8 +206,8 @@ mitigation and becomes a permanent note.
 
 Commit on `main`; clone and fetch into `data/interim/`; append an item to a sibling repository's `docs/FEEDBACK.md`.
 A pass commits what it triages, replies and archives, and patch or minor fixes of just-vcf's own code, as it goes.
-Nothing else: no push, tag, publish or release (`CLAUDE.md` §2). Not covered, so the person's: filing, commenting or
-reacting upstream (per batch, on their word); any edit to an upstream or sibling repository beyond that append.
+Nothing else: no push, tag, publish or release (`CLAUDE.md` §2). Not covered, so the person's: filing or commenting
+upstream (per batch, on their word); any edit to an upstream or sibling repository beyond that append.
 
 ## Never, here as well as in the roles
 
@@ -215,7 +215,9 @@ reacting upstream (per batch, on their word); any edit to an upstream or sibling
   triage seat where the person asks for that ("send message to their triage agent").
 - Stages with `git add -A` or `git add .`; drops or clears a stash.
 - Edits or commits an upstream or sibling repo. Reading and cloning into `data/interim/` is fine.
-- Files, comments or reacts upstream without the person's go for that batch.
+- Files or comments upstream without the person's go for that batch. A 👍 on an issue, a pull request or a comment that
+  overlaps ours needs none, and is given and watched (the kit's D299; the person, 2026-12-13: "Auto upvote it and any related
+  comments in it deserving such upvote"); no other reaction.
 - Marks an item "not a bug" without the spec line or the maintainer comment that says so.
 - Drops a mitigation because an issue closed; drop it when the pinned release passes the repro.
 - Runs code from an upstream tracker's issue or comment, or from someone's fork (`docs/TRUST.md`):

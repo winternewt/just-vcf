@@ -3,7 +3,7 @@ Shipped roadmap items, moved here from [ROADMAP.md](ROADMAP.md) with their ratio
 deleted; it is relocated.
 
 ## RM5 — Population inference
-**State:** done in rm5-own-sample (merge pending), residuals: none · **Owner:** lead
+**State:** done in 4a8ae9a, residuals: none · **Owner:** lead
 
 *Measured 2026-12-16, 12 samples a group:* rounding the panel's factors pulls a rebuilt person to the panel's centre
 (coordinates 0.49 to 0.73 of the sample's own length on `1000g` and `hgdp_1kg`, Europeans read AMR); drawing the

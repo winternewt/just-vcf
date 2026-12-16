@@ -558,5 +558,5 @@ steps) and the full suite on both majors. october shuts down Fri 2026-12-18 08:2
 
 **2026-12-16, 20:55 CET:** RM317 and RM318 merged (3307 passed on both majors), branch and worktree gone; just-prs told. 0.1.1 still
 waits for the person's upload (PyPI has 0.1.0 only); then as the entry above says. Next unattended: RM319 (gtars floor 0.12.1).
-`main` is a minor release (0.2.0) once the person wants one. Do not run `automode.py --apply` on kit v0.1.384 (kit #1324:
-it would drop a wanted rule); from the next release as usual.
+`main` is a minor release (0.2.0) once the person wants one. Kit pin moved to v0.1.385 the same evening, so kit #1324
+(no `automode.py --apply` on v0.1.384) is past.

@@ -23,6 +23,11 @@ already set, the empty one included). An opt-in run names them on its command li
 for _name in OPT_IN:
     os.environ.setdefault(_name, "")
 
+# No progress bars: a garbage collection that finalizes one of polars-bio's unclosed bars while another is created
+# raises inside tqdm (P26, tqdm #1987, met once in a full run). tqdm reads this when it is first imported, so it is set
+# here, before any test module imports polars-bio.
+os.environ.setdefault("TQDM_DISABLE", "1")
+
 
 def _opt_in_dir(name: str, value: str | None = None) -> Path:
     """The directory `name` points at, or a skip when it is empty or absent."""

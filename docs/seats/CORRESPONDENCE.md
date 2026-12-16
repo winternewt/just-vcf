@@ -153,6 +153,7 @@ Mitigation: <what our code does, path>, and what it tells the user.
 
 *Upstream (<date>).* <Trackers searched and hits, with stances.> <Root cause: repo/path:line.>
 <Spec: file:line.> **<Verdict>. File at <repo>** / **Do not file.**
+Gates: docs <date> <verdict>, trackers <date> <verdict>
 Filed: <url> (<date>) · Last checked: <date>, <state>
 ```
 
@@ -170,6 +171,12 @@ inbox append five times, unanswered; asking again is not progress. And a call th
 question: the same sitting asked the person nine times whether a swallowed error deserved a ledger id,
 which is this seat's to decide.
 
+- **Every draft passes two adversarial gates before it reaches the person's desk or an upstream**: one fresh subagent tries
+  to kill it from their documentation, a second from all their open and closed issues (`docs/UPSTREAM_GATES.md`: the briefs,
+  the verdicts, when a pass goes stale). The person, 2026-12-16: "Before anything gets to my desk or upstream, it gets such
+  a read", after a draft with a working reproduction turned out to repeat their own closed polars-bio #351.
+- **A draft says where we met the problem, anonymized**: rounded aggregates of a run, never a file, a person, a position or a
+  genotype. The person, the same day: "that it is not some theoretical audit read". One met nowhere says so.
 - One issue per defect per layer. Two defects in one function may share an issue (P6b and P7).
 - **A finding first seen on a public file is reproduced on that file first**, by its public URL (PGP-HMS, PGP-UK,
   1000 Genomes, the Zenodo public genomes), read remotely where polars-bio can, and the synthetic repro comes second.

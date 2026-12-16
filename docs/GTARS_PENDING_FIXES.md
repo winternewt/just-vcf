@@ -59,6 +59,15 @@ the VCF batch path; cite vrs-python's steps and the repro.
 
 *Rechecked (2026-11-14).* Still true at gtars-python v0.11.2, the newest tag (2026-11-03): `NormalizedAllele` (`gtars-vrs/src/normalize.rs:170`) still carries literal bytes, the Python `vrs_id` and `vrs_digest` build only a literal allele (`gtars-python/src/vrs/funcs.rs:11`), and the VCF path digests through `allele_identifier_literal` (`gtars-vrs/src/vcf.rs:154`). Nothing on gtars' tracker. Desk #77 updated: still waiting, nothing filed by default. Again at gtars-python v0.12.0 (2026-11-20): the release touches only `ref_view_for` in `gtars-vrs/src/normalize.rs` (how a stored sequence is viewed); `NormalizedAllele` (`:170`), the literal-only Python `vrs_id` and `vrs_digest` (`gtars-python/src/vrs/funcs.rs:11`) and `allele_identifier_literal` in the VCF path (`gtars-vrs/src/vcf.rs:154`) are as they were.
 
+*Rechecked (2026-12-16).* 0.12.0 is still the newest release. Run on it in an overlay (`uv run --with gtars==0.12.0`)
+against vrs-python 2.3.3, the synthetic 32-base sequence gives what 0.10.0 gives: an SNV, an MNV and an insertion with no
+repeat agree; a deletion in a T run, an insertion in it, a deletion with no repeat and a reference allele differ. For the
+reference allele gtars trims the whole allele away first (start 6, end 6, empty), so its location differs as well as its
+state. Read, not run: `dev` (`939eb5c4`) and `feat/vrs-rgvcf` (`2719a8f1`) still mint every id through
+`allele_identifier_literal`. A public file shows the form: gnomAD v4.1.1's sites VCFs (VRS 2.0.1, vrs-python 2.2.0 by
+their header) carry `VRS_Lengths` and `VRS_RepeatSubunitLengths`; v4.1's are VRS 1.3 and are no comparison. Owed under
+the kit's D319: the draft, both gates, then the desk again naming #77.
+
 ## G2 — `add_sequence` into an Encoded store reads back wrong bases
 
 Found by a just-vcf builder (the lead's relay, commit `00f442f` on its branch) as lowercase: a
@@ -100,3 +109,9 @@ mitigation needed here: `src/` never calls `add_sequence`. **File at databio/gta
 from `digest_sequence` added with Python `add_sequence` to an Encoded store reads back wrong; expose
 `ingest_sequence` to Python, or have `add_sequence` pack a record `digest_sequence` made (its bytes are
 always raw). Rode with G1 on desk #77, which closed unanswered on 2026-11-21: not filed.
+
+*Rechecked (2026-12-16), gtars 0.12.0, still the newest release.* It reproduces, and it is wider than one base: the check
+fails wherever the packed length equals the raw one, which is length 1 in every packed alphabet and length 2 in the 5-bit
+protein one. `EL` reads back `KX` and `*M` reads back `GL`; `A`, `G` and `T` read back `C`, `N` reads back `G`. Two bases
+of DNA and longer, and three residues of protein and longer, read back as given. `dev` (`939eb5c4`, read, not run) has the
+same check (`readonly.rs:1534-1545`) and Python still has no `ingest_sequence`.

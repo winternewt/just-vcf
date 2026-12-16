@@ -522,7 +522,7 @@ still not the other four, though its own header writer emits them. dbf v1.17.1 k
 Two drafts: `docs/upstream_drafts/P10.md` (the four, zaeleus/noodles) and `P10_DBF.md` (`P`, a fork rebase at dbf).
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/zaeleus/noodles/issues/540 (LA, LR, LG, M) and https://github.com/biodatageeks/datafusion-bio-formats/issues/303 (P, the fork) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+Filed: https://github.com/zaeleus/noodles/issues/540 (LA, LR, LG, M) and https://github.com/biodatageeks/datafusion-bio-formats/issues/303 (P, the fork) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, both open; the noodles maintainer labelled #540 `vcf`, no comment
 
 ## P11 — FILTER `.` comes back as an empty string
 

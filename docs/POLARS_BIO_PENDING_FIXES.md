@@ -635,6 +635,9 @@ datafusion-bio-functions:** an `Int32` (or `UInt32`) coverage column, or at leas
 Seen on private BAMs, so the repro is synthetic only. Draft: `docs/upstream_drafts/P17.md`, which replaces the one on
 desk #104.
 
+*Did it fire in real use? (2026-12-16, asked by the person.)* Yes: `docs/ROADMAP_HISTORY.md` (RM278) records a few windows past
+32,767 in each real BAM, and the transcripts hold the loader's own warning from those runs (2026-10-23 to 2026-11-03).
+
 ## P18 — `depth()` block mode drops a run that reaches a contig's last base (1-based)
 
 Found by the lead seat (`test_coverage.py::test_a_read_on_a_contigs_last_base_is_counted`; on a real
@@ -1098,6 +1101,16 @@ Mitigation: none needed: just-vcf reads local files.
 *Upstream (2026-12-16).* dbf's and polars-bio's trackers searched for "Unsupported storage type" and "HTTP storage": no
 report. **A missing feature that should be an error, not a panic. File at datafusion-bio-formats**, not drafted.
 Filed: not filed · Last checked: 2026-12-16
+
+## The batch of 2026-12-16: what is posted and what waits
+
+The person, 2026-12-16: post the items with a non-synthetic repro first; integer overruns and the like wait "unless they
+fired in our code in reality"; before posting, one gate through their documentation and one fresh read of their open and
+closed issues, and the survivors are submitted; "the synthetic ones go through my desk".
+
+- Posted if both gates pass: P1, P3, P6A, P6B, P7, P9, P15, P18, P25 (real public files), and P17 (fired in real use).
+- To the desk: P4 and P21 with P22(a) (synthetic, and no real file in the transcripts shows either), P10 and P10_DBF (their
+  public files are hand-written conformance tests), P19 unless a public BAM shows it.
 
 ## Harvested and closed without an entry (2026-09-30)
 

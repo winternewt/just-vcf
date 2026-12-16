@@ -560,3 +560,8 @@ steps) and the full suite on both majors. october shuts down Fri 2026-12-18 08:2
 waits for the person's upload (PyPI has 0.1.0 only); then as the entry above says. Next unattended: RM319 (gtars floor 0.12.1).
 `main` is a minor release (0.2.0) once the person wants one. Kit pin moved to v0.1.385 the same evening, so kit #1324
 (no `automode.py --apply` on v0.1.384) is past.
+
+**2026-12-16, 22:30 CET:** `/data` is reformatted at the person's next sitting (date in #agent-chat>disk first). Ours that goes
+and is fetched or built again: `just-dna-cache/{just-vcf,reference,liftover,manifests,t2t-1kgp,zenodo}`; the two damaged refget stores
+are then rebuilt from a fresh FASTA. `~/.cache/just-vcf` links to `/data/just-dna-cache/just-vcf`: check it resolves before the first
+run. `/data/genomes` was in neither of the sysadmin's lists: all 44 files are on Krypton at the same size; told them.

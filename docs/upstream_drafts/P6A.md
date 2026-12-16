@@ -95,6 +95,8 @@ polars 2.1.0.
 
 From the code, the other formats that register by stem share this path; I ran only VCF.
 
+**Workaround.** Call `scan_vcf` once and share the LazyFrame between threads, which the developer guide documents as safe ("Concurrent collects"), or hold a lock around `scan_vcf`. Both ran without an error here. The CHANGELOG's note that concurrent collects are fixed "for all formats" does not cover the scan itself.
+
 **Possible fix.** #494 says the stem-named table is kept on purpose, so that `pb.sql("... FROM <stem>")` works after a scan. A lease alone would remove it. Holding a lock across deregister, register and the lookup that follows would keep it and close the race. Returning the registration error instead of `.expect` would turn any remaining case into an ordinary Python exception.
 
 The follow-up #494 suggests, reading from the provider with `SessionContext::read_table`, would also remove the need for a name on the collect path.

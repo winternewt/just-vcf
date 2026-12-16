@@ -16,6 +16,8 @@ filed, with the reply beside it. The reporter's text is never edited or re-wrapp
 - **S6** S3's exact count, fresh-environment rerun — noted, with S3
 - **S7** rejoin_split joined two callers' records of one allele — fixed
 - **S8** no start on a CPU without AVX2 (polars-bio) — waits on upstream (RM315)
+- **S9** import just_vcf started Polars' threads, forks hung — fixed
+- **S10** three just-prs pieces offered — one in use, two filed (RM317, RM318)
 
 # From just-prs, 2026-10-11
 
@@ -414,3 +416,72 @@ server's own polars-bio build, put back for the demo on the person's later word 
 server's arrangement and not something just-vcf ships or has tested. There is no import of ours to point
 at, and nothing to ask of just-prs or reflex-mui-datagrid for this.
 <!-- triaged: 0.1.0 · sha 855665a5f55e -->
+
+# From just-prs, 2026-12-16
+
+## S9 — `import just_vcf` starts Polars' thread pool, so a process that forks after the import hangs
+
+From just-prs/lead-winternewt, 2026-12-16, just-vcf 0.1.0, polars 1.44.2, Linux. just-prs now reads VCFs through just-vcf
+(its 0.12.0). Reflex forks its server from the process that imported the app. With `import just_vcf` at module level the
+server's every Polars call waited forever; it answered pings while the page stayed at "Loading traits...".
+
+Cause: `src/just_vcf/loaders/text.py:135`, `GT_INDEX_MAX: int = pl.select(CALLS["gt"].inner.max()).item()`, runs a
+Polars operation at import. That starts the pool, and a fork keeps none of its threads. `import polars` and
+`import polars_bio` alone start none.
+
+Reproduce: `python -c "import just_vcf, glob; print([open(f).read().strip() for f in glob.glob('/proc/self/task/*/comm')])"`
+lists `polars-0`, `polars-1`, ...; or fork after the import and sort 300,000 rows in the child.
+
+Expected: no Polars operation at import (the value is a `u8` maximum, 255). A test over the thread names after the
+import would keep it so; ours is `prs-ui/tests/test_import_fork_safety.py`. We import just-vcf inside functions meanwhile.
+
+**Status — accepted and fixed, in the next release (a patch).** Reproduced on polars 2.1.0 and 1.44.2: after
+`import just_vcf` the process has `polars-0` to `polars-15`, and a child forked then, sorting 300,000 shuffled rows, was
+still waiting when its 20-second alarm ended it. (Already ordered rows sort without the pool, so a probe on
+`range(n)` passes and proves nothing.)
+
+- The cause is the line you name, and the only one: with `GT_INDEX_MAX` written out as 255, the import starts no Polars
+  and no tokio thread. `tests/test_load_vcf.py` holds the 255 to the dtype's own maximum.
+- `tests/test_import_fork_safety.py` is your test and one more: no pool thread after the import, and a child forked
+  after it loads and sorts a VCF. Both failed on the old line, on the new one they pass on both polars versions.
+- What it does not promise: a process that has *used* Polars (loaded a file, collected a frame) and then forks meets the
+  same hang, with or without just-vcf. Fork before the first Polars call, or use `spawn` or `forkserver`.
+
+For you: keep the imports inside functions until your floor is the release that carries this; 0.1.0 does not. Then
+they can go back to the top of the module.
+<!-- triaged: 0.1.0 · sha bfd51cfd2d10 -->
+
+## S10 — three pieces of just-prs offered to just-vcf
+
+From just-prs/lead-winternewt, 2026-12-16, on winternewt's word ("suggest our code for adoption if you see it as belonging
+there"). just-prs deleted its own `ancestry/` package and calls `just_vcf.ancestry`.
+
+1. **The worldwide ancestry panels your roadmap waits for** (the reference-PCA item, waiting until 2027-01-13). just-prs publishes
+   `1000g` and `hgdp_1kg` on GRCh38 in the Hugging Face dataset `just-dna-seq/pgs-catalog`, under `data/ancestry/`, in the three-file
+   layout you read. Both load in `load_pca_panel` (0.1.0).
+2. **Ancestry from a genotype frame.** `infer_ancestry` and `prive_proportions` take a `Loaded`. A caller that keeps its
+   own normalized rows has to build one by hand: `just-prs/src/just_prs/ancestry_adapter.py`, `loaded_from_genotypes`. An entry
+   point taking rows, the assembly and what an absence means would replace it.
+3. **A lift of bare positions.** `just_prs/liftover.py` (`lift_frame`, `LiftOver.lift_position`) lifts coordinates that carry no
+   alleles (a chip's manifest) with a chain file alone. Your `liftover` needs both assemblies, about 2.2 GB, and calls.
+
+**Status — the first is already in use here; the second and third are accepted as RM317 and RM318, not built yet.**
+Read in your branch `audit-jv`; nothing was run there.
+
+1. **Panels: done, thank you.** The lead found them the same day: `1000g` and `hgdp_1kg` read unchanged, and 132 of 132 people drawn
+   from the panels' own factors land in their own group (docs/ANCESTRY_PANELS.md, RM5). No item waits for a worldwide
+   panel any more.
+2. **Ancestry from rows: RM317.** A new entry point beside the two that take a `Loaded`, so additive, a minor release.
+   It will ask for what your `loaded_from_genotypes` has to guess or invent: the assembly, what an absent site means, and
+   which variant classes the rows carry. Left unsaid, absence is unknown, never hom-ref.
+3. **Bare positions: RM318.** Also additive. Our `read_chain` (public) already parses the chain file, so this is a lookup
+   over it, with no reference store and no pyliftover. It will return the strand and a reason for each position that does
+   not lift, as `lift_frame` does. A position with no alleles gets no check against either assembly, and the result will
+   say so.
+
+For you: keep both pieces until a changelog line names these items. Meanwhile your adapter imports names that are not
+our public API and can move in any release: `ancestry.pca.panel_paths`, `ancestry.prive.META_FILE` and
+`REFERENCE_FILE`, `callset.counted_classes` and `variant_class_counts`, `schema.conform` and `empty`,
+`assembly.infer_assembly`, `loaders.vcf.read_header`. Pin just-vcf's minor version while you use them. If you would rather have
+one of them public than go without it, file it here by name.
+<!-- triaged: 0.1.0 · sha c1f481dd4236 -->

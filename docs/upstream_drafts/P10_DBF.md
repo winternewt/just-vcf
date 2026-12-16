@@ -11,6 +11,10 @@ pb.scan_vcf("https://raw.githubusercontent.com/EBIvariation/vcf-validator/c010ae
 # ValueError: Failed to register table: IO error: invalid record
 ```
 
+The error comes from reading the header. To check a fix, download the file first: a text VCF over HTTPS cannot be collected yet (biodatageeks/polars-bio#155).
+
+**Where we met it.** On files with phase-set fields (`PSL`, `PSO`, `PSQ`), which we now read through a copy that declares them `Number=.`.
+
 **Expected.** The file reads, with the field as a list.
 
 **Versions.** polars-bio 0.38.0 (datafusion-bio-formats v1.17.0) and 0.37.0, Python 3.13.16.

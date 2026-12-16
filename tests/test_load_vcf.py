@@ -1623,9 +1623,10 @@ def test_a_flag_with_a_value_past_the_rows_read_ahead_is_refused_as_such(tmp_pat
     assert refused.value.key is None and "DB" in str(refused.value)
 
 
-def test_the_largest_gt_index_is_an_int_read_from_the_dtype() -> None:
+def test_the_largest_gt_index_is_an_int_and_the_dtypes_own_maximum() -> None:
     """`GT_INDEX_MAX` is annotated `int` and compared with Python ints; it was `pl.UInt8.max()`, an
-    expression, whose `(255)` in the warning printed only because polars renders that literal bare."""
+    expression, whose `(255)` in the warning printed only because polars renders that literal bare. It is
+    written out, not read from the dtype at import (S9), so this holds it to `gt`'s dtype."""
     assert type(GT_INDEX_MAX) is int
     assert GT_INDEX_MAX == pl.select(CALLS["gt"].inner.max()).item() == 255
     assert f"({GT_INDEX_MAX})" in PAST_GT_WARNING

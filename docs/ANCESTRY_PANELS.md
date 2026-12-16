@@ -65,9 +65,13 @@ just-prs builds them offline with plink2 (QC, LD pruning) and numpy:
 
 - `1000g` and `hgdp_1kg`, GRCh38, from the PGS Catalog's processed reference panels
   (`pgsc_1000G_v1`, `pgsc_HGDP+1kGP_v1`, EBI FTP). just-prs publishes them to the Hugging Face dataset
-  `just-dna-seq/pgs-catalog` under `data/ancestry/`; a copy fetched from there by hand reads here
-  unchanged, but none was on this machine on 2026-10-22, so that path is untested against a real
-  panel.
+  `just-dna-seq/pgs-catalog` under `data/ancestry/` (three files each, about 18 MB a panel). A copy
+  fetched from there by hand reads here unchanged (checked 2026-12-16): `1000g` has 2,575 people and 53,526
+  sites, `hgdp_1kg` 3,330 and 51,802, and people drawn from the panels' own factors, 12 a group, all
+  land in their own group (132 of 132). They are the worldwide panels; `aadr_ho` covers West Eurasia.
+  The two consented-public whole genomes on Zenodo (records 18370498 and 19487816) read 98.6 to 99.3% of
+  each panel's sites, and each is placed in the same group by both panels, with every neighbour agreeing
+  and every leave-one-chromosome-out replicate too (margin 1.0, vote stability 1.0).
 - `aadr_ho`, GRCh37, from AADR Human Origins present-day West Eurasians. Built here by
   `build_aadr_panel` (next section).
 

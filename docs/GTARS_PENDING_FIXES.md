@@ -24,8 +24,9 @@ bump has nothing left from this.
 
 | Item | Verdict | File at |
 |---|---|---|
-| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | not filed: desk #77 closed on its default (2026-11-21); databio/gtars if that changes |
-| G2 `add_sequence` into an Encoded store reads back wrong bases (2026-10-26) | a record's ASCII bytes are kept as if already bit-packed; fixed for two bases and more in 0.11.0 (`03656182`); a one-base sequence still reads back `C` on 0.12.0 through Python `add_sequence`, whose Rust-only escape `ingest_sequence` Python lacks | not filed: rode with G1 on desk #77, closed on its default (2026-11-21) |
+| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | databio/gtars, on the person's go: draft `docs/upstream_drafts/G1.md`, both gates passed 2026-12-16, asked on desk #848; desk #77 had closed on its default (2026-11-21) |
+| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | databio/gtars, on the person's go: draft `docs/upstream_drafts/G2.md`, both gates passed 2026-12-16, asked on desk #848 |
+| G3 `enable_encoding()` on an on-disk Raw store misreads every sequence until it is reopened (2026-12-16) | not located; not gated | not filed: synthetic, met nowhere in use |
 
 ## G1 — VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles
 
@@ -58,6 +59,25 @@ normalization result (the RLE state where the spec ends in one), in `normalize_r
 the VCF batch path; cite vrs-python's steps and the repro.
 
 *Rechecked (2026-11-14).* Still true at gtars-python v0.11.2, the newest tag (2026-11-03): `NormalizedAllele` (`gtars-vrs/src/normalize.rs:170`) still carries literal bytes, the Python `vrs_id` and `vrs_digest` build only a literal allele (`gtars-python/src/vrs/funcs.rs:11`), and the VCF path digests through `allele_identifier_literal` (`gtars-vrs/src/vcf.rs:154`). Nothing on gtars' tracker. Desk #77 updated: still waiting, nothing filed by default. Again at gtars-python v0.12.0 (2026-11-20): the release touches only `ref_view_for` in `gtars-vrs/src/normalize.rs` (how a stored sequence is viewed); `NormalizedAllele` (`:170`), the literal-only Python `vrs_id` and `vrs_digest` (`gtars-python/src/vrs/funcs.rs:11`) and `allele_identifier_literal` in the VCF path (`gtars-vrs/src/vcf.rs:154`) are as they were.
+
+*Rechecked (2026-12-16).* 0.12.0 is still the newest release. Run on it in an overlay (`uv run --with gtars==0.12.0`)
+against vrs-python 2.3.3, the synthetic 32-base sequence gives what 0.10.0 gives: an SNV, an MNV and an insertion with no
+repeat agree; a deletion in a T run, an insertion in it, a deletion with no repeat and a reference allele differ. For the
+reference allele gtars trims the whole allele away first (start 6, end 6, empty), so its location differs as well as its
+state. Read, not run: `dev` (`939eb5c4`) and `feat/vrs-rgvcf` (`2719a8f1`) still mint every id through
+`allele_identifier_literal`. A public file shows the form: gnomAD v4.1.1's sites VCFs (VRS 2.0.1, vrs-python 2.2.0 by
+their header) carry `VRS_Lengths` and `VRS_RepeatSubunitLengths`; v4.1's are VRS 1.3 and are no comparison. Owed under
+the kit's D319: the draft, both gates, then the desk again naming #77.
+
+*Measured and gated (2026-12-16).* On gnomAD v4.1.1's chr21:33,000,000–33,020,000, gtars 0.12.0 equals all 4,279 published
+ids with a literal state (27 insertions that roll without being reference-derived among them) and none of the 5,101 with a
+reference-length one (4,690 reference alleles, 300 deletions, 111 insertions). **VRS 2.1 moved the rule for
+reference-derived insertions**: the repeat unit is the smallest factor that works, where 2.0 took the greatest
+(ga4gh/vrs#700, merged 2026-07-15); 23 of the 111 change id with it. vrs-python 2.3.3, the newest, and our own `_justify` follow 2.0;
+ga4gh/vrs-python#690 (open) moves it. The spec's computed-identifiers page also forbids "any other normalization".
+Gates: docs 2026-12-16 AMEND (the fix also needs the reference allele's input location; two upstream tests pin today's),
+trackers 2026-12-16 AMEND (the 2.0/2.1 rule); each claim re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), default not filed.
+Watching: https://github.com/ga4gh/vrs-python/pull/690, https://github.com/ga4gh/vrs/issues/734, https://github.com/ga4gh/vrs/pull/735 (2026-12-16, all open; no reaction given)
 
 ## G2 — `add_sequence` into an Encoded store reads back wrong bases
 
@@ -100,3 +120,31 @@ mitigation needed here: `src/` never calls `add_sequence`. **File at databio/gta
 from `digest_sequence` added with Python `add_sequence` to an Encoded store reads back wrong; expose
 `ingest_sequence` to Python, or have `add_sequence` pack a record `digest_sequence` made (its bytes are
 always raw). Rode with G1 on desk #77, which closed unanswered on 2026-11-21: not filed.
+
+*Rechecked (2026-12-16), gtars 0.12.0, still the newest release.* It reproduces, and it is wider than one base: the check
+fails wherever the packed length equals the raw one, which is length 1 in every packed alphabet and length 2 in the 5-bit
+protein one. `EL` reads back `KX` and `*M` reads back `GL`; `A`, `G` and `T` read back `C`, `N` reads back `G`. Two bases
+of DNA and longer, and three residues of protein and longer, read back as given. `dev` (`939eb5c4`, read, not run) has the
+same check (`readonly.rs:1534-1545`) and Python still has no `ingest_sequence`.
+
+*Gated (2026-12-16).* The store is half of it: `SequenceRecord.decode()` guesses by the same length rule
+(`gtars-refget/src/digest/types.rs:172`), so `digest_sequence(b"A").decode()` is `C` with no store, and `load_fasta` then
+`write_fasta` writes wrong letters; `load_fasta` with `add_sequence_collection` stores them wrong too. The one-base case is in
+the Rust docs of `ingest_sequence`, not in Python's. The "packed" guess is pinned by upstream tests (`fix4_decode_*_length1`),
+so always packing in `add_sequence`, which this entry asked for, would break the packed records it accepts: the fix is a
+raw-or-packed mark on the record. `disable_encoding()` before adding avoids it in a store read with `get_substring`.
+Gates: docs 2026-12-16 AMEND, trackers 2026-12-16 AMEND (a review comment on gtars #214 named the ambiguity); each claim
+re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), default not filed.
+
+## G3 — `enable_encoding()` on an on-disk Raw store misreads every sequence
+
+Found by the gate on G2, re-run by the seat on gtars 0.12.0 with made-up sequences: a store made with `RefgetStore.on_disk`,
+`disable_encoding()`, then filled (`load_fasta` with `add_sequence_collection`), reads every sequence back right. After
+`enable_encoding()` on the same handle it reads `ACGT` as `CTTC`, and the rest wrong too. The files are not touched: reopened
+with `open_local` the store is Raw, reads right and passes `verify()`. In memory the same calls convert correctly. The
+docstring promises only sequences "in memory".
+
+Mitigation: none needed; just-vcf never calls `enable_encoding`.
+
+Not located in the source, not searched on the tracker, not gated. Synthetic and met nowhere in use, so last in rank:
+located and gated if the person says file on G2, or if we meet it.

@@ -190,6 +190,11 @@ which is this seat's to decide.
 
 ### Reply tracking
 
+**A maintainer who objects to AI-written text goes to the person at once**: a desk question at S1 (public, under their
+name), its Blocks line naming the report, so it carries the `blocking` label, with the objection quoted and its link. The seat
+does not answer the objection itself, argue it, or rewrite the report to hide where it came from. The person, 2026-12-16:
+"If any maintainer will argue against AI-generated text, raise me a desk ticket with blocking tag, I'll intervene directly."
+
 Each filed entry carries `Filed: <url> (<date>)` and `Last checked: <date>, <state>`. On each pass: a
 maintainer's stance goes into the entry verbatim with its date; a merged fix gets its release; when our
 pin reaches it, re-run the repro, remove our mitigation in the same commit as the pin bump (with the

@@ -1108,9 +1108,11 @@ The person, 2026-12-16: post the items with a non-synthetic repro first; integer
 fired in our code in reality"; before posting, one gate through their documentation and one fresh read of their open and
 closed issues, and the survivors are submitted; "the synthetic ones go through my desk".
 
-- Posted if both gates pass: P1, P3, P6A, P6B, P7, P9, P15, P18, P25 (real public files), and P17 (fired in real use).
+- Posted if both gates pass: P1, P3, P6A, P6B, P7, P9, P15, P18, P25 (real public files), and P17 and P19 (met in real use).
+- Each says where we met it, anonymized (the person, the same day: "post anonymized context then, that it is not some
+  theoretical audit read"): rounded aggregates of a run, never a file, a person, a position or a genotype.
 - To the desk: P4 and P21 with P22(a) (synthetic, and no real file in the transcripts shows either), P10 and P10_DBF (their
-  public files are hand-written conformance tests), P19 unless a public BAM shows it.
+  public files are hand-written conformance tests).
 
 ## Harvested and closed without an entry (2026-09-30)
 

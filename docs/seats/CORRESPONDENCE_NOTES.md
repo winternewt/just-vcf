@@ -14,8 +14,8 @@ plan has no user groups, so a role mention reaches the seat by its table's role.
 
 Fifteen reports filed after both gates (ledger, "The batch of 2026-12-16"), P28 as a comment on polars-bio #155, and #533,
 #534 and tqdm #1987 amended. Each start: read the eleven filed outside polars-bio by hand (datafusion-bio-formats #298–#304,
-datafusion-bio-functions #344–#346, noodles #539, #540, tqdm #1987); the lead was asked to add polars-bio #535–#537 to the
-watcher's skip.
+datafusion-bio-functions #344–#346, noodles #539, #540, tqdm #1987); polars-bio #535–#537 and #155 are the
+watcher's (b206029). Read by hand 2026-12-16 about 04:30 CET: no maintainer had answered any; noodles #540 got the label `vcf`.
 
 ## The triage part
 
@@ -29,8 +29,12 @@ current as of 2026-12-16.
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.
-- Next, unattended: re-test G1 and G2 (`docs/GTARS_PENDING_FIXES.md`), which lapsed on desk #77. The new default on a
-  lapsed bug question (the kit's D319, the person's words of 2026-12-16): revalidate on the current build (gtars 0.12.0 on
-  PyPI; the lock has 0.10.0), and if it still holds, both gates, then file the question again naming #77, versions and
-  repro updated. Rank: no workaround is blocking; then fired in real use; then code audit; then synthetic edge cases.
+- In progress, unattended (2026-12-16): G1 and G2 (`docs/GTARS_PENDING_FIXES.md`), which lapsed on desk #77, asked again
+  under the kit's D319. Re-checked on gtars 0.12.0, both hold (f190ce3); drafts `docs/upstream_drafts/G1.md` and `G2.md`
+  (c60f3fb), G1 measured against gnomAD v4.1.1's published ids. Both gates started 2026-12-16 about 05:15 CET as
+  subagents; a session that finds no `Gates:` line in the two entries runs them again (`docs/UPSTREAM_GATES.md`). Then: check
+  each finding, amend, write the `Gates:` lines, and file one desk question naming #77, G1 and G2 answerable apart,
+  default not filed. Nothing is posted at gtars without the person's go.
+- Desk #355 (who runs a weekly dependency bump) is ours and open, updated 2026-12-16; its default, the seat bumps nothing,
+  applies on 2026-12-18.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3).

@@ -15,9 +15,6 @@ role = "upstream-liaison"
 # a desk's secretary relays the person's answers and go for a filing; fellow liaisons reach it as */correspondence.
 wake_from = "just-vcf/lead */secretary */liaison */upstream-liaison */correspondence"
 roles = "correspondence"
-# The kit's correspondence preset gains upstream-read after v0.1.384 (D318); until this clone's pin passes that
-# release, the duty is named here so the liaison part keeps reading each upstream release.
-duties = "upstream-read"
 
 [seat.correspondence.watch.inbox]
 # One line when docs/FEEDBACK.md differs from HEAD and has settled (150 s unchanged), said once per

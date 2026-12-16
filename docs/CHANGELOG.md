@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`lift_positions` lifts bare positions through a chain file** (RM318, asked by just-prs as S10). A frame of contig
+  names and 1-based positions goes in and comes back whole, with `lift_chrom` (spelled as the caller spells it),
+  `lift_pos`, `lift_strand`, `lift_check` (`not_run`: no reference is read, so nothing is checked) and, for each row that did
+  not lift, its `lift_reason`: no chain there, a gap, more than one place, and five more told apart (docs/SCHEMA.md,
+  "Lifting bare positions"). It replaces just-prs's `lift_frame`, which drops a position on the minus strand where this
+  returns it with its strand. New public names: `lift_positions`, `LiftedPositions`. Minor: additive, nothing else changes.
 - **`import just_vcf` starts no Polars thread pool** (S9, just-prs). One constant was read from a dtype with a Polars
   operation at import, which started the pool, so a process that forked after the import (a server's workers) waited for
   ever at its first parallel Polars call. The constant is written out and a test holds it to the dtype;

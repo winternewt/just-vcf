@@ -75,6 +75,7 @@ from just_vcf.person import (
 )
 from just_vcf.query import Dimension, GenotypeClass, Presence, PresenceBasis, Query, query
 from just_vcf.phasing import cis_phased_blocks
+from just_vcf.positions import LiftedPositions, lift_positions
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore, reference_dir, resolve_ref
 from just_vcf.rejoin import rejoin_split
 from just_vcf.relatedness import Relatedness, RelationBand, SitePanel, pairwise_relatedness, relatedness, same_person
@@ -156,6 +157,7 @@ __all__ = [
     "DamagedBgzfError",
     "Dimension",
     "Lifted",
+    "LiftedPositions",
     "Loaded",
     "KeepFieldsError",
     "MultiSampleError",
@@ -240,6 +242,7 @@ __all__ = [
     "method_atlas",
     "pair_counts",
     "pool_counts",
+    "lift_positions",
     "liftover",
     "link_disagreements",
     "load",

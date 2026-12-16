@@ -31,7 +31,8 @@ break is recorded in the changelog.
   never written from the genotype.
 - **Normalizes** (`normalize`): splits multi-allelic sites, left-aligns and trims indels.
 - **Lifts over** (`liftover`) through a UCSC chain file, checked against both assemblies first, with
-  a report row for every row that did not lift.
+  a report row for every row that did not lift. `lift_positions` lifts coordinates that carry no alleles (a
+  chip's manifest) through the chain alone, unchecked, with the strand and a reason for each that did not lift.
 - **Mints VRS allele ids** (`mint_vrs_ids`) with [gtars](https://github.com/databio/gtars).
 - **Writes** VCF 4.3, or 4.5 where a row holds a phase set (`write_vcf`, BGZF with a tabix index),
   gVCF with the reference blocks (`blocks=True`), and VCF Zarr (`write_vcf_zarr`).

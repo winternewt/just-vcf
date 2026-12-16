@@ -1680,6 +1680,34 @@ is what `blocks` would say too (`absence_is_reference` answers `None` for both),
 one rule for every lifted facet. Checked against pyliftover base by base on synthetic blocks over the
 GRCh37 autosomes through UCSC's `hg19ToHg38` (opt-in, `tests/test_liftover_chain.py`).
 
+**Lifting bare positions: `lift_positions(positions, chain)`** (RM318). A chip's manifest or a list of sites is
+coordinates with no alleles, so there is no facet, no REF and nothing for `liftover` to compare. This looks
+each position up in the chain alone, with no reference store, and returns a `LiftedPositions`: `positions`, the
+caller's frame, every row in its order with its columns, duplicates included, then five columns
+(`positions.POSITION_COLUMNS`); `reasons`, the rows per reason; and `warnings`. It is never a substitute for `liftover`
+where alleles exist.
+
+- `lift_chrom` (`str`): the target contig, spelled as the row's own contig name is (below); null where it did not lift;
+- `lift_pos` (`u32`): 1-based, counted on the target contig's forward strand whatever the block's strand;
+- `lift_strand` (`str`): `+` or `-`. On `-` an allele or a probe's sequence there reads as its complement on the target;
+- `lift_check` (`enum` (`RefCheck`)): `not_run` on every lifted row: no sequence was read on either side, so nothing shows that the positions are on the chain's source assembly. Null where it did not lift;
+- `lift_reason` (`str`): null where it lifted, else why not.
+
+A position lifts where exactly one mapping covers its base (blocks that repeat a mapping count once, F14). The
+reasons (`positions.UNLIFTED_POSITION_REASONS`, an open vocabulary): `position_missing` (no contig or no position), `position_invalid`
+(below 1), `contig_not_in_chain`, `chain_sizes_disagree` (the chain gives the contig two sizes, so it names two
+sequences), `past_contig_end` (past the contig's size in the chain), `outside_chains` (no chain spans it), `chain_gap`
+(inside a chain's span, between its blocks) and `multiple_targets`. `outside_chains` and `chain_gap` are the
+report's `no_chain_block` told apart.
+
+Contig names are read through Decision 7's alias table, so `chrM`, `M` and `MT` reach one contig. `lift_chrom` is the
+row's own spelling where the target is the same contig; otherwise the target's name with the row's `chr` prefix or
+without one (`chr1` → `chrX`, `1` → `X`). An accession names one assembly's sequence, so it is not carried over: the target
+gets its plain name. An alt or a scaffold is named as the chain names it. UCSC's hg19 chain starts from a
+mitochondrion of 16,571 bases, not rCRS; positions lifted from a mitochondrion of another size than rCRS's are counted in a warning. Checked against
+pyliftover on a synthetic chain (`tests/test_lift_positions.py`), and once, 2026-12-16, on 192,000 random positions through each of
+UCSC's `hg19ToHg38` and `hg38ToHs1` and Ensembl's `GRCh38_to_GRCh37`, with no difference.
+
 **`end_pos`.** It is named apart from polars-bio's `end` because that value is wrong for symbolic SV
 alleles (P3), so the two must not share a name. The rule follows VCF 4.5's computed END:
 

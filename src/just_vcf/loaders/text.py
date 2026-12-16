@@ -6,7 +6,7 @@ from pathlib import Path
 
 import polars as pl
 
-from just_vcf.schema import CALLS, canonical_chrom_expr
+from just_vcf.schema import canonical_chrom_expr
 
 ALLELE_LETTERS = "ACGTDI"
 """Letters an array allele may be written with: bases, and the D/I codes of indel probes."""
@@ -132,9 +132,10 @@ READABLE_GT = r"^(\d+|\.)([/|](\d+|\.))*$"
 """Genotype text readable as allele indices: each slot an index or `.`, separated by `/` or `|`."""
 
 
-GT_INDEX_MAX: int = pl.select(CALLS["gt"].inner.max()).item()
-"""The largest allele index `gt` can hold (255: `gt` is a `u8` list, SCHEMA.md Decision 6), read from the dtype
-as an int: `UInt8.max()` alone is an expression."""
+GT_INDEX_MAX: int = 255
+"""The largest allele index `gt` can hold: `gt` is a `u8` list (SCHEMA.md Decision 6). Written out, since reading it
+from the dtype runs a Polars operation, which at import starts the thread pool a forked child then waits on for
+ever (S9); `tests/test_load_vcf.py` holds it to the dtype's own maximum."""
 
 
 def _text_indices(genotype: pl.Expr) -> pl.Expr:

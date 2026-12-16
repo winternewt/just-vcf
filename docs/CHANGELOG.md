@@ -2,6 +2,14 @@
 
 What shipped, newest first. Cross-repo integration changes made on our side are recorded here too.
 
+## 0.1.1 (2026-12-16)
+
+- **`import just_vcf` starts no Polars thread pool** (S9, just-prs). One constant was read from a dtype with a Polars
+  operation at import, which started the pool, so a process that forked after the import (a server's workers) waited for
+  ever at its first parallel Polars call. The constant is written out and a test holds it to the dtype;
+  `tests/test_import_fork_safety.py` checks the import's threads and a load in a forked child. Patch: no value changes.
+  The only change since 0.1.0; what else is on `main` waits for the next minor release.
+
 ## 0.1.0 (prepared 2026-10-27, brought up to date 2026-11-05, not yet published)
 
 The first release. It loads 32 formats (consumer array and table exports, VCF, BCF and gVCF, and the

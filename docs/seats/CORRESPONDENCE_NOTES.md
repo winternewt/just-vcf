@@ -29,12 +29,13 @@ current as of 2026-12-16.
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.
-- In progress, unattended (2026-12-16): G1 and G2 (`docs/GTARS_PENDING_FIXES.md`), which lapsed on desk #77, asked again
-  under the kit's D319. Re-checked on gtars 0.12.0, both hold (f190ce3); drafts `docs/upstream_drafts/G1.md` and `G2.md`
-  (c60f3fb), G1 measured against gnomAD v4.1.1's published ids. Both gates started 2026-12-16 about 05:15 CET as
-  subagents; a session that finds no `Gates:` line in the two entries runs them again (`docs/UPSTREAM_GATES.md`). Then: check
-  each finding, amend, write the `Gates:` lines, and file one desk question naming #77, G1 and G2 answerable apart,
-  default not filed. Nothing is posted at gtars without the person's go.
+- G1 and G2 (`docs/GTARS_PENDING_FIXES.md`), asked again under the kit's D319: re-checked on gtars 0.12.0, drafted, both
+  gates passed as AMEND and the drafts amended (2026-12-16). Left: the desk question, once `docs/upstream_drafts/G1.md` and
+  `G2.md` are pushed (the lead was asked, #just-vcf > upstream gtars), since it links to them. Its body is ready in this
+  clone's `.git/seats/desk-gtars-question.md`: S3, tag development, `ask.py --upstream`; write its number in both entries.
+  Posting more than a day after the gates means gate 2 again for what is new.
+- G3 is logged, not gated. RM316 (the lead's) is the VRS 2.1 repeat-unit change; read ga4gh/vrs-python #690, ga4gh/vrs #734
+  and #735 at each start.
 - Desk #355 (who runs a weekly dependency bump) is ours and open, updated 2026-12-16; its default, the seat bumps nothing,
   applies on 2026-12-18.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3).

@@ -3,7 +3,7 @@
 
 ### Preliminary checks
 
-- [x] I searched existing issues. #494 fixed the same race at collect time; this is the remaining one, at scan time.
+- [x] I searched existing issues. #494 fixed the same race at collect time, and lists this one, at scan time, and the `.expect` panics under "Not fixed by this PR". I found no issue that tracks them, so this one adds a reproduction.
 - [x] I am using the latest released version (0.38.0; `master` at a870b2e has the same code).
 
 ### Describe the bug
@@ -96,5 +96,9 @@ polars 2.1.0.
 From the code, the other formats that register by stem share this path; I ran only VCF.
 
 **Possible fix.** #494 says the stem-named table is kept on purpose, so that `pb.sql("... FROM <stem>")` works after a scan. A lease alone would remove it. Holding a lock across deregister, register and the lookup that follows would keep it and close the race. Returning the registration error instead of `.expect` would turn any remaining case into an ordinary Python exception.
+
+The follow-up #494 suggests, reading from the provider with `SessionContext::read_table`, would also remove the need for a name on the collect path.
+
+**Where we met it.** Two of our libraries scan one VCF more than once, and both now register it once under a unique name to avoid this; one also holds a lock.
 
 **Related:** #494, #446.

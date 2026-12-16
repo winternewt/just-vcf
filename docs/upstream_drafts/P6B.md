@@ -3,7 +3,7 @@
 
 ### Preliminary checks
 
-- [x] I searched existing issues and found no report of this. The [coordinate-safe readers design](https://github.com/biodatageeks/polars-bio/blob/0.38.0/docs/superpowers/specs/2026-10-16-coordinate-safe-tabular-readers-design.md) (#490) notes that the native reader defaults to 0-based and never consults the global setting, and works around it for range operations on paths.
+- [x] I searched existing issues and found none for this. It is a known TODO: [`tests/test_io_bed.py` L58-L59](https://github.com/biodatageeks/polars-bio/blob/0.38.0/tests/test_io_bed.py#L58-L59) says "register_* functions currently use Rust-side default (0-based)" and "Update register_* to respect global config", and a review comment on #415 suggested tracking it as a separate issue. The [coordinate-safe readers design](https://github.com/biodatageeks/polars-bio/blob/0.38.0/docs/superpowers/specs/2026-10-16-coordinate-safe-tabular-readers-design.md) (#490) notes that the native reader defaults to 0-based and never consults the global setting, and works around it for range operations on paths.
 - [x] I am using the latest released version (0.38.0; `master` at a870b2e has the same code).
 
 ### Describe the bug
@@ -95,4 +95,6 @@ polars 2.1.0.
 
 **Possible fix.** Add `use_zero_based: Optional[bool] = None` to the functions above and pass `zero_based=_resolve_zero_based(use_zero_based)`. This shifts `start` by one for anyone who relies on today's output, so it deserves a line in the release notes. If 0-based is what you want for registered tables, then the parameter plus corrected docstrings and SQL page would be enough.
 
-**Related:** #263, which introduced the global setting; #490.
+**Where we met it.** Two of our libraries read VCF through `register_vcf` and each had to add 1 to `start`; one of them also checks the first record against the file, so a change of convention cannot pass unnoticed.
+
+**Related:** #263, which introduced the global setting; #415; #490.

@@ -673,6 +673,8 @@ URL is built from the manifest's id and not fetched, since the site's certificat
 the loop is no fix by itself: the slice ends at the last written delta, so it would need the contig's length; the draft
 asks for `length + 2` entries. Draft: `docs/upstream_drafts/P18.md`.
 
+*The public run repeated by the seat (2026-12-16).* 7,384,965 blocks 1-based against 7,384,970 0-based; MT's last block ends at 16,568.
+
 ## P19 — `depth()` block mode builds every contig's batches before emitting any
 
 Found by the lead seat on 30x BAMs: block mode peaks at 22.6 GB on a 27 GB BAM and 33.6 GB on a 48 GB
@@ -701,6 +703,8 @@ searched again: no duplicates. Nothing is posted until the person says so; recor
 *Revalidated (2026-12-16), polars-bio 0.38.0 on datafusion-bio-functions v0.27.0.* Holds by reading the code, not re-run. The pileup source is byte-identical at v0.27.0, v0.27.2 and `master` (`350bdb1`). Block mode is
 `physical_exec.rs:421-441`, per-base `:410-420` and `:548-556`; the silent `let Ok(batches)` is `:424-434`. No duplicate.
 Draft: `docs/upstream_drafts/P19.md`, without the peak-memory figures above, which come from private BAMs.
+
+*On a public BAM (2026-12-16, PGP-HMS huCA4479, 902 MB).* No difference: 7.8 and 8.3 GB in block mode, 8.3 GB per-base. The draft says so.
 
 ## P20 — An indexed BAM `depth()` scan reads the file twice
 
@@ -1099,7 +1103,8 @@ only at the collect; `gs://` works. Not re-run by the seat beyond reading the li
 Mitigation: none needed: just-vcf reads local files.
 
 *Upstream (2026-12-16).* dbf's and polars-bio's trackers searched for "Unsupported storage type" and "HTTP storage": no
-report. **A missing feature that should be an error, not a panic. File at datafusion-bio-formats**, not drafted.
+report, which was wrong: polars-bio #155 ("Add support for http/https streaming", open, the maintainer's) is it. **A comment
+there, not an issue.**
 Filed: not filed · Last checked: 2026-12-16
 
 ## The batch of 2026-12-16: what is posted and what waits
@@ -1111,6 +1116,12 @@ closed issues, and the survivors are submitted; "the synthetic ones go through m
 - Posted if both gates pass: P1, P3, P6A, P6B, P7, P9, P15, P18, P25 (real public files), and P17 and P19 (met in real use).
 - Each says where we met it, anonymized (the person, the same day: "post anonymized context then, that it is not some
   theoretical audit read"): rounded aggregates of a run, never a file, a person, a position or a genotype.
+- **Gate 2, the trackers (dump of 2026-12-16 00:02Z, all states, bodies and comments): nothing killed.** Amended, each citation
+  checked by the seat: P1 (naming the key panics, `table_provider.rs:191`; polars-bio #191), P6A (#494 lists this race as "Not
+  fixed by this PR"), P6B (their own TODO, `tests/test_io_bed.py:58-59`; #415), P7 (open PR #349 as well as #334), P9 (#218:
+  the BCF reader refuses such records on purpose), P15 (#296), P21 (#183, #218), P25. Survive: P3, P4, P10, P10_DBF, P17, P18,
+  P19. P28 is polars-bio #155, open, the maintainer's own: a comment there, not an issue. Of those posted before the gates,
+  #533 survives; #534 repeats a suggestion made twice in PR #506's review; tqdm #1987 lacks its history (#469, #481, #754).
 - To the desk: P4 and P21 with P22(a) (synthetic, and no real file in the transcripts shows either), P10 and P10_DBF (their
   public files are hand-written conformance tests).
 

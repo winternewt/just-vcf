@@ -8,6 +8,24 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
+**State:** waits until 2027-01-15: vrs-python's release that follows VRS 2.1, https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16); looked at again then · **Owner:** lead
+
+Severity: medium · Status: not started; filed by the correspondence seat, found by the tracker gate on G1 (`docs/GTARS_PENDING_FIXES.md`)
+
+VRS 2.1 (2026-09-01) changed one step of allele normalization: for a reference-derived insertion, `repeatSubunitLength` is
+the smallest factor of the inserted length that works, where VRS 2.0 took the greatest (ga4gh/vrs#700). The unit is
+hashed, so the id changes wherever a smaller unit is valid, `AA` into a run of As for one. Deletions, reference alleles and
+substitutions keep their ids. `_justify` tries the factors largest first (`src/just_vcf/vrs.py`, `_factors_descending`), as
+vrs-python 2.3.3, our oracle, does; `docs/SCHEMA.md` calls the ids "VRS 2.x". On 20 kb of gnomAD v4.1.1's chromosome 21
+(VRS 2.0.1), 23 of 111 reference-derived insertions, of 9,380 alleles, would change.
+
+Today our ids equal gnomAD v4.1.1's and the released oracle's, so nothing is wrong against either. When vrs-python ships
+2.1, the lock's bump makes the oracle tests fail on those insertions, and ids stored before and after a switch do not join.
+To decide then: follow 2.1 (the ids stop matching gnomAD v4.1.1's for those insertions) or stay on 2.0
+(they stop matching a current vrs-python's). #690 adds `as_version=PrevVrsVersion.V2_0`, so the oracle could check either.
+Worth doing sooner, whichever is picked: SCHEMA names the version, 2.0, instead of "2.x".
+
 ## RM315 — just-vcf on a CPU without AVX2
 **State:** waits until 2026-12-29: polars-bio's answer to the request for a baseline x86_64 wheel, https://github.com/biodatageeks/polars-bio/issues/533 (P27), filed 2026-12-15; looked at again then · **Owner:** lead
 

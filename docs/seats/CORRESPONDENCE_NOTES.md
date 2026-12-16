@@ -25,10 +25,12 @@ answered). Nothing pending, by triage's checklist; no reporter waits outside the
 ## The liaison part
 
 The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDING_FIXES.md`, every `Last checked`
-current as of 2026-12-15.
+current as of 2026-12-16.
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.
-- Asked in chat 2026-12-15, unanswered: post the five drafts that lapsed on desk #161 (P15, P17–P19, P21 with P22)
-  after a re-check on current main; then draft the eight first-sweep bugs (P1, P3, P4, P6, P7, P9, P10, P13).
-- Watch: P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3).
+- Next, unattended: re-test G1 and G2 (`docs/GTARS_PENDING_FIXES.md`), which lapsed on desk #77. The new default on a
+  lapsed bug question (the kit's D319, the person's words of 2026-12-16): revalidate on the current build (gtars 0.12.0 on
+  PyPI; the lock has 0.10.0), and if it still holds, both gates, then file the question again naming #77, versions and
+  repro updated. Rank: no workaround is blocking; then fired in real use; then code audit; then synthetic edge cases.
+- Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3).

@@ -1060,6 +1060,9 @@ set(cls._instances.data)] if ...}` (a C-level `set` copy has no eval-breaker poi
 the same shape. **A smaller ask at polars-bio**: close each row bar when its stream ends (`try`/`finally`
 around the loop of `_overlap_source` and its three siblings), so a bar's removal does not wait for a finalizer.
 Filed: https://github.com/tqdm/tqdm/issues/1987 and https://github.com/biodatageeks/polars-bio/issues/534 (2026-12-16, the person's text on desk #723) · Last checked: 2026-12-16, both open, just posted; the repro holds on tqdm 4.70.2 (released 2026-12-15) as on 4.70.1
+Watching: https://github.com/tqdm/tqdm/pull/1988 (2026-12-16, open, by AndresDvst, an outside contributor who reproduced it;
+👍 given): `_instances` becomes a `WeakSet` whose `__iter__` walks a copy, which also covers `TMonitor.get_instances`. Read,
+not run. It closes P26's tqdm half once merged and released; re-run `forced.py` then
 
 ## P27 — The PyPI x86_64 wheels need AVX2, and the import dies without it
 

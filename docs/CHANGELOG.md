@@ -10,7 +10,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `tests/test_import_fork_safety.py` checks the import's threads and a load in a forked child. Patch: no value changes.
 - **The worldwide ancestry panels are checked** (RM5): just-prs's published `1000g` and `hgdp_1kg` (GRCh38) work with
   `infer_ancestry` unchanged, and two public whole genomes are placed alike on both (docs/ANCESTRY_PANELS.md).
-  Documentation only; the library is unchanged.
+  The opt-in panel test now draws 12 people a group and compares each with the panel's own vote; it rebuilt one a
+  group by rounding, which read Europeans as AMR. The library is unchanged.
 - **The suite runs with progress bars off** (P26): `tests/conftest.py` sets `TQDM_DISABLE=1` before
   polars-bio is imported, since tqdm can raise when a garbage collection finalizes an unclosed bar.
   Development only; the library leaves a caller's bars as they are.

@@ -3,11 +3,10 @@
 The directory may hold Privé's reference as `build_prive_reference` writes it, and any number of
 reference-PCA panels in just-prs's layout. Each test skips when its kind of panel is not there. The
 persons are synthetic, drawn from the panel itself, so the expected answer comes from the panel. One
-test runs always: the own-sample check's rule, on a synthetic panel and the same panel scrambled.
+test runs always: the reference-PCA panels' checks, on a synthetic panel.
 """
 
 import json
-import shutil
 from pathlib import Path
 
 import polars as pl
@@ -17,7 +16,6 @@ np = pytest.importorskip("numpy")
 
 from just_vcf import load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
-    AncestryEstimate,
     build_pca_panel,
     continental_of,
     infer_ancestry,
@@ -25,7 +23,8 @@ from just_vcf.ancestry import (  # noqa: E402
     prive_proportions,
     to_continental,
 )
-from just_vcf.ancestry.pca import panel_paths  # noqa: E402
+from just_vcf.ancestry._projection import project_samples  # noqa: E402
+from just_vcf.ancestry.pca import PcaPanel, knn_vote, loo_accuracy, panel_paths  # noqa: E402
 from just_vcf.ancestry.prive import META_FILE, REFERENCE_FILE  # noqa: E402
 from just_vcf.assembly import ASSEMBLY_LENGTHS  # noqa: E402
 from just_vcf.schema import canonical_chrom  # noqa: E402
@@ -75,70 +74,73 @@ def test_prive_places_people_drawn_from_its_groups(ancestry_dir: Path, tmp_path:
         assert continental[continental_of(group)] >= 0.8, (group, result.proportions)
 
 
-BORDER_OWN_SHARE = 1 / 3
-"""On a border, the sample's own group holds at least this share of its neighbours' votes."""
-BORDER_TWO_WAY_SHARE = 0.9
-"""On a border, its own group and the one it was placed in together hold at least this share."""
+PEOPLE_PER_GROUP = 12
+SPLIT_VOTE = 0.2
+"""How far behind its leader a group may be in the panel's own vote and still be where a drawn person lands, as a
+share of the neighbours: at 20 of them, two changing sides. Nearer than that the panel itself does not settle
+the person. A choice; on the real panels it decides one person in 216 (2026-12-16)."""
 
 
-def placed_in_own_region_or_on_its_border(group: str, result: AncestryEstimate) -> bool:
-    """Whether a reference sample of `group` is placed where its panel says it belongs.
-
-    In its own group, or on the border between its own group and one other: the vote is two-way (its
-    own group and the leader together hold at least `BORDER_TWO_WAY_SHARE` of the neighbours) and its
-    own group holds at least `BORDER_OWN_SHARE`. Groups that meet along a cline split a sample's
-    neighbours so (aadr_ho, 2026-10-26: a Karakalpak 0.35 Central Asian, 0.60 European; a Xibo 0.40
-    Eastern Asian, 0.60 Central Asian). A sample landing among unrelated groups spreads its vote over
-    several, or leaves its own group a small share, and fails.
-    """
-    if result.estimate == group:
-        return True
-    own = result.probabilities.get(group, 0.0)
-    leader = result.probabilities.get(result.estimate, 0.0)
-    return own >= BORDER_OWN_SHARE and own + leader >= BORDER_TWO_WAY_SHARE
+def expected_counts(model: PcaPanel, i: int) -> np.ndarray:
+    """Reference sample `i`'s expected ALT count at each site, from the panel's low-rank factors (U·diag(s)·Vᵀ,
+    unstandardised)."""
+    return np.clip(model.pca.U @ (model.pca.s * model.pca.V[i]) * model.pca.std.ravel() + model.pca.mean.ravel(), 0, 2)
 
 
-def place_own_samples(panel_dir: Path, panel: str, assembly: str, tmp_path: Path) -> dict[str, AncestryEstimate]:
-    """A person drawn from each group's first reference sample, placed on the panel.
+def drawn(expected: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """A person's genotypes with those expected counts: two alleles, each ALT at half the count.
 
-    The panel's own low-rank factors (U·diag(s)·Vᵀ, unstandardised) give the sample's expected ALT count
-    at each site, and the genotype is drawn from it, two alleles at half that count each. Rounding the
-    expectation instead gives no one's genotypes: 40 components leave out most of a person's variation,
-    a site expected at 0.4 rounds to 0 every time, and the projected coordinates came out 0.49 to 0.73 of the
-    sample's own length (2026-12-16, `1000g` and `hgdp_1kg`), so Europeans were read as AMR. Drawn, they
-    come out at 1.00 to 1.03, and 132 of 132 land in their group."""
+    Never the expectation rounded. The factors leave out most of a person's variation, so a site expected at
+    0.4 would round to 0 every time and pull the person to the panel's centre: on `1000g`, 11 of 12 Europeans then
+    read AMR (2026-12-16)."""
+    return rng.binomial(2, expected / 2)
+
+
+def members(model: PcaPanel, per_group: int) -> list[int]:
+    """Up to `per_group` reference samples of every group, evenly spaced through the panel."""
+    picked = []
+    for group in np.unique(model.superpops):
+        index = np.flatnonzero(model.superpops == group)
+        picked += index[np.linspace(0, len(index) - 1, min(per_group, len(index))).astype(int)].tolist()
+    return picked
+
+
+def misplaced(model: PcaPanel, people: dict[int, np.ndarray]) -> list[tuple[str, dict[str, float], dict[str, float]]]:
+    """The people, by the reference sample each was made from, that the projection puts where the panel does not.
+
+    What the panel says is its own neighbour vote for that sample, the sample itself left out: where groups meet
+    along a cline (`aadr_ho`) it is often not the sample's label. The person is voted on with the same sample left
+    out, and is misplaced when their group is more than `SPLIT_VOTE` behind the leader of the panel's own vote."""
+    wrong = []
+    for i, dosage in people.items():
+        others = np.arange(len(model.superpops)) != i
+        reference, labels = model.pca.pcs_ref[others], model.superpops[others]
+        leader, own = knn_vote(reference, labels, model.pca.pcs_ref[i], model.knn_k)
+        coords = project_samples(model.pca, dosage.reshape(-1, 1).astype(float))[0]
+        group, votes = knn_vote(reference, labels, coords, model.knn_k)
+        behind = round((own[leader] - own.get(group, 0.0)) * model.knn_k)  # in neighbours: shares differ by float error
+        if behind > round(SPLIT_VOTE * model.knn_k):
+            wrong.append((str(model.superpops[i]), own, votes))
+    return wrong
+
+
+def check_panel(model: PcaPanel) -> None:
+    """People drawn from the panel land where its own vote puts them. The same people with their genotypes moved to
+    other sites all land in one place, so most are misplaced (48 of 60, 59 of 72 and 72 of 84 on the real panels):
+    the check can fail.
+
+    What it cannot show: that the panel's files are right about the genome. The people are drawn from the factors
+    that project them, so a panel whose sites, REF or means are wrong throughout agrees with itself; only a real
+    genome placed on it says otherwise (docs/ANCESTRY_PANELS.md)."""
     rng = np.random.default_rng(SEED)
-    model = load_pca_panel(panel_dir, panel, assembly)
-    raw = pl.read_parquet(panel_paths(panel_dir, panel, assembly)["sites"], columns=["chrom", "pos", "ref", "alt"])
-    superpops = model.superpops.tolist()
-    placed = {}
-    for group in sorted(set(superpops)):
-        i = superpops.index(group)
-        standardised = model.pca.U @ (model.pca.s * model.pca.V[i])
-        expected = np.clip(standardised * model.pca.std.ravel() + model.pca.mean.ravel(), 0, 2)
-        dosage = rng.binomial(2, expected / 2)
-        rows = list(zip(raw["chrom"], raw["pos"], raw["ref"], raw["alt"], dosage.tolist(), strict=True))
-        loaded = load(write_vcf(tmp_path / f"{panel_dir.name}-{panel}-{group}.vcf", assembly, rows))
-        placed[group] = infer_ancestry(loaded, panel_dir, panel)
-    return placed
+    people = {i: drawn(expected_counts(model, i), rng) for i in members(model, PEOPLE_PER_GROUP)}
+    assert not misplaced(model, people), model.name
+    moved = {i: rng.permutation(dosage) for i, dosage in people.items()}
+    assert len(misplaced(model, moved)) > len(moved) / 4, model.name
 
 
-def scrambled_copy(panel_dir: Path, panel: str, assembly: str, into: Path, seed: int) -> Path:
-    """The panel's three files under `into`, with its reference samples' `superpop` labels shuffled."""
-    into.mkdir()
-    source, target = panel_paths(panel_dir, panel, assembly), panel_paths(into, panel, assembly)
-    shutil.copyfile(source["sites"], target["sites"])
-    shutil.copyfile(source["meta"], target["meta"])
-    refpcs = pl.read_parquet(source["refpcs"])
-    shuffled = np.random.default_rng(seed).permutation(refpcs["superpop"].to_numpy())
-    refpcs.with_columns(pl.Series("superpop", shuffled, dtype=pl.String)).write_parquet(target["refpcs"])
-    return into
-
-
-def test_the_own_sample_check_passes_a_separated_panel_and_fails_it_scrambled(tmp_path: Path) -> None:
-    """The check `test_pca_panels_place_their_own_reference_samples` applies, on a synthetic panel of
-    three separated groups: every group's own sample passes, and with the labels shuffled at least one
-    fails, since its neighbours then vote by chance."""
+def test_people_drawn_from_a_synthetic_panel_land_where_it_puts_them(tmp_path: Path) -> None:
+    """`check_panel` and the way through a VCF, on a synthetic panel of three separated groups: runs always."""
     rng = np.random.default_rng(SEED)
     groups, n_per_group, n_sites = ("North", "South", "West"), 40, 600
     pairs = [("A", "G"), ("C", "T"), ("G", "A"), ("T", "C")]
@@ -163,32 +165,38 @@ def test_the_own_sample_check_passes_a_separated_panel_and_fails_it_scrambled(tm
     )
     panel_dir = tmp_path / "panel"
     build_pca_panel(genotypes, sites, labels, panel="synth", assembly="GRCh37", panel_dir=panel_dir, dim_ref=4)
-    placed = place_own_samples(panel_dir, "synth", "GRCh37", tmp_path)
-    assert all(placed_in_own_region_or_on_its_border(group, result) for group, result in placed.items()), placed
-    scrambled = place_own_samples(scrambled_copy(panel_dir, "synth", "GRCh37", tmp_path / "scrambled", SEED), "synth", "GRCh37", tmp_path)
-    assert all(scrambled.values()), "every scrambled placement is an estimate, so the check below judges votes"
-    assert not all(placed_in_own_region_or_on_its_border(group, result) for group, result in scrambled.items()), scrambled
+    check_panel(load_pca_panel(panel_dir, "synth", "GRCh37"))
+    check_one_person_a_group_through_a_vcf(panel_dir, "synth", "GRCh37", tmp_path)
+
+
+def check_one_person_a_group_through_a_vcf(panel_dir: Path, panel: str, assembly: str, tmp_path: Path) -> None:
+    """One drawn person a group, written as a VCF and loaded, gets the coordinates of their genotypes projected
+    directly, and that vote's group: the alleles, the sites and their order survive `load` and `infer_ancestry`."""
+    model = load_pca_panel(panel_dir, panel, assembly)
+    sites = pl.read_parquet(panel_paths(panel_dir, panel, assembly)["sites"], columns=["chrom", "pos", "ref", "alt"])
+    # Two panel sites at one position (two ALTs) are two rows of one VCF position, which are read as unusable.
+    shared = sites.select(pl.struct("chrom", "pos").is_duplicated()).to_series().to_numpy()
+    rng = np.random.default_rng(SEED)
+    for i in members(model, 1):
+        dosage = drawn(expected_counts(model, i), rng)
+        rows = list(zip(*(sites[c] for c in sites.columns), dosage.tolist(), strict=True))
+        loaded = load(write_vcf(tmp_path / f"{panel}-{i}.vcf", assembly, rows))
+        result = infer_ancestry(loaded, panel_dir, panel, jackknife=False)
+        assert result.n_sites_used == sites.height - int(shared.sum()), (panel, i, result.n_sites_used)
+        direct = project_samples(model.pca, np.where(shared, -9, dosage).reshape(-1, 1).astype(float))[0]
+        np.testing.assert_allclose(result.pc_coords, direct, rtol=1e-6, atol=1e-6)
+        assert (result.estimate, result.probabilities) == knn_vote(model.pca.pcs_ref, model.superpops, direct, model.knn_k)
 
 
 def test_pca_panels_place_their_own_reference_samples(ancestry_dir: Path, tmp_path: Path) -> None:
-    """A person drawn from each group's first reference sample (`place_own_samples`) is
-    placed in its own group or on its border with one other (`placed_in_own_region_or_on_its_border`:
-    a two-way vote, its own group holding at least a third). Never a skip per panel: the same panel
-    with its labels shuffled must fail that check for at least one group, so the loosening cannot pass
-    a panel that places its samples among unrelated groups."""
+    """Every reference-PCA panel there: its labels belong to its samples (its meta's leave-one-out accuracy is
+    theirs), people drawn from it land where its own vote puts them, and a VCF of one a group is placed as their genotypes are."""
     metas = sorted(ancestry_dir.glob("ancestry_model_*_meta.json"))
     if not metas:
         pytest.skip(f"no reference-PCA panel under {ancestry_dir}")
     for meta_path in metas:
         meta = json.loads(meta_path.read_text())
-        panel, assembly = meta["panel"], meta["build"]
-        placed = place_own_samples(ancestry_dir, panel, assembly, tmp_path)
-        for group, result in placed.items():
-            assert placed_in_own_region_or_on_its_border(group, result), (panel, group, result.reason, result.probabilities)
-        scrambled_dir = scrambled_copy(ancestry_dir, panel, assembly, tmp_path / f"scrambled-{panel}-{assembly}", SEED)
-        scrambled = place_own_samples(scrambled_dir, panel, assembly, tmp_path)
-        assert all(scrambled.values()), (panel, "every scrambled placement is an estimate, so the check below judges votes")
-        assert not all(placed_in_own_region_or_on_its_border(group, result) for group, result in scrambled.items()), (
-            panel,
-            {group: result.probabilities for group, result in scrambled.items()},
-        )
+        model = load_pca_panel(ancestry_dir, meta["panel"], meta["build"])
+        assert loo_accuracy(model.pca.pcs_ref, model.superpops, model.knn_k) == pytest.approx(meta["loo_accuracy"], abs=1e-3)
+        check_panel(model)
+        check_one_person_a_group_through_a_vcf(ancestry_dir, meta["panel"], meta["build"], tmp_path)

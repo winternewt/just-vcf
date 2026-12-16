@@ -189,16 +189,26 @@ keeps 20 components (just-prs's choice, for fine structure within Europe); `knn_
 The build before numbered sub-groups were kept (rule 5 then excluded every `-` qualifier) chose 2,556
 individuals and 184,833 sites, leave-one-out 0.944; hu6ABACE was placed the same way.
 
-The regions overlap where the populations form a cline. `tests/test_ancestry_panels.py` rebuilds each
-region's first reference sample from the panel's factors and places it. On this panel two land across
-a border (2026-10-26, the build above): the first Central Asian sample, a Karakalpak, is placed in
-Europe with 0.35 of its neighbours Central Asian and 0.60 European, and Eastern Asia's first, a Xibo,
-in Central Asia, 0.40 Eastern Asian and 0.60 Central Asian. The check accepts that (the person's choice,
-2026-10-26): a sample is placed well when it is in its own region, or when the vote is two-way (its own
-region and the leader hold at least 0.9 of it together) and its own region holds at least a third. The
-same panel with its region labels shuffled fails the check for six of its seven regions (their votes
-spread over four to six regions), and the test asserts that it fails for at least one, so the looser
-rule still catches a panel that places its samples among unrelated regions.
+The regions overlap where the populations form a cline, so a sample's nearest neighbours are often not of its own
+region: on this panel the vote of a sample's neighbours, itself left out, gives its own region for 66 of 84
+(12 a region), and for none of Eastern Asia's 32. Read `probabilities` and `margin` near a border.
+
+## How the panels are checked
+
+`tests/test_ancestry_panels.py`, opt-in through `JUST_VCF_ANCESTRY_DIR`, draws 12 people a group from the panel's own factors and
+asks whether each lands where the panel's own neighbour vote puts the sample they were drawn from (not its label, for
+the reason above). Measured 2026-12-16, misplaced people:
+
+| | `1000g` (60) | `hgdp_1kg` (72) | `aadr_ho` (84) |
+|---|---|---|---|
+| as drawn | 0 | 0 | 0 |
+| genotypes moved to other sites | 48 | 59 | 72 |
+| alleles swapped at 10% of the sites | 3 | 3 | 11 |
+
+The check cannot see a panel whose files are wrong throughout, since the people come from those files. For that: the
+two worldwide panels, built apart, share 24,234 sites with the same alleles, and the mean ALT count differs by more than 0.3 at
+one of them; and the two public genomes above are placed alike on both. Until 2026-12-16 the check rebuilt each
+group's first sample by rounding its expected genotypes, which pulls a person to the panel's centre.
 
 AADR is a published research dataset. The builder reads it from the caller's path and nothing derived
 from it is in the repository: the tests write synthetic EIGENSTRAT files with made-up individuals.

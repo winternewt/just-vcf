@@ -21,6 +21,8 @@ break is recorded in the changelog.
   bare rsid tables. Sequencing outputs: VCF, BCF and gVCF, Complete Genomics `var` and `masterVar`,
   Illumina CASAVA SNP and indel tables, Nirvana JSON, SOAPsnp and GET-Evidence GFF. `LOADABLE_FORMATS`
   lists them all.
+- **Takes rows you already hold** (`load_rows`): a frame of positions and genotypes becomes a facet like a
+  loaded file's. You state the assembly, what an absent site means and which variant classes were kept; what you leave out is unknown.
 - **Describes each facet** it loads: the genome build (stated by the file or inferred from it, and
   unknown when it cannot tell, never a default), the callset type (whole genome, exome, panel, array
   or imputed), the vendor and caller, and for arrays the chip. A chip's absent site is unknown, not

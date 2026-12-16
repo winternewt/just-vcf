@@ -2433,6 +2433,60 @@ lifted to GRCh38. How the draft holds up:
 None of this changes a column today. It marks where the person-level layer and the coverage facet have
 to connect.
 
+## A facet from a caller's rows: `load_rows` (RM317)
+
+A caller that keeps its own normalized rows has no file to load. `load_rows(rows, *, assembly=None,
+absence_means=None, variant_classes=None, callset_type=None, subject=None)` makes them a `Loaded` with one facet, for whatever
+reads one. It adds no column and no term. What the caller leaves out is recorded as unknown, and what the rows contradict is
+refused with `ValueError`, counted by reason, never showing a row.
+
+**The rows** have `chrom`, `pos` and a genotype (`gt_alleles`, or `gt` beside `source_ref` and `alts`), and may have
+`end_pos`, `ids` and `split_signal` (`rows.ROW_COLUMNS`). Any other column is refused, and `ref` by name: it holds only what
+`resolve_ref` read (charter 10). Each row is of one kind:
+
+- with a `source_ref`, its alleles are the source's: `gt` and `gt_alleles` fill each other, `source_ref_read` is true,
+  `ref_check` is `not_run`, and rows that look split one per ALT are flagged (RM270);
+- without one it holds an array's observed letters. `source_ref`, `alts` and `gt` stay null and `source_ref_read` is false, as for a 23andMe
+  file. The letters go to `source_gt` too. Array letters must be given this way: written as `source_ref` and `alts` they are taken as a source's
+  statement. A homozygous row written so is refused (an ALT equal to `source_ref`); a heterozygous one cannot be told from a record
+  until `resolve_ref` compares it (`ref_check`).
+
+**The statements:**
+
+- `assembly` fills `assembly_label`, basis `stated`. It is not checked until `resolve_ref` reads REF. A label just-vcf does not give is kept, with a warning.
+- `absence_means` is `unknown` unless stated. `weak_reference` and `reference` are refused for an array, an exome, a panel or imputed
+  content. `blocks` is refused, since no block is taken.
+- `variant_classes` are the classes the rows were kept for. The facet's column still holds what was counted, so an absence reads
+  as reference only for a class that is stated and that some row carries (Decision 4). An allele of an unstated class is refused. One class
+  alone is a `content_filter`, basis `stated` or `rows`, except on an array, and so are 10,000 alleles or more all but 1% of one class,
+  whatever was stated, as for a file. Such a facet's absences are held back unless `force=True`. Left out, the column is null until
+  `resolve_ref` counts it, so an `absence_means` other than `unknown` is refused without the classes it speaks for. Rows of letters are counted by `resolve_ref` (RM301).
+- `callset_type`: state `array` for a chip. Without it an indel probe's row is read as any row is, not for its own probe alone (RM303).
+
+**Identity.** The facet names no source: `source_sha256`, `format_id` and `family` are null. `facet_id` digests the rows in
+canonical order, their contig spellings and the statements, but not the `subject`. The same rows in any order give one id and equal frames, on
+polars 1.x and 2.x. Two facets with no `source_sha256` share no known source, so a person's relatedness check compares them
+(before, `(null, null, null)` counted as one source).
+
+**What reads such a facet.** Each function was run on a file's facet and on its rows handed back through `load_rows` (`tests/test_load_rows.py`,
+`tests/test_ancestry.py`), and on rows with nothing stated:
+
+| Function | On such a facet | Where a fact is unstated |
+|---|---|---|
+| `infer_ancestry`, `prive_proportions` | supported: the file's estimate | no assembly: no estimate, `assembly_unknown`; absence: an absent site is not used |
+| `relatedness`, `pairwise_relatedness`, `same_person`, `people` | supported | no assembly: `unknown`, `assembly_unknown` (`same_person` `None`); absence: as above |
+| `resolve_ref` | supported | no assembly: rows with a `source_ref` are refused (`ReferenceMismatchError`); letters are inferred from at least 1,000 SNV rows (F9), or refused |
+| `normalize`, `mint_vrs_ids`, `liftover` | supported after `resolve_ref` | REF not read: refused, naming `resolve_ref` |
+| `rejoin_split` | supported | |
+| `concordance`, `pair_counts`, `method_atlas`, `consensus` | supported | no assembly and REF not read: refused. With a label alone, `concordance` warns that the assembly was not checked by content. No `caller` is known, so method rates need `default_rate` |
+| `absence_support`, `reference_support`, `genotype_evidence_at`, `query` | supported | absence: unknown, `callset_type_unknown` (or the stated type's reason). Rows of one class: `content_filter_held` without `force`. Letters before `resolve_ref`: `carries` says `alleles_unresolved` |
+| `genotype_evidence` | supported | no quality can be given, so every row is `gt_only` with no confidence |
+| `sex_chromosome_evidence`, `person_karyotype` | supported | no assembly: withheld, `no_build`; no callset type: withheld, `not_wgs`. No depth can be given, so a whole genome has no depth line |
+| `cis_phased_blocks` | answers, always empty | phase cannot be given |
+| `write_vcf`, `write_vcf_zarr`, `Store` | supported; a store needs `subject` | REF not read: a row is written with its `source_ref`, as a file's is; letters are refused, `ref_unresolved` |
+| `state_imputed_from` | supported, on either side | |
+| `chip_absence`, `learn_probe_sets` | not supported: every cause null with the reason, and passed over | no vendor export or chip is named |
+
 ## Facets of one person (RM273)
 
 The person chose "supplied, checked" (Part 2 interview, E1): the caller says whose a file is, the

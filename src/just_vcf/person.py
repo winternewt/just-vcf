@@ -439,8 +439,9 @@ def _pieces(loaded: tuple[Loaded, ...]) -> list[Loaded]:
 
 def _source(facet: dict) -> tuple:
     """What a facet's data was read from: the bytes, the archive member and the sample column. A facet
-    made from several (a merge, a consensus) was read from no file, so it is a source of its own."""
-    if facet["relation"] in MULTI_PARENT_RELATIONS:
+    made from several (a merge, a consensus) was read from no file, so it is a source of its own, and so
+    is one that names no source (`load_rows`, RM317): two of those share nothing that is known."""
+    if facet["relation"] in MULTI_PARENT_RELATIONS or facet["source_sha256"] is None:
         return ("derived", facet["facet_id"])
     return (facet["source_sha256"], facet["member"], facet["sample"])
 

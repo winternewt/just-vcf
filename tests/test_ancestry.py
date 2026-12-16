@@ -20,7 +20,7 @@ np = pytest.importorskip("numpy")
 
 from threadpoolctl import threadpool_info, threadpool_limits  # noqa: E402
 
-from just_vcf import FACETS, Loaded, load  # noqa: E402
+from just_vcf import FACETS, Loaded, load, load_rows  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     ANCESTRY_REASONS,
     CANONICAL_SUPERPOPS,
@@ -265,6 +265,44 @@ def test_array_export_is_read_from_its_letters(panel, tmp_path: Path) -> None:
     assert result.estimate == "EUR"
     assert result.n_sites_observed == sites.height - len(no_call)
     assert result.n_sites_unusable == len(no_call) and result.n_sites_absent_as_reference == 0
+
+
+@pytest.mark.parametrize("absence", ["unknown", "weak_reference"])
+@pytest.mark.parametrize("group", sorted(POPULATIONS))
+def test_a_caller_s_own_rows_are_placed_as_the_file_they_came_from(panel, prive, tmp_path: Path, group: str, absence: str) -> None:
+    """RM317: a variant-only VCF's rows handed to `load_rows`, the caller stating what the file does,
+    give the same estimate on both methods, whichever way the absences read; only the facet's id differs."""
+    panel_dir, sites, freqs, _ = panel
+    loaded = with_absence(load(write_vcf(tmp_path / "v.vcf", sites, person(freqs, group, seed=21), variant_only=True)), absence)
+    rows = loaded.calls.select("chrom", "pos", "source_ref", "alts", "gt_alleles")
+    own = load_rows(rows, assembly="GRCh37", absence_means=absence, variant_classes=["snv", "indel"])
+    for estimate in (lambda x: infer_ancestry(x, panel_dir, "synth"), lambda x: prive_proportions(x, prive[0], n_bootstrap=20)):
+        of_file, of_rows = estimate(loaded), estimate(own)
+        assert of_rows.model_dump(exclude={"facet_ids"}) == of_file.model_dump(exclude={"facet_ids"})
+        assert (of_rows.n_sites_absent_as_reference > 0) == (absence == "weak_reference")
+    assert infer_ancestry(own, panel_dir, "synth", coverage_floor=0.1).estimate == group or absence == "unknown"
+
+
+def test_a_caller_s_rows_without_an_assembly_are_unknown(panel, prive, tmp_path: Path) -> None:
+    panel_dir, sites, freqs, _ = panel
+    loaded = load(write_vcf(tmp_path / "v.vcf", sites, person(freqs, "AFR", seed=22)))
+    rows = loaded.calls.select("chrom", "pos", "source_ref", "alts", "gt_alleles")
+    for label, reason in ((None, "assembly_unknown"), ("GRCh38", "assembly_mismatch")):
+        own = load_rows(rows, assembly=label)
+        assert [infer_ancestry(own, panel_dir, "synth").reason, prive_proportions(own, prive[0]).reason] == [reason] * 2
+
+
+def test_array_letters_from_a_caller_are_placed_whichever_comes_first(panel) -> None:
+    """Observed letters, in either order and with no REF, are read against the panel's two alleles."""
+    panel_dir, sites, freqs, _ = panel
+    dosage = person(freqs, "EUR", seed=23).tolist()
+    letters = [[ref] * (2 - d) + [alt] * d for (_, _, ref, alt), d in zip(sites.iter_rows(), dosage, strict=True)]
+    estimates = [
+        infer_ancestry(load_rows(sites.select("chrom", "pos", gt_alleles=pl.Series(given)), assembly="GRCh37", callset_type="array"), panel_dir, "synth")
+        for given in (letters, [pair[::-1] for pair in letters])
+    ]
+    assert estimates[0].estimate == estimates[1].estimate == "EUR" and estimates[0].pc_coords == estimates[1].pc_coords
+    assert estimates[0].n_sites_observed == sites.height
 
 
 def _rules_vcf(path: Path) -> Path:

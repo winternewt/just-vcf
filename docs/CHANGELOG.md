@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load_rows` makes a facet of a caller's own genotype rows** (RM317, asked by just-prs as S10). It returns a `Loaded`, so
+  ancestry and every other reader works on it. The caller states the assembly, what an absent site means, the variant classes and the callset
+  type; whatever is left out is unknown, an unstated absence never reads as reference, and an absence is refused
+  without the classes it speaks for. An array's letters stay observed alleles, never
+  REF. docs/SCHEMA.md ("A facet from a caller's rows") lists what each public function answers. It replaces just-prs's
+  `loaded_from_genotypes` and its imports of our internals. New public name: `load_rows`. Minor: additive. **One
+  grouping changes**: facets that name no source file no longer count as one source. Besides these facets, that touches only a step run on a
+  consensus of several files; two such used to be taken for one source and were not checked against each other.
 - **`lift_positions` lifts bare positions through a chain file** (RM318, asked by just-prs as S10). A frame of contig
   names and 1-based positions goes in and comes back whole, with `lift_chrom` (spelled as the caller spells it),
   `lift_pos`, `lift_strand`, `lift_check` (`not_run`: no reference is read, so nothing is checked) and, for each row that did

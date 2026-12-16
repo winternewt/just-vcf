@@ -539,3 +539,12 @@ is in the session scratchpad (lost at reboot; rebuild from Krypton with `referen
 `/data/just-dna-cache/reference/store`). RM5 is `unattended`: the own-sample check as a rate over drawn samples, on
 branch `rm5-own-sample` (pushed), with a critic pass on the floor first. P26: the suite runs with `TQDM_DISABLE=1`
 (f826253; 3200 passed on both majors).
+
+**2026-12-16, 12:30 CET (usage limit reached):** RM5 closed and merged (e58228b). S9's fork fix is on `main` (3202 passed on
+both majors). **0.1.1 prepared, not released:** branch `release-0.1.1` (6dbc857, pushed), from v0.1.0 with S9 alone, since
+`main` carries features and schema 0.0.27 and so is a minor release. Wheel and sdist in `.worktrees/release-0.1.1/dist/`,
+the wheel checked in a clean environment (no pool thread after the import). Its full suite was started on both majors;
+results in the session scratchpad's `r1.txt` and `r2.txt`, rerun if lost. Once green, ask the person to upload
+(`uv publish`), then tag `v0.1.1` at 6dbc857 and bring its changelog section to `main`. RM317 and RM318: a builder on
+branch `rm317-318` (`.worktrees/rm317-318`, locked), stopped or cut off by the limit; read its commits and
+`git status` there before starting again. Decided: RM317 is a constructor returning a `Loaded`; both wait for the minor release.

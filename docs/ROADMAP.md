@@ -20,30 +20,6 @@ could write the id too; it now requires the repeat unit as a fifth argument. Our
 ours, not a fix. It costs a floor of `gtars>=0.12.1`, from 0.10.0, for every consumer. To keep: the refusal tally, and the steps taken without
 reading bases (a substitution, a reference allele). It also makes RM316's choice one argument.
 
-## RM318 — Lift bare positions through a chain
-**State:** unattended: a lookup over `read_chain`'s blocks for positions that carry no alleles · **Owner:** lead
-
-Severity: low · Status: not started; asked by just-prs (S10, 2026-12-16), filed by the correspondence seat
-
-`liftover` lifts a facet: it needs REF read, and a reference store holding both assemblies. A chip manifest or a list of
-sites is coordinates only, and just-prs lifts those with its own `lift_frame` over pyliftover. `read_chain` is public and
-already holds the chain's blocks. Additive, so a minor release. To keep: 1-based positions in and out; the strand
-returned, never a flipped position passed as a plain one; a reason per position that does not lift (no chain, a gap, more than
-one place); `chrM` mapped explicitly; contig names as the caller wrote them. Without a reference nothing checks
-the result, so it says unchecked, and it is never a substitute for `liftover` where alleles exist.
-
-## RM317 — Ancestry from a caller's own genotype rows
-**State:** unattended: an entry point taking rows, the assembly and what an absence means, beside `infer_ancestry` and `prive_proportions` · **Owner:** lead
-
-Severity: low · Status: not started; asked by just-prs (S10, 2026-12-16), filed by the correspondence seat
-
-Both functions take a `Loaded`, so a caller that keeps its own normalized rows builds a facet by hand. just-prs does
-(`ancestry_adapter.py`, `loaded_from_genotypes`, branch `audit-jv`), and for it imports our internals: `schema.conform` and
-`empty`, `callset.counted_classes` and `variant_class_counts`. Additive, so a minor release. The caller states the assembly, what an
-absent site means (charter 11) and the variant classes the rows carry; absence unstated is unknown, never hom-ref. An array's
-letters are observed alleles, not REF. Whether it is one function or a `Loaded` constructor that relatedness and concordance could use
-too is the lead's design; the second covers more callers and promises more.
-
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: vrs-python's release that follows VRS 2.1, https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16); looked at again then · **Owner:** lead
 

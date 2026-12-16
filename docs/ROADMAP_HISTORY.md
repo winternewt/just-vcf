@@ -2,6 +2,38 @@
 Shipped roadmap items, moved here from [ROADMAP.md](ROADMAP.md) with their rationale. Nothing is
 deleted; it is relocated.
 
+## RM318 — Lift bare positions through a chain
+**State:** done in 26c6093, residuals: none · **Owner:** lead
+
+Severity: low · Status: shipped; asked by just-prs (S10, 2026-12-16), filed by the correspondence seat
+
+`liftover` lifts a facet: it needs REF read, and a reference store holding both assemblies. A chip manifest or a list of
+sites is coordinates only, and just-prs lifts those with its own `lift_frame` over pyliftover. `read_chain` is public and
+already holds the chain's blocks. Additive, so a minor release. To keep: 1-based positions in and out; the strand
+returned, never a flipped position passed as a plain one; a reason per position that does not lift (no chain, a gap, more than
+one place); `chrM` mapped explicitly; contig names as the caller wrote them. Without a reference nothing checks
+the result, so it says unchecked, and it is never a substitute for `liftover` where alleles exist.
+
+*Built 2026-12-16 (5b17524):* `lift_positions(positions, chain)`, `LiftedPositions`. Every row comes back with `lift_chrom`, `lift_pos`,
+`lift_strand`, `lift_check` (`not_run`) and, where it did not lift, one of eight reasons. Checked against pyliftover on a synthetic chain.
+
+## RM317 — Ancestry from a caller's own genotype rows
+**State:** done in 26c6093, residuals: none · **Owner:** lead
+
+Severity: low · Status: shipped; asked by just-prs (S10, 2026-12-16), filed by the correspondence seat
+
+Both functions take a `Loaded`, so a caller that keeps its own normalized rows builds a facet by hand. just-prs does
+(`ancestry_adapter.py`, `loaded_from_genotypes`, branch `audit-jv`), and for it imports our internals: `schema.conform` and
+`empty`, `callset.counted_classes` and `variant_class_counts`. Additive, so a minor release. The caller states the assembly, what an
+absent site means (charter 11) and the variant classes the rows carry; absence unstated is unknown, never hom-ref. An array's
+letters are observed alleles, not REF. Whether it is one function or a `Loaded` constructor that relatedness and concordance could use
+too is the lead's design; the second covers more callers and promises more.
+
+*Built 2026-12-16 (9695812):* `load_rows`, a constructor returning a `Loaded` rather than an ancestry function, the lead's choice: every reader
+works on it, and docs/SCHEMA.md ("A facet from a caller's rows") says what each answers. For veto: an `absence_means` is refused
+without its variant classes; reference blocks and qualities are not taken; facets that name no source file no longer count as one
+source in a person's checks.
+
 ## RM5 — Population inference
 **State:** done in 4a8ae9a, residuals: none · **Owner:** lead
 

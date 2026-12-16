@@ -532,3 +532,10 @@ announcement: `move-to-tag.py --take vN` from the pinned copy, then `--machine v
 then leak-gate status and `automode.py --check` (steps in `docs/seats/TOOLING_NOTES.md`, item 1). Correspondence sends
 each new polars-bio filing's number for the `polars-bio-issues` skip; asked to reword three lines of its priming that
 still name tooling. Seats: lead and correspondence.
+
+**2026-12-16, 02:10 CET:** RM5 no longer waits on data: just-prs's `1000g` and `hgdp_1kg` panels are on Hugging Face
+(`just-dna-seq/pgs-catalog`, `data/ancestry/`), copied to `data/input/ancestry_panels/` (git-ignored); an `aadr_ho` build
+is in the session scratchpad (lost at reboot; rebuild from Krypton with `reference=` the store under
+`/data/just-dna-cache/reference/store`). RM5 is `unattended`: the own-sample check as a rate over drawn samples, on
+branch `rm5-own-sample` (pushed), with a critic pass on the floor first. P26: the suite runs with `TQDM_DISABLE=1`
+(f826253; 3200 passed on both majors).

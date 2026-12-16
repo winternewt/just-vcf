@@ -1163,7 +1163,14 @@ indel half now included, though they were measured on unsplit genomes. A genotyp
 not counted.
 
 ## RM5 — Population inference
-**State:** building: the opt-in own-sample check rebuilds people by rounding the panel's 40 components, which pulls them to its centre (Europeans read AMR), to be drawn as genotypes instead; then docs/ANCESTRY_PANELS.md and a real genome on both panels · **Owner:** lead
+**State:** unattended: the opt-in own-sample check (`tests/test_ancestry_panels.py`) becomes a rate over several drawn samples per group; branch `rm5-own-sample` draws genotypes instead of rounding · **Owner:** lead
+
+*Measured 2026-12-16, 12 samples a group:* rounding the panel's factors pulls a rebuilt person to the panel's centre
+(coordinates 0.49 to 0.73 of the sample's own length on `1000g` and `hgdp_1kg`, Europeans read AMR); drawing the
+genotypes gives 1.00 to 1.07 on all three panels, and passes as often as rounding or more in every group. But the check
+reads only each group's first sample, which on `aadr_ho` is luck: Eastern Asia passes 5 of 12 rounded, 6 of 12 drawn,
+and the drawn Western Asian first sample fails (Europe 0.25, Southern Asia 0.5, Western Asia 0.25). The rate and its
+floor get a critic pass before they are written. Two public whole genomes are placed alike on both worldwide panels.
 
 *Corrected 2026-12-16:* the wait for a worldwide panel was mistaken. just-prs has published `1000g` (2,575 people, 53,526 sites) and
 `hgdp_1kg` (3,330, 51,802), GRCh38, in the Hugging Face dataset `just-dna-seq/pgs-catalog` under `data/ancestry/` since

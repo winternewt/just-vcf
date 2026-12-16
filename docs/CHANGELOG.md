@@ -4,10 +4,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
-- **The worldwide ancestry panels are read and checked** (RM5): just-prs's published `1000g` and `hgdp_1kg` (GRCh38) work
-  with `infer_ancestry` unchanged. The opt-in own-sample check now draws a person's genotypes from the panel's
-  factors; it rounded them, which pulled everyone to the panel's centre and read Europeans as AMR. Tests and
-  docs/ANCESTRY_PANELS.md only; the library is unchanged.
+- **The worldwide ancestry panels are checked** (RM5): just-prs's published `1000g` and `hgdp_1kg` (GRCh38) work with
+  `infer_ancestry` unchanged, and two public whole genomes are placed alike on both (docs/ANCESTRY_PANELS.md).
+  Documentation only; the library is unchanged.
 - **The suite runs with progress bars off** (P26): `tests/conftest.py` sets `TQDM_DISABLE=1` before
   polars-bio is imported, since tqdm can raise when a garbage collection finalizes an unclosed bar.
   Development only; the library leaves a caller's bars as they are.

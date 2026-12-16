@@ -548,3 +548,10 @@ results in the session scratchpad's `r1.txt` and `r2.txt`, rerun if lost. Once g
 (`uv publish`), then tag `v0.1.1` at 6dbc857 and bring its changelog section to `main`. RM317 and RM318: a builder on
 branch `rm317-318` (`.worktrees/rm317-318`, locked), stopped or cut off by the limit; read its commits and
 `git status` there before starting again. Decided: RM317 is a constructor returning a `Loaded`; both wait for the minor release.
+
+**2026-12-16, 18:20 CET (usage limit reached):** 0.1.1 (6dbc857) is green on both majors (3118 passed, 85 skipped, 8 xfailed
+each) and its files re-checked; the person is asked in chat to run `uv publish` on `.worktrees/release-0.1.1/dist/`. Once
+PyPI has it: tag `v0.1.1` at 6dbc857, push the tag, bring its changelog section to `main`, tell just-prs's lead. RM317 (9695812) and
+RM318 (5b17524) are committed on `rm317-318`, pushed, not merged: RM318 and the first draft of RM317 were read by the lead; left are
+a read of 9695812, its three checks (person.py grouping, `facet_id` across polars majors, the facet through the other
+steps) and the full suite on both majors. october shuts down Fri 2026-12-18 08:20 CET: nothing may be mid-run then.

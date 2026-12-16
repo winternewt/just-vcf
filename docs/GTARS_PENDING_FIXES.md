@@ -24,8 +24,8 @@ bump has nothing left from this.
 
 | Item | Verdict | File at |
 |---|---|---|
-| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | databio/gtars, on the person's go: draft `docs/upstream_drafts/G1.md`, both gates passed 2026-12-16; desk #77 had closed on its default (2026-11-21) |
-| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | databio/gtars, on the person's go: draft `docs/upstream_drafts/G2.md`, both gates passed 2026-12-16 |
+| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | databio/gtars, on the person's go: draft `docs/upstream_drafts/G1.md`, both gates passed 2026-12-16, asked on desk #848; desk #77 had closed on its default (2026-11-21) |
+| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | databio/gtars, on the person's go: draft `docs/upstream_drafts/G2.md`, both gates passed 2026-12-16, asked on desk #848 |
 | G3 `enable_encoding()` on an on-disk Raw store misreads every sequence until it is reopened (2026-12-16) | not located; not gated | not filed: synthetic, met nowhere in use |
 
 ## G1 — VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles
@@ -76,7 +76,7 @@ reference-derived insertions**: the repeat unit is the smallest factor that work
 (ga4gh/vrs#700, merged 2026-07-15); 23 of the 111 change id with it. vrs-python 2.3.3, the newest, and our own `_justify` follow 2.0;
 ga4gh/vrs-python#690 (open) moves it. The spec's computed-identifiers page also forbids "any other normalization".
 Gates: docs 2026-12-16 AMEND (the fix also needs the reference allele's input location; two upstream tests pin today's),
-trackers 2026-12-16 AMEND (the 2.0/2.1 rule); each claim re-run by the seat, the draft amended.
+trackers 2026-12-16 AMEND (the 2.0/2.1 rule); each claim re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), default not filed.
 Watching: https://github.com/ga4gh/vrs-python/pull/690, https://github.com/ga4gh/vrs/issues/734, https://github.com/ga4gh/vrs/pull/735 (2026-12-16, all open; no reaction given)
 
 ## G2 — `add_sequence` into an Encoded store reads back wrong bases
@@ -134,7 +134,7 @@ the Rust docs of `ingest_sequence`, not in Python's. The "packed" guess is pinne
 so always packing in `add_sequence`, which this entry asked for, would break the packed records it accepts: the fix is a
 raw-or-packed mark on the record. `disable_encoding()` before adding avoids it in a store read with `get_substring`.
 Gates: docs 2026-12-16 AMEND, trackers 2026-12-16 AMEND (a review comment on gtars #214 named the ambiguity); each claim
-re-run by the seat, the draft amended.
+re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), default not filed.
 
 ## G3 — `enable_encoding()` on an on-disk Raw store misreads every sequence
 

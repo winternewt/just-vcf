@@ -99,8 +99,15 @@ def placed_in_own_region_or_on_its_border(group: str, result: AncestryEstimate) 
 
 
 def place_own_samples(panel_dir: Path, panel: str, assembly: str, tmp_path: Path) -> dict[str, AncestryEstimate]:
-    """Each group's first reference sample, rebuilt from the panel's own low-rank factors
-    (U·diag(s)·Vᵀ, unstandardised and rounded to 0/1/2), placed on the panel."""
+    """A person drawn from each group's first reference sample, placed on the panel.
+
+    The panel's own low-rank factors (U·diag(s)·Vᵀ, unstandardised) give the sample's expected ALT count
+    at each site, and the genotype is drawn from it, two alleles at half that count each. Rounding the
+    expectation instead gives no one's genotypes: 40 components leave out most of a person's variation,
+    a site expected at 0.4 rounds to 0 every time, and the projected coordinates came out 0.49 to 0.73 of the
+    sample's own length (2026-12-16, `1000g` and `hgdp_1kg`), so Europeans were read as AMR. Drawn, they
+    come out at 1.00 to 1.03, and 132 of 132 land in their group."""
+    rng = np.random.default_rng(SEED)
     model = load_pca_panel(panel_dir, panel, assembly)
     raw = pl.read_parquet(panel_paths(panel_dir, panel, assembly)["sites"], columns=["chrom", "pos", "ref", "alt"])
     superpops = model.superpops.tolist()
@@ -108,7 +115,8 @@ def place_own_samples(panel_dir: Path, panel: str, assembly: str, tmp_path: Path
     for group in sorted(set(superpops)):
         i = superpops.index(group)
         standardised = model.pca.U @ (model.pca.s * model.pca.V[i])
-        dosage = np.clip(np.rint(standardised * model.pca.std.ravel() + model.pca.mean.ravel()), 0, 2).astype(int)
+        expected = np.clip(standardised * model.pca.std.ravel() + model.pca.mean.ravel(), 0, 2)
+        dosage = rng.binomial(2, expected / 2)
         rows = list(zip(raw["chrom"], raw["pos"], raw["ref"], raw["alt"], dosage.tolist(), strict=True))
         loaded = load(write_vcf(tmp_path / f"{panel_dir.name}-{panel}-{group}.vcf", assembly, rows))
         placed[group] = infer_ancestry(loaded, panel_dir, panel)
@@ -163,7 +171,7 @@ def test_the_own_sample_check_passes_a_separated_panel_and_fails_it_scrambled(tm
 
 
 def test_pca_panels_place_their_own_reference_samples(ancestry_dir: Path, tmp_path: Path) -> None:
-    """Each panel's first reference sample of every group, rebuilt from the panel's own factors, is
+    """A person drawn from each group's first reference sample (`place_own_samples`) is
     placed in its own group or on its border with one other (`placed_in_own_region_or_on_its_border`:
     a two-way vote, its own group holding at least a third). Never a skip per panel: the same panel
     with its labels shuffled must fail that check for at least one group, so the loosening cannot pass

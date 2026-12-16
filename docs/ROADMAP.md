@@ -8,6 +8,18 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM319 — Take the repeat unit from gtars, now that it returns one
+**State:** unattended: the gtars floor at 0.12.1, and `_justify`'s steps 5.b and 5.c read from `normalize_allele` · **Owner:** lead
+
+Severity: low · Status: not started; filed by the correspondence seat (`docs/GTARS_PENDING_FIXES.md`, G1)
+
+gtars 0.12.1 (2026-12-16) fixed G1, our https://github.com/databio/gtars/issues/282: `normalize_allele` returns
+`repeat_subunit_length` beside the rolled span, None where the state is a literal, and takes `vrs_version` ("2.0", the default, or
+"2.1"). So `_justify` (`src/just_vcf/vrs.py`) need not choose the state itself after rolling, and `_factors_descending` goes. `vrs_id`
+could write the id too; it now requires the repeat unit as a fifth argument. Our ids are right today, so this is less code of
+ours, not a fix. It costs a floor of `gtars>=0.12.1`, from 0.10.0, for every consumer. To keep: the refusal tally, and the steps taken without
+reading bases (a substitution, a reference allele). It also makes RM316's choice one argument.
+
 ## RM318 — Lift bare positions through a chain
 **State:** unattended: a lookup over `read_chain`'s blocks for positions that carry no alleles · **Owner:** lead
 
@@ -47,7 +59,8 @@ vrs-python 2.3.3, our oracle, does; `docs/SCHEMA.md` calls the ids "VRS 2.x". On
 Today our ids equal gnomAD v4.1.1's and the released oracle's, so nothing is wrong against either. When vrs-python ships
 2.1, the lock's bump makes the oracle tests fail on those insertions, and ids stored before and after a switch do not join.
 To decide then: follow 2.1 (the ids stop matching gnomAD v4.1.1's for those insertions) or stay on 2.0
-(they stop matching a current vrs-python's). #690 adds `as_version=PrevVrsVersion.V2_0`, so the oracle could check either.
+(they stop matching a current vrs-python's). #690 adds `as_version=PrevVrsVersion.V2_0`, so the oracle could check either. gtars 0.12.1
+already computes both (`vrs_version`), 2.0 by default (RM319).
 Worth doing sooner, whichever is picked: SCHEMA names the version, 2.0, instead of "2.x".
 
 ## RM315 — just-vcf on a CPU without AVX2

@@ -11,8 +11,7 @@ The mirror: `data/interim/gtars/`, a read-only clone of databio/gtars at the tag
 with `git -C data/interim/gtars fetch --tags` and a checkout of the new `gtars-python-v<version>` tag.
 The seat's `upstream-index` watcher says a final gtars release on PyPI the day it is out (added
 2026-11-16); the seat's start check still compares `uv.lock`'s gtars version against the pin above.
-Read mark: gtars-python 0.12.0 (read 2026-11-20: G1 still true there, G2's one-base case reproduces
-there); the lock is on 0.10.0. Bump note for 0.12: `tests/test_reference.py`, `test_reference_support.py`,
+Read mark: gtars-python 0.12.1 (read 2026-12-16: G1 fixed there, G2 reproduces there); the lock is on 0.10.0. Bump note for 0.12: `tests/test_reference.py`, `test_reference_support.py`,
 `test_unstated_ref.py` and `test_vrs.py` pass on it (105 passed, 5 skipped), but its collection aliases are
 one-to-one and refuse a re-point (`OSError: alias conflict`), so `ReferenceStore.add_fasta(…,
 assembly_label=X)` for a second collection of X raises there; on the lock it silently moves the label off
@@ -24,8 +23,8 @@ bump has nothing left from this.
 
 | Item | Verdict | File at |
 |---|---|---|
-| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | filed: https://github.com/databio/gtars/issues/282 (2026-12-16, desk #848; desk #77 had closed on its default) |
-| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | databio/gtars, after #282 is dealt with (the person, desk #848): draft `docs/upstream_drafts/G2.md`, both gates passed 2026-12-16 |
+| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | **fixed in 0.12.1**, checked 2026-12-16; was https://github.com/databio/gtars/issues/282. Left for us: the lock's bump, then RM319 |
+| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | filed: https://github.com/databio/gtars/issues/285 (2026-12-16, once #282 was fixed, on the person's word on desk #848) |
 | G3 `enable_encoding()` on an on-disk Raw store misreads every sequence until it is reopened (2026-12-16) | not located; not gated | not filed: synthetic, met nowhere in use |
 
 ## G1 — VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles
@@ -77,8 +76,18 @@ reference-derived insertions**: the repeat unit is the smallest factor that work
 ga4gh/vrs-python#690 (open) moves it. The spec's computed-identifiers page also forbids "any other normalization".
 Gates: docs 2026-12-16 AMEND (the fix also needs the reference allele's input location; two upstream tests pin today's),
 trackers 2026-12-16 AMEND (the 2.0/2.1 rule); each claim re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), answered the same day: post this one.
-Filed: https://github.com/databio/gtars/issues/282 (2026-12-16) · Last checked: 2026-12-16, open, just posted
+Filed: https://github.com/databio/gtars/issues/282 (2026-12-16) · Last checked: 2026-12-16, closed by the maintainer as fixed in 0.12.1
 Watching: https://github.com/ga4gh/vrs-python/pull/690, https://github.com/ga4gh/vrs/issues/734, https://github.com/ga4gh/vrs/pull/735 (2026-12-16, all open; no reaction given)
+
+*Fixed upstream (2026-12-16), gtars-python 0.12.1.* nsheff closed #282 seven hours after it was posted
+(https://github.com/databio/gtars/issues/282#issuecomment-7780670670; `900ab248`, `95d0f440`, PR #283) and released the fix
+the same evening. `normalize_allele` takes `vrs_version` ("2.0" by default, or "2.1") and also returns
+`repeat_subunit_length`, the unit of a `ReferenceLengthExpression` or None for a literal; the reference allele keeps its
+span. `vrs_id` and `vrs_digest` take that value as a **required fifth argument**, which breaks older calls; `src/` calls
+neither, only `normalize_allele`. `RefgetStore.compute_vrs_ids` and the HGVS path take `vrs_version` too, "1.0" to "1.3" included.
+Run by the seat on 0.12.1 in an overlay: the seven synthetic cases all equal vrs-python 2.3.3's, and on gnomAD v4.1.1's
+chr21:33,000,000–33,020,000 all 9,380 published ids match under "2.0", where 0.12.0 matched 4,279. Under "2.1" 9,357 match
+and 23 insertions differ, as many as the 2.1 rule was found to change. just-vcf's full suite on 0.12.1, the lock's polars: 3202 passed, 86 skipped, 8 xfailed in 877.16s (0:14:37).
 
 ## G2 — `add_sequence` into an Encoded store reads back wrong bases
 
@@ -139,6 +148,12 @@ re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), held by 
 maintainers attention on stuff that is a synthetic test, impededs the real bug fix". Posted once #282 is dealt with, after a
 re-run on the newest release and gate 2 again.
 
+*Rechecked and filed (2026-12-16), gtars 0.12.1.* The draft's repro prints the same on 0.12.1, which touches neither length check
+(now `readonly.rs:1534-1545`, `types.rs:173`). Gate 2 again, 2026-12-16: not reported, no open item to comment on, AMEND (the
+`fix4` tests' helper builds the record by hand, so a raw-or-packed mark means changing it, and `Full` is a public enum variant);
+checked by the seat at `test_decode.rs:133`, the draft amended.
+Filed: https://github.com/databio/gtars/issues/285 (2026-12-16) · Last checked: 2026-12-16, open, just posted
+
 ## G3 — `enable_encoding()` on an on-disk Raw store misreads every sequence
 
 Found by the gate on G2, re-run by the seat on gtars 0.12.0 with made-up sequences: a store made with `RefgetStore.on_disk`,
@@ -150,4 +165,4 @@ docstring promises only sequences "in memory".
 Mitigation: none needed; just-vcf never calls `enable_encoding`.
 
 Not located in the source, not searched on the tracker, not gated. Synthetic and met nowhere in use, so last in rank:
-located and gated if the person says file on G2, or if we meet it.
+located and gated once #285 is dealt with, or if we meet it.

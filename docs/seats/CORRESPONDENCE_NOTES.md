@@ -29,9 +29,8 @@ current as of 2026-12-16.
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.
-- G1 is filed as https://github.com/databio/gtars/issues/282 (2026-12-16, the person's answer on desk #848): read it at each start. G2 is
-  held until #282 is dealt with, on their word there (it is synthetic); then re-run it on the newest gtars, gate 2 again, post
-  `docs/upstream_drafts/G2.md`, the URL into the entry and onto #848.
+- G1, https://github.com/databio/gtars/issues/282, was fixed in gtars 0.12.1 the day it was filed (2026-12-16, checked); the lead's RM319
+  takes it up. G2 is filed as https://github.com/databio/gtars/issues/285 (2026-12-16): read it at each start.
 - **A synthetic-only report waits behind a real one at the same maintainer** (the person, desk #848, 2026-12-16: "don't spend
   maintainers attention on stuff that is a synthetic test, impededs the real bug fix"). A batch for one upstream is proposed
   real bugs only; the synthetic ones are held until those are dealt with.

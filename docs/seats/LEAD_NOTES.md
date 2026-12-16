@@ -555,3 +555,8 @@ PyPI has it: tag `v0.1.1` at 6dbc857, push the tag, bring its changelog section 
 RM318 (5b17524) are committed on `rm317-318`, pushed, not merged: RM318 and the first draft of RM317 were read by the lead; left are
 a read of 9695812, its three checks (person.py grouping, `facet_id` across polars majors, the facet through the other
 steps) and the full suite on both majors. october shuts down Fri 2026-12-18 08:20 CET: nothing may be mid-run then.
+
+**2026-12-16, 20:55 CET:** RM317 and RM318 merged (3307 passed on both majors), branch and worktree gone; just-prs told. 0.1.1 still
+waits for the person's upload (PyPI has 0.1.0 only); then as the entry above says. Next unattended: RM319 (gtars floor 0.12.1).
+`main` is a minor release (0.2.0) once the person wants one. Do not run `automode.py --apply` on kit v0.1.384 (kit #1324:
+it would drop a wanted rule); from the next release as usual.

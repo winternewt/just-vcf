@@ -29,9 +29,12 @@ current as of 2026-12-16.
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.
-- G1 and G2 (`docs/GTARS_PENDING_FIXES.md`): on the person's desk as #848 (2026-12-16), default not filed, the exact texts in its two
-  comments and in `docs/upstream_drafts/`. On their word: gate 2 again for what is new if more than a day has passed, post
-  with one literal `gh` line each, the URL into the entry and onto #848 (`post.py --upstream`).
+- G1 is filed as https://github.com/databio/gtars/issues/282 (2026-12-16, the person's answer on desk #848): read it at each start. G2 is
+  held until #282 is dealt with, on their word there (it is synthetic); then re-run it on the newest gtars, gate 2 again, post
+  `docs/upstream_drafts/G2.md`, the URL into the entry and onto #848.
+- **A synthetic-only report waits behind a real one at the same maintainer** (the person, desk #848, 2026-12-16: "don't spend
+  maintainers attention on stuff that is a synthetic test, impededs the real bug fix"). A batch for one upstream is proposed
+  real bugs only; the synthetic ones are held until those are dealt with.
 - G3 is logged, not gated. RM316 (the lead's) is the VRS 2.1 repeat-unit change; read ga4gh/vrs-python #690, ga4gh/vrs #734
   and #735 at each start.
 - Desk #355 (who runs a weekly dependency bump) is ours and open, updated 2026-12-16; its default, the seat bumps nothing,

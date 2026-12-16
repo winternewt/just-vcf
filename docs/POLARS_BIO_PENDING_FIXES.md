@@ -243,6 +243,9 @@ dbf PR #297 (the maintainer's, 2026-12-14, open) gives undeclared FORMAT keys a 
 draft asks for INFO alone. Public sample: PGP-HMS hu297A5D's freeBayes+VarScan2 VCF, which shows the trait and is not the
 recorded origin. Draft: `docs/upstream_drafts/P1.md`.
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/298 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## P2 — Headers that do not start with `##fileformat` are refused
 
 Seen with polars-bio 0.36. A VCF whose meta lines are sorted (`##fileformat` on line 199), or that has
@@ -286,6 +289,9 @@ bases as reference, so a plain +1 would make `<INS>` worse. just-vcf's `end_pos`
 `variant/record.rs:75-106` and `:149-193` are the same on zaeleus master (`640f4f2`). No duplicate. Draft, for
 zaeleus/noodles: `docs/upstream_drafts/P3.md`; its public files are stand-ins, not where it was found.
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/zaeleus/noodles/issues/539 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## P4 — The leading phase indicator of a GT is dropped
 
 Seen with polars-bio 0.36 (2026-09-30). `|0/1/2` comes back as `0/1/2`. Since VCF 4.4 the first phase
@@ -307,6 +313,9 @@ GT. **File at datafusion-bio-formats.**
 *Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds, and the other way round too:
 `/0|1` reads `0|1`, which phases an allele the source left unphased. `physical_exec.rs:1900`, `:2536`. No duplicate. Synthetic only: no
 PGP-HMS VCF declares 4.4. Draft: `docs/upstream_drafts/P4.md`.
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/304 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P5 — Whether a column is INFO or FORMAT depends on what else the header declares
 
@@ -383,6 +392,9 @@ global option `True` or `False`, set before or after, after a 1-based scan of th
 `pb.sql` frame; SQL `SET` refuses the key. The live docs page promises 1-based and names no setting. The public way round it
 is `pb.from_polars(name, pb.scan_vcf(path))`. The draft says both.
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/polars-bio/issues/535 (a) and https://github.com/biodatageeks/polars-bio/issues/536 (b) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## P7 — `register_vcf` cannot restrict FORMAT fields or samples
 
 Seen with polars-bio 0.36 (2026-09-30). `register_vcf` passes `format_fields=None` and `samples=None` to
@@ -411,6 +423,9 @@ Draft, for polars-bio: `docs/upstream_drafts/P7.md`, which cites #334.
 *Is there another way already? (2026-12-16, asked by the person.)* Yes, a public one this entry lacked:
 `pb.from_polars(name, pb.scan_vcf(path, format_fields=…, samples=…))` and then `pb.sql` works, lazily too. So this is a
 convenience and parity request, not a missing capability; the draft says so.
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P8 — A backslash inside a quoted header value refuses the whole file
 
@@ -464,6 +479,9 @@ instead of erring: plain gzip (`physical_exec.rs:970`) and a projection of `end`
 reader has the same unwrap (`:1509`, read only). noodles #343 is closed (2026-10-28), by design. Public sample: PGP-HMS
 hu250634, download 1241 (96,945 of 2,391,739 records at POS 0, the subagent's count). Draft: `docs/upstream_drafts/P9.md`.
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/299 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## P10 — FORMAT `Number=LA`, `LR`, `LG`, `P` or `M` refuses the whole file
 
 Found 2026-09-30 through just-dna-format (`docs/probes/METHYLATION_PACBIO.md:286-291`, quoting rastair,
@@ -502,6 +520,9 @@ filings are unchanged.
 and `P`, `parse_number` now at `number.rs:31`. zaeleus master (`640f4f2`) parses `P` from 4.4 (noodles 0.114.0) and
 still not the other four, though its own header writer emits them. dbf v1.17.1 keeps the old fork pin. No duplicate.
 Two drafts: `docs/upstream_drafts/P10.md` (the four, zaeleus/noodles) and `P10_DBF.md` (`P`, a fork rebase at dbf).
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/zaeleus/noodles/issues/540 (LA, LR, LG, M) and https://github.com/biodatageeks/datafusion-bio-formats/issues/303 (P, the fork) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P11 — FILTER `.` comes back as an empty string
 
@@ -607,6 +628,9 @@ or at zaeleus/noodles would fix it at the root.
 tells the two apart through `_vcf_format_keys`. `physical_exec.rs:1916`, `:2552`. No duplicate. Public sample: PGP-HMS hu1B2689's
 Complete Genomics vcfBeta, X:2699521. Draft: `docs/upstream_drafts/P15.md`, which replaces the one on desk #140.
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/300 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## P17 — `depth()` wraps a depth past 32,767
 
 Found by the lead seat building alignment coverage (`src/just_vcf/coverage.py`). polars-bio's
@@ -637,6 +661,9 @@ desk #104.
 
 *Did it fire in real use? (2026-12-16, asked by the person.)* Yes: `docs/ROADMAP_HISTORY.md` (RM278) records a few windows past
 32,767 in each real BAM, and the transcripts hold the loader's own warning from those runs (2026-10-23 to 2026-11-03).
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/344 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P18 — `depth()` block mode drops a run that reaches a contig's last base (1-based)
 
@@ -675,6 +702,9 @@ asks for `length + 2` entries. Draft: `docs/upstream_drafts/P18.md`.
 
 *The public run repeated by the seat (2026-12-16).* 7,384,965 blocks 1-based against 7,384,970 0-based; MT's last block ends at 16,568.
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/345 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## P19 — `depth()` block mode builds every contig's batches before emitting any
 
 Found by the lead seat on 30x BAMs: block mode peaks at 22.6 GB on a 27 GB BAM and 33.6 GB on a 48 GB
@@ -705,6 +735,9 @@ searched again: no duplicates. Nothing is posted until the person says so; recor
 Draft: `docs/upstream_drafts/P19.md`, without the peak-memory figures above, which come from private BAMs.
 
 *On a public BAM (2026-12-16, PGP-HMS huCA4479, 902 MB).* No difference: 7.8 and 8.3 GB in block mode, 8.3 GB per-base. The draft says so.
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/346 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P20 — An indexed BAM `depth()` scan reads the file twice
 
@@ -805,6 +838,9 @@ written on 0.36.0 with synthetic VCFs, and the trackers searched again: no dupli
 scalar the caller did not select fails too: `format_fields=["GT"]` still fails on a bad `GQ`. `physical_exec.rs:763-774`,
 `:1882-1890`, `:2510-2520`. (b) is still dbf's stated choice. No duplicate. Synthetic only. One draft for P21 and (a):
 `docs/upstream_drafts/P21.md`, which replaces the one on desk #140.
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/301 (P21 with P22 a) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P23 — `replace` with a mapping holds every column of a streaming sink
 
@@ -949,6 +985,9 @@ Filed: not filed · Last checked: 2026-12-11, reproduced on the lock again, ever
 
 *Revalidated (2026-12-16), polars-bio 0.38.0 (dbf v1.17.0; `master` `40dccdb` has the same reader code).* Holds on the public file and the
 synthetic cases. `storage.rs:203-216`, `:308-321`, `:620`. No duplicate. Draft: `docs/upstream_drafts/P25.md`.
+
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/302 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
 
 ## P26 — A new progress bar can raise `Set changed size during iteration` when the GC finalizes another
 
@@ -1107,13 +1146,18 @@ report, which was wrong: polars-bio #155 ("Add support for http/https streaming"
 there, not an issue.**
 Filed: not filed · Last checked: 2026-12-16
 
+Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
+Filed: a comment on https://github.com/biodatageeks/polars-bio/issues/155 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
 ## The batch of 2026-12-16: what is posted and what waits
 
 The person, 2026-12-16: post the items with a non-synthetic repro first; integer overruns and the like wait "unless they
 fired in our code in reality"; before posting, one gate through their documentation and one fresh read of their open and
 closed issues, and the survivors are submitted; "the synthetic ones go through my desk".
 
-- Posted if both gates pass: P1, P3, P6A, P6B, P7, P9, P15, P18, P25 (real public files), and P17 and P19 (met in real use).
+- **Posted 2026-12-16** (the person: "Post all, beefed up with references to the mentions you found"), all fifteen, each
+  with both gates' references and where it was met; P28 as a comment on polars-bio #155; #533, #534 and tqdm #1987 edited
+  with the tracker gate's history ("yes"). Was: posted if both gates pass: P1, P3, P6A, P6B, P7, P9, P15, P18, P25 (real public files), and P17 and P19 (met in real use).
 - Each says where we met it, anonymized (the person, the same day: "post anonymized context then, that it is not some
   theoretical audit read"): rounded aggregates of a run, never a file, a person, a position or a genotype.
 - **Gate 2, the trackers (dump of 2026-12-16 00:02Z, all states, bodies and comments): nothing killed.** Amended, each citation

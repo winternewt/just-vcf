@@ -9,7 +9,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM319 — Take the repeat unit from gtars, now that it returns one
-**State:** unattended: the gtars floor at 0.12.1, and `_justify`'s steps 5.b and 5.c read from `normalize_allele` · **Owner:** lead
+**State:** waits until 2026-12-19: the lead's session after its reset of 2026-12-19 builds it (two nights passed unbuilt: a power cut, then a usage limit); the gtars floor at 0.12.1, and `_justify`'s steps 5.b and 5.c read from `normalize_allele` · **Owner:** lead
 
 Severity: low · Status: not started; filed by the correspondence seat (`docs/GTARS_PENDING_FIXES.md`, G1)
 

@@ -24,7 +24,7 @@ Status: **shipped**, **partial**, or **not started**.
 | 4 | Refuse what it cannot hold | inv. 9 | shipped | `UnsupportedFormatError`, `MultiSampleError`, `NoSampleError` (F8) | none |
 | 5 | Assembly identified by content (seqcol digest) | inv. 3 | partial | RM4: `sorted_name_length_pairs_digest` (the header's coordinate system); RM3: `ref_seqcol_digest` names the collection REF was read from | `seqcol_digest` stays null by design: no header carries per-sequence digests (SCHEMA.md) |
 | 6 | Assembly label | inv. 3, 9 | shipped | from `##contig` lengths (RM4); from an array's own rows against the reference (F9); GRCh36 in the store | — |
-| 7 | Allele identity (VRS ids) | inv. 4 | shipped | `mint_vrs_ids` (RM271): VRS 2.x, 19,000 PGP alleles equal vrs-python | gtars writes no ReferenceLengthExpression (G1, upstream) |
+| 7 | Allele identity (VRS ids) | inv. 4 | shipped | `mint_vrs_ids` (RM271): VRS 2.x, 19,000 PGP alleles equal vrs-python | insertions follow VRS 2.0, not 2.1's smallest repeat unit (RM316) |
 | 8 | REF from the reference | inv. 10 | shipped | `resolve_ref` (RM3) on a gtars refget store; arrays get REF and ALT from the reference; 34.1M PGP VCF rows checked, 2 mismatches (both IUPAC) | arrays without a stated build (F9); UCSC `chrUn`/`_random` names (1% of GRCh38 rows) |
 | 9 | Callset type and what absence means | inv. 11 | shipped | RM4: `wgs`/`wes`/`panel`/`imputed` from the rows, `array`/`imputed` from the header (RM2), `absence_means` follows | SNV-only genome splits read as `wgs` (open question in RM4) |
 | 10 | Graded genotype evidence | inv. 7 | partial | `gl`, `gp`, `gq`, `dp`, `ad`, `evidence_basis` carried as written | no calibrated vector across sources; arrays carry none |

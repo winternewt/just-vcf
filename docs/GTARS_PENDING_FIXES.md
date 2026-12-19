@@ -7,87 +7,19 @@ recorded here once filed. The upstream-liaison seat keeps this ledger, beside
 `docs/POLARS_BIO_PENDING_FIXES.md`.
 
 The mirror: `data/interim/gtars/`, a read-only clone of databio/gtars at the tag `uv.lock` pins
-(`gtars-python-v0.10.0`, `90141b6`), for locating code paths; never edited, never filed into. Refresh
+(`gtars-python-v0.12.1`, `ac0b033`), for locating code paths; never edited, never filed into. Refresh
 with `git -C data/interim/gtars fetch --tags` and a checkout of the new `gtars-python-v<version>` tag.
 The seat's `upstream-index` watcher says a final gtars release on PyPI the day it is out (added
 2026-11-16); the seat's start check still compares `uv.lock`'s gtars version against the pin above.
-Read mark: gtars-python 0.12.1 (read 2026-12-16: G1 fixed there, G2 reproduces there); the lock is on 0.10.0. Bump note for 0.12: `tests/test_reference.py`, `test_reference_support.py`,
-`test_unstated_ref.py` and `test_vrs.py` pass on it (105 passed, 5 skipped), but its collection aliases are
-one-to-one and refuse a re-point (`OSError: alias conflict`), so `ReferenceStore.add_fasta(…,
-assembly_label=X)` for a second collection of X raises there; on the lock it silently moves the label off
-the first collection (synthetic two-FASTA probe, 2026-11-20). The lead closed it in `ed7edfa`: `add_fasta`
-refuses a label another collection holds with a `ReferenceMismatchError`, on 0.10 and 0.12 alike, so the
-bump has nothing left from this.
+Read mark: gtars-python 0.12.1 (read 2026-12-16: G2 reproduces there); the lock is on it too, since RM319
+(merge `4b7fecc`, 2026-12-19). G1, fixed in 0.12.1, moved to `docs/PREVIOUS_ISSUES.md` that day.
 
 ## Verdicts at a glance
 
 | Item | Verdict | File at |
 |---|---|---|
-| G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | **fixed in 0.12.1**, checked 2026-12-16; was https://github.com/databio/gtars/issues/282. Left for us: the lock's bump, then RM319 |
 | G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | filed: https://github.com/databio/gtars/issues/285 (2026-12-16); the maintainer says fixed in 0.13.0 |
 | G3 `enable_encoding()` on an on-disk Raw store misreads every sequence until it is reopened (2026-12-16) | not located; not gated | not filed: synthetic, met nowhere in use |
-
-## G1 — VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles
-
-Found by the lead seat building RM271 (merged as `b41bda5`), on 19,000 real PGP-HMS alleles. VRS 2.x
-normalization ends a deletion, a reference-derived (repeat) insertion and a reference allele in a
-`ReferenceLengthExpression` state, not a literal sequence: vrs-python 2.3.3 does so at spec steps 2.a,
-5.b and 5.c (`ga4gh/vrs/normalize.py:161-167`, `:199-203`, `:206-223`). gtars 0.10 always ends in a
-literal sequence, so its ids for those alleles are not the VRS ids every other implementation mints.
-SNVs and substitutions agree.
-
-Mitigation: just-vcf writes the VRS state and the canonical JSON itself (`src/just_vcf/vrs.py`) and uses
-gtars only for rolling and `sha512t24u`; its ids equal vrs-python's on the lead's 19,000 alleles.
-RM271 in `docs/ROADMAP.md` records it, and `docs/LANDSCAPE.md`'s gtars row is corrected. Once gtars
-has the state, `_justify` and the JSON writer shrink to calls. Not filed: desk #77 closed unanswered on
-2026-11-21, so its default, not filed, is the decision.
-
-*Upstream (2026-10-22).* Not reported (gtars' tracker searched live for "ReferenceLengthExpression" and
-"vrs-python": nothing). Reproduced with a synthetic 32-base sequence and its own `SQ.` digest
-(no real data): gtars 0.10.0 `normalize_allele` plus `vrs_id` against vrs-python 2.3.3 `normalize` plus
-`ga4gh_identify` agree on an SNV and differ on a deletion in a T run, an insertion in that run, a
-deletion with no repeat and a reference allele; vrs-python's state is a `ReferenceLengthExpression` in
-all four. Where it is in gtars: the Rust model and digest know the state
-(`gtars-vrs/src/models.rs:27-31`, `gtars-vrs/src/digest.rs:125-135`, checked by
-`gtars-vrs/tests/vrs_compliance.rs:161-175`), but `normalize_ref` returns a start, an end and literal
-bytes (`NormalizedAllele`, `gtars-vrs/src/normalize.rs:170-174`), the Python `vrs_id` and `vrs_digest` build only a literal
-allele (`gtars-python/src/vrs/funcs.rs:10-41`), and the VCF batch path digests through the literal-only
-fast writer (`gtars-vrs/src/vcf.rs:149-154`; `digest.rs:37-41` says it does not support the other
-state). gtars main after 0.10.0 changes none of these files. **File at databio/gtars:** a VRS 2.x
-normalization result (the RLE state where the spec ends in one), in `normalize_ref`, the Python API and
-the VCF batch path; cite vrs-python's steps and the repro.
-
-*Rechecked (2026-11-14).* Still true at gtars-python v0.11.2, the newest tag (2026-11-03): `NormalizedAllele` (`gtars-vrs/src/normalize.rs:170`) still carries literal bytes, the Python `vrs_id` and `vrs_digest` build only a literal allele (`gtars-python/src/vrs/funcs.rs:11`), and the VCF path digests through `allele_identifier_literal` (`gtars-vrs/src/vcf.rs:154`). Nothing on gtars' tracker. Desk #77 updated: still waiting, nothing filed by default. Again at gtars-python v0.12.0 (2026-11-20): the release touches only `ref_view_for` in `gtars-vrs/src/normalize.rs` (how a stored sequence is viewed); `NormalizedAllele` (`:170`), the literal-only Python `vrs_id` and `vrs_digest` (`gtars-python/src/vrs/funcs.rs:11`) and `allele_identifier_literal` in the VCF path (`gtars-vrs/src/vcf.rs:154`) are as they were.
-
-*Rechecked (2026-12-16).* 0.12.0 is still the newest release. Run on it in an overlay (`uv run --with gtars==0.12.0`)
-against vrs-python 2.3.3, the synthetic 32-base sequence gives what 0.10.0 gives: an SNV, an MNV and an insertion with no
-repeat agree; a deletion in a T run, an insertion in it, a deletion with no repeat and a reference allele differ. For the
-reference allele gtars trims the whole allele away first (start 6, end 6, empty), so its location differs as well as its
-state. Read, not run: `dev` (`939eb5c4`) and `feat/vrs-rgvcf` (`2719a8f1`) still mint every id through
-`allele_identifier_literal`. A public file shows the form: gnomAD v4.1.1's sites VCFs (VRS 2.0.1, vrs-python 2.2.0 by
-their header) carry `VRS_Lengths` and `VRS_RepeatSubunitLengths`; v4.1's are VRS 1.3 and are no comparison. Owed under
-the kit's D319: the draft, both gates, then the desk again naming #77.
-
-*Measured and gated (2026-12-16).* On gnomAD v4.1.1's chr21:33,000,000–33,020,000, gtars 0.12.0 equals all 4,279 published
-ids with a literal state (27 insertions that roll without being reference-derived among them) and none of the 5,101 with a
-reference-length one (4,690 reference alleles, 300 deletions, 111 insertions). **VRS 2.1 moved the rule for
-reference-derived insertions**: the repeat unit is the smallest factor that works, where 2.0 took the greatest
-(ga4gh/vrs#700, merged 2026-07-15); 23 of the 111 change id with it. vrs-python 2.3.3, the newest, and our own `_justify` follow 2.0;
-ga4gh/vrs-python#690 (open) moves it. The spec's computed-identifiers page also forbids "any other normalization".
-Gates: docs 2026-12-16 AMEND (the fix also needs the reference allele's input location; two upstream tests pin today's),
-trackers 2026-12-16 AMEND (the 2.0/2.1 rule); each claim re-run by the seat, the draft amended. Asked on desk #848 (2026-12-16), answered the same day: post this one.
-Filed: https://github.com/databio/gtars/issues/282 (2026-12-16) · Last checked: 2026-12-16, closed by the maintainer as fixed in 0.12.1
-Watching: https://github.com/ga4gh/vrs-python/pull/690, https://github.com/ga4gh/vrs/issues/734, https://github.com/ga4gh/vrs/pull/735 (2026-12-16, all open; no reaction given)
-
-*Fixed upstream (2026-12-16), gtars-python 0.12.1.* nsheff closed #282 seven hours after it was posted
-(https://github.com/databio/gtars/issues/282#issuecomment-7780670670; `900ab248`, `95d0f440`, PR #283) and released the fix
-the same evening. `normalize_allele` takes `vrs_version` ("2.0" by default, or "2.1") and also returns
-`repeat_subunit_length`, the unit of a `ReferenceLengthExpression` or None for a literal; the reference allele keeps its
-span. `vrs_id` and `vrs_digest` take that value as a **required fifth argument**, which breaks older calls; `src/` calls
-neither, only `normalize_allele`. `RefgetStore.compute_vrs_ids` and the HGVS path take `vrs_version` too, "1.0" to "1.3" included.
-Run by the seat on 0.12.1 in an overlay: the seven synthetic cases all equal vrs-python 2.3.3's, and on gnomAD v4.1.1's
-chr21:33,000,000–33,020,000 all 9,380 published ids match under "2.0", where 0.12.0 matched 4,279. Under "2.1" 9,357 match
-and 23 insertions differ, as many as the 2.1 rule was found to change. just-vcf's full suite on 0.12.1, the lock's polars: 3202 passed, 86 skipped, 8 xfailed in 877.16s (0:14:37).
 
 ## G2 — `add_sequence` into an Encoded store reads back wrong bases
 

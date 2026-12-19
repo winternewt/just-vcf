@@ -24,7 +24,7 @@ bump has nothing left from this.
 | Item | Verdict | File at |
 |---|---|---|
 | G1 VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles | normalization never returns a `ReferenceLengthExpression`; the Python API digests literal states only | **fixed in 0.12.1**, checked 2026-12-16; was https://github.com/databio/gtars/issues/282. Left for us: the lock's bump, then RM319 |
-| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | filed: https://github.com/databio/gtars/issues/285 (2026-12-16, once #282 was fixed, on the person's word on desk #848) |
+| G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | filed: https://github.com/databio/gtars/issues/285 (2026-12-16); the maintainer says fixed in 0.13.0 |
 | G3 `enable_encoding()` on an on-disk Raw store misreads every sequence until it is reopened (2026-12-16) | not located; not gated | not filed: synthetic, met nowhere in use |
 
 ## G1 — VRS ids differ from vrs-python on deletions, repeat insertions and reference alleles
@@ -152,7 +152,7 @@ re-run on the newest release and gate 2 again.
 (now `readonly.rs:1534-1545`, `types.rs:173`). Gate 2 again, 2026-12-16: not reported, no open item to comment on, AMEND (the
 `fix4` tests' helper builds the record by hand, so a raw-or-packed mark means changing it, and `Full` is a public enum variant);
 checked by the seat at `test_decode.rs:133`, the draft amended.
-Filed: https://github.com/databio/gtars/issues/285 (2026-12-16) · Last checked: 2026-12-16, open, just posted
+Filed: https://github.com/databio/gtars/issues/285 (2026-12-16) · Last checked: 2026-12-19, open. nsheff, 2026-12-17: "thanks for pointing this out. though it's unlikely to store a sequence with 1 or 2 characters in it, this indicates just a more fundamental issue with the way gtars was storing encoding information. this will be fixed in the 0.13.0 release."
 
 ## G3 — `enable_encoding()` on an on-disk Raw store misreads every sequence
 

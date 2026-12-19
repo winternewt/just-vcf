@@ -290,7 +290,7 @@ bases as reference, so a plain +1 would make `<INS>` worse. just-vcf's `end_pos`
 zaeleus/noodles: `docs/upstream_drafts/P3.md`; its public files are stand-ins, not where it was found.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/zaeleus/noodles/issues/539 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+Filed: https://github.com/zaeleus/noodles/issues/539 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-19, closed as fixed by zaeleus on 2026-12-16 (`c87b600d`, "Use absolute value of INFO SVLEN in variant end calculation"; also `e02d6e14`, `3bf768c8`), in noodles 0.122.0 (2026-12-17); it reaches us only when datafusion-bio-formats moves its noodles fork past it
 
 ## P4 — The leading phase indicator of a GT is dropped
 
@@ -393,7 +393,7 @@ global option `True` or `False`, set before or after, after a 1-based scan of th
 is `pb.from_polars(name, pb.scan_vcf(path))`. The draft says both.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/polars-bio/issues/535 (a) and https://github.com/biodatageeks/polars-bio/issues/536 (b) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+Filed: https://github.com/biodatageeks/polars-bio/issues/535 (a) and https://github.com/biodatageeks/polars-bio/issues/536 (b) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-19: both open, both reproduced by polars-bio's triage bot on 0.38.0 and master (labels `confirmed`; #535 size S, #536 size L). For #535 the bot opened draft PR #541 (a lock held across the replace and the read), then stopped after three failed runs and handed it to a maintainer (`needs-human`, 2026-12-18). No person has commented
 
 ## P7 — `register_vcf` cannot restrict FORMAT fields or samples
 
@@ -425,7 +425,7 @@ Draft, for polars-bio: `docs/upstream_drafts/P7.md`, which cites #334.
 convenience and parity request, not a missing capability; the draft says so.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-19, open: polars-bio's triage bot confirmed it missing on 0.38.0 and master, an enhancement of size L (2026-12-19); no person has commented
 
 ## P8 — A backslash inside a quoted header value refuses the whole file
 
@@ -522,7 +522,7 @@ still not the other four, though its own header writer emits them. dbf v1.17.1 k
 Two drafts: `docs/upstream_drafts/P10.md` (the four, zaeleus/noodles) and `P10_DBF.md` (`P`, a fork rebase at dbf).
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/zaeleus/noodles/issues/540 (LA, LR, LG, M) and https://github.com/biodatageeks/datafusion-bio-formats/issues/303 (P, the fork) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, both open; the noodles maintainer labelled #540 `vcf`, no comment
+Filed: https://github.com/zaeleus/noodles/issues/540 (LA, LR, LG, M) and https://github.com/biodatageeks/datafusion-bio-formats/issues/303 (P, the fork) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-19: noodles #540 closed as fixed by zaeleus on 2026-12-16 (`8e86628a`), in noodles 0.122.0 (2026-12-17), no comment; it reaches us only when datafusion-bio-formats moves its fork. datafusion-bio-formats #303 open: its triage bot reproduced it on v1.17.1 and master `97f821e` (2026-12-18), size L, a maintainer to decide
 
 ## P11 — FILTER `.` comes back as an empty string
 
@@ -1059,7 +1059,7 @@ set(cls._instances.data)] if ...}` (a C-level `set` copy has no eval-breaker poi
 `RuntimeError`, in `_get_free_pos` and in `_decr_instances`' `filter` over `_instances` (`:707`–`:709`), which has
 the same shape. **A smaller ask at polars-bio**: close each row bar when its stream ends (`try`/`finally`
 around the loop of `_overlap_source` and its three siblings), so a bar's removal does not wait for a finalizer.
-Filed: https://github.com/tqdm/tqdm/issues/1987 and https://github.com/biodatageeks/polars-bio/issues/534 (2026-12-16, the person's text on desk #723) · Last checked: 2026-12-16, both open, just posted; the repro holds on tqdm 4.70.2 (released 2026-12-15) as on 4.70.1
+Filed: https://github.com/tqdm/tqdm/issues/1987 and https://github.com/biodatageeks/polars-bio/issues/534 (2026-12-16, the person's text on desk #723) · Last checked: 2026-12-19, both open; polars-bio's triage bot called #534 an enhancement of size S (a `try`/`finally` closing the bar at four call sites, 2026-12-19); tqdm PR #1988 still open and unmerged. On 2026-12-16 the repro held on tqdm 4.70.2 (released 2026-12-15) as on 4.70.1
 Watching: https://github.com/tqdm/tqdm/pull/1988 (2026-12-16, open, by AndresDvst, an outside contributor who reproduced it;
 👍 given): `_instances` becomes a `WeakSet` whose `__iter__` walks a copy, which also covers `TMonitor.get_instances`. Read,
 not run. It closes P26's tqdm half once merged and released; re-run `forced.py` then

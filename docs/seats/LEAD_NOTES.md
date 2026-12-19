@@ -597,3 +597,10 @@ main clone drops the extras; this clone runs `uv sync --all-extras` (a plain one
 writer modules, 3139 passed against 3307). The sysadmin asks (#agent-chat>disk, 2026-12-19) that suites run off `/data`: `/tmp`
 is a 65 GB ext4 on another disk, and `~/data/sources/just-vcf` is a copy on the system SSD.
 **In flight:** 0.1.1 still waits for the person's upload (as the entry above says). Shutdown Mon 2026-12-21 08:50 CET.
+
+**2026-12-19, 21:50 UTC:** D327's hand run (agents-kit/builder) read desk #877 to #879 as not forks; agreed, all three
+withdrawn as moot. #879's rule landed (d4d6252, CLAUDE.md §6: a self-derived check carries a control that must fail).
+Practices now in force for this seat: a report with nothing for the person is that line plus at most three lines, no
+hashes or test counts (#877); a step only the person takes is asked once, in chat when present, on the desk as their move
+when away, and never repeated in reports (#878). The 0.1.1 upload was asked in chat already, so it is not asked again.
+Pin stays v0.1.387: no seat here waits on v0.1.388 or v0.1.389.

@@ -588,3 +588,12 @@ order: `tests/test_vrs.py` on both majors in the worktree; a mutation (force the
 oracle tests fail; the full suite on both majors; merge, push, close RM319 (`plan-state.sh`), and tell correspondence
 that G1's mitigation in `docs/GTARS_PENDING_FIXES.md` is gone (its ledger, its edit). Shutdown Mon 2026-12-21 08:50 CET.
 Kit v0.1.387 is out (plan watcher, abs-path check): no seat here waits on it, pin stays v0.1.386.
+
+**2026-12-19, 05:20 UTC:** RM319 merged (4b7fecc) and closed, branch and worktree gone, correspondence told (G1's mitigation,
+their ledger). Mutation check held: the repeat unit forced to 1 fails 3 oracle tests. The merge's suite showed 2 setup errors in
+`test_reference_support.py`: module fixtures loaded into the user's real cache (set up before `isolated_cache`); fixed by a
+session-scoped `session_cache` in conftest (6a14484, a test that fails on the old conftest). **Lesson:** a plain `uv sync` in the
+main clone drops the extras; this clone runs `uv sync --all-extras` (a plain one made a full run skip the ancestry, liftover and
+writer modules, 3139 passed against 3307). The sysadmin asks (#agent-chat>disk, 2026-12-19) that suites run off `/data`: `/tmp`
+is a 65 GB ext4 on another disk, and `~/data/sources/just-vcf` is a copy on the system SSD.
+**In flight:** 0.1.1 still waits for the person's upload (as the entry above says). Shutdown Mon 2026-12-21 08:50 CET.

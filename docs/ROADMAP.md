@@ -8,18 +8,6 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM319 — Take the repeat unit from gtars, now that it returns one
-**State:** waits until 2026-12-19: the lead's session after its reset of 2026-12-19 builds it (two nights passed unbuilt: a power cut, then a usage limit); the gtars floor at 0.12.1, and `_justify`'s steps 5.b and 5.c read from `normalize_allele` · **Owner:** lead
-
-Severity: low · Status: not started; filed by the correspondence seat (`docs/GTARS_PENDING_FIXES.md`, G1)
-
-gtars 0.12.1 (2026-12-16) fixed G1, our https://github.com/databio/gtars/issues/282: `normalize_allele` returns
-`repeat_subunit_length` beside the rolled span, None where the state is a literal, and takes `vrs_version` ("2.0", the default, or
-"2.1"). So `_justify` (`src/just_vcf/vrs.py`) need not choose the state itself after rolling, and `_factors_descending` goes. `vrs_id`
-could write the id too; it now requires the repeat unit as a fifth argument. Our ids are right today, so this is less code of
-ours, not a fix. It costs a floor of `gtars>=0.12.1`, from 0.10.0, for every consumer. To keep: the refusal tally, and the steps taken without
-reading bases (a substitution, a reference allele). It also makes RM316's choice one argument.
-
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: vrs-python's release that follows VRS 2.1, https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16); looked at again then · **Owner:** lead
 

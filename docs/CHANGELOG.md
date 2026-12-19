@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The suite no longer writes to the user's cache.** A module- or session-scoped test fixture loaded before the per-test
+  cache was set, so its spills went to the real `~/.cache/just-vcf`, where one went missing mid-run (two
+  errors in `tests/test_reference_support.py`). `session_cache` in `tests/conftest.py` now points those at a temporary
+  directory; `tests/test_cache.py` checks it. Tests only.
+
 - **gtars 0.12.1 is the floor, from 0.10.0** (RM319). `mint_vrs_ids` takes an indel's state from gtars: `normalize_allele`
   now returns the repeat unit of a `ReferenceLengthExpression` (our databio/gtars#282), so our own search for it
   (`_factors_descending`) is gone. Ids are unchanged: VRS 2.0's, as vrs-python 2.3.3 and gnomAD v4.1.1 mint, checked by the

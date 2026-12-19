@@ -1,6 +1,7 @@
 """RM268: the cache index, the stale-version sweep, and `clear_cache`.
 
-Every test runs on the per-test cache `isolated_cache` sets up (conftest), never a real one. Sizes
+Every test runs on the per-test cache `isolated_cache` sets up (conftest), and a module fixture on
+the session's, `session_cache`; never a real one. Sizes
 are measured from the files on disk at runtime.
 """
 
@@ -469,3 +470,15 @@ def test_a_generation_key_covers_the_steps_versions_and_groups(tmp_path: Path) -
         part.write_bytes(b"rows")
         with pytest.raises(ValueError, match="holds the groups"):
             spill.commit(keys["groups"], {"calls": [part]}, [])
+
+
+@pytest.fixture(scope="module")
+def module_cache_dir() -> Path:
+    """The cache a module-scoped fixture sees: it is set up before `isolated_cache` runs."""
+    return cache.cache_dir()
+
+
+def test_a_module_fixture_writes_under_the_session_temp_never_the_user_cache(
+    module_cache_dir: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    assert module_cache_dir.resolve().is_relative_to(tmp_path_factory.getbasetemp().resolve())

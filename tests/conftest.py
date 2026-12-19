@@ -1,5 +1,6 @@
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,17 @@ def _opt_in_dir(name: str, value: str | None = None) -> Path:
     if not path.is_dir():
         pytest.skip(f"{path} is absent")
     return path
+
+
+@pytest.fixture(scope="session", autouse=True)
+def session_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """The cache a module- or session-scoped fixture writes to. Those are set up before `isolated_cache`
+    runs, so without this they loaded into the user's real cache, shared with every other process, where a
+    spill went missing under them (met 2026-12-19, `test_reference_support.genomes`)."""
+    path = tmp_path_factory.mktemp("session-cache")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("JUST_VCF_CACHE_DIR", str(path))
+        yield path
 
 
 @pytest.fixture(autouse=True)

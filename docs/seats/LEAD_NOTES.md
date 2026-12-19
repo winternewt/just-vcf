@@ -580,3 +580,11 @@ person's (a workaround or not), tell no other seat a plan before their word.
 changelog section to main, tell just-prs's lead, unlock and remove that worktree. **Next to build:** RM319 (waits until today: the
 gtars floor at 0.12.1, `_justify` reading the repeat unit from `normalize_allele`; full suite on both majors before the merge, and
 finish before the Monday shutdown). `main` is a 0.2.0 whenever the person wants one.
+
+**2026-12-19, 04:25 UTC (before a reset):** RM319 is built and committed on branch `rm319` (bf46152, pushed; worktree
+`.worktrees/rm319`, locked), **not merged**: the oracle tests and the suite have not finished on it. `/data` read at about
+2.6 MB/s with a dozen sessions' runs in disk wait, and `tests/test_vrs.py` sat 16 minutes in `submit_bio_wait`. Left, in
+order: `tests/test_vrs.py` on both majors in the worktree; a mutation (force the repeat unit to 1 in `_justify`) to see the
+oracle tests fail; the full suite on both majors; merge, push, close RM319 (`plan-state.sh`), and tell correspondence
+that G1's mitigation in `docs/GTARS_PENDING_FIXES.md` is gone (its ledger, its edit). Shutdown Mon 2026-12-21 08:50 CET.
+Kit v0.1.387 is out (plan watcher, abs-path check): no seat here waits on it, pin stays v0.1.386.

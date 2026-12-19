@@ -459,6 +459,11 @@ These were learned the expensive way in the sibling repos. Each is a prohibition
 - **Avoid the AI test anti-patterns**: happy-path-only; counts derived from inspecting data;
   mocking the transformation under test; redundant checks; ignoring nulls, empties, boundaries and
   malformed input.
+- **A check whose expected answer is built from the data it checks carries a control that must fail**,
+  or a comparison with an independent source, before it lands. The ancestry-panel test drew people from
+  a panel's own factors and projected them with the same factors: it passed first time (2026-12-16), and a
+  second reviewer then found four kinds of broken panel file it could not notice. Break the input on purpose
+  and watch the check fail.
 - **A test that means "no credential" must say so** — neutralize in an autouse fixture with
   `setenv(VAR, "")`, not `delenv`.
 - **Suspect ordering whenever a test passes alone and fails in the suite.**

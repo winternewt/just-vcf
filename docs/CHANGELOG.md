@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **gtars 0.12.1 is the floor, from 0.10.0** (RM319). `mint_vrs_ids` takes an indel's state from gtars: `normalize_allele`
+  now returns the repeat unit of a `ReferenceLengthExpression` (our databio/gtars#282), so our own search for it
+  (`_factors_descending`) is gone. Ids are unchanged: VRS 2.0's, as vrs-python 2.3.3 and gnomAD v4.1.1 mint, checked by the
+  oracle tests. A consumer locked on gtars below 0.12.1 must move up. Patch.
+
 - **`load_rows` makes a facet of a caller's own genotype rows** (RM317, asked by just-prs as S10). It returns a `Loaded`, so
   ancestry and every other reader works on it. The caller states the assembly, what an absent site means, the variant classes and the callset
   type; whatever is left out is unknown, an unstated absence never reads as reference, and an absence is refused

@@ -1,7 +1,7 @@
 """VRS Allele ids (RM271, charter invariant 4).
 
 `mint_vrs_ids(loaded, reference)` fills `calls.vrs_allele_ids` for a facet whose REF `resolve_ref`
-has read: one id per allele, parallel to `[ref] + alts` (gnomAD's convention), each the VRS 2.x id of
+has read: one id per allele, parallel to `[ref] + alts` (gnomAD's convention), each the VRS 2.0 id of
 the fully justified allele on the refget sequence the facet's REF was read from. The collection is
 `facets.ref_seqcol_digest`; each contig's accession (`SQ.…`) is the store's.
 
@@ -10,12 +10,12 @@ computed by `vrs_withheld`, over the frame; `vrs_errors` holds only what minting
 
 How an allele becomes an id:
 
-- `_justify` applies the VRS 2.x normalization, step by step as vrs-python numbers it, and returns
-  the allele's location and state. gtars rolls an indel over its region of ambiguity
-  (`normalize_allele`); the choice of state (a `LiteralSequenceExpression`, or a
-  `ReferenceLengthExpression` for a deletion, a repeat insertion and the reference allele) is made
-  here, because gtars 0.10 always returns a literal sequence. The reference allele and single-base
-  substitutions, most of a genome, need no bases and take the same rule as Polars expressions.
+- `_justify` applies the VRS 2.0 normalization, step by step as vrs-python numbers it, and returns
+  the allele's location and state. gtars rolls an indel over its region of ambiguity and chooses its
+  state (`normalize_allele`, from gtars 0.12.1): a `ReferenceLengthExpression` for a deletion and a
+  repeat insertion, with its repeat unit, else a `LiteralSequenceExpression`. The reference allele
+  (a `ReferenceLengthExpression` on its own span) and substitutions need no bases and are taken here;
+  for single bases, most of a genome, as Polars expressions.
 - `_location_json` and `_allele_json` serialize the objects as the spec's canonical JSON (keys
   sorted, no whitespace, inherent properties only: a `ReferenceLengthExpression`'s `sequence` is not
   digested), and gtars' sha512t24u digests them. That is the only place ids are serialized.
@@ -332,6 +332,10 @@ _EXPLAIN = {
     "not_run": "not minted",
 }
 
+_VRS_VERSION = "2.0"
+"""The VRS normalization gtars applies: 2.0's repeat unit for an insertion into a repeat (the greatest
+that works), as gnomAD v4.1.1 and vrs-python 2.3.3 mint; 2.1 takes the smallest (RM316 decides when)."""
+
 _JUSTIFIED = {"_start": pl.Int64, "_end": pl.Int64, "_length": pl.Int64, "_cycle": pl.Int64, "_sequence": pl.String, "_error": pl.String}
 """What `_justify` gives per allele: the location, and the state (a literal `_sequence`, or a
 reference `_length` with its repeat `_cycle`), or `_error` when gtars refused it."""
@@ -472,7 +476,7 @@ class _ContigSequence:
 def _justify(start: int, ref: str, alt: str, sequence: _ContigSequence, tally: _Tally) -> tuple:
     """`ref` → `alt` at 0-based `start`, fully justified: a row of `_JUSTIFIED`.
 
-    The VRS 2.x normalization, numbered as vrs-python numbers its steps. `ref` is the reference's own
+    The VRS 2.0 normalization, numbered as vrs-python numbers its steps. `ref` is the reference's own
     bases over the span (`resolve_ref` read them). Steps 2.a and 2.b for single bases are taken in
     `_mint_rows` before this is called; they are repeated here for any length.
     """
@@ -493,36 +497,16 @@ def _justify(start: int, ref: str, alt: str, sequence: _ContigSequence, tally: _
     if trimmed_ref and trimmed_alt:
         return start + prefix, start + prefix + len(trimmed_ref), None, None, trimmed_alt, None
 
-    # 3-4: an insertion or deletion, rolled over its whole region of ambiguity by gtars.
-    seed_length = len(trimmed_ref) or len(trimmed_alt)
-    bases = sequence.bases()
+    # 3-5: an insertion or deletion, rolled over its whole region of ambiguity by gtars, which also
+    # chooses the state: a repeat unit for a ReferenceLengthExpression (5.b, 5.c), None for a literal
+    # (5.a, 5.c.3, 5.e). VRS 2.0's rule, the greatest unit that works, as vrs-python 2.3.3 (RM316).
     try:
-        rolled = normalize_allele(bases, start, ref, alt)
+        rolled = normalize_allele(sequence.bases(), start, ref, alt, vrs_version=_VRS_VERSION)
     except ValueError as refusal:
         tally.refusals[re.sub(r"[0-9]+", "#", str(refusal).split(":")[0])] += 1  # one line per kind, not per position
         return None, None, None, None, None, "refused"
     new_start, new_end, extended_alt = int(rolled["start"]), int(rolled["end"]), str(rolled["allele"])
-    extended_ref = bases[new_start:new_end]
-    # 5.a: an insertion the reference does not repeat.
-    if not extended_ref:
+    cycle = rolled["repeat_subunit_length"]
+    if cycle is None:
         return new_start, new_end, None, None, extended_alt, None
-    # 5.b: a deletion.
-    if len(extended_alt) < len(extended_ref):
-        return new_start, new_end, len(extended_alt), seed_length, None, None
-    # 5.c: an insertion inside a repeat: a ReferenceLengthExpression when the inserted bases continue
-    # a cycle of the reference, the longest cycle that divides the inserted length first.
-    if len(extended_alt) > len(extended_ref):
-        for cycle in _factors_descending(seed_length):
-            if cycle > len(extended_ref):
-                continue
-            template = extended_ref[len(extended_ref) - cycle :]
-            tail = extended_alt[len(extended_ref) :]
-            if all(base == template[i % cycle] for i, base in enumerate(tail)):
-                return new_start, new_end, len(extended_alt), cycle, None, None
-    # 5.c.3 and 5.e: a literal sequence over the expanded span.
-    return new_start, new_end, None, None, extended_alt, None
-
-
-def _factors_descending(n: int) -> list[int]:
-    """Every factor of `n`, largest first."""
-    return sorted((f for f in range(1, n + 1) if n % f == 0), reverse=True)
+    return new_start, new_end, len(extended_alt), int(cycle), None, None

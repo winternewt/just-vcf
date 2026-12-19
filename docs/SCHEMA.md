@@ -1844,7 +1844,7 @@ Canvas `.cnv.` file, 182 records, 92 copy-number calls and 90 copy-neutral segme
 two Veritas files (F7's `##CHROM` shape, which loads since 2026-10-22), 5,614 SV calls and 2,632 CNV
 rows whose ALT is the bare word `CNV` (F15: no class, no extent, `end_pos = pos`).
 
-**When an id is minted (RM271, `mint_vrs_ids`).** An id is the VRS 2.x Allele id of the fully
+**When an id is minted (RM271, `mint_vrs_ids`).** An id is the VRS 2.0 Allele id of the fully
 justified allele, on the refget sequence (`SQ.…`) of the contig in the collection REF was read from
 (`facets.ref_seqcol_digest`). Every slot of `[ref] + alts` gets one: the REF slot is the reference
 allele, which VRS writes as a `ReferenceLengthExpression` over REF's span (length and
@@ -1865,11 +1865,12 @@ be the facet's own. Array rows mint once `resolve_ref` has derived their `alts`.
 compared with vrs-python on the same store for every kind of allele (tests) and on real PGP-HMS VCFs
 (docs/ROADMAP.md, RM271).
 
-gtars 0.10 rolls the allele (`normalize_allele`) and computes sha512t24u, but its Python surface
-digests a `LiteralSequenceExpression` only, and its normalization never returns a
-`ReferenceLengthExpression`. So the choice of state and the canonical JSON (keys sorted, no
-whitespace, inherent properties only: an RLE's `sequence` is not digested) are just-vcf's, in one
-place (`just_vcf.vrs`), and tested against vrs-python.
+gtars rolls an indel (`normalize_allele`), chooses its state (from 0.12.1, which returns the repeat
+unit of a `ReferenceLengthExpression`, our G1, under VRS 2.0's rule) and computes sha512t24u. The
+reference allele and substitutions, and the canonical JSON (keys sorted, no whitespace, inherent
+properties only: an RLE's `sequence` is not digested), are just-vcf's, in one place (`just_vcf.vrs`),
+and tested against vrs-python. The ids are VRS 2.0's: VRS 2.1 takes the smallest repeat unit of an
+insertion into a repeat, and RM316 decides when to follow it.
 
 **Why an id is missing** is not a stored column. Most of the reasons are already facts in the frame,
 and a stored copy of them drifts: RM3 fills `ref`, and a stored reason still says "unchecked". So the

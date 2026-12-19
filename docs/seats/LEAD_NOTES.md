@@ -565,3 +565,18 @@ waits for the person's upload (PyPI has 0.1.0 only); then as the entry above say
 and is fetched or built again: `just-dna-cache/{just-vcf,reference,liftover,manifests,t2t-1kgp,zenodo}`; the two damaged refget stores
 are then rebuilt from a fresh FASTA. `~/.cache/just-vcf` links to `/data/just-dna-cache/just-vcf`: check it resolves before the first
 run. `/data/genomes` was in neither of the sysadmin's lists: all 44 files are on Krypton at the same size; told them.
+
+**2026-12-19, 04:20 CET (before a reset):** october came back from the 12-18 power cut; `/data` was repaired by chkdsk and is
+mounted again but still failing (keep writes small; reformat at the person's next sitting). Next shutdown **Mon 2026-12-21 08:50 CET**:
+nothing mid-run then. Kit pin v0.1.386 (moved 12-19). Retro of 12-15/16 done: desk epic #876 (habit #877 report shape, habit #878
+a person's step asked once, process #879 a control in test rules, goes ahead 12-22 unless refused; #829 carried under it), kit
+#1347 to #1349 filed. Desk #830 closed on its default, so: a kit reload blocked by a pane draft is said once per release, in
+#just-vcf>lead only, never in reports, and never "queued" while the watchdog says a draft blocks it.
+Practices from the retro, for this seat: search published sources (Hugging Face, PyPI, the siblings' releases) before an item
+says "none found"; compare the last tag with main before saying what a release would carry; on a request whose form is the
+person's (a workaround or not), tell no other seat a plan before their word.
+**In flight:** 0.1.1 waits for the person's upload (`cd /data/sources/just-vcf && uv publish dist/just_vcf-0.1.1*`; built from
+6dbc857 on `release-0.1.1`, worktree `.worktrees/release-0.1.1` locked). Once on PyPI: tag `v0.1.1` at 6dbc857, push it, bring its
+changelog section to main, tell just-prs's lead, unlock and remove that worktree. **Next to build:** RM319 (waits until today: the
+gtars floor at 0.12.1, `_justify` reading the repeat unit from `normalize_allele`; full suite on both majors before the merge, and
+finish before the Monday shutdown). `main` is a 0.2.0 whenever the person wants one.

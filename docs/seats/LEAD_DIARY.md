@@ -7,3 +7,5 @@
 - 2026-12-12: RM314 built by an Opus builder and merged (a per-row marker of a REF the source stated); RM311 and RM5 moved to their next dates.
 - 2026-12-13: desk #597 lapsed on its default, so T2T genomes keep no sex-chromosome count until 2027-03-06; a pane draft blocked the kit's reload all day.
 - 2026-12-14: just-vcf 0.1.0 reached PyPI; tagged v0.1.0 and RM311 closed; the lead got a PyPI watcher and a post-publish branch sweep from the seat-builder.
+- 2026-12-15: The suite moved to four workers; the PyPI watcher came in; polars-bio asked for a wheel without AVX2 (#533) on the person's word, no workaround built; the tooling seat's machinery came to the lead.
+- 2026-12-16: The tooling seat retired; the worldwide ancestry panels found and checked, RM5 closed; the fork hang fixed and 0.1.1 built for upload; load_rows and lift_positions merged; kit pin to v0.1.385.

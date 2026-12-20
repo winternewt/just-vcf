@@ -604,3 +604,7 @@ Practices now in force for this seat: a report with nothing for the person is th
 hashes or test counts (#877); a step only the person takes is asked once, in chat when present, on the desk as their move
 when away, and never repeated in reports (#878). The 0.1.1 upload was asked in chat already, so it is not asked again.
 Pin stays v0.1.387: no seat here waits on v0.1.388 or v0.1.389.
+
+**2026-12-20 (before a reset):** kit pin moved v0.1.390 → v0.1.397 through the day as each batch said; leak gate on, machine
+watchdog follows. Daily line posted 2026-12-20. Nothing in flight; no item unattended (next dates RM315 and RM1, 2026-12-29).
+0.1.1 still waits on the person's upload, asked once (#878's practice: not asked again). Shutdown Mon 2026-12-21 08:50 CET.

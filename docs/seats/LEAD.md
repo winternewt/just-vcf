@@ -73,8 +73,9 @@ person, to the kit's seat-builder: "Yes, thank it for the work and pioneering th
   kit tool, is filed on the kit's issues (the skill `report-to-kit`) and the pin moved once a release carries the fix;
   never patched here, never copied into `scripts/` to change it.
 - **This repository's issues** go to the correspondence seat (its `issues` watcher, from 2026-12-21, the person's
-  word); this seat reads them only while correspondence is absent, and a tool request among them reaches it from
-  correspondence as a roadmap item.
+  word); this seat reads them only while correspondence is absent, from the kit release that carries the duty
+  `issues`; until then they reach no other seat while correspondence is absent, and a tool request among them reaches
+  it from correspondence as a roadmap item.
 
 ## Building
 

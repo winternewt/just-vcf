@@ -29,8 +29,8 @@ answered). Nothing pending, by triage's checklist; no reporter waits outside the
 
 ## The liaison part
 
-The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDING_FIXES.md`, every `Last checked`
-current as of 2026-12-21.
+The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDING_FIXES.md`, all twenty reports read live on
+2026-12-21; a ledger line's `Last checked` moves only when its report moved.
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.

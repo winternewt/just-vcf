@@ -29,3 +29,15 @@ Why: the machinery here is small (no scripts of its own since the triage loop's 
 repositories run it the same way, their lead holding the pin and the rules, the kit's tooling seat their plumber.
 
 Rejected: keeping a tooling seat of just-vcf's own, with its session, account and watchers, for a pin move a release.
+
+## D3 — This repository's issues go to correspondence; the lead reads them only in its absence (2026-12-21)
+
+The person, to the kit's seat-builder on 2026-12-21: "correspondence/liaison is default and lead is acting in
+absence. Adjust vcf and creator." The `issues` watcher (`watch-issues.py --origin`) moved from `[seat.lead]` to
+`[seat.correspondence]` (a36bdb0): correspondence answers each issue on the forge, reproduces it, fixes what its
+triage part covers and files the rest as an RM item for the lead. Amends D2, which gave the watcher to the lead.
+
+Why: an issue is a report from outside the repository, the same kind of work as the consumer inbox correspondence
+already holds (D1); the lead builds what comes out of it.
+
+Rejected: the lead keeping the watcher as D2 left it, every issue waking the seat that builds.

@@ -34,6 +34,7 @@ part's, the former `TRIAGE.md` (2026-10-18, onto the kit's triage role 2026-10-1
 | the inbox | `docs/FEEDBACK.md`, its history `docs/FEEDBACK_HISTORY.md`, ids `S<n>` across both |
 | the loop's scripts | the kit's (`classes/triage/`, run as `LOOP.md` §2 says); a change the loop needs is a request to the lead, who holds the machinery since the tooling seat retired (D2), and to the kit through it, never a patch here |
 | the watchers | `[seat.correspondence.watch.inbox]`, the kit's `watch-file.sh`, for an item left uncommitted; `[seat.correspondence.watch.inbox-commits]`, `watch-remote.sh --path docs/FEEDBACK.md`, for one a reporter pushed; their commands are the lead's (D2) |
+| this repository's issues | its watcher `issues` (the forge's own issues, `--origin`): each answered on the issue, reproduced, fixed in the triage part's scope or filed as an `RM<n>` for the lead; moved from the lead 2026-12-21 |
 | tracked work | an `RM<n>` in `docs/ROADMAP.md`, from `item-next.py` with `INDEX=docs/ROADMAP.md ITEM_PREFIX=RM` and `--note "…"`; the roadmap is the lead's beyond filing the item |
 | legality rules | `docs/CONSUMER_TRIAGE_LOOP.md`, this repository's runbook, where it says more than `LOOP.md` |
 | upstream | a symptom in polars-bio, datafusion-bio-formats or noodles is the liaison part's, below: the same context, no hand-off |

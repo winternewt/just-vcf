@@ -46,6 +46,11 @@ cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py --upstream --final polars
 cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/polars-bio"
 skip = "^(?:info: )?#(?!(?:155|533|534|535|536|537)\\b)\\d+ "
 
+# This repository's issues, where its tool requests and consumers' reports arrive: each event a line. Moved from the
+# lead on the person's word, 2026-12-21; the lead reads them only while this seat is absent.
+[seat.correspondence.watch.issues]
+cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py --origin"
+
 [seat.correspondence.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 
@@ -58,9 +63,6 @@ wake_from = "just-vcf/correspondence agents-kit/tooling */secretary"
 # "The machinery"); so only this seat wakes on a kit release, the others get the reloader (D148, D181).
 duties = "pin-mover automode-rules"
 
-# This repository's issues, where its tool requests live: each event a line. Moved from the retired tooling seat (D2).
-[seat.lead.watch.issues]
-cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py --origin"
 
 # The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
 # questions under repo:just-vcf.

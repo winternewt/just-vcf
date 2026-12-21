@@ -72,7 +72,9 @@ person, to the kit's seat-builder: "Yes, thank it for the work and pioneering th
 - **The triage loop's scripts are the kit's** (`classes/triage/`), run from the pinned copy. A fault in one, or in any
   kit tool, is filed on the kit's issues (the skill `report-to-kit`) and the pin moved once a release carries the fix;
   never patched here, never copied into `scripts/` to change it.
-- **This repository's issues**, where its own tool requests live, reach this seat through its `issues` watcher.
+- **This repository's issues** go to the correspondence seat (its `issues` watcher, from 2026-12-21, the person's
+  word); this seat reads them only while correspondence is absent, and a tool request among them reaches it from
+  correspondence as a roadmap item.
 
 ## Building
 

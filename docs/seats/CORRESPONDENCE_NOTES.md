@@ -18,7 +18,7 @@ datafusion-bio-functions #344–#346, noodles #539, #540, tqdm #1987); polars-bi
 watcher's (b206029). State at 2026-12-21 (the person asked "how many stay unanswered"; 20 filed, none silent): released
 fixes gtars #282, noodles #539, #540; `fixed-on-master`, waiting for a polars-bio release after 0.38.0, dbf #299 #301
 #302 #304, dbfn #345 #346, polars-bio #535; answered with a fix promised gtars #285 (0.13.0), polars-bio #534
-(`approved:feature`, the bot's fix set started 2026-12-21), tqdm #1987 (outside contributor, PR #1988); only the bot's
+(`approved:feature`; the bot's PR #552 green and ready for a maintainer 2026-12-21, 👍 given), tqdm #1987 (outside contributor, PR #1988); only the bot's
 triage on dbf #298 #300 #303, dbfn #344, polars-bio #533 #536 #537 (all size L). At the next polars-bio release: read
 which fixes it carries, and tell the lead the lock move retires their mitigations.
 

@@ -616,3 +616,9 @@ amending D2; its `issues` watcher); the lead reads them only in correspondence's
 ledger): at the next lock move, retire their mitigations. Nothing in flight; no item unattended (next dates RM315 and
 RM1, 2026-12-29). 0.1.1 still waits on the person's upload, asked once. After the move the clone is `/sources/just-vcf`:
 check `git worktree list` (`.worktrees/release-0.1.1` keeps an absolute gitdir; `git worktree repair` if it breaks).
+
+**2026-12-22, 21:10 UTC (after the /sources move):** the clone is `/sources/just-vcf` (ext4) since the sysadmin's move;
+`/data/sources/just-vcf` is a symlink to it. Checked after the move: `main` clean and pushed, worktrees intact (none
+prunable), leak gate on, `uv sync --all-extras` imports from the new path. `core.fileMode` is `true` again: 23 files the
+NTFS copy left at 755 were set back to 644 on disk to match the index (none is tracked as 755). Pin v0.1.403. Nothing in
+flight; next dates RM315 and RM1 on 2026-12-29; 0.1.1 still waits on the person's upload, asked once.

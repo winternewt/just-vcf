@@ -608,3 +608,11 @@ Pin stays v0.1.387: no seat here waits on v0.1.388 or v0.1.389.
 **2026-12-20 (before a reset):** kit pin moved v0.1.390 → v0.1.397 through the day as each batch said; leak gate on, machine
 watchdog follows. Daily line posted 2026-12-20. Nothing in flight; no item unattended (next dates RM315 and RM1, 2026-12-29).
 0.1.1 still waits on the person's upload, asked once (#878's practice: not asked again). Shutdown Mon 2026-12-21 08:50 CET.
+
+**2026-12-22 (before the /sources move, october-mx RM5):** kit pin v0.1.398 → v0.1.403 through 12-21/22 as each batch
+said; leak gate on, machine watchdog follows. This repository's GitHub issues are correspondence's from 2026-12-21 (D3,
+amending D2; its `issues` watcher); the lead reads them only in correspondence's absence once the kit ships the duty
+`issues`, and until then nothing covers that absence. polars-bio #534 and #536 are fixed on master (correspondence's
+ledger): at the next lock move, retire their mitigations. Nothing in flight; no item unattended (next dates RM315 and
+RM1, 2026-12-29). 0.1.1 still waits on the person's upload, asked once. After the move the clone is `/sources/just-vcf`:
+check `git worktree list` (`.worktrees/release-0.1.1` keeps an absolute gitdir; `git worktree repair` if it breaks).

@@ -68,7 +68,7 @@ Read marks, the last release read against this ledger:
   flip test fails as meant and was left out. `join_where` with an equality is still an inner join with no
   IEJoin (synthetic probe; #30612 only speeds IEJoin itself). The lock cannot take 2.2.0 yet anyway:
   polars-bio 0.38.0 requires `polars>=1.40.0,<2.2`, and its main says the same (just-dna-compiler's
-  liaison, 2026-11-24 18:20Z). Their PR #527 raises the bound to `<2.3`; open, not merged, on 2026-12-15.
+  liaison, 2026-11-24 18:20Z). Their PR #527 raises the bound to `<2.3`: merged on master 2026-12-22 (`c8cd4f5`), waiting for a release after 0.38.0.
 
 Fellow liaisons (the role's outbound step: poll them before a filing): none on this machine stands on
 polars-bio (checked 2026-11-16). just-prs and just-dna-lite lock it and run no seats; the seated
@@ -315,7 +315,7 @@ GT. **File at datafusion-bio-formats.**
 PGP-HMS VCF declares 4.4. Draft: `docs/upstream_drafts/P4.md`.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/304 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-21: `fixed-on-master`, open until a polars-bio release carries it (0.38.0 is still the newest): the bot's datafusion-bio-formats PR #309 and polars-bio PR #543 merged 2026-12-20. Our mitigation stays until the lock moves past that release
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/304 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: closed by the bot, the fix released in datafusion-bio-formats v1.17.3 (the crate), not yet in a polars-bio release (0.38.0 is still the newest); the bot's datafusion-bio-formats PR #309 and polars-bio PR #543 merged 2026-12-20. Our mitigation stays until the lock moves past the polars-bio release that carries it
 
 ## P5 — Whether a column is INFO or FORMAT depends on what else the header declares
 
@@ -480,7 +480,7 @@ reader has the same unwrap (`:1509`, read only). noodles #343 is closed (2026-10
 hu250634, download 1241 (96,945 of 2,391,739 records at POS 0, the subagent's count). Draft: `docs/upstream_drafts/P9.md`.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/299 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-21: `fixed-on-master`, open until a polars-bio release carries it (0.38.0 is still the newest): the bot's datafusion-bio-formats PR #306 and polars-bio PR #542 merged 2026-12-19. Our mitigation stays until the lock moves past that release
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/299 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: closed by the bot, the fix released in datafusion-bio-formats v1.17.3 (the crate), not yet in a polars-bio release (0.38.0 is still the newest); the bot's datafusion-bio-formats PR #306 and polars-bio PR #542 merged 2026-12-19. Our mitigation stays until the lock moves past the polars-bio release that carries it
 
 ## P10 — FORMAT `Number=LA`, `LR`, `LG`, `P` or `M` refuses the whole file
 
@@ -703,7 +703,7 @@ asks for `length + 2` entries. Draft: `docs/upstream_drafts/P18.md`.
 *The public run repeated by the seat (2026-12-16).* 7,384,965 blocks 1-based against 7,384,970 0-based; MT's last block ends at 16,568.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/345 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-21: `fixed-on-master`, open until a polars-bio release carries it (0.38.0 is still the newest): the bot's datafusion-bio-functions PR #351 and polars-bio PR #540 merged 2026-12-20. Our mitigation stays until the lock moves past that release
+Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/345 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: closed by the bot, the fix released in datafusion-bio-functions v0.27.6 (the crate), not yet in a polars-bio release (0.38.0 is still the newest); the bot's datafusion-bio-functions PR #351 and polars-bio PR #540 merged 2026-12-20. Our mitigation stays until the lock moves past the polars-bio release that carries it
 
 ## P19 — `depth()` block mode builds every contig's batches before emitting any
 
@@ -737,7 +737,7 @@ Draft: `docs/upstream_drafts/P19.md`, without the peak-memory figures above, whi
 *On a public BAM (2026-12-16, PGP-HMS huCA4479, 902 MB).* No difference: 7.8 and 8.3 GB in block mode, 8.3 GB per-base. The draft says so.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/346 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-21: `fixed-on-master`, open until a polars-bio release carries it (0.38.0 is still the newest): the bot's datafusion-bio-functions PR #352 and polars-bio PR #546 merged 2026-12-19. Our mitigation stays until the lock moves past that release
+Filed: https://github.com/biodatageeks/datafusion-bio-functions/issues/346 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: closed by the bot, the fix released in datafusion-bio-functions v0.27.6 (the crate), not yet in a polars-bio release (0.38.0 is still the newest); the bot's datafusion-bio-functions PR #352 and polars-bio PR #546 merged 2026-12-19. Our mitigation stays until the lock moves past the polars-bio release that carries it
 
 ## P20 — An indexed BAM `depth()` scan reads the file twice
 
@@ -840,7 +840,7 @@ scalar the caller did not select fails too: `format_fields=["GT"]` still fails o
 `docs/upstream_drafts/P21.md`, which replaces the one on desk #140.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/301 (P21 with P22 a) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-21: `fixed-on-master`, open until a polars-bio release carries it (0.38.0 is still the newest): the bot's datafusion-bio-formats PR #307 and polars-bio PR #545 merged 2026-12-19. Our mitigation stays until the lock moves past that release
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/301 (P21 with P22 a) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: closed by the bot, the fix released in datafusion-bio-formats v1.17.3 (the crate), not yet in a polars-bio release (0.38.0 is still the newest); the bot's datafusion-bio-formats PR #307 and polars-bio PR #545 merged 2026-12-19. Our mitigation stays until the lock moves past the polars-bio release that carries it
 
 ## P23 — `replace` with a mapping holds every column of a streaming sink
 
@@ -987,7 +987,7 @@ Filed: not filed · Last checked: 2026-12-11, reproduced on the lock again, ever
 synthetic cases. `storage.rs:203-216`, `:308-321`, `:620`. No duplicate. Draft: `docs/upstream_drafts/P25.md`.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/302 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-21: `fixed-on-master`, open until a polars-bio release carries it (0.38.0 is still the newest): the bot's datafusion-bio-formats PR #308 and polars-bio PR #544 merged 2026-12-19. Our mitigation stays until the lock moves past that release
+Filed: https://github.com/biodatageeks/datafusion-bio-formats/issues/302 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: closed by the bot, the fix released in datafusion-bio-formats v1.17.3 (the crate), not yet in a polars-bio release (0.38.0 is still the newest); the bot's datafusion-bio-formats PR #308 and polars-bio PR #544 merged 2026-12-19. Our mitigation stays until the lock moves past the polars-bio release that carries it
 
 ## P26 — A new progress bar can raise `Set changed size during iteration` when the GC finalizes another
 

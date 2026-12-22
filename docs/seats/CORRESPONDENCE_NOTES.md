@@ -16,8 +16,9 @@ Fifteen reports filed after both gates (ledger, "The batch of 2026-12-16"), P28 
 #534 and tqdm #1987 amended. Each start: read the eleven filed outside polars-bio by hand (datafusion-bio-formats #298–#304,
 datafusion-bio-functions #344–#346, noodles #539, #540, tqdm #1987); polars-bio #535–#537 and #155 are the
 watcher's (b206029). State at 2026-12-22 (the person asked "how many stay unanswered"; 20 filed, none silent): released
-fixes gtars #282, noodles #539, #540; `fixed-on-master`, waiting for a polars-bio release after 0.38.0, dbf #299 #301
-#302 #304, dbfn #345 #346, polars-bio #535, #534 (PR #552, f0de5e0), #536 (PR #555, 2d108a24, closed at merge); answered with a fix promised gtars #285 (0.13.0), tqdm #1987 (outside contributor, PR #1988); only the bot's
+fixes gtars #282, noodles #539, #540; closed by the bot with the fix in the crate's release (dbf v1.17.3, dbfn v0.27.6),
+not yet in a polars-bio release, dbf #299 #301 #302 #304, dbfn #345 #346; `fixed-on-master`, waiting for a polars-bio
+release after 0.38.0, polars-bio #535, #534 (PR #552, f0de5e0), #536 (PR #555, 2d108a24, closed at merge); answered with a fix promised gtars #285 (0.13.0), tqdm #1987 (outside contributor, PR #1988); only the bot's
 triage on dbf #298 #300 #303, dbfn #344, polars-bio #533 #537 (all size L). At the next polars-bio release: read
 which fixes it carries, and tell the lead the lock move retires their mitigations.
 
@@ -42,4 +43,4 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
 - G3 is logged, not gated. RM316 (the lead's) is the VRS 2.1 repeat-unit change; read ga4gh/vrs-python #690, ga4gh/vrs #734
   and #735 at each start.
 - Desk #355 (who runs a weekly dependency bump) closed on its default 2026-12-18: the seat bumps nothing.
-- Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3).
+- Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

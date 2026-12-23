@@ -4,6 +4,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load_rows` refuses an `end_pos` inside the REF span** (audit 21): `pos=100, end_pos=100, source_ref=AT` was kept, and `write_vcf`
+  wrote `END=100`. An `end_pos` before `source_ref`'s last base is now refused, counted. Patch.
 - **`load_rows` infers a content filter from the rows when no `variant_classes` is stated** (audit 21), as SCHEMA.md promised and
   as a file's load does: 10,000 alleles or more, all but 1% of one class, give `content_filter` with basis `rows`. Patch.
 - **`load_rows` refuses a list column of another inner type** (audit 21): a Boolean or float `gt`, or a `gt_alleles`, `alts` or `ids` of

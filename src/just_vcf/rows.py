@@ -265,6 +265,8 @@ def _row_faults() -> dict[str, pl.Expr]:
         "no contig name": pl.col("chrom").is_null(),
         "no position, or one below 1": pl.col("pos").is_null() | (pl.col("pos") < 1),
         "an end_pos before pos": pl.col("end_pos") < pl.col("pos"),
+        # The VCF loader never writes one: its end_pos is at least the REF span's last base (`vcf` `ref_end`).
+        "an end_pos before the last base of source_ref": (pl.col("end_pos") >= pl.col("pos")) & (pl.col("end_pos") < ref_end),
         "ALTs or gt but no source_ref to read them against": ~stated & ((alts.list.len() > 0).fill_null(False) | pl.col("gt").is_not_null()),
         "an ALT equal to source_ref (an array's letters are no REF and ALT: leave source_ref null)": alts.list.contains(pl.col("source_ref")),
         "a null ALT": alts.list.eval(pl.element().is_null()).list.any(),

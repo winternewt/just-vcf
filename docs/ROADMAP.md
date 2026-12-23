@@ -104,7 +104,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM329 — A deletion read against another facet's block at its first base only
-**State:** unattended; built on a branch, merged once 0.2.0 is cut or desk #961's term ends · **Owner:** lead
+**State:** building; on branch rm329-deletion-span · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.1; goes before RM323, which would publish it
 

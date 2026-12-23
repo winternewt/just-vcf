@@ -6,6 +6,7 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
+- 🔷 **reserved** **RM336** — The pyliftover lift's gaps: gVCF blocks, REF spans across a chain gap, base-by-base lookups in Python. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM336`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM335** — liftover states a wrong genotype for an indel whose repeat length differs between assemblies; a lifted ref block says reference over a base the assemblies differ at. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM335`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM334** — method_atlas keys: counts reused by plan place, region sets pooled by name, carried_pass's filtered 0/0 misses. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM334`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM333** — Consumer-table faults: chromosome 0 kept, ;-joined ids, a one-allele-per-column Final Report refused. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM333`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
@@ -232,6 +233,20 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
    the key.
 3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
    but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
+
+## RM336 — The pyliftover lift's gaps
+**State:** after RM328 · **Owner:** lead
+
+Severity: medium · Status: not started; RM328's residuals (D4: the shipped `liftover` and `lift_positions` leave the core
+only once the extra gives the same answers on the same tests)
+
+`liftover_pyliftover` agrees with `liftover` row by row on SNVs, indels, swaps, SVs and breakends, and `lift_positions_pyliftover`
+on 20,000 random positions through four UCSC chains, but: (1) it lifts no gVCF blocks (`blocks_not_lifted`), where `liftover`
+cuts them at the chain; (2) a REF span crossing a gap between chain blocks stays behind (`across_chain_gap`), where `liftover`
+carries some across (6 of 14 synthetic cases; 1 of 7,040 rows on GRCh37 through hg19ToHg38); (3) pyliftover refuses a chain
+file that gives one contig two sizes, where the core leaves that contig's rows behind; (4) positions are looked up base by
+base in Python, the cost RM6 rejected: a real gVCF's blocks would be too slow so. Each is closed or stated as a difference
+the person accepts before the core's lift can leave.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

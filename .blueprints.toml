@@ -87,3 +87,28 @@ pool = "~/.config/agent-seat-blueprints/zulip/pool"
 # stays for the person's /seats:branch-sweep) (the kit's L137).
 [on_publish.sweep]
 cmd = "python3 kit:bin/branch-sweep.py --apply --pattern 'rm*' --pattern 'audit*-fix' --pattern 'worktree-agent-*' --pattern 'merge-*'"
+
+[seat.pm]
+# The steer above the code (docs/seats/PM.md): a release's scope sized before the lead builds it, who just-vcf serves
+# and what it will not become, the competitor register, the research list, trials, the weekly dream triaged. It
+# proposes to the lead and writes no code. Modelled on just-dna-compiler's pm (the person, 2026-12-22).
+wake_from = "just-vcf/lead just-vcf/correspondence */secretary"
+# Its effort, read at its start and after a clear (the kit's #1513).
+effort = "high"
+
+# The desk's answers to this seat's questions, each said once (D133); the desk files this repo's
+# questions under repo:just-vcf.
+[seat.pm.watch.desk]
+cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf pm"
+
+# Each version of just-vcf the index publishes, yanks or drops (the kit's L136): the next release's scope opens on
+# that line, as the compiler's pm opens its next minor (the person, 2026-11-26).
+[seat.pm.watch.pypi]
+cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py"
+
+# The weekly dream (the kit's RM39), a line when due; the pm runs it and gives each idea a verdict.
+[seat.pm.watch.nightly]
+cmd = "sh kit:bin/py.sh kit:classes/base/nightly.py dream"
+
+[seat.pm.zulip]
+pool = "~/.config/agent-seat-blueprints/zulip/pool"

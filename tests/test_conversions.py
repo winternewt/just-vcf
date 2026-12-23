@@ -295,3 +295,62 @@ def test_synthetic_rows_on_grch37_lift_alike_through_hg19_to_hg38(test_reference
         assert ours == ("across_chain_gap", None, None, None, None) and theirs[0] in ACROSS_GAP_SHIPPED, (case, theirs, ours)
     assert new.reasons.get("across_chain_gap", 0) == len(differ)
     assert_lifted_rows_agree(shipped, new, apart=set(differ))
+
+
+# RM335: two faults the pm found in the core's liftover, which the new lift shares (or, for blocks, does not
+# reach). Each test states the right outcome; both lifts are expected to fail it until RM335 is fixed.
+RM335 = pytest.mark.xfail(reason="RM335", strict=False)
+LIFTS = {"liftover": liftover, "liftover_pyliftover": liftover_pyliftover}
+
+
+def lift_one_contig(tmp_path: Path, lifter, source_seq: str, target_seq: str, chain: str, header: list[str], records: list[str]) -> Lifted:
+    store = ReferenceStore.open(tmp_path / "store")
+    source = store.add_fasta(lift.write_fasta(tmp_path / "s.fa", {"1": source_seq}), assembly_label="GRCh37")
+    target = store.add_fasta(lift.write_fasta(tmp_path / "t.fa", {"1": target_seq}), assembly_label="GRCh38")
+    path = tmp_path / "one.chain"
+    path.write_text(chain)
+    vcf = tmp_path / "one.vcf"
+    kept = [line for line in header if not line.startswith("##contig")]
+    vcf.write_text("\n".join([kept[0], f"##contig=<ID=1,length={len(source_seq)}>", *kept[1:], *records]) + "\n")
+    return lifter(resolve_ref(load(vcf), store, collection=source), path, store, target=target)
+
+
+@RM335
+@pytest.mark.parametrize("name", sorted(LIFTS))
+def test_an_insertion_the_target_already_holds_is_not_lifted_as_one_more_base(tmp_path: Path, name: str) -> None:
+    """The source's run of four Ts is five on the target (the chain's one-base target gap after it). A person
+    G>GT 1/1 has five Ts on both copies, the target's own sequence: lifted unswapped as G>GT 1/1 it spells
+    six. Right: each called haplotype, put on the target, is the target's sequence there (the target's
+    spelling), or the row stays behind with a counted reason."""
+    left, right = "ACGATCCAGA" * 5, "CAGGACCATG" * 5
+    source_seq, target_seq = left + "G" + "TTTT" + right, left + "G" + "TTTTT" + right
+    chain = f"chain 100 1 {len(source_seq)} + 0 {len(source_seq)} 1 {len(target_seq)} + 0 {len(target_seq)} 1\n{len(left) + 5} 0 1\n{len(right)}\n\n"
+    record = f"1\t{len(left) + 1}\tins\tG\tGT\t50\tPASS\t.\tGT\t1/1"
+    lifted = lift_one_contig(tmp_path, LIFTS[name], source_seq, target_seq, chain, lift.SV_HEADER, [record])
+    report = lifted.report.collect().row(0, named=True)
+    if report["lift_reason"] is not None:
+        assert report["lift_reason"] in lifted.reasons
+        return
+    call = lifted.loaded.calls.collect().row(0, named=True)
+    start, alleles = call["pos"] - 1, [call["ref"], *call["alts"]]
+    for index in call["gt"]:
+        haplotype = target_seq[:start] + alleles[index] + target_seq[start + len(call["ref"]) :]
+        assert haplotype == target_seq, (alleles, call["gt"])
+
+
+@RM335
+@pytest.mark.parametrize("name", sorted(LIFTS))
+def test_a_lifted_reference_block_leaves_out_a_base_the_assemblies_differ_at(tmp_path: Path, name: str) -> None:
+    """Source and target differ at one base inside a reference block: the person's base there is the source's,
+    so on the target it is not reference. Right: that base is in no lifted block, and the block's other bases
+    are. (The new lift lifts no block yet, `blocks_not_lifted`, so it fails the second half too.)"""
+    source_seq = "ACGATCCAGA" * 10
+    differ = 40  # 0-based
+    target_seq = source_seq[:differ] + next(b for b in "ACGT" if b != source_seq[differ]) + source_seq[differ + 1 :]
+    chain = f"chain 100 1 {len(source_seq)} + 0 {len(source_seq)} 1 {len(target_seq)} + 0 {len(target_seq)} 1\n{len(source_seq)}\n\n"
+    first, last = 21, 60  # 1-based, the block's span
+    record = f"1\t{first}\tblock\t{source_seq[first - 1]}\t<NON_REF>\t.\t.\tEND={last}\tGT:GQ:MIN_DP:PL\t0/0:30:12:0,30,450"
+    lifted = lift_one_contig(tmp_path, LIFTS[name], source_seq, target_seq, chain, lift.GVCF_HEADER, [record])
+    covered = {pos for _, pos0, end in lifted.loaded.blocks.collect().select("chrom", "pos", "end_pos").iter_rows() for pos in range(pos0, end + 1)}
+    assert differ + 1 not in covered
+    assert covered == set(range(first, last + 1)) - {differ + 1}

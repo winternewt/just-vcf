@@ -677,7 +677,8 @@ on disk copies a BAM's `@PG` lines). Decisions, each with what was rejected:
 - `reference` is `##reference=`, the coordinate system the rows are on, with the caller's reference
   only as a fallback. Rejected: the caller's reference first, which for a file lifted by a tool that
   records nothing (Picard) names the reference the rows are no longer on. When the two differ and no
-  `lift` step is recorded, a warning says so (four local headers, the Picard lifts).
+  `lift` step is recorded, a warning says so (four local headers, the Picard lifts). With neither, every
+  `##contig` line's one `assembly=` fills it (RM331).
 - A caller phased its own calls only where FORMAT `PS` is declared in the caller's own words
   (`_CALLER_PHASE_SETS`). Rejected: any `PS` declaration, which credits the caller with a phaser's work.
   HaplotypeCaller's PGT/PID alone is not a phase step: no `calls` column carries it.

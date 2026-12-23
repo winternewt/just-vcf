@@ -647,3 +647,10 @@ each), with the pm's three commits; RM321 taken out (39a83ab, residual F37). pm 
 the person's). The pm's proposals filed: RM325 (snps layouts sniff refuses), RM326 (concordance's lift hint for two
 GRCh38 editions, after 0.2.0), RM327 (atlas intervals when errors cluster); RM322 carries the counted masks and its first
 trial. Nothing in flight before the 07:50 UTC power cut. After it: RM320 on a branch once 0.2.0 is cut; RM326 likewise.
+**2026-12-23, 15:30 UTC (after the power cut):** pin v0.1.407 (clone and machine). RM328 filed (a6097ca), D4's liftover
+in a `conversions` extra. Built on branches, waiting for the person's 0.2.0 cut, then merge + full suite both majors:
+`rm326-editions-hint` (4a7c7f3, ef8ffef; touched tests 56 passed both majors) and `rm320-stated-facets` (4c2f067,
+6a74270; schema 0.0.28, touched tests 526 + 233 passed both majors). RM320's calls kept: the statements stay out of
+facet_id, so a facet already stored cannot gain statements in place (re-adding it with them is a StoreConflictError);
+`query.FacetProvenance` and the CLI do not show them (`stated_library` can name a person, as `subject`). At merge, write
+both into RM320's done note; the in-place amend is a new item if a user needs it.

@@ -4,7 +4,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 
 ## Now (2026-12-23, first seating)
 
-- **Scope being sized:** `docs/proposals/PROPOSAL_FACET_GRID.md`, sent to the lead (654180062): 0.2.0 is `main` after merge
+- **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is `main` after merge
   audit 21; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
 - **Open with the person:** liftover, option A (keep the shipped one, recommended), B or C in the proposal, asked in chat
@@ -17,7 +17,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **In flight:** the `competitor-survey` roster, to
   `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/roster-2026-12-23/REPORT.md`; when it lands, a copy to the
   organisation's private overlay, branch `pm/surveys`, then `docs/LANDSCAPE.md` brought up to date and dated.
-- **Waiting:** ngp/lead for a real Strelka2 header (asked, 654180067); the secretary to mark this account (654180065).
+- **Answered:** ngp/lead sent a real Strelka2 2.9.10 header (654180565) and takes the long layout; the account is marked.
 - **Next:** `docs/STRATEGY.md` with the person, one question at a time; the proposal's trials (public data only,
   `unattended`); the triage of `docs/DREAMS.md`, which is untracked and the person's: its push waits on their yes.
 - **To file on the kit** (`report-to-kit`): `/seats:seat NAME` skips the ticket lookup when punch-in exits 4, which any

@@ -1,6 +1,7 @@
 # Proposal: one genome, many callsets, on one reference
 
-From the pm seat to the lead, 2026-12-23. **State: proposed**; nothing here is on the roadmap until the lead files it.
+From the pm seat to the lead, 2026-12-23. **State: filed** the same day as RM320 to RM324 (6876e48), with the lead's changes
+there; the roadmap is what holds. Liftover waits on the person.
 
 The person, 2026-12-23: "see plan for library to be able to hold such set of facets at least and do
 concordance/discordance on the same reference". The set they mean is one person's genome as a grid: several sequencing

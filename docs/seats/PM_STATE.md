@@ -11,5 +11,5 @@ just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF i
 **Next**
 1. 🚧 Review of `main` before 0.2.0: lead, running.
 2. ⏳ Upload 0.1.1, a fix for programs that fork after importing the library: the person.
-3. ⏳ 0.3.0, one genome as many callsets: proposed by the pm, waits on the lead.
+3. 🚧 0.3.0, one genome as many callsets (RM320 to RM324): lead, first piece building.
 4. ⏳ A build for older processors: waits on polars-bio's answer, looked at 2026-12-29.

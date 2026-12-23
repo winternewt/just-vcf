@@ -4600,6 +4600,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-23, RM324: parents of one stated library): no column changes. `consensus` warns on
+  parents that share a `stated_library`, one line per library naming its facets with their count, and counts those
+  that state none as unknown ("A consensus posterior", "Parents"). Labels are never printed. Nothing is refused and no
+  row changes, so `CONSENSUS_VERSION` stays 9.
+
 - **Three facet columns, 0.0.28** (2026-12-23, RM320: provenance the caller states): `facets.stated_library`,
   `stated_aligner` and `stated_route` (`str`, after `aligner_version`), taken by `load` and `load_rows` as the caller
   states them, written to every facet a load returns and inherited by every derived facet (Decision 5). `stated_route`

@@ -86,8 +86,9 @@ def test_facets_stating_no_library_are_counted_as_unknown(tmp_path: Path, store)
 
 
 def test_a_mixture_names_each_shared_library_and_counts_the_unknown(tmp_path: Path, store) -> None:  # noqa: F811
-    parents = _facets(tmp_path, store, 6)
-    libraries = ["LIB-A", "LIB-B", "LIB-A", "LIB-B", "LIB-C", None]
+    # In facet id order, so LIB-B's group holds the smallest id and comes first: label order would not.
+    parents = sorted(_facets(tmp_path, store, 6), key=_id)
+    libraries = ["LIB-B", "LIB-A", "LIB-B", "LIB-A", "LIB-C", None]
     result = consensus(_stating(parents, libraries), atlas=TRIANGLE)
     groups = [sorted(_id(p) for p, lib in zip(parents, libraries) if lib == label) for label in ("LIB-A", "LIB-B")]
     groups.sort()  # ordered by their first facet id, never by the label

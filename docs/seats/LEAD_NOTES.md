@@ -622,3 +622,10 @@ check `git worktree list` (`.worktrees/release-0.1.1` keeps an absolute gitdir; 
 prunable), leak gate on, `uv sync --all-extras` imports from the new path. `core.fileMode` is `true` again: 23 files the
 NTFS copy left at 755 were set back to 644 on disk to match the index (none is tracked as 755). Pin v0.1.403. Nothing in
 flight; next dates RM315 and RM1 on 2026-12-29; 0.1.1 still waits on the person's upload, asked once.
+
+**2026-12-23, 04:40 UTC:** the pm seat arrived (cfdb15e, 484fb2b pushed) and opens 0.2.0's scope; milestones (the
+#just-vcf>state post) handed to it, its source `LEAD_STATE.md` stale since 2026-11-25. Kit pin v0.1.405. **Audit 21 runs
+before 0.2.0**: b5a5613..main (RM313, RM314, RM5 own-sample, RM317-318, RM319), a tri-review over the repo-prep copy in
+`data/interim/audit21/` (brief, prep.txt, range.diff; reports land there). If the power cut (07:50 UTC) kills it, rerun
+the same brief after. Then: fix its confirmed findings, full suite on both polars majors, tell pm. 0.1.1 still waits
+on the person's upload, asked once.

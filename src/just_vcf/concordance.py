@@ -8,7 +8,9 @@ and why. Disagreement is kept as rows, never resolved to a winner. The rules are
 1. **One assembly.** Both facets must have had REF read (`resolve_ref`): their `ref_seqcol_digest`
    names the collection. Equal digests compare every contig; different collections compare the
    contigs whose refget sequence is the same in both (Ensembl `1` and UCSC `chr1` of GRCh38 are one
-   sequence), and a primary contig whose sequence differs refuses the pair: lift one facet first.
+   sequence), and a primary contig whose sequence differs refuses the pair: lift one facet first, or,
+   where every such contig has one length in both (two editions of one assembly, masked or not), read
+   both facets' REF against one collection.
    Without a digest on either side, an equal stated `assembly_label` is taken with a warning
    (charter 3: a label is not the assembly); anything else is refused.
 2. **The unit is one ALT allele** (SCHEMA.md Decision 1's per-allele view). Alleles meet by their
@@ -341,7 +343,8 @@ def concordance(
     read only when the collections differ (default: `reference_dir()`). `sv` sets how structural-variant
     alleles are matched (default: `SvMatching()`, truvari's defaults).
 
-    Raises `ReferenceMismatchError` when the two are not on one assembly (lift one first) and
+    Raises `ReferenceMismatchError` when the two are not on one assembly (lift one first), or are on
+    one assembly with REF read from two of its editions (read both against one collection), and
     `ValueError` when a `Loaded` holds several facets or the assembly cannot be told.
     """
     fa = _one_facet(a, "a")
@@ -407,11 +410,18 @@ def _shared_contigs(fa: Mapping, fb: Mapping, reference: "ReferenceStore | Path 
         missing = sorted({da, db} - held)
         if missing:
             raise ReferenceMismatchError(f"{ids}: the reference store does not hold collection(s) {', '.join(missing)}, which REF was read from")
-        seq_a = {chrom: found[0].digest for chrom, found in store.contigs_by_chrom(da).items() if len(found) == 1}
-        seq_b = {chrom: found[0].digest for chrom, found in store.contigs_by_chrom(db).items() if len(found) == 1}
+        seq_a = {chrom: found[0] for chrom, found in store.contigs_by_chrom(da).items() if len(found) == 1}
+        seq_b = {chrom: found[0] for chrom, found in store.contigs_by_chrom(db).items() if len(found) == 1}
         both = set(seq_a) & set(seq_b)
-        differ = sorted(chrom for chrom in both & PRIMARY if seq_a[chrom] != seq_b[chrom])
-        shared = {chrom for chrom in both if seq_a[chrom] == seq_b[chrom]}
+        differ = sorted(chrom for chrom in both & PRIMARY if seq_a[chrom].digest != seq_b[chrom].digest)
+        shared = {chrom for chrom in both if seq_a[chrom].digest == seq_b[chrom].digest}
+        if differ and all(seq_a[chrom].length == seq_b[chrom].length for chrom in differ):
+            # Same coordinates, other bases: one assembly from two editions (masks, IUPAC codes written
+            # as N; RM326). A lift would move nothing; REF read against one collection compares them.
+            raise ReferenceMismatchError(
+                f"{ids}: REF read from two editions of one assembly (primary contig(s) {', '.join(differ)} differ in sequence "
+                f"at equal lengths); read both facets' REF against one collection first (resolve_ref on each facet as loaded, collection={da} or {db})"
+            )
         if differ or not shared & PRIMARY:
             reason = f"primary contig(s) {', '.join(differ)} differ in sequence" if differ else "no primary contig has one sequence in both"
             raise ReferenceMismatchError(f"{ids}: not on one assembly ({reason}); lift one onto the other's assembly first")

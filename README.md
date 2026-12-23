@@ -76,6 +76,15 @@ needs numpy and threadpoolctl, which come with the `ancestry` extra:
 pip install "just-vcf[ancestry]"
 ```
 
+A second liftover, `just_vcf.conversions`, takes its positions from pyliftover and otherwise lifts a facet's calls as
+`just_vcf.liftover` does (REF read again on the target, swaps, every row's reason); gVCF blocks, and a REF span
+across a gap in the chain, it leaves behind, counted. It needs the `conversions` extra. The core's own `liftover`
+and `lift_positions` need nothing extra.
+
+```bash
+pip install "just-vcf[conversions]"
+```
+
 ## Use it from Python
 
 ```python

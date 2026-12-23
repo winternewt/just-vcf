@@ -12,8 +12,10 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Strategy interview running:** D5 settled the order (siblings, developers, people with files). The second, when the interface
   is promised stable, is desk #962. Default: not before RM316 and D4's extra are in. The rest: `docs/STRATEGY.md`, "Open".
 - **0.2.0 is to be cut now, D6** (desk #961, answered 2026-12-23), relayed to the lead; the upload is the person's.
-- **Running since 2026-12-23 evening:** the five surveys again, each as its own `competitor-survey` run (snps, DuckHTS, refbook, MOSAIC,
-  genokeeper), compared with the reports written inline on 2026-12-23; where they differ the contractor's evidence wins.
+- **The five surveys are rerun**, each by its own `competitor-survey` contractor, in `<target>-2026-12-23/contractor/` of the
+  overlay; they win over the pm's inline reports. What they found in our code: `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md`, filed as RM329 to
+  RM334; its section 5 (liftover's wrong indels, in 0.1.0 too) sent to the lead 2026-12-23 evening, not yet filed.
+  The inline DuckHTS report said "nothing to build": wrong.
 - **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against
   the charter's "the frame is the product", an application, the schema as an open standard.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).

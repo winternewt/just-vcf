@@ -59,7 +59,30 @@ ones; build hints on `rsid_table` read WeGene's and ADNTRO's stated build.
 4. **`carried_pass` leaves out a variant the caller missed at a filtered `0/0` row** (survey). It follows the documented rule, but
    the rate then reads lower than the caller's full miss rate. *Proposed:* a count of such alleles.
 
+## 5. Liftover states a wrong genotype for some indels (shipped in 0.1.0; RM328)
+
+1. **An indel beside an assembly length difference lifts unchanged where it must swap.** Checked, on made-up assemblies: the
+   source has `TTTT`, the target `TTTTT`, and the person is `G>GT`, `1/1`, five Ts on both copies. The lift returns `G>GT`, `1/1`, no
+   reason given: six Ts. `0/1` goes wrong the same way, wherever in the run the chain puts its gap. An indel written
+   compactly has its REF inside one chain block, so the "every place it could equally sit" test never runs on it;
+   docs/SCHEMA.md records that as a decision ("Not changed: ...").
+   *Size* (survey, public GIAB HG002 v4.2.1, chr21 and chr22, UCSC hg19ToHg38): of 16,402 records with an indel, 378 have
+   such a gap in their repeat. 203 lifted, none swapped, 175 stayed behind. Of the 198 lifted ones inside GIAB's confident regions, none is in
+   its GRCh38 benchmark; of the other lifted indels 14,555 of 14,561 are.
+   *Proposed, first:* before the one-block path takes an indel, find every place it can sit against the source reference, and give
+   `gap_in_change` when a chain gap touches that range. Wrong rows become withheld ones. *Cost:* a source read per indel, a new
+   `LIFT_VERSION`, and that SCHEMA decision reversed.
+   *Proposed, second:* lift them, by comparing the whole window's sequence with the target's: equal to REF keeps, equal to an ALT
+   swaps, equal to none needs the target's REF added as an allele. The survey puts the 378 at 351 swaps, 27 additions and none kept.
+2. **A lifted reference block says "reference" where the assemblies differ.** Checked: a `ref` block over a base that is `A` on the
+   source and `C` on the target lifts whole. A hom-ref row there lifts to `C>A`, `1/1` (survey, on another base), so rows and blocks
+   disagree. *Size* (survey): 2,670 differing bases in 68.8 million aligned on the same two chromosomes. *Proposed:* cut the block at each such base
+   and count it. What to write there, nothing or the row a hom-ref call would give, is a choice for the design; the second
+   makes rows and blocks agree, but writes a row no caller wrote.
+3. **RM328's test needs its own truth.** Agreement with the shipped `liftover` passes with both faults on both sides. Add the case
+   above, and GIAB's GRCh38 benchmark as the outside check.
+
 ## Order
 
-Section 1's first two items go before RM323, since RM323 would publish both. Section 3's faults are quick. The rest follows its
+Section 5's first item comes first: it is a wrong answer in a published function. Section 1's first two items go before RM323, since RM323 would publish both. Section 3's faults are quick. The rest follows its
 RM item. By D5 none of it goes ahead of what a sibling waits for.

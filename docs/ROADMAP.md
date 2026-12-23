@@ -95,7 +95,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM326 — concordance's hint for two GRCh38 editions
-**State:** unattended; built on a branch, merged once 0.2.0 is cut · **Owner:** lead
+**State:** building; on branch rm326-editions-hint, merged once 0.2.0 is cut · **Owner:** lead
 
 Severity: low · Status: not started; the pm read it, 2026-12-23
 

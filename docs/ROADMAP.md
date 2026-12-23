@@ -88,7 +88,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM331 — A header's `assembly=` tag fills `reference`
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm331-assembly-tag · **Owner:** lead
 
 Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.3 (survey, not checked here)
 

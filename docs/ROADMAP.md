@@ -20,7 +20,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM335 — liftover's genotype for an indel whose repeat differs between assemblies
-**State:** urgent; the fix ships as 0.2.1 · **Owner:** lead
+**State:** urgent; building on branch rm335-liftover-repeats from v0.2.0, released as 0.2.1 · **Owner:** lead
 
 Severity: high · Status: not started; the pm's finding (`docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` § 5), named as a known
 fault in 0.2.0's change notes, in 0.1.0 as well

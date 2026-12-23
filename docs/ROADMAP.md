@@ -33,7 +33,7 @@ is a lift of the calls). Schema change, additive, with its migration step and th
 which ended on its default (no alignment record) while one build meant one alignment; here one build has three.
 
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
-**State:** after RM320 · **Owner:** lead
+**State:** building; trials on public HG002 gVCFs, branch rm322-grid-trials · **Owner:** lead
 
 Severity: medium · Status: not started; gates RM323's design
 

@@ -13,6 +13,31 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   reference still win; where every line's tag is written differently from the one kept, and both are sequence file names
   or neither is, a warning says so. A conflict between two references stays null. No facet column added, `facet_id`
   unchanged. Minor: a field filled where it was null.
+- **A Final Report with one plus-strand allele per column loads** (RM333, the pm's survey finding). Report Wizard can
+  write the plus-strand alleles as `Allele1 - Plus` and `Allele2 - Plus` instead of one `Alleles - Plus` field; such a
+  report was refused, the message saying the alleles would have to come from the chip's manifest, though they are in the
+  file. The spec now declares the two columns (`allele1_plus`, `allele2_plus`; FORMAT_REGISTRY.md regenerated) and the
+  loader reads them as AncestryDNA's two columns are: `gt_alleles` the two observed alleles, a `-` in either a missing
+  one, `source_gt` the two joined. REF still comes only from the reference. Where a file has both layouts the one
+  field is read and the two columns are listed in `dropped_fields`; a half pair is refused naming the column it lacks.
+  Forward, Design or Top alleles alone are still refused. Patch: a file now read.
+- **Ids joined with `;` in a table's id field are split into `ids`** (RM333, the pm's survey finding). SelfDecode's own
+  format note says it joins several ids of one site with `;`; a loader kept `rs3;rs9` as one entry, `["rs3;rs9"]`, so a
+  lookup by either id missed the row, and SCHEMA.md already said `ids` were split. `loaders.text.ids_expr`, which every
+  table loader builds `ids` with (the 23andMe layout, the vendor tables, a Final Report's probe name, the site tables'
+  `dbSNP` and Big Y name columns), now gives one entry per id, trimmed, in the order written, empty entries and `.` left
+  out, and null where none is left. VCF's `ID` was already split on `;`. **Values change** in `ids` for files with such
+  fields (and so in what `resolve_ref`'s rsid lookups and `chip`'s marker overlap read); the `facet_id` does not, so a
+  store holding the old rows refuses the new load with `StoreConflictError`. Patch: a wrong value corrected.
+- **The 23andMe-layout loader drops a call on chromosome `0` and counts it**, as the vendor-table loader already did
+  (RM333, the pm's survey finding). `0` is a probe the manifest leaves unplaced (PLINK `--recode 23`, Illumina's GSA
+  exports); `rsid_table` kept it as a `calls` row on a contig named `0`, with no warning. Now both loaders share one
+  rule (`loaders.text.drop_unplaced`): the row is dropped before its position is read, the same warning counts it
+  (`N row(s) on chromosome 0 (probes with no mapped position) dropped`), and an appended export (F3) is read so too.
+  **Rows change** for every 23andMe-layout file holding such rows (fewer `calls` rows, no `0` in `contig_map`, a chip
+  row count over the placed rows); the `facet_id` does not, so a store holding the old rows refuses the new load with
+  `StoreConflictError`. Patch: a wrong value corrected.
+
 - **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
   read from different collections were refused for their digests alone; they are now read on the contigs whose refget
   sequence is one in every collection, by the check `concordance` runs, moved into `just_vcf.one_assembly` and shared by

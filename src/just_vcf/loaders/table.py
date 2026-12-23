@@ -12,8 +12,9 @@ What every table here shares with the 23andMe layout (SCHEMA.md Decision 2):
 - no REF: the source writes none, and REF only ever comes from the assembly sequence (charter 10);
 - `gt_alleles` holds what the file wrote, one entry per written allele, null for a missing one, so a
   half-call keeps its called allele and its position in the pair;
-- `source_gt` keeps the genotype text. Where a format writes one allele per column (AncestryDNA), the
-  two fields are concatenated without a separator (`A` + `G` gives `AG`, `0` + `0` gives `00`);
+- `source_gt` keeps the genotype text. Where a format writes one allele per column (AncestryDNA, a Final
+  Report's `Allele1 - Plus` and `Allele2 - Plus`), the two fields are concatenated without a separator
+  (`A` + `G` gives `AG`, `0` + `0` gives `00`);
 - an absent site is unknown, never reference (charter 11).
 
 Rows that do not fit are dropped and counted, never guessed at; a genotype that cannot be split is kept
@@ -31,6 +32,7 @@ from just_vcf.formats import get_spec
 from just_vcf.formats.spec import Coordinates, FormatSpec, HeaderMode
 from just_vcf.loaders.text import (
     chrom_columns,
+    drop_unplaced,
     ids_expr,
     lines,
     one_field_alleles,
@@ -56,10 +58,6 @@ FORMATS: frozenset[str] = frozenset(
 )
 """Format ids this loader reads."""
 
-UNPLACED_CHROMS = frozenset({"0"})
-"""Chromosome codes of probes the manifest leaves unplaced (Illumina, GSA exports). They have no
-position, so they cannot be `calls` rows."""
-
 _COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A"}
 
 _NO_CALL_WIDTH: dict[str, int] = {"ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "illumina_final_report": 2}
@@ -77,6 +75,11 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "illumina_final_report": ("snp_name", "chromosome", "position", "genotype_plus"),
 }
 """The canonical columns each format needs, by `ColumnSpec` name."""
+
+_PER_ALLELE: dict[str, tuple[str, str, str]] = {"illumina_final_report": ("genotype_plus", "allele1_plus", "allele2_plus")}
+"""A required one-field genotype the file may write one allele per column instead: the field, then the two
+columns that stand in for it where the file lacks it. Report Wizard writes a Final Report's plus-strand
+alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file."""
 
 _CONSUMED: dict[str, tuple[str, ...]] = {
     "color_genotypes": ("sample_id", "reference_version"),
@@ -121,12 +124,13 @@ def read_table(data: bytes, spec: FormatSpec, sample: str | None = None) -> Tabl
     names, rows, meta = _split(data, spec)
     table = Table(calls=pl.DataFrame())
     columns = _columns(names, spec)
-    missing = [name for name in _REQUIRED[spec.id] if name not in columns]
+    required = _required(spec, columns)
+    missing = [name for name in required if name not in columns]
     if missing:
         raise TableLayoutError(
             f"{spec.id}: no column for {', '.join(missing)}{_strand_hint(spec, columns)}{_manifest_hint(data, spec, missing)}"
         )
-    used = {*_REQUIRED[spec.id], *_CONSUMED.get(spec.id, ())}
+    used = {*required, *_CONSUMED.get(spec.id, ())}
     if names is not None:
         table.dropped_columns = [name for name, canonical in zip(names, _canonical_names(names, spec)) if canonical not in used]
     else:
@@ -155,10 +159,7 @@ def read_table(data: bytes, spec: FormatSpec, sample: str | None = None) -> Tabl
 
     frame = _choose_sample(frame, spec, sample, meta, table)
 
-    unplaced = frame.filter(pl.col("chromosome").is_in(list(UNPLACED_CHROMS)))
-    if unplaced.height:
-        table.warnings.append(f"{unplaced.height} row(s) on chromosome 0 (probes with no mapped position) dropped")
-    frame = frame.filter(~pl.col("chromosome").is_in(list(UNPLACED_CHROMS)))
+    frame = drop_unplaced(frame, "chromosome", table.warnings)
 
     if spec.id == "genos":
         frame = _genos(frame, table)
@@ -284,8 +285,35 @@ def _columns(names: list[str] | None, spec: FormatSpec) -> dict[str, int]:
     return found
 
 
+def _required(spec: FormatSpec, columns: dict[str, int]) -> tuple[str, ...]:
+    """The columns this file of `spec`'s format needs: `_REQUIRED`, with a `_PER_ALLELE` field swapped for
+    its two columns where the file lacks the field and has either of them (so a half pair is refused
+    naming the column it lacks)."""
+    required = _REQUIRED[spec.id]
+    if spec.id in _PER_ALLELE:
+        field, *pair = _PER_ALLELE[spec.id]
+        if field not in columns and any(name in columns for name in pair):
+            return (*(name for name in required if name != field), *pair)
+    return required
+
+
+def _allele_pair(spec: FormatSpec, columns: list[str]) -> tuple[str, str] | None:
+    """The two columns holding one allele each in this frame, or None where the genotype is one field.
+
+    AncestryDNA always writes two; a Final Report does where its one field is absent (`_PER_ALLELE`)."""
+    if spec.id == "ancestrydna":
+        return ("allele1", "allele2")
+    if spec.id in _PER_ALLELE:
+        field, first, second = _PER_ALLELE[spec.id]
+        if field not in columns:
+            return (first, second)
+    return None
+
+
 def _strand_hint(spec: FormatSpec, columns: dict[str, int]) -> str:
-    if spec.id == "illumina_final_report" and "genotype_plus" not in columns:
+    """For a Final Report with no plus-strand alleles at all: which strands its allele columns are on."""
+    plus = _PER_ALLELE.get(spec.id, ())
+    if spec.id == "illumina_final_report" and not any(name in columns for name in plus):
         named = sorted(name for name in columns if name.startswith(("allele1_", "allele2_")))
         if named:
             return (
@@ -365,9 +393,10 @@ def _single_site(frame: pl.DataFrame, spec: FormatSpec, table: Table) -> pl.Data
     """Every format whose row is one position with a one- or two-field genotype."""
     offset = 1 if spec.coordinates is Coordinates.ZERO_BASED_HALF_OPEN else 0
     frame = _positions(frame, "position", offset, table).with_columns(pl.col("_pos").cast(pl.UInt32).alias("pos"))
-    if spec.id == "ancestrydna":
-        frame = frame.with_columns(two_field_alleles("allele1", "allele2", spec.no_call).alias("gt_alleles"),
-                                   (pl.col("allele1") + pl.col("allele2")).alias("source_gt"))
+    if (pair := _allele_pair(spec, frame.columns)) is not None:
+        first, second = pair
+        frame = frame.with_columns(two_field_alleles(first, second, spec.no_call).alias("gt_alleles"),
+                                   (pl.col(first) + pl.col(second)).alias("source_gt"))
     else:
         genotype = "genotype_plus" if spec.id == "illumina_final_report" else "genotype"
         alleles = one_field_alleles(genotype, spec.no_call, _NO_CALL_WIDTH.get(spec.id))

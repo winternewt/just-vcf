@@ -7,8 +7,10 @@ genotype text verbatim in `source_gt`, one entry per written allele in `gt_allel
 because an array export writes none and REF only ever comes from the assembly sequence (charter 10).
 
 Rows that do not fit the layout are dropped and counted, never guessed at: a row with the wrong
-number of fields (except one whose only extra field is an empty one right after the id, F2), a position that is not a number, a genotype with letters outside the encoding. The
-counts come back as warnings, one per reason.
+number of fields (except one whose only extra field is an empty one right after the id, F2), a row on
+chromosome `0` (an unplaced probe, dropped as `loaders.table` drops it: `text.drop_unplaced`), a
+position that is not a number. A genotype with letters outside the encoding is kept, with `gt_alleles`
+null. The counts come back as warnings, one per reason.
 
 A file can hold a second export after the first, in another layout (F3: a 23andMe-shaped export
 followed by one with an allele per column). When the file ends in a run of at least
@@ -28,6 +30,7 @@ from just_vcf.formats.spec import FormatSpec
 from just_vcf.links import APPENDED_EXPORT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders.text import (
     chrom_columns,
+    drop_unplaced,
     ids_expr,
     lines,
     one_field_alleles,
@@ -139,6 +142,7 @@ def read_calls(data: bytes, spec: FormatSpec) -> tuple[pl.DataFrame, list[str], 
     rows = rows.filter(pl.col("fields").list.len() == len(_FIELDS)).select(
         pl.col("fields").list.get(i).str.strip_chars().alias(name) for i, name in enumerate(_FIELDS)
     )
+    rows = drop_unplaced(rows, "chromosome", warnings)
 
     rows = rows.with_columns(pl.col("position").cast(pl.UInt32, strict=False).alias("pos"))
     bad_position = rows.filter(pl.col("pos").is_null())
@@ -196,8 +200,10 @@ def _is_two_allele(tail: pl.DataFrame, delimiter: str) -> bool:
 def _read_appended(tail: pl.DataFrame, after_rows: int) -> Appended:
     """The appended run's rows as `calls` rows, by the two-allele layout's rules."""
     warnings: list[str] = []
-    rows = tail.select(
-        pl.col("fields").list.get(i).str.strip_chars().alias(name) for i, name in enumerate(_TWO_ALLELE_FIELDS)
+    rows = drop_unplaced(
+        tail.select(pl.col("fields").list.get(i).str.strip_chars().alias(name) for i, name in enumerate(_TWO_ALLELE_FIELDS)),
+        "chromosome",
+        warnings,
     ).with_columns(pl.col("position").cast(pl.UInt32, strict=False).alias("pos"))
     bad_position = rows.filter(pl.col("pos").is_null())
     if bad_position.height:

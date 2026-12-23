@@ -717,7 +717,7 @@ GenomeStudio Final Report: `[Header]` key/value block, then `[Data]` with a colu
 - **Comment prefix:** none
 - **Column names:** the first line after `[Data]`
 - **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
-- **Genotype:** Report Wizard chooses the columns: either one two-letter field (`Alleles - Plus`) or one field per allele on a named strand (Forward, Design, Top, Plus). Forward and Design disagree by strand; only Plus is genomic plus strand. I/D on indel probes.
+- **Genotype:** Report Wizard chooses the columns: either one two-letter field (`Alleles - Plus`) or one field per allele on a named strand (Forward, Design, Top, Plus: `Allele1 - Plus`, `Allele2 - Plus`). Forward and Design disagree by strand; only Plus is genomic plus strand. I/D on indel probes.
 - **No-call spellings:** `-`
 - **Build:** no header statement is read; the build is unknown until inferred
 
@@ -736,6 +736,8 @@ GenomeStudio Final Report: `[Header]` key/value block, then `[Data]` with a colu
 | `chromosome` | string | `Chr` | 1-22, X, Y, XY (pseudoautosomal), MT; 0 = unmapped |
 | `position` | integer | `MapInfo` | manifest position, 1-based |
 | `genotype_plus` | string | `Alleles - Plus` | both alleles on the plus strand, one field |
+| `allele1_plus` | string | `Allele1 - Plus` | allele 1 on the plus strand |
+| `allele2_plus` | string | `Allele2 - Plus` | allele 2 on the plus strand |
 | `allele1_forward` | string | `Allele1 - Forward` | allele 1, dbSNP forward strand |
 | `allele2_forward` | string | `Allele2 - Forward` | allele 2, dbSNP forward strand |
 | `allele1_design` | string | `Allele1 - Design` | allele 1, probe design strand |
@@ -759,7 +761,7 @@ GenomeStudio Final Report: `[Header]` key/value block, then `[Data]` with a colu
 - Files are often CRLF.
 - The column set varies per export: seen are {SNP Name, Sample ID, Allele1/2 - Forward, Allele1/2 - Design, GC Score} (Omni 2.5) and {SNP Name, Chr, MapInfo, Alleles - Plus, GenCall Score, LogR, BFreq, X, Y, Xraw, Yraw} (GSA-24v2). `columns` is the union; map by name and keep the strand the file names.
 - A no-call is `-` per allele (`-`/`-` in the per-allele layout) and a single `-` in `Alleles - Plus`, where every called row holds two letters, so the loader reads that `-` as two missing alleles.
-- The loader needs `Chr`, `MapInfo` and `Alleles - Plus`. An export with only Forward, Design or Top alleles is refused (`TableLayoutError`): turning those into plus-strand letters needs the manifest.
+- The loader needs `Chr`, `MapInfo` and the plus-strand alleles, in one field (`Alleles - Plus`) or one per column (`Allele1 - Plus`, `Allele2 - Plus`, read as AncestryDNA's two columns are: `source_gt` the two joined, a `-` in either a missing allele). Where a file has both, the one field is read and the two columns are listed as dropped. An export with only Forward, Design or Top alleles is refused (`TableLayoutError`): turning those into plus-strand letters needs the manifest.
 - A report can hold several samples (`Sample ID`); `load(sample=…)` picks one, as for a VCF.
 - Exports without Chr/MapInfo carry no coordinates: positions come from the manifest, and that manifest's build must be stated, not assumed.
 

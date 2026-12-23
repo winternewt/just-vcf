@@ -91,6 +91,10 @@ FINAL_REPORT_COLUMNS: tuple[ColumnSpec, ...] = (
     {"name": "position", "dtype": pl.Int64, "description": "manifest position, 1-based", "aliases": ("MapInfo",)},
     {"name": "genotype_plus", "dtype": pl.String, "description": "both alleles on the plus strand, one field",
      "aliases": ("Alleles - Plus",)},
+    {"name": "allele1_plus", "dtype": pl.String, "description": "allele 1 on the plus strand",
+     "aliases": ("Allele1 - Plus",)},
+    {"name": "allele2_plus", "dtype": pl.String, "description": "allele 2 on the plus strand",
+     "aliases": ("Allele2 - Plus",)},
     {"name": "allele1_forward", "dtype": pl.String, "description": "allele 1, dbSNP forward strand",
      "aliases": ("Allele1 - Forward",)},
     {"name": "allele2_forward", "dtype": pl.String, "description": "allele 2, dbSNP forward strand",
@@ -143,8 +147,8 @@ ILLUMINA_FINAL_REPORT = FormatSpec(
     columns=FINAL_REPORT_COLUMNS,
     genotype_encoding=(
         "Report Wizard chooses the columns: either one two-letter field (`Alleles - Plus`) or one field per "
-        "allele on a named strand (Forward, Design, Top, Plus). Forward and Design disagree by strand; only "
-        "Plus is genomic plus strand. I/D on indel probes."
+        "allele on a named strand (Forward, Design, Top, Plus: `Allele1 - Plus`, `Allele2 - Plus`). Forward and "
+        "Design disagree by strand; only Plus is genomic plus strand. I/D on indel probes."
     ),
     no_call=("-",),
     notes=(
@@ -154,8 +158,11 @@ ILLUMINA_FINAL_REPORT = FormatSpec(
         "X, Y, Xraw, Yraw} (GSA-24v2). `columns` is the union; map by name and keep the strand the file names.",
         "A no-call is `-` per allele (`-`/`-` in the per-allele layout) and a single `-` in `Alleles - Plus`, "
         "where every called row holds two letters, so the loader reads that `-` as two missing alleles.",
-        "The loader needs `Chr`, `MapInfo` and `Alleles - Plus`. An export with only Forward, Design or Top "
-        "alleles is refused (`TableLayoutError`): turning those into plus-strand letters needs the manifest.",
+        "The loader needs `Chr`, `MapInfo` and the plus-strand alleles, in one field (`Alleles - Plus`) or one per "
+        "column (`Allele1 - Plus`, `Allele2 - Plus`, read as AncestryDNA's two columns are: `source_gt` the two "
+        "joined, a `-` in either a missing allele). Where a file has both, the one field is read and the two "
+        "columns are listed as dropped. An export with only Forward, Design or Top alleles is refused "
+        "(`TableLayoutError`): turning those into plus-strand letters needs the manifest.",
         "A report can hold several samples (`Sample ID`); `load(sample=…)` picks one, as for a VCF.",
         "Exports without Chr/MapInfo carry no coordinates: positions come from the manifest, and that "
         "manifest's build must be stated, not assumed.",

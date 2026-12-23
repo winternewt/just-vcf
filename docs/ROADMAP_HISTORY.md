@@ -1820,3 +1820,26 @@ could write the id too; it now requires the repeat unit as a fifth argument. Our
 ours, not a fix. It costs a floor of `gtars>=0.12.1`, from 0.10.0, for every consumer. To keep: the refusal tally, and the steps taken without
 reading bases (a substitution, a reference allele). It also makes RM316's choice one argument.
 
+
+## RM321 — Strelka2 named as a caller
+**Ended:** 2026-12-23 · done in 6700003, residuals: F37 in docs/DOGFOODING.md (GQX-only blocks and a block FILTER)
+**State:** building, by a lead builder on branch rm321-strelka2 · **Owner:** lead
+
+Severity: low · Status: built on branch `rm321-strelka2`, not merged; item 2 of the facet grid (RM320). Read on a real
+Strelka2 2.9.10 germline header and its rows (galaxyproject/tools-iuc `tools/strelka/test-data/genome_test1.vcf` and
+`variants_test2.vcf` at 33ac2a8, Strelka's own demo BAMs; docs/PROVENANCE.md). `caller` is `Strelka2`, `caller_version`
+`2.9.10`, its call step keeps `--referenceFasta`; named only with the germline `##content` line, since Strelka 1's
+somatic output writes the same `##source=strelka` with a 2.0.x version; the germline line is Strelka's from v2.7.0 (read
+in its source at v2.7.0, v2.9.0, v2.9.10), and to v2.6.0 it wrote `starling`, read as Isaac Variant Caller. Checked on
+those files, unchanged: blocks (`ALT .`, INFO END and the INFO flag `BLOCKAVG_min30p3a`, a `.` GT block read as
+`no_call`, MIN_DP as `dp_min`), the variants VCF, whose header declares the same block keys, read with no blocks, and
+FT read per sample. Every FT in both files is `PASS`; that a failing one is `;`-joined, which the loader splits, was
+read in Strelka's `gvcf_locus_info.cpp` and is tested on a synthetic row only. Not done: somatic Strelka2 (no real 2.x somatic header found),
+Strelka2's own phasing (FORMAT PS "Phase set identifier", the generic words), and the two gaps in F37 (blocks carry
+GQX, not GQ or PL, so every Strelka2 block is ungraded; a block's FILTER is dropped), each a contract choice for the lead.
+
+A header with `##source=strelka` gives `caller` null today; DeepVariant, Clair3 and GATK HaplotypeCaller are named.
+Name Strelka2 and its version, and check its gVCF blocks and per-sample filters, on a real header: the builder finds a
+public one (Illumina's Strelka repository or a public run's output; a header is data, read, never code run). The
+pm's trial header was made up, so it proves nothing.
+

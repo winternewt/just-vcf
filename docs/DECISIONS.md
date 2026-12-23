@@ -41,3 +41,23 @@ Why: an issue is a report from outside the repository, the same kind of work as 
 already holds (D1); the lead builds what comes out of it.
 
 Rejected: the lead keeping the watcher as D2 left it, every issue waking the seat that builds.
+
+## D4 — Liftover goes into a `conversions` extra, starting from pyliftover (2026-12-23)
+
+The person, to the pm seat on 2026-12-23: "For liftover, I believe we need to add a "conversions" extra and build
+liftover there, at least based on pyliftover as a start. The -just family already holds seqrepo in extensions (consult
+with the compiler's pm), so that can be used as the reference source"; then, unprompted: "yes, the liftover amends
+previous decisions, likely".
+
+Amends RM6, which built liftover on our own chain reader in the core with no extra, and desk #160's default, which kept
+an unused `[liftover]` extra naming pyliftover.
+
+What it costs, said once: pyliftover lifts positions only. Two of the charter's invariants bind the new part as they
+bind the old: REF is read from the target's sequence (10), and a position with several targets is not quietly given one
+of them (8). So the extra adds both checks around pyliftover. The reference is read locally: the compiler's seqrepo is a REST
+proxy, and a lookup there would send positions of a person's genome off the machine (docs/TRUST.md).
+
+Rejected: keeping the shipped liftover in the core as the only one, which the pm seat had recommended.
+
+Not decided here: when the shipped `liftover` and `lift_positions` leave the core. The pm's plan keeps them until the
+extra gives the same answers on the same tests.

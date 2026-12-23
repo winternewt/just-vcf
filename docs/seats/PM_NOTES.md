@@ -7,8 +7,14 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is `main` after merge
   audit 21; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
-- **Open with the person:** liftover, desk #950 (option 1, keep the shipped one, stands if nobody answers). On their pick,
-  write D4 in `docs/DECISIONS.md`, naming RM6 and desk #160 as amended (or kept).
+- **Liftover is decided, D4:** a `conversions` extra from pyliftover, the shipped lift staying until the extra agrees with it. Desk
+  #950 stays open with that as its default; an answer there that differs amends D4. The lead files and sizes it.
+- **Open with the person:** the strategy interview for `docs/STRATEGY.md`, first question asked in chat 2026-12-23: who comes
+  first. Default: the sibling projects. If they turn away before answering, it goes to the desk.
+- **To run when unattended:** the five surveys again, each as its own `competitor-survey` run (snps, DuckHTS, refbook, MOSAIC,
+  genokeeper), compared with the reports written inline on 2026-12-23; where they differ the contractor's evidence wins.
+- **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against
+  the charter's "the frame is the product", an application, the schema as an open standard.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **0.1.1** waits on the person's upload, asked once by the lead; not asked again.
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
@@ -18,8 +24,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
 - **With the lead:** the vendor layouts for RM2 (654208296); the masked regions of GRCh38 editions for RM322.
 - **Answered:** ngp/lead sent a real Strelka2 2.9.10 header (654180565) and takes the long layout; the account is marked.
-- **Next:** `docs/STRATEGY.md` with the person, one question at a time; the proposal's trials (public data only,
-  `unattended`); the triage of `docs/DREAMS.md`, which is untracked and the person's: its push waits on their yes.
+- `docs/DREAMS.md` is untracked and the person's: its push waits on their yes.
 - **Kit:** the exit 4 punch-in fault is filed as #1605, by others; nothing owed.
 
 NGP's table describes a private genome: it stays out of this public repository. A proposal names kinds of facet only.

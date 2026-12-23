@@ -12,5 +12,5 @@ just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF i
 1. 🚧 0.2.0: the last test run, then the version is cut: lead.
 2. ⏳ Upload 0.1.1, a fix for programs that fork after importing the library: the person.
 3. 🚧 0.3.0, one genome as many callsets (RM320 to RM324): lead. Strelka2 is now recognised as a caller; the next piece is built on a branch.
-4. ⏳ Where the liftover lives: the person, desk #950. It stays as it is if nobody answers.
+4. 🚧 Liftover in an optional `conversions` part, starting from pyliftover (decision D4): planned, the lead sizes it.
 5. ⏳ A build for older processors: waits on polars-bio's answer, looked at 2026-12-29.

@@ -85,8 +85,15 @@ which no code imports.
 | B. Move the shipped code behind a `conversions` extra | the core's surface is smaller | the extra would install nothing, since the code needs no package; the public names move, `lift_positions` among them, which just-prs was told comes in the next minor |
 | C. Rebuild on pyliftover in `conversions` | a small, known library | **conflicts with the charter** if it lifts calls by position alone: REF would not come from the target's sequence (10), and a position with several targets would silently get the first (8). Redoing both around pyliftover is what `liftover` already is |
 
-What would settle it is what the `conversions` lift must do that the shipped one does not. One real cost of the shipped
-one is known: it needs a local store holding both assemblies, about 2.2 GB.
+**Decided (D4, 2026-12-23): the `conversions` extra, starting from pyliftover.** The table stays as the record of what was
+weighed; the recommendation in it was not taken. The work, for the lead to file and size:
+
+1. A `conversions` extra naming pyliftover, its import guarded; it replaces the unused `[liftover]` extra.
+2. Positions come from pyliftover. A position with several targets, or none, stays behind with its reason, never one picked.
+3. REF is read on the target from the local store, a swap re-indexes the genotype, and a lifted row whose REF fits no allele
+   stays behind. A local seqrepo can be a second source later.
+4. Its test is agreement with the shipped `liftover` and `lift_positions`, row by row and reason by reason, on public data.
+   The shipped ones stay in the core until it passes; `lift_positions`, promised to just-prs, keeps its name meanwhile.
 
 **Reference source.** REF is read from a local gtars refget store, addressed by the sequence's own digest. A seqrepo
 served over REST must not be used for a person's variants: each lookup sends a position read from the genome to someone
@@ -100,5 +107,5 @@ a value (9). Nothing here calls a variant. The four items conflict with nothing;
 
 ## Open
 
-- The person: option A, B or C for liftover (desk #950; A stands if nobody answers).
+- The person: nothing; liftover is D4.
 - The lead: whether item 1 is new `facets` columns or a struct; the N-way frame's shape and how it is spilled.

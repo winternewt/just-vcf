@@ -26,6 +26,14 @@ short:
    allele's change put in, so the change against the source is the same change against the target
    and the gap's own bases are the target's in every allele. Otherwise `split_across_chains`,
    `gap_in_change` or `gap_too_large`.
+   **An indel in a repeat the assemblies differ in** (2c, RM335) is judged by sequences, not carried:
+   where a gap of one chain, read as a change of its own against the source and rolled through the
+   repeat like any indel, shares a place to sit with the row's indel (source `TTTT`, target `TTTTT`,
+   the person `G>GT`), carrying the change would add the person's extra `T` to the target's. Each
+   allele's haplotype over a window holding both is compared with the target's bases there: equal to
+   REF's keeps the row, equal to an ALT's swaps it (here: the person's five Ts are the target's REF),
+   equal to none leaves it behind as `gap_in_change`; the lifted alleles are those haplotypes on the
+   target, trimmed as `normalize` trims (`_place_repeat`).
 3. **Alleles.** On a minus-strand block every allele is reverse-complemented. An indel whose alleles
    all start with one base (VCF's padding base) then has that base at their end instead, so it is
    re-anchored: the base is dropped from every allele and the target's base before the lifted span
@@ -99,7 +107,8 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
-from itertools import combinations_with_replacement, pairwise
+from bisect import bisect_right
+from itertools import accumulate, combinations_with_replacement, pairwise
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -141,7 +150,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 20
+LIFT_VERSION = 21
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -164,7 +173,9 @@ or an earlier lift cleared, swaps and complements as a VCF row, no longer as an 
 derived again from the genotype (audit 20: a no-call, or a hom-ref call on a minus strand, lost its ALT);
 20: schema 0.0.27's `source_ref_read` routes a row as an array row or a stated one, so a moved row of a
 non-VCF format that states its REF (Color, CGI, the CASAVA, SOAPsnp and Big Y tables, Nirvana, the
-key=value table) swaps as stated, RM314).
+key=value table) swaps as stated, RM314); 21: an indel whose room in a repeat meets a gap of one chain judged
+by its haplotypes against the target's sequence, swapped, or left behind as `gap_in_change`, where it was
+carried across and stated the person's difference on top of the assemblies' own (RM335).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -232,7 +243,8 @@ REASON_TEXT: dict[str, str] = {
     "split_across_chains": "no one chain holds every block-covered piece of its REF span: its ends lie in blocks of different chains (another alignment, target contig or strand), or it crosses a block of another chain",
     "gap_in_change": (
         "its REF span crosses a gap of one chain inside the bases an allele changes, or where an indel in a repeat could equally be placed, "
-        "so the change has no one place on the target"
+        "so the change has no one place on the target; or an indel's repeat holds a gap of one chain where it could equally sit, "
+        "and the target's sequence over the repeat is no allele's haplotype (RM335)"
     ),
     "gap_too_large": "its REF span crosses a gap of one chain of GAP_LIMIT bases or more on either side",
     "multiple_targets": "it lies in more than one chain block (overlapping chains), so its target is ambiguous",
@@ -621,11 +633,12 @@ def _lift_into(
     (`_lift_group`), with no pass of their own (F24)."""
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
+    sources = _single(store, source_digest)
     counts: Counter[str] = Counter()
     lifted_parts: list[Path] = []
     report_parts: list[Path] = []
     for index, batch in enumerate(canonical_batches(sizes)):
-        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations, vcf)
+        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations, vcf, sources)
         report_parts.append(spill.stage / f"report-{index:05d}.parquet")
         report.write_parquet(report_parts[-1], row_group_size=SPILL_ROW_GROUP)
         if lifted.height:
@@ -669,6 +682,7 @@ def _lift_group(
     counts: Counter[str],
     declarations: tuple[ExtraDeclaration, ...] = (),
     vcf: bool = False,
+    sources: dict[str, Contig] | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The rows of a group of whole source contigs (`batch`, in canonical order; `rows` by contig,
     taken out as they are lifted): (the report rows,
@@ -682,6 +696,7 @@ def _lift_group(
     any placement (`contig_not_in_chain`, `chain_contig_mismatch`, or the row's own, which comes
     first), so none is placed and the contig named is only the fitness's.
     """
+    sources = sources or {}
     reports: dict[str, pl.DataFrame] = {}
     lifted: list[pl.DataFrame] = []
     for fit in (None, False):
@@ -694,7 +709,9 @@ def _lift_group(
     covered = [chrom for chrom in batch if source_ok.get(chrom)]
     mates = _mate_places([rows[chrom] for chrom in covered], chain, source_ok, targets)
     for chrom in covered:
-        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations, vcf)
+        reports[chrom], rows_lifted = _lift_contig(
+            rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations, vcf, sources.get(chrom)
+        )
         lifted.append(rows_lifted)
     report = pl.concat([reports[chrom] for chrom in batch], how="vertical")
     return report, pl.concat(lifted, how="vertical") if lifted else pl.DataFrame()
@@ -917,8 +934,10 @@ def _lift_contig(
     mates: "dict[tuple[str, int], _MateFate]",
     declarations: tuple[ExtraDeclaration, ...] = (),
     vcf: bool = False,
+    source_contig: Contig | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """One source contig's rows: (the report rows, the lifted `calls` rows). `source_ok` is every
+    """One source contig's rows: (the report rows, the lifted `calls` rows). `source_contig` is the
+    source collection's sequence of `chrom`, read for an indel's room in a repeat (`_place_repeat`). `source_ok` is every
     source contig's fitness (`_check_source`): a breakend's mate may lie on any of them. `mates` is
     where each breakend mate the rows name lands (`_mate_places`). `declarations` are a kept `extra`'s
     (`Loaded.extra_declarations`), which a swapped row's lists follow (`_swap`). `vcf` says the facet
@@ -962,12 +981,20 @@ def _lift_contig(
     if candidates.height and blocks.height:
         segments = _contig_segments(chain, chrom)
         sequence = _place(candidates.filter(~pl.col("_sv") & ~pl.col("_bnd")), blocks, targets, segments)
-        # A span crossing a block edge may lie across a gap of one chain (step 2b); the rest read as before.
+        # An indel whose repeat holds a gap of the chain is judged by its haplotypes (RM335); of the rest, a
+        # span crossing a block edge may lie across a gap of one chain (step 2b), and the others read as before.
+        repeat = _place_repeat(sequence, blocks, segments, store, source_contig, targets)
         across = (pl.col("_reason2") == "split_across_blocks").fill_null(False)
         within = _with_nulls(_read_target(sequence.filter(~across), store, targets), _GAP_PLACED)
         gapped = _place_gap(sequence.filter(across), blocks, segments, store, targets)
+        stepped = pl.concat([part.select(placed_columns[:8] + list(_GAP_PLACED)) for part in (within, gapped)], how="vertical")
+        # A repeat row's verdict stands where it lifts, and where step 2 would lift the row or finds its change in a
+        # gap; a reason step 2 finds in the row's REF span itself (it runs off a block, crosses another chain, or a
+        # gap too large) is kept.
+        verdict = repeat.join(stepped.select("_row", pl.col("_reason2").alias("_stepped")), on="_row", how="left")
+        stands = verdict.filter(pl.col("_reason2").is_null() | pl.col("_stepped").is_null() | (pl.col("_stepped") == "gap_in_change")).select(stepped.columns)
         sequence = _with_nulls(
-            pl.concat([part.select(placed_columns[:8] + list(_GAP_PLACED)) for part in (within, gapped)], how="vertical").with_columns(
+            pl.concat([stepped.filter(~pl.col("_row").is_in(stands["_row"].to_list())), stands], how="vertical").with_columns(
                 pl.lit(None, dtype=pl.Int64).alias("_new_end")
             ),
             _BND_PLACED,
@@ -1025,10 +1052,12 @@ _GAP_PLACED = {
     "_gap_alts": CALLS["alts"],
     "_gap_gt_alleles": CALLS["gt_alleles"],
     "_gap_source_alleles": CALLS["source_alleles"],
+    "_repeat": pl.Boolean,
 }
-"""What `_place_gap` adds to a row lifted across a gap of one chain: its alleles already on the target
-(the parent's REF carried across, the ALTs, `gt_alleles` and `source_alleles`), and whether it was
-re-anchored on a minus strand (null elsewhere)."""
+"""What `_place_gap` adds to a row lifted across a gap of one chain, and `_place_repeat` to an indel
+judged by its haplotypes (`_repeat`): its alleles already on the target (the parent's REF carried
+across, the ALTs, `gt_alleles` and `source_alleles`), and whether it was re-anchored on a minus strand
+(null elsewhere)."""
 
 
 def _with_nulls(frame: pl.DataFrame, columns: dict[str, pl.DataType]) -> pl.DataFrame:
@@ -1594,28 +1623,10 @@ def _gap_plan(
     overlapping, cover the piece without a hole. Any such chain gives the same plan (a piece that is
     not the span's first or last ends where its segment does, and so does every run holding it), and
     the lowest chain id is taken. The plan carries the runs, one merged block each."""
-    if segments[0][0] is None or segments[-1][0] is None:
-        return "split_across_blocks"
-    holders: list[dict[int, dict]] = []
-    for block, start, end in segments:
-        if block is None:
-            continue
-        p0, p1 = max(s0, start), min(e0, end)
-        holders.append({run["chain"]: run for run in same[_mapping(info[block])] if run["t_start"] <= p0 and p1 <= run["t_end"]})
-    common = set.intersection(*(set(held) for held in holders))
-    if not common:
-        return "split_across_chains"
-    chain = min(common)
-    chosen: list[dict] = []
-    for held in holders:
-        # The same run object where two segments' pieces lie in one stretch of the chain.
-        if not chosen or chosen[-1] is not held[chain]:
-            chosen.append(held[chain])
-    first = chosen[0]
-    chrom = canonical_chrom(first["q_chrom"])
-    if chrom not in targets:
-        return "target_contig_unmatched"
-    blocks = [(block["t_start"], block["t_end"], block["q_start"]) for block in chosen]
+    path = _chain_path(s0, e0, segments, info, same, targets)
+    if isinstance(path, str):
+        return path
+    chrom, blocks, first = path
 
     def block_of(x: int) -> int | None:
         return next((index for index, (start, end, _) in enumerate(blocks) if start <= x < end), None)
@@ -1645,6 +1656,36 @@ def _gap_plan(
         return "indel_minus_strand"
     gaps = [(a[1] - 1 - s0, a[2] + a[1] - a[0], b[2]) for a, b in pairs]
     return _GapPlan(chrom, minus, reanchor, blocks, c0, c1, f0 - reanchor, f1, gaps)
+
+
+def _chain_path(
+    s0: int, e0: int, segments: list[tuple[int | None, int, int]], info: dict[int, dict], same: dict[tuple, list[dict]], targets: dict[str, Contig]
+) -> "tuple[str, list[tuple[int, int, int]], dict] | str":
+    """The one chain whose runs hold every block-covered piece of source `[s0, e0)`, as (its target
+    contig, its runs there in order as `(t_start, t_end, q_start)`, the first run), or why there is none
+    (`_gap_plan` has the rule; `segments`, `info` and `same` are as it takes them)."""
+    if segments[0][0] is None or segments[-1][0] is None:
+        return "split_across_blocks"
+    holders: list[dict[int, dict]] = []
+    for block, start, end in segments:
+        if block is None:
+            continue
+        p0, p1 = max(s0, start), min(e0, end)
+        holders.append({run["chain"]: run for run in same[_mapping(info[block])] if run["t_start"] <= p0 and p1 <= run["t_end"]})
+    common = set.intersection(*(set(held) for held in holders))
+    if not common:
+        return "split_across_chains"
+    chain = min(common)
+    chosen: list[dict] = []
+    for held in holders:
+        # The same run object where two segments' pieces lie in one stretch of the chain.
+        if not chosen or chosen[-1] is not held[chain]:
+            chosen.append(held[chain])
+    first = chosen[0]
+    chrom = canonical_chrom(first["q_chrom"])
+    if chrom not in targets:
+        return "target_contig_unmatched"
+    return chrom, [(block["t_start"], block["t_end"], block["q_start"]) for block in chosen], first
 
 
 def _gap_alleles(plan: _GapPlan, s0: int, ref: str, read: str) -> Callable[[str], str]:
@@ -1758,11 +1799,349 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
             "_gap_alts": new_alts,
             "_gap_gt_alleles": gt_lifted,
             "_gap_source_alleles": source_lifted,
+            "_repeat": False,
         }
         for name in columns:
             out[name].append(values[name])
     placed = pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
     return rows.join(placed, on="_row", how="left", maintain_order="left")
+
+
+@dataclass(frozen=True)
+class _Room:
+    """One change against the source at every place it could equally sit: the source bases it needs,
+    a base of flank either side of a length change included (`lo`, `hi`, 0-based half-open), and the
+    junctions it may sit at, inside its stretch (`j0`..`j1`, a junction `j` being the point before
+    source base `j`; none when `j0 > j1`). An insertion may sit at every junction of its room; a
+    deletion's ends sit at its room's two outer junctions, which are not inside it, and a substitution
+    or a deletion of one base with no room to move has no junction inside."""
+
+    lo: int
+    hi: int
+    j0: int
+    j1: int
+
+
+def _room(seq: str, w0: int, length: int, a: int, b: int, inserted: str) -> "_Room | None":
+    """The room of the change putting `inserted` in place of source `[a, b)`, against the source bases
+    `seq` read from `w0` on a contig of `length` bases; None when it runs to the edge of `seq` short of
+    the contig's, so more must be read. A pure insertion or deletion rolls through the repeat it sits
+    in as `normalize` aligns it, to the left and to the right; any other change stays where it is."""
+    w1 = w0 + len(seq)
+
+    def short(at: int) -> bool:
+        return (at < w0 and w0 > 0) or (at >= w1 and w1 < length)
+
+    if a == b:
+        p, text = a, inserted
+        while p - 1 >= w0 and seq[p - 1 - w0] == text[-1]:
+            p, text = p - 1, text[-1] + text[:-1]
+        left = p
+        p, text = a, inserted
+        while p < w1 and seq[p - w0] == text[0]:
+            p, text = p + 1, text[1:] + text[0]
+        right = p
+        if short(left - 1) or short(right):
+            return None
+        return _Room(max(left - 1, 0), min(right + 1, length), left, right)
+    if not inserted:
+        lo, hi = a, b
+        while lo - 1 >= w0 and seq[lo - 1 - w0] == seq[hi - 1 - w0]:
+            lo, hi = lo - 1, hi - 1
+        left = lo
+        lo, hi = a, b
+        while hi < w1 and seq[hi - w0] == seq[lo - w0]:
+            lo, hi = lo + 1, hi + 1
+        right = hi
+        if short(left - 1) or short(right):
+            return None
+        return _Room(max(left - 1, 0), min(right + 1, length), left + 1, right - 1)
+    flank = int(len(inserted) != b - a)
+    return _Room(max(a - flank, 0), min(b + flank, length), a + 1, b - 1)
+
+
+def _rooms(seq: str, w0: int, length: int, s0: int, ref: str, alts: list[str]) -> "list[_Room] | None":
+    """The room of each ALT's change (`_placements`' left-most one, rolled from there), or None when
+    one runs past `seq`. An ALT equal to REF changes nothing and has none."""
+    out = []
+    for allele in dict.fromkeys(alts):
+        if allele == ref:
+            continue
+        (start, replaced, inserted), _ = _placements(ref, allele)
+        room = _room(seq, w0, length, s0 + start, s0 + start + replaced, inserted)
+        if room is None:
+            return None
+        out.append(room)
+    return out
+
+
+def _meet(a: _Room, b: _Room) -> bool:
+    """Whether two changes share a junction inside both: the one change could be read as the other, or
+    the order of the two would change the sequence they spell."""
+    return max(a.j0, b.j0) <= min(a.j1, b.j1) and a.j0 <= a.j1 and b.j0 <= b.j1
+
+
+REPEAT_READ = 64
+"""Source bases read either side of an indel's REF span to find its room (`_room`), four times as many
+again wherever the room runs past them, until it ends or the contig does."""
+
+
+def _trimmed(texts: list[str]) -> tuple[int, int]:
+    """How many first and last bases every one of `texts` shares and can lose with one base left in
+    each, the last ones counted first: `normalize`'s trim, on the sequences of one window."""
+    shortest = min(len(text) for text in texts)
+    last = 0
+    while last < shortest - 1 and len({text[len(text) - 1 - last] for text in texts}) == 1:
+        last += 1
+    first = 0
+    while first < shortest - last - 1 and len({text[first] for text in texts}) == 1:
+        first += 1
+    return first, last
+
+
+class _Axis:
+    """A source contig's chain axis as plain lists (`_segments`), and its blocks by id and runs by
+    mapping (`_runs`), for the few rows judged one at a time."""
+
+    def __init__(self, blocks: pl.DataFrame, segments: pl.DataFrame) -> None:
+        self.starts = segments["seg_start"].to_list()
+        self.ends = [*self.starts[1:], _FAR]
+        self.blocks = segments["seg_block"].to_list()
+        self.depths = segments["depth"].to_list()
+        self.info = {block["block"]: block for block in blocks.iter_rows(named=True)}
+        by_mapping: dict[tuple, list[dict]] = {}
+        for block in sorted(self.info.values(), key=lambda block: block["block"]):
+            by_mapping.setdefault(_mapping(block), []).append(block)
+        self.same = {mapping: _runs(group) for mapping, group in by_mapping.items()}
+
+    def touched(self, s0: int, e0: int) -> tuple[int, int]:
+        """The first and last segment source `[s0, e0)` touches."""
+        return bisect_right(self.starts, s0) - 1, bisect_right(self.starts, e0 - 1) - 1
+
+    def path(self, s0: int, e0: int, targets: dict[str, Contig]) -> "tuple[str, list[tuple[int, int, int]], dict] | str":
+        """`_chain_path` over `[s0, e0)`; a stretch mapped twice is `multiple_targets`."""
+        first, last = self.touched(s0, e0)
+        if any(self.depths[seg] >= 2 for seg in range(first, last + 1)):
+            return "multiple_targets"
+        segments = [(self.blocks[seg], self.starts[seg], self.ends[seg]) for seg in range(first, last + 1)]
+        return _chain_path(s0, e0, segments, self.info, self.same, targets)
+
+
+def _chain_read(
+    store: ReferenceStore, targets: dict[str, Contig], path: tuple[str, list[tuple[int, int, int]], dict], s0: int, e0: int
+) -> tuple[int, str]:
+    """The target's bases over the image of source `[s0, e0)` through `path`, from the image of its
+    first base to that of its last: (the forward start, the bases on the chain's strand)."""
+    chrom, blocks, first = path
+
+    def image(x: int) -> int:
+        start, _, q_start = next(block for block in blocks if block[0] <= x < block[1])
+        return q_start + x - start
+
+    c0, c1 = image(s0), image(e0 - 1) + 1
+    f0, f1 = (first["q_size"] - c1, first["q_size"] - c0) if first["q_minus"] else (c0, c1)
+    read = store.fetch(targets[chrom], [(f0, f1)])[0]
+    return f0, _revcomp(read) if first["q_minus"] else read
+
+
+ROLLED_GAP = 1000
+"""A gap of the chain with more source-only or target-only bases than this is not rolled through the
+source (`_gap_rooms`): it stays where the chain puts it, so a row reads it as one fixed change. Such a gap
+is no repeat's contraction or expansion, and rolling it would read its whole span."""
+
+
+def _gap_rooms(blocks: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig]) -> list[_Room]:
+    """Every gap of one chain on a source contig, read as a change against the source (its source-only
+    bases replaced by its target-only ones, a shared first or last base set aside, `_placements`), at
+    its room (`_room`), sorted; the ones with no junction inside are left out, since they meet nothing.
+    A gap whose target contig the collection lacks is left out too: no row lifts through it."""
+    length = source.length
+    gaps: list[tuple[int, int, str, int, int, bool]] = []
+    """Per gap: its source-only bases `[a, b)`, and its target-only ones as (contig, forward range, strand)."""
+    chains: dict[int, list[dict]] = {}
+    for block in blocks.sort("chain", "t_start", "t_end", "block").iter_rows(named=True):
+        runs = chains.setdefault(block["chain"], [])
+        if runs and _mapping(runs[-1]) == _mapping(block) and block["t_start"] <= runs[-1]["t_end"]:
+            runs[-1]["t_end"] = max(runs[-1]["t_end"], block["t_end"])
+        else:
+            runs.append(dict(block))
+    for runs in chains.values():
+        for before, after in pairwise(runs):
+            chrom = canonical_chrom(before["q_chrom"])
+            q0, q1 = before["q_start"] + before["t_end"] - before["t_start"], after["q_start"]
+            if chrom not in targets or after["t_start"] < before["t_end"] or q1 < q0 or (after["t_start"] == before["t_end"] and q1 == q0):
+                continue
+            f0, f1 = (before["q_size"] - q1, before["q_size"] - q0) if before["q_minus"] else (q0, q1)
+            gaps.append((before["t_end"], after["t_start"], chrom, f0, f1, before["q_minus"]))
+    rooms: list[_Room] = []
+    small = []
+    for gap in gaps:
+        a, b, _, f0, f1, _ = gap
+        if b - a <= ROLLED_GAP and f1 - f0 <= ROLLED_GAP:
+            small.append(gap)
+        else:
+            rooms.append(_Room(max(a - 1, 0), a + 1, a, a) if a == b else _Room(a, b, a + 1, b - 1))
+    inserted: dict[int, str] = {}
+    for chrom in sorted({gap[2] for gap in small}):
+        mine = [index for index, gap in enumerate(small) if gap[2] == chrom]
+        reads = store.fetch(targets[chrom], [(small[index][3], small[index][4]) for index in mine])
+        inserted |= {index: _revcomp(read) if small[index][5] else read for index, read in zip(mine, reads)}
+    flank, pending = REPEAT_READ, list(range(len(small)))
+    while pending:
+        ranges = [(max(0, small[index][0] - flank), min(length, small[index][1] + flank)) for index in pending]
+        again = []
+        for index, (w0, _), seq in zip(pending, ranges, store.fetch(source, ranges)):
+            a, b = small[index][:2]
+            removed, put = seq[a - w0 : b - w0], inserted[index]
+            if removed == put:
+                continue
+            (start, replaced, text), _ = _placements(removed, put)
+            room = _room(seq, w0, length, a + start, a + start + replaced, text)
+            if room is None:
+                again.append(index)
+            else:
+                rooms.append(room)
+        pending, flank = again, flank * 4
+    return sorted((room for room in rooms if room.j0 <= room.j1), key=lambda room: (room.j0, room.j1, room.lo, room.hi))
+
+
+def _meeting(rooms: list[_Room], gaps: list[_Room], reach: list[int]) -> list[_Room]:
+    """The gaps (`_gap_rooms`, sorted; `reach` the running maximum of their `j1`) meeting any of `rooms`."""
+    found: dict[_Room, None] = {}
+    for room in rooms:
+        if room.j0 > room.j1:
+            continue
+        index = bisect_right(gaps, room.j1, key=lambda gap: gap.j0) - 1
+        while index >= 0 and reach[index] >= room.j0:
+            if _meet(room, gaps[index]):
+                found[gaps[index]] = None
+            index -= 1
+    return list(found)
+
+
+def _place_repeat(
+    rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame, store: ReferenceStore, source: Contig | None, targets: dict[str, Contig]
+) -> pl.DataFrame:
+    """Indel rows whose room in a repeat meets a gap of the chain (RM335), lifted by comparing
+    haplotypes, or why not (`_reason2`); every other row is left to `_read_target` and `_place_gap`.
+
+    `rows` are placed sequence rows (`_place`). An indel's room is every place its change could equally
+    sit against the source (`_room`). A gap of one chain is a change too, the assemblies' own: its
+    source-only bases taken out and its target-only ones put in, rolled through the source alike
+    (`_gap_rooms`). Where the two share a junction inside both rooms (`_meet`), the assemblies differ in
+    the very repeat the person's indel is about, and carrying the change across (step 2) would add the
+    person's difference to the assemblies' own (source `TTTT`, target `TTTTT`, `G>GT` lifting as six Ts).
+    Such a row is judged by sequences instead: over a window holding its rooms, the gaps' and its REF
+    span, a mapped base either side, each allele's haplotype is the source there with that allele in
+    place of REF, and the target's bases over the window's image through one chain are compared with
+    them. Equal to REF's keeps the row, equal to an ALT's swaps it; equal to none, or a window no one
+    chain maps, leaves it behind as `gap_in_change`, never writing the target's REF in as a further
+    allele. The alleles, the target's REF and the carried `gt_alleles` and `source_alleles` are the
+    window's sequences on the target's forward strand, their shared first and last bases trimmed as
+    `normalize` trims."""
+    columns = {"_reason2": pl.String, "_q_chrom": pl.String, "_q0": pl.Int64, "_minus": pl.Boolean, "_reanchor": pl.Boolean, "_t_ref": pl.String, "_swap": pl.Boolean, **_GAP_PLACED}
+    out: dict[str, list] = {name: [] for name in ("_row", *columns)}
+    if source is None or rows.is_empty():
+        return pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
+    alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
+    lengths = alts.list.eval(pl.element().str.len_chars())
+    ref_length = pl.col("ref").str.len_chars()
+    indel = ((lengths.list.min() != ref_length) | (lengths.list.max() != ref_length)).fill_null(False)
+    open_ = pl.col("_reason2").is_null() | (pl.col("_reason2") == "split_across_blocks")
+    wanted = rows.filter(open_ & indel).select(
+        "_row", "_s0", "_e0", pl.col("ref").str.to_uppercase(), alts.list.eval(pl.element().str.to_uppercase()).alias("alts"), "gt_alleles", "source_alleles"
+    )
+    gaps = _gap_rooms(blocks, store, source, targets) if wanted.height else []
+    if not gaps:
+        return pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
+    reach = list(accumulate((gap.j1 for gap in gaps), max))
+    axis = _Axis(blocks, segments)
+    length = source.length
+    # Each indel's room, read in one fetch per round, four times as wide for the rows whose room ran past it.
+    flank, pending = REPEAT_READ, list(wanted.iter_rows())
+    while pending:
+        ranges = [(max(0, item[1] - flank), min(length, item[2] + flank)) for item in pending]
+        again = []
+        for item, (w0, _), seq in zip(pending, ranges, store.fetch(source, ranges)):
+            row, s0, e0, ref, row_alts, gt_alleles, source_alleles = item
+            rooms = _rooms(seq, w0, length, s0, ref, row_alts)
+            if rooms is None:
+                again.append(item)
+                continue
+            met = _meeting(rooms, gaps, reach)
+            if not met:
+                continue
+            values = _repeat_lift(store, source, targets, axis, s0, e0, ref, row_alts, gt_alleles, source_alleles, [*rooms, *met])
+            out["_row"].append(row)
+            for name in columns:
+                out[name].append(values.get(name))
+        pending, flank = again, flank * 4
+    return pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
+
+
+def _repeat_lift(
+    store: ReferenceStore,
+    source: Contig,
+    targets: dict[str, Contig],
+    axis: _Axis,
+    s0: int,
+    e0: int,
+    ref: str,
+    alts: list[str],
+    gt_alleles: list[str | None] | None,
+    source_alleles: list[str | None] | None,
+    rooms: list[_Room],
+) -> dict:
+    """One indel row whose room meets a gap of the chain (`_place_repeat`): its placed columns, judged
+    over the window holding `rooms` (its own and the gaps') and its REF span."""
+    h0, h1 = min(s0, *(room.lo for room in rooms)), max(e0, *(room.hi for room in rooms))
+    path = axis.path(h0, h1, targets)
+    if isinstance(path, str):
+        return {"_reason2": "gap_in_change", "_repeat": True}
+    chrom, _, first = path
+    minus = first["q_minus"]
+    f0, target = _chain_read(store, targets, path, h0, h1)
+    window = store.fetch(source, [(h0, h1)])[0]
+
+    def haplotype(allele: str) -> str:
+        return window[: s0 - h0] + allele + window[e0 - h0 :]
+
+    old_ref, new_alts = haplotype(ref), [haplotype(allele) for allele in alts]
+    if target != old_ref and target not in new_alts:
+        return {"_reason2": "gap_in_change", "_q_chrom": chrom, "_minus": minus, "_repeat": True}
+
+    def forward(text: str) -> str:
+        return _revcomp(text) if minus else text
+
+    def sequence(allele: str | None) -> bool:
+        return allele is not None and re.fullmatch(_SEQUENCE, allele.upper()) is not None
+
+    carried = [forward(haplotype(allele.upper())) for alleles in (gt_alleles, source_alleles) for allele in alleles or [] if sequence(allele)]
+    first_cut, last_cut = _trimmed([forward(target), forward(old_ref), *map(forward, new_alts), *carried])
+
+    def cut(text: str) -> str:
+        text = forward(text)
+        return text[first_cut : len(text) - last_cut]
+
+    def lifted(alleles: list[str | None] | None) -> list[str | None] | None:
+        return None if alleles is None else [cut(haplotype(allele.upper())) if sequence(allele) else allele for allele in alleles]
+
+    return {
+        "_reason2": None,
+        "_q_chrom": chrom,
+        "_q0": f0 + first_cut,
+        "_minus": minus,
+        "_reanchor": False,
+        "_t_ref": cut(target),
+        "_swap": target != old_ref,
+        "_gap": True,
+        "_gap_reanchor": False,
+        "_gap_ref": cut(old_ref),
+        "_gap_alts": [cut(allele) for allele in new_alts],
+        "_gap_gt_alleles": lifted(gt_alleles),
+        "_gap_source_alleles": lifted(source_alleles),
+        "_repeat": True,
+    }
 
 
 def _reanchored(rows: pl.DataFrame) -> pl.DataFrame:
@@ -1820,7 +2199,10 @@ def _lifted_rows(
     counts["lifted"] += work.height
     counts["minus"] += int(work["_minus"].sum())
     counts["reanchored"] += int(work["_reanchor"].sum()) + int(work["_gap_reanchor"].fill_null(False).sum())
-    counts["gap_lifted"] += int(work.select(gap.sum()).item())
+    repeat = pl.col("_repeat").fill_null(False)
+    counts["gap_lifted"] += int(work.select((gap & ~repeat).sum()).item())
+    counts["repeat_lifted"] += int(work.select(repeat.sum()).item())
+    counts["repeat_swapped"] += int(work.select((repeat & pl.col("_swap")).sum()).item())
     counts["swapped"] += int(work["_swap"].sum())
     counts["other_contig"] += int(work.select(moved_contig.sum()).item())
     counts["dosage_withheld"] += int(work.select((pl.col("_swap") & pl.col("dosage").is_not_null()).sum()).item())
@@ -2036,6 +2418,12 @@ def _warnings(
         lines.append(
             f"{counts['gap_lifted']} lifted row(s) crossed a gap of one chain (under {GAP_LIMIT} bases each side) outside the bases "
             "they change: REF read over the lifted span, each allele's change put into the target's sequence there"
+        )
+    if counts["repeat_lifted"]:
+        lines.append(
+            f"{counts['repeat_lifted']} lifted indel(s) sat in a repeat whose length differs between the assemblies (a gap of the chain "
+            "where they could equally sit): each allele's haplotype over the repeat compared with the target's sequence there, "
+            f"{counts['repeat_swapped']} of them swapped, alleles trimmed as normalize trims"
         )
     if counts["dosage_withheld"]:
         lines.append(f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele)")

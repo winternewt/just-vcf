@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
+  read from different collections were refused for their digests alone; they are now read on the contigs whose refget
+  sequence is one in every collection, by the check `concordance` runs, moved into `just_vcf.one_assembly` and shared by
+  both: the same refusals and messages where a primary contig differs or none is shared (RM326's editions hint included),
+  a warning counting the contigs read, and one naming the contigs with calls left out. `consensus` takes
+  `reference=` (default `reference_dir()`), opened only where collections differ. Such a consensus facet's
+  `ref_seqcol_digest` is null. `CONSENSUS_VERSION` 10. Minor: a refusal lifted and an argument added.
+
 - **`consensus` warns on parents that share a stated library** (RM324). Two callers over one library's reads are not
   independent evidence, which the posterior still assumes: one warning line per shared `stated_library` names its facets
   with their count, and, where some parent states a library, one more counts the parents that state none, whose

@@ -44,6 +44,7 @@ from collections import Counter
 from collections.abc import Iterable
 from enum import Enum
 from itertools import combinations
+from pathlib import Path
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, field_validator
@@ -65,7 +66,8 @@ from just_vcf.intervals import covering, nearest_block
 from just_vcf.links import CONSENSUS, LINEAGE_RELATIONS, canonical_links, links_frame
 from just_vcf.loading import Loaded
 from just_vcf.person import Person, SubjectError, _pieces
-from just_vcf.reference import ReferenceMismatchError
+from just_vcf.one_assembly import shared_contigs
+from just_vcf.reference import ReferenceMismatchError, ReferenceStore
 from just_vcf.schema import (
     BLOCKS,
     CALLS,
@@ -101,7 +103,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 9
+CONSENSUS_VERSION = 10
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -111,7 +113,9 @@ no allele of an allele's class is not read for its copies, `class_not_carried`, 
 that wrote no allele of any class, `variant_classes` `[]`, is not such a facet, and its rows are read,
 `no_variant_allele`, audit 18; 8: an array's row is read only for alleles of its own probe's class,
 whatever classes the chip carries, RM303; 9: a one-base `ref` block of a facet whose blocks are
-probe-shaped, a GET-Evidence GFF's listed site, votes for an SNV at its base only, RM303)."""
+probe-shaped, a GET-Evidence GFF's listed site, votes for an SNV at its base only, RM303; 10: parents
+read against several collections are compared contig by contig, as in `concordance`, and only the
+contigs that share one sequence are read, where they were refused, RM330)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -691,22 +695,22 @@ def _refuse_lineage(rows: list[dict], links: pl.DataFrame) -> None:
         raise ValueError(f"facets {a} and {b} were both made from facet(s) {', '.join(nearest)}; its reads would count twice, so pass one of them, not both")
 
 
-def _assembly(rows: list[dict], warnings: list[str]) -> tuple[str | None, str | None]:
-    """The parents' one assembly (`assembly_label`, `ref_seqcol_digest`), or a refusal."""
+def _assembly(rows: list[dict], reference: "ReferenceStore | Path | str | None", warnings: list[str]) -> tuple[str | None, str | None, set[str] | None]:
+    """The parents' one assembly (`assembly_label`, `ref_seqcol_digest`, the canonical contigs read, None
+    for all of them), or a refusal. Parents read against several collections are compared contig by
+    contig, as `concordance` compares two (`one_assembly.shared_contigs`), and name no one digest."""
     digests = {row["ref_seqcol_digest"] for row in rows}
     labels = {row["assembly_label"] for row in rows}
+    read = [row for row in rows if row["ref_seqcol_digest"] is not None]
     if None not in digests:
-        if len(digests) > 1:
-            raise ReferenceMismatchError(f"the facets' REF was read from {len(digests)} collections; lift them onto one assembly first")
+        shared = shared_contigs(rows, reference, warnings)
         label = labels.pop() if len(labels) == 1 else None
-        return label, digests.pop()
+        return label, digests.pop() if len(digests) == 1 else None, shared
     if len(labels) == 1 and None not in labels:
         label = labels.pop()
         warnings.append(f"assembly not checked by content: REF not read on every facet, all labelled {label}")
-        digest = digests - {None}
-        if len(digest) > 1:
-            raise ReferenceMismatchError(f"the facets' REF was read from {len(digest)} collections; lift them onto one assembly first")
-        return label, None
+        shared = shared_contigs(read, reference, warnings) if len(digests - {None}) > 1 else None
+        return label, None, shared
     if len(labels - {None}) > 1:
         raise ReferenceMismatchError(f"the facets are on {', '.join(sorted(labels - {None}))}; lift them onto one assembly first")
     raise ValueError("cannot tell the facets are on one assembly; run resolve_ref on them first")
@@ -1170,14 +1174,22 @@ def consensus(
     gq_on_reference: bool = False,
     block_grade: BlockGrade | str = BlockGrade.LIKELIHOODS,
     force: bool = False,
+    reference: "ReferenceStore | Path | str | None" = None,
 ) -> Consensus:
     """A consensus facet over one person's facets: per allele, a posterior over its copies (module
     docstring, docs/SCHEMA.md "A consensus posterior").
 
     `person` is a `Person` (refused when its check read two people) or `Loaded`s of one subject, two
     facets or more, none made from another and no two made from one ancestor (the same reads would
-    count twice), all on one assembly
-    (equal `ref_seqcol_digest`, else one equal `assembly_label` with a warning; otherwise lift first).
+    count twice), all on one assembly: equal `ref_seqcol_digest`s read every contig; parents read against
+    several collections are compared contig by contig, as `concordance` compares two
+    (`one_assembly.shared_contigs`): only the contigs whose sequence is one in every collection are read,
+    with a warning counting them and one naming the contigs with calls left out, and a primary contig
+    whose sequence differs, or none shared, is refused (lift first, or, for two editions of one
+    assembly, read their REF against one collection). Where a parent's REF was not read, one equal
+    `assembly_label` stands for it with a warning, and the parents read are compared as above;
+    otherwise lift first. `reference` is the store holding the parents' collections, opened only where
+    they differ (default: `reference_dir()`).
     Facets that state one library (`stated_library`) are named in a warning, one line per library, and
     facets that state none, where another does, are counted as unknown: both are weighed as independent
     all the same (RM324).
@@ -1212,7 +1224,7 @@ def consensus(
     pieces, parent_links, warnings = _parents(person)
     rows = [piece.facets.collect().row(0, named=True) for piece in pieces]
     warnings += _shared_libraries(rows)
-    label, digest = _assembly(rows, warnings)
+    label, digest, shared = _assembly(rows, reference, warnings)
     if regions is not None and regions.assembly_label != label:
         raise ValueError(f"the regions are on {regions.assembly_label}, the facets on {label}; lift one first")
     if table is not None and table.assembly_label != label:
@@ -1256,6 +1268,11 @@ def consensus(
         {chrom for piece in pieces for chrom in piece.calls.select(pl.col("chrom").unique()).collect()["chrom"].to_list()},
         key=lambda c: (CONTIG_RANK.get(c, len(CONTIG_RANK)), c),
     )
+    if shared is not None:
+        left_out = [chrom for chrom in contigs if chrom not in shared]
+        if left_out:
+            warnings.append(f"{len(left_out)} contig(s) carrying calls not read, their sequence not shared by every collection: {', '.join(left_out)}")
+        contigs = [chrom for chrom in contigs if chrom in shared]
     declared = {row["facet_id"]: _declared_contigs(piece, row) for piece, row in zip(pieces, rows)}
     silent_counts: Counter[tuple[str, str]] = Counter()
     duplicates: Counter[str] = Counter()

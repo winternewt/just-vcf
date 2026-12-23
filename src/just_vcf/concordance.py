@@ -93,7 +93,8 @@ from just_vcf.callset import (
 from just_vcf.intervals import contig_join, covering, nearest_block
 from just_vcf.loaders.vcf import version_tuple
 from just_vcf.loading import Loaded
-from just_vcf.reference import PRIMARY, ReferenceMismatchError, ReferenceStore, _store_for
+from just_vcf.one_assembly import facet_ids, shared_contigs
+from just_vcf.reference import ReferenceMismatchError, ReferenceStore
 from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom, canonical_chrom_expr, enum_dtype, unstated_sequence_alt
 from just_vcf.writing import extent_is_each_alts_own
 
@@ -400,33 +401,9 @@ def _one_facet(loaded: Loaded, name: str) -> dict:
 
 def _shared_contigs(fa: Mapping, fb: Mapping, reference: "ReferenceStore | Path | str | None", warnings: list[str]) -> set[str] | None:
     """The canonical contigs on which the two facets can be compared; None for all of them."""
-    da, db = fa["ref_seqcol_digest"], fb["ref_seqcol_digest"]
-    ids = f"facets {fa['facet_id']} and {fb['facet_id']}"
-    if da is not None and db is not None:
-        if da == db:
-            return None
-        store, _ = _store_for(reference)
-        held = set(store.collections())
-        missing = sorted({da, db} - held)
-        if missing:
-            raise ReferenceMismatchError(f"{ids}: the reference store does not hold collection(s) {', '.join(missing)}, which REF was read from")
-        seq_a = {chrom: found[0] for chrom, found in store.contigs_by_chrom(da).items() if len(found) == 1}
-        seq_b = {chrom: found[0] for chrom, found in store.contigs_by_chrom(db).items() if len(found) == 1}
-        both = set(seq_a) & set(seq_b)
-        differ = sorted(chrom for chrom in both & PRIMARY if seq_a[chrom].digest != seq_b[chrom].digest)
-        shared = {chrom for chrom in both if seq_a[chrom].digest == seq_b[chrom].digest}
-        if differ and all(seq_a[chrom].length == seq_b[chrom].length for chrom in differ):
-            # Same coordinates, other bases: one assembly from two editions (masks, IUPAC codes written
-            # as N; RM326). A lift would move nothing; REF read against one collection compares them.
-            raise ReferenceMismatchError(
-                f"{ids}: REF read from two editions of one assembly (primary contig(s) {', '.join(differ)} differ in sequence "
-                f"at equal lengths); read both facets' REF against one collection first (resolve_ref on each facet as loaded, collection={da} or {db})"
-            )
-        if differ or not shared & PRIMARY:
-            reason = f"primary contig(s) {', '.join(differ)} differ in sequence" if differ else "no primary contig has one sequence in both"
-            raise ReferenceMismatchError(f"{ids}: not on one assembly ({reason}); lift one onto the other's assembly first")
-        warnings.append(f"collections {da} and {db} differ; {len(shared)} contigs share one sequence and are compared, the rest are not")
-        return shared
+    ids = facet_ids([fa, fb])
+    if fa["ref_seqcol_digest"] is not None and fb["ref_seqcol_digest"] is not None:
+        return shared_contigs([fa, fb], reference, warnings)
     la, lb = fa["assembly_label"], fb["assembly_label"]
     if la is not None and la == lb:
         warnings.append(f"assembly not checked by content: REF not read on both facets, both labelled {la}")

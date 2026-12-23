@@ -6,6 +6,12 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
+- 🔷 **reserved** **RM334** — method_atlas keys: counts reused by plan place, region sets pooled by name, carried_pass's filtered 0/0 misses. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM334`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM333** — Consumer-table faults: chromosome 0 kept, ;-joined ids, a one-allele-per-column Final Report refused. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM333`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM332** — A facet called on a masked GRCh38 edition: its masked spans read as no_call. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM332`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM331** — A header's assembly= tag fills reference where ##reference is absent. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM331`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM330** — consensus compares contigs, as concordance does, not collection digests. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM330`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM329** — A deletion read against another facet's block at its first base only (consensus, concordance). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM329`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM328** — Liftover in a conversions extra, starting from pyliftover (D4). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM328`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM327** — method_atlas intervals widened by the spread between chromosomes (genokeeper's method, no code). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM327`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM326** — concordance's hint for two GRCh38 editions says lift, where reading both against one collection is the way out. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM326`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
@@ -50,7 +56,7 @@ The first trial, the pm's question: a gVCF called on the analysis set is silent 
 saw `N` there. Do `absence` and `reference_support` read that silence as reference? Untested.
 
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
-**State:** after RM320, RM322 · **Owner:** lead
+**State:** after RM320, RM322, RM329, RM330 · **Owner:** lead
 
 Severity: medium · Status: not started; item 3 of the facet grid
 
@@ -65,6 +71,10 @@ The lead's calls, listed for veto: the frame is long (allele × facet), lazy, sp
 of the facets' ids and the library version, like `consensus`'s; computed on demand, never stored in the person's store.
 This amends RM280's rejection of per-facet rows as a second copy of the parents' calls: here they are the answer asked
 for, and not kept. Sized at about a day of a builder's time.
+
+The pm's survey (§ 1.3 of the findings above): `consensus` already builds one row per allele and facet internally, in
+seven states; RM323 publishes those rather than computing them again, each `ref_block` row with its grade (in the slice
+tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
 
 ## RM324 — consensus warns on facets that share a stated library
 **State:** building; on branch rm324-shared-library-warning over rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
@@ -134,6 +144,76 @@ Severity: medium · Status: not started; the person's decision D4 (`docs/DECISIO
 The lead's calls, listed for veto: the extra's entry point is a new name beside `liftover`, so both run side by side for
 the comparison; the REF read, the swap and the reasons are the shipped code's, shared, not written twice. Sized at about
 a day of a builder's time.
+
+## RM329 — A deletion read against another facet's block at its first base only
+**State:** unattended; built on a branch, merged once 0.2.0 is cut or desk #961's term ends · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.1; goes before RM323, which would publish it
+
+Facet A calls `ACGTA>A`; facet B has a `ref` block over the first two bases and `./.`, or nothing, over the rest. `consensus`
+counts B as contradicting the deletion, and `concordance` labels B's silence `ref_block`, which the atlas counts as compared.
+`query` reads the whole span and answers unknown (the pm checked it on made-up gVCFs). docs/SCHEMA.md "One-sided alleles"
+says "over the position"; its reason (a caller that called the base looked for an insertion there) does not cover a
+deletion's later bases. The lead's call, listed for veto: for a deletion or an MNV, a no-call or uncovered base anywhere in
+the REF span withholds `ref_block` (unknown, charter 9); insertions stay as they are. It changes a written rule and values
+in both results, so SCHEMA.md's rule, `CONSENSUS_VERSION` and the concordance cache key move with it, and
+docs/METHOD_ATLAS.md says which counts predate it. How often it happens on real files is RM322's to measure.
+
+## RM330 — consensus compares contigs, as concordance does
+**State:** unattended; built on a branch, merged once 0.2.0 is cut or desk #961's term ends · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.2; goes before RM323
+
+`consensus` refuses facets whose collection digests differ (`consensus.py`, the collections check); `concordance` compares
+contig by contig. Two GRCh38 editions with the same primary chromosomes are refused by one and read by the other (the pm's
+survey: all 78 edition pairs refused, 30 of them with equal primaries). The same contig check in both, shared, not written
+twice; RM326's hint goes with it.
+
+## RM331 — A header's `assembly=` tag fills `reference`
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.3 (survey, not checked here)
+
+GIAB's HG002 header names the no-alt analysis set in a `##contig` line's `assembly=` tag, and the facet's `reference` came
+back null. Where `##reference` is absent and every contig line agrees on one `assembly=`, it fills `reference`, recorded as
+read from the header; disagreeing tags leave it null with a counted warning. The facet guard's table moves with it.
+
+## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
+**State:** after RM331 · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.1 and 2.2 (survey, on made-up files)
+
+A plain whole-genome VCF called on a hard-masked reference (the no-alt analysis set, hs38DH, Ensembl 100 to 109's chrY
+PARs) reads as `reference` inside the mask, where its caller saw `N`: it should read unknown. Once a facet's reference is
+known to be masked (RM331, or the store's collection), its masked spans are `no_call`, from NCBI's own list of the 49
+spans, shipped as a small table with its source in docs/PROVENANCE.md. Also: the store records which edition (and Ensembl
+release) a collection came from, and RM322's trial notes say to read a grid against an unmasked edition (Ensembl 110 or
+later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
+
+## RM333 — Consumer-table faults
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 3; quick, not waiting for RM325
+
+1. The rsid-table loader keeps a call on chromosome `0` with no warning; `loaders/table.py` drops and counts it. The same
+   rule in both (checked by the pm).
+2. Ids joined with `;` stay one string, `["rs3;rs9"]`, so a lookup by either misses the row; SelfDecode's own format note
+   says it joins them so. Split into the list (checked by the pm, on a 23andMe-shaped file).
+3. A Final Report with one plus-strand allele per column is refused, and the message says the alleles would have to come
+   from the manifest, though they are in the file (survey). The pm's reading: one changed condition in `_single_site`.
+
+## RM334 — method_atlas's keys
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
+
+1. `scripts/method_atlas.py` reuses a pair's saved counts by its place in the plan, so a changed plan in the same folder
+   silently gets the old pair's counts (checked by the pm). Keep both facet ids and a digest of the regions beside the
+   counts, and count again when they differ.
+2. Two region sets of one name pool without a word (survey): a digest of the set and a version of the counting rules in
+   the key.
+3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
+   but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

@@ -676,3 +676,10 @@ two tests xfail "RM336"), 54c53f4 merges RM330 (`one_assembly.shared_contigs`, C
 data/interim), ff main, push; take RM335, RM329, RM330 out (RM335's residuals to file first: an indel at a chain's
 edge still lifts by step 2; the target's REF as a third allele, 27 rows stay behind; RM336 gains "no step 2c").
 Running: RM322 rerun (/data/just-dna-cache/rm322; /data slow under sustained writes), RM327 step 1.
+**23:05 UTC:** main is b64ccd4 (pushed): release-0.2.1 (RM335), RM330 and RM329 merged (CONSENSUS_VERSION 11), full suite
+on both majors 3422 passed each. RM335, RM329, RM330 taken out (b011b06, 694059b, d9114ce). Residuals filed (dbb1d24):
+RM337 (an indel whose room ends at a chain's edge), RM339 (span_blocks: grade from the first block, `query` not rewired,
+cost unmeasured); RM336 gains (5), RM335's two fixes; RM338 released (the third-allele route is the one step 2c
+rejects). Worktrees merge-0.2.1 and release-0.2.1 unlocked, handed to the person with the seven merged builder
+worktrees. Running: RM322 rerun (branch rm322-grid-trials), RM327 step 1. Waiting: the person's upload, desk #967.
+Next unattended: RM331, then RM333, RM334, RM336, RM337, RM339.

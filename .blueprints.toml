@@ -13,7 +13,7 @@ role = "upstream-liaison"
 # and polars-bio with the layers under it (the kit's liaison role), composed by the kit's correspondence role in its
 # library shape (the kit's D157, D318). The lead hands it a consumer report or an upstream symptom;
 # a desk's secretary relays the person's answers and go for a filing; fellow liaisons reach it as */correspondence.
-wake_from = "just-vcf/lead */secretary */liaison */upstream-liaison */correspondence"
+wake_from = "just-vcf/lead just-vcf/pm */secretary */liaison */upstream-liaison */correspondence"
 roles = "correspondence"
 
 [seat.correspondence.watch.inbox]
@@ -58,7 +58,7 @@ pool = "~/.config/agent-seat-blueprints/zulip/pool"
 # The person's own coding sessions here (docs/seats/LEAD.md): the roadmap, the design, the build.
 # Correspondence hands it a consumer fix too big for a pass, or a mitigation to change at a pin bump; the kit's
 # tooling seat may reach it about an issue it filed.
-wake_from = "just-vcf/correspondence agents-kit/tooling */secretary"
+wake_from = "just-vcf/correspondence just-vcf/pm agents-kit/tooling */secretary"
 # The kit pin and the auto-mode rules are this seat's since the tooling seat retired (2026-12-16, D2, docs/seats/LEAD.md,
 # "The machinery"); so only this seat wakes on a kit release, the others get the reloader (D148, D181).
 duties = "pin-mover automode-rules"

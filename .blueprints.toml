@@ -80,6 +80,13 @@ cmd = "sh kit:bin/py.sh kit:classes/lead/plan-watch.py --plan docs/ROADMAP.md"
 [seat.lead.watch.pypi]
 cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py"
 
+# A commit on the local main that origin lacks, each said once as it appears: the pm and correspondence seats commit
+# and never push, and the lead pushes for them. A person's decision is on the trunk within 15 minutes (the person,
+# 2026-12-23: "More than 15 minutes between decision and commit is a bug"); before this watcher the pm's D5 waited
+# 45 minutes for an unrelated wake. The lead's own commits come as info: lines and wake nothing (the kit's L172).
+[seat.lead.watch.trunk-ahead]
+cmd = "sh kit:drivers/git/watch-remote.sh --ahead --every 120"
+
 [seat.lead.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 

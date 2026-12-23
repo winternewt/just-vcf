@@ -38,6 +38,7 @@ from just_vcf.schema import (
     BLOCKS,
     CALLS,
     CONTENT_FILTER_KEEPS,
+    EMPTY_ALLELE,
     SOURCE_REF_READ,
     AbsenceMeans,
     AssemblyLabelBasis,
@@ -57,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 ROW_COLUMNS: dict[str, str] = {
     "chrom": "the contig name, any spelling (Decision 7); required",
-    "pos": "the 1-based position, of an integer type; required",
+    "pos": "the 1-based position, of an integer type; 0 only for an insertion before the first base; required",
     "end_pos": "the last base of the site; by default the row's own REF span",
     "ids": "the source's identifiers, a list",
     "source_ref": "the REF the source wrote; null on a row of observed letters",
@@ -73,6 +74,8 @@ _SILENT_CALLSETS = frozenset({CallsetType.ARRAY, CallsetType.WES, CallsetType.PA
 """Callsets whose silence says nothing outside what they looked at (Decision 4)."""
 _DIGESTED = ("chrom", "pos", "end_pos", "ids", "source_ref", "alts", "gt_alleles", "gt", "source_gt", "split_signal")
 _DIGEST_ROWS = 200_000
+_REF_BASES = r"^[ACGTNacgtn]*$"
+_POS_MAX = 2**32 - 1
 
 
 def load_rows(
@@ -99,7 +102,8 @@ def load_rows(
     - `variant_classes`: the classes of variant the rows were kept for. A silence reads as reference only
       for a class stated here that some row carries an allele of (`absence_support`). Alleles of a class
       left out of a statement are refused. One class alone (`snv`, `indel`, `sv`) is a content filter, as
-      a file cut to one class has (Decision 4). Rows of letters have no ALT to count, so the column stays
+      a file cut to one class has (Decision 4); left out, rows all but 1% of one class still show one, as a
+      file's do. Rows of letters have no ALT to count, so the column stays
       null until `resolve_ref` counts it (RM301).
     - `callset_type`: `array` is what makes each row speak for its own probe alone (RM303).
     - `subject`: as `load` takes it. It does not enter `facet_id`.
@@ -107,7 +111,8 @@ def load_rows(
     An absence stated with no `variant_classes` is refused too: which classes the silence speaks for would be
     unknown here, and then filled by `resolve_ref`'s count of the rows as if the caller had said it.
 
-    Refused with `ValueError`: the above, a column not in `ROW_COLUMNS`, and rows that contradict
+    Refused with `ValueError`: the above, a column not in `ROW_COLUMNS`, a list column of another inner type
+    (never cast: a Boolean `gt` would read a flag as REF and ALT), and rows that contradict
     themselves (an allele called that is neither REF nor an ALT, `gt` against `gt_alleles`, ALTs with no
     `source_ref`), counted by reason. Letters no array writes (other than A, C, G, T, D, I) leave the
     row's genotype unread, with a warning, as a file's do.
@@ -154,6 +159,8 @@ def load_rows(
         "absence_means": means.value,
         **columns,
         "contig_map": contigs,
+        # Every column load_rows reads is carried: nothing dropped, which is not "no notion of fields".
+        "dropped_fields": [],
         "subject": subject,
     }
     for warning in warnings:
@@ -181,9 +188,18 @@ def _typed(rows: pl.DataFrame) -> pl.DataFrame:
     for name in ("pos", "end_pos"):
         if name in rows.columns and not (rows[name].dtype.is_integer() or rows[name].dtype == pl.Null):
             raise ValueError(f"column {name} is {rows[name].dtype}; 1-based positions are of an integer type")
-    for name in _LISTS:
-        if name in rows.columns and not isinstance(rows[name].dtype, pl.List) and rows[name].dtype != pl.Null:
-            raise ValueError(f"column {name} is {rows[name].dtype}; it is a list")
+    for name, inner in _LISTS.items():
+        if name not in rows.columns or rows[name].dtype == pl.Null:
+            continue
+        dtype = rows[name].dtype
+        if not isinstance(dtype, pl.List):
+            raise ValueError(f"column {name} is {dtype}; it is a list")
+        # Never cast across kinds: `[False, True]` would become the indices `[0, 1]` and `[0.9, 1.9]` would
+        # truncate, a flag or a dosage read as REF and ALT. An integer of any width is an index as given.
+        kept = dtype.inner == pl.Null or (dtype.inner.is_integer() if inner == pl.Int64 else dtype.inner == inner)
+        if not kept:
+            held = rows[name].drop_nulls().len()
+            raise ValueError(f"column {name} holds {dtype} in {held} row(s); it is a list of {'integers' if inner == pl.Int64 else 'strings'}")
     dtypes = {
         "chrom": pl.String, "pos": pl.Int64, "end_pos": pl.Int64, "source_ref": pl.String,
         **{name: pl.List(inner) for name, inner in _LISTS.items()}, "split_signal": CALLS["split_signal"],
@@ -251,9 +267,20 @@ def _row_faults() -> dict[str, pl.Expr]:
     alts = pl.col("alts")
     ref_end = pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64) - 1
     return {
-        "no contig name": pl.col("chrom").is_null(),
-        "no position, or one below 1": pl.col("pos").is_null() | (pl.col("pos") < 1),
+        # `canonical_chrom("")` is `""`: a blank name would pass as a contig of its own.
+        "no contig name": pl.col("chrom").is_null() | (pl.col("chrom").str.strip_chars() == ""),
+        "no position": pl.col("pos").is_null(),
+        # 0 is VCF 4.5's point before a contig's first base: an insertion there (an empty REF, as CGI writes it).
+        "a position below 1 (0 only for an insertion before the first base, an empty source_ref)": (pl.col("pos") < 0)
+        | ((pl.col("pos") == 0) & (pl.col("source_ref") != EMPTY_ALLELE).fill_null(True)),
+        # `calls` holds positions in u32: past it `conform`'s strict cast would raise, uncounted.
+        f"a position past {_POS_MAX:,} (pos, end_pos or the last base of source_ref)": pl.max_horizontal("pos", "end_pos", ref_end) > _POS_MAX,
         "an end_pos before pos": pl.col("end_pos") < pl.col("pos"),
+        # The VCF loader never writes one: its end_pos is at least the REF span's last base (`vcf` `ref_end`).
+        "an end_pos before the last base of source_ref": (pl.col("end_pos") >= pl.col("pos")) & (pl.col("end_pos") < ref_end),
+        # As the VCF loader keeps REF, as written; empty is an insertion point (`EMPTY_ALLELE`). VCF 4.5 reduces
+        # an IUPAC code to a base, so `R` is no REF, and a `Z` would be written as one unless resolve_ref ran.
+        "a source_ref of other letters than A, C, G, T and N": ~pl.col("source_ref").str.contains(_REF_BASES),
         "ALTs or gt but no source_ref to read them against": ~stated & ((alts.list.len() > 0).fill_null(False) | pl.col("gt").is_not_null()),
         "an ALT equal to source_ref (an array's letters are no REF and ALT: leave source_ref null)": alts.list.contains(pl.col("source_ref")),
         "a null ALT": alts.list.eval(pl.element().is_null()).list.any(),
@@ -275,7 +302,10 @@ def _refuse(rows: pl.DataFrame, faults: dict[str, pl.Expr]) -> None:
 def _calls(rows: pl.DataFrame) -> pl.DataFrame:
     """The rows as `calls`, as a loader writes them; `facet_id` is filled once it is known."""
     stated = pl.col("source_ref").is_not_null()
-    ref_end = pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64).clip(lower_bound=1) - 1
+    # An insertion point (`source_ref` empty) covers no base: no end is filled for it, and `resolve_ref` gives
+    # it its anchor's, as `cgi` writes it.
+    point = pl.col("source_ref") == EMPTY_ALLELE
+    ref_end = pl.when(~point).then(pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64) - 1)
     # The letters as an export writes them: `row_class_expr` reads an indel probe's I and D here once
     # `resolve_ref` has spelled the alleles as sequences.
     letters = pl.col("_called").list.eval(pl.element().fill_null("-")).list.join("")
@@ -315,11 +345,17 @@ def _split_warnings(calls: pl.DataFrame, flagged: pl.DataFrame, marked: int) -> 
 
 
 def _classes(calls: pl.DataFrame, stated: set[VariantClass] | None, kind: CallsetType | None, means: AbsenceMeans) -> tuple[dict, list[str]]:
-    """`variant_classes` and the content filter from the caller's statement, checked against the rows."""
+    """`variant_classes` and the content filter from the caller's statement, checked against the rows; with no
+    statement, the content filter the rows alone show."""
     silence = means is not AbsenceMeans.UNKNOWN
-    if stated is None:
-        return {}, []
     counts = callset.variant_class_counts(calls.lazy())
+    if stated is None:
+        # Nothing stated, so the rows alone may show a filter, as a file's do (basis `rows`); the classes
+        # themselves stay null for `resolve_ref` to count, so no absence reads as reference here.
+        content = callset.infer_content_filter(counts, [], None)
+        if kind is CallsetType.ARRAY or content.content_filter is None:
+            return {}, []
+        return {"content_filter": content.content_filter.value, "content_filter_basis": content.basis.value}, []
     codes = calls.select((~pl.col(SOURCE_REF_READ) & pl.col("gt_alleles").list.eval(pl.element().is_in(["I", "D"])).list.any()).fill_null(False).sum()).item()
     against = {cls: n for cls, n in counts.items() if n and cls not in stated}
     if codes and VariantClass.INDEL not in stated:

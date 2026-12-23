@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.26.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.27.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -931,7 +931,7 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `header_contigs` | `list[struct{name, length, md5}]` from `##contig` lines. It is evidence for the assembly (RM4) and for the seqcol digest, not the digest itself |
 | `vcf_version` | from `##fileformat`. It decides how `GP` is scaled (Decision 3) |
 | `sample_meta` | the file's `##SAMPLE` and `##PEDIGREE` lines for this sample, verbatim. Pedigree becomes GA4GH Pedigree later (charter) |
-| `dropped_fields` | INFO/FORMAT keys present in the file but not carried (Decision 9); a key `keep_fields` read into `calls.extra` is carried and not listed, one it asked for and could not read still is. For a delimited table, the file's own column names that no frame column carries (a Final Report's `GenCall Score`), or, where the file names none, the format's names for them; for CGI's native files and the key=value table, their columns and keys. `[]` = the loader read the file's fields and dropped none (every 23andMe-layout table: its four fields are all carried). Null = the format has no notion of fields; no loaded format is one today. A derived facet keeps its parent's |
+| `dropped_fields` | INFO/FORMAT keys present in the file but not carried (Decision 9); a key `keep_fields` read into `calls.extra` is carried and not listed, one it asked for and could not read still is. For a delimited table, the file's own column names that no frame column carries (a Final Report's `GenCall Score`), or, where the file names none, the format's names for them; for CGI's native files and the key=value table, their columns and keys. `[]` = the loader read the file's fields and dropped none (every 23andMe-layout table: its four fields are all carried; `load_rows`, which refuses a column it does not carry). Null = the format has no notion of fields; no loaded format is one today. A derived facet keeps its parent's |
 | `split_marker` | the declared split-marker INFO key(s), comma-joined, when any record was tagged as split off a multi-allelic site (vt's `OLD_MULTIALLELIC`, `write_vcf`'s `JUST_VCF_SPLIT`, a bcftools `--old-rec-tag` key). Null = no record was tagged, which is not "not split": see `split_signal` |
 | `gl_source` | which FORMAT key a VCF facet's `gl` is read from, by the header's declarations: `gl`, `pl`, or `gl_over_pl` where both are declared (a row's `gl` is its GL, and its PL only where the GL is missing or does not fit the genotypes; which key a given row took is not kept). A key declared with a fixed count or a refused Type is not read, so it does not count; one the rows use undeclared, which the loader declares, does. CGAPipeline's phred-unit GL is `gl`: the value names the key, the scale is in a load warning. Null = the facet carries no likelihoods: not a VCF, or a header with neither key, and then `gl` is null on every row. A derived facet keeps its parent's. just-vcf's own shape |
 | `derivation_inputs` | `list[struct{role, name, sha256}]`: the files a derived facet was made with besides its parent and its reference collection (`ref_seqcol_digest`). A liftover writes its chain (`role = chain`, the file's name, not its path, and the sha256 of its bytes). Null on a facet read from a file. just-vcf's own shape |
@@ -1697,7 +1697,8 @@ A position lifts where exactly one mapping covers its base (blocks that repeat a
 reasons (`positions.UNLIFTED_POSITION_REASONS`, an open vocabulary): `position_missing` (no contig or no position), `position_invalid`
 (below 1), `contig_not_in_chain`, `chain_sizes_disagree` (the chain gives the contig two sizes, so it names two
 sequences), `past_contig_end` (past the contig's size in the chain), `outside_chains` (no chain spans it), `chain_gap`
-(inside a chain's span, between its blocks) and `multiple_targets`. `outside_chains` and `chain_gap` are the
+(inside a chain's span, between its blocks), `multiple_targets` and `target_sizes_disagree` (the chain gives the contig it
+sends the base to two sizes, by canonical name, as `liftover` reads its target contigs). `outside_chains` and `chain_gap` are the
 report's `no_chain_block` told apart.
 
 Contig names are read through Decision 7's alias table, so `chrM`, `M` and `MT` reach one contig. `lift_chrom` is the
@@ -2443,7 +2444,13 @@ refused with `ValueError`, counted by reason, never showing a row.
 
 **The rows** have `chrom`, `pos` and a genotype (`gt_alleles`, or `gt` beside `source_ref` and `alts`), and may have
 `end_pos`, `ids` and `split_signal` (`rows.ROW_COLUMNS`). Any other column is refused, and `ref` by name: it holds only what
-`resolve_ref` read (charter 10). Each row is of one kind:
+`resolve_ref` read (charter 10). A list column holds its own type: `ids`, `alts` and `gt_alleles` strings, `gt` integers of
+any width. Any other inner type is refused, never cast: a Boolean `gt` would read a called flag as an ALT, a float one would
+truncate. A blank `chrom` is no contig name and is refused. A `source_ref` holds A, C, G, T and N, in either case, or nothing (an insertion point); other letters
+are refused. `pos` is 1-based, and 0 only for an insertion before a contig's first base (an empty `source_ref`, VCF 4.5's
+telomere, as CGI writes it). `end_pos` defaults to the last base of `source_ref`, and to null on an insertion point (an empty `source_ref`,
+as CGI's files write one), whose anchor `resolve_ref` reads; one given before it, or before `pos`, is refused, and so is a position past `u32`'s
+4,294,967,295. Each row is of one kind:
 
 - with a `source_ref`, its alleles are the source's: `gt` and `gt_alleles` fill each other, `source_ref_read` is true,
   `ref_check` is `not_run`, and rows that look split one per ALT are flagged (RM270);
@@ -2460,7 +2467,7 @@ refused with `ValueError`, counted by reason, never showing a row.
 - `variant_classes` are the classes the rows were kept for. The facet's column still holds what was counted, so an absence reads
   as reference only for a class that is stated and that some row carries (Decision 4). An allele of an unstated class is refused. One class
   alone is a `content_filter`, basis `stated` or `rows`, except on an array, and so are 10,000 alleles or more all but 1% of one class,
-  whatever was stated, as for a file. Such a facet's absences are held back unless `force=True`. Left out, the column is null until
+  whatever was stated and with nothing stated, as for a file. Such a facet's absences are held back unless `force=True`. Left out, the column is null until
   `resolve_ref` counts it, so an `absence_means` other than `unknown` is refused without the classes it speaks for. Rows of letters are counted by `resolve_ref` (RM301).
 - `callset_type`: state `array` for a chip. Without it an indel probe's row is read as any row is, not for its own probe alone (RM303).
 

@@ -13,6 +13,26 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   carry no grade and lose their FILTER (F37, open).
   Minor: a value appears where null was.
 
+- **`lift_positions` lifts nothing onto a target contig the chain gives two sizes** (audit 21): its new reason `target_sizes_disagree`, as
+  `liftover` drops such a contig. Two minus-strand chains differing only in the target's size were read as one mapping. Minor: an added reason.
+- **docs/SCHEMA.md's status line names v0.0.27**, the version the code writes (audit 21); `tests/test_schema.py` now checks the two agree. Docs.
+- **A `load_rows` facet has `dropped_fields` `[]`** (audit 21), nothing dropped, where it was null, which SCHEMA.md keeps for a format with
+  no notion of fields. Patch.
+- **`load_rows` counts a position past 4,294,967,295 as a refused row** (audit 21): `pos` or `end_pos` past `u32` raised polars'
+  own `InvalidOperationError` from `conform`'s cast, not the counted `ValueError`. Patch.
+- **`load_rows` refuses a blank `chrom`** (audit 21), counted with the null ones: `""` passed as a contig of its own. Patch.
+- **`load_rows` refuses a `source_ref` of letters other than A, C, G, T and N** (audit 21), counted: a `Z` was kept and, left unread by
+  `resolve_ref`, written as REF. The VCF loader and the writer have the same gap, recorded as F38 in docs/DOGFOODING.md. Patch.
+- **`load_rows` takes `pos` 0 for an insertion before a contig's first base** (audit 21), an empty `source_ref` there, as the CGI
+  loader writes it and `resolve_ref` anchors it. Any other `pos` below 1 is still refused; its reason now reads "a position below 1". Patch.
+- **`load_rows` leaves an insertion point's `end_pos` null** (audit 21): an empty `source_ref` got `end_pos = pos` where the CGI loader
+  writes null, and a null the caller gave was filled. Patch.
+- **`load_rows` refuses an `end_pos` inside the REF span** (audit 21): `pos=100, end_pos=100, source_ref=AT` was kept, and `write_vcf`
+  wrote `END=100`. An `end_pos` before `source_ref`'s last base is now refused, counted. Patch.
+- **`load_rows` infers a content filter from the rows when no `variant_classes` is stated** (audit 21), as SCHEMA.md promised and
+  as a file's load does: 10,000 alleles or more, all but 1% of one class, give `content_filter` with basis `rows`. Patch.
+- **`load_rows` refuses a list column of another inner type** (audit 21): a Boolean or float `gt`, or a `gt_alleles`, `alts` or `ids` of
+  anything but strings, was cast, so `[False, True]` became the genotype 0/1. It is now refused, counted. Patch.
 - **The suite no longer writes to the user's cache.** A module- or session-scoped test fixture loaded before the per-test
   cache was set, so its spills went to the real `~/.cache/just-vcf`, where one went missing mid-run (two
   errors in `tests/test_reference_support.py`). `session_cache` in `tests/conftest.py` now points those at a temporary
@@ -34,7 +54,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 - **`lift_positions` lifts bare positions through a chain file** (RM318, asked by just-prs as S10). A frame of contig
   names and 1-based positions goes in and comes back whole, with `lift_chrom` (spelled as the caller spells it),
   `lift_pos`, `lift_strand`, `lift_check` (`not_run`: no reference is read, so nothing is checked) and, for each row that did
-  not lift, its `lift_reason`: no chain there, a gap, more than one place, and five more told apart (docs/SCHEMA.md,
+  not lift, its `lift_reason`: no chain there, a gap, more than one place, and six more told apart (docs/SCHEMA.md,
   "Lifting bare positions"). It replaces just-prs's `lift_frame`, which drops a position on the minus strand where this
   returns it with its strand. New public names: `lift_positions`, `LiftedPositions`. Minor: additive, nothing else changes.
 - **`import just_vcf` starts no Polars thread pool** (S9, just-prs). One constant was read from a dtype with a Polars

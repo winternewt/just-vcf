@@ -76,7 +76,8 @@ def simple(**columns: list) -> pl.DataFrame:
 def test_what_is_not_stated_is_unknown() -> None:
     loaded = load_rows(simple())
     got = facet(loaded)
-    stated = {"facet_id": got["facet_id"], "absence_means": "unknown", "contig_map": [{"source": "1", "chrom": "1"}]}
+    # Every column the rows carry is carried, so nothing is dropped (`[]`, as for a 23andMe file), not "no notion of fields".
+    stated = {"facet_id": got["facet_id"], "absence_means": "unknown", "contig_map": [{"source": "1", "chrom": "1"}], "dropped_fields": []}
     assert got == {name: stated.get(name) for name in FACETS}
     assert absence_support(got, "snv").reads_reference is None
     assert loaded.warnings == ()
@@ -112,6 +113,27 @@ def test_gt_and_gt_alleles_fill_each_other() -> None:
     assert by_gt.equals(by_alleles) and by_gt.equals(both.calls.collect())
 
 
+def test_an_insertion_point_spans_no_base() -> None:
+    """An empty `source_ref` (CGI's native files) covers no reference base: `end_pos` stays null until
+    `resolve_ref` anchors it, as `cgi` writes it (SCHEMA.md `end_pos`; audit 21)."""
+    rows = simple(source_ref=["", "C"], alts=[["T"], ["T"]], gt_alleles=[["", "T"], ["T", "T"]])
+    assert load_rows(rows).calls.collect()["end_pos"].to_list() == [None, 200]
+    unsaid = rows.with_columns(end_pos=pl.Series([None, None], dtype=pl.Int64))
+    assert load_rows(unsaid).calls.collect()["end_pos"].to_list() == [None, 200], "a null given for it is not filled"
+
+
+def test_position_0_is_an_insertion_before_the_first_base() -> None:
+    """VCF 4.5's telomere: `pos` 0 is the point before a contig's first base, as CGI writes it (SCHEMA.md; audit 21)."""
+    calls = load_rows(simple(pos=[0, 200], source_ref=["", "C"], alts=[["T"], ["T"]], gt_alleles=[["", "T"], ["T", "T"]])).calls.collect()
+    assert calls.select("pos", "end_pos").rows() == [(0, None), (200, 200)]
+
+
+def test_a_source_ref_is_bases_as_a_vcf_writes_them() -> None:
+    """A, C, G, T and N in either case, as the VCF loader keeps REF as written; an IUPAC code is reduced first (VCF 4.5)."""
+    calls = load_rows(simple(source_ref=["acgtN", "c"], gt_alleles=[["acgtN", "G"], ["T", "T"]])).calls.collect()
+    assert calls["source_ref"].to_list() == ["acgtN", "c"] and calls["gt"].to_list() == [[0, 1], [1, 1]]
+
+
 def test_a_gt_index_past_the_alts_is_no_allele_and_counted() -> None:
     loaded = load_rows(simple(gt=[[0, 2], [1, 1]]).drop("gt_alleles"))
     assert loaded.calls.collect()["gt_alleles"].to_list() == [["A", None], ["T", "T"]]
@@ -134,16 +156,25 @@ def test_no_rows_make_an_empty_facet() -> None:
         (simple().drop("gt_alleles"), "gt_alleles or gt"),
         (simple(pos=[1.0, 2.0]), "Float64"),
         (simple(alts=["G", "T"]), "it is a list"),
-        (simple(pos=[0, 5]), "1 with no position"),
+        (simple(pos=[0, 5]), "1 with a position below 1"),
+        (simple(pos=[-1, 5], source_ref=["", "C"], gt_alleles=[["", "G"], ["T", "T"]]), "1 with a position below 1"),
+        (pl.DataFrame({"chrom": ["1"], "pos": [0], "gt_alleles": [["A", "G"]]}), "1 with a position below 1"),
         (simple(pos=[None, 5]), "1 with no position"),
         (simple(chrom=[None, "1"]), "1 with no contig name"),
+        (simple(chrom=["", " "]), "2 with no contig name"),
         (simple(end_pos=[99, 200]), "1 with an end_pos before pos"),
+        (simple(pos=[2**32, 5]), "1 with a position past 4,294,967,295"),
+        (simple(end_pos=[2**32, 200]), "1 with a position past 4,294,967,295"),
+        (simple(pos=[2**32 - 1, 5], source_ref=["AT", "C"], alts=[["A"], ["T"]], gt_alleles=[["AT", "A"], ["T", "T"]]), "1 with a position past"),
+        (simple(source_ref=["AT", "C"], alts=[["A"], ["T"]], gt_alleles=[["AT", "A"], ["T", "T"]], end_pos=[100, 200]), "1 with an end_pos before the last base of source_ref"),
         (simple(gt_alleles=[["A", "C"], ["T", "T"]]), "1 with a called allele that is neither"),
         (simple(gt=[[0, 0], [1, 1]]), "1 with gt and gt_alleles that name different"),
         (simple(gt=[[0, None], [1, 1]]), "1 with gt and gt_alleles that name different"),
         (simple(gt=[[0, -1], [1, 1]]).drop("gt_alleles"), "1 with a gt index below 0"),
         (simple(source_ref=["G", "C"], alts=[["G"], ["T"]], gt_alleles=[["G", "G"], ["T", "T"]]), "1 with an ALT equal to source_ref"),
         (simple(source_ref=[None, "C"]), "1 with ALTs or gt but no source_ref"),
+        (simple(source_ref=["Z", "C"], gt_alleles=[["Z", "G"], ["T", "T"]]), "1 with a source_ref of other letters than A, C, G, T and N"),
+        (simple(source_ref=["R", "AT C"], alts=[["G"], ["A"]], gt_alleles=[["R", "G"], ["A", "A"]]), "2 with a source_ref of other letters"),
         (simple(alts=[["<DEL>"], ["T"]], gt_alleles=[["A", "<DEL>"], ["T", "T"]]), "1 with a symbolic ALT whose extent"),
         (simple(alts=[["<NON_REF>"], ["T"]], gt_alleles=[["A", "A"], ["T", "T"]], end_pos=[150, 200]), "1 with the shape of a reference block"),
     ],
@@ -151,6 +182,30 @@ def test_no_rows_make_an_empty_facet() -> None:
 def test_rows_that_contradict_themselves_are_refused_by_count(rows: pl.DataFrame, why: str) -> None:
     with pytest.raises(ValueError, match=why):
         load_rows(rows)
+
+
+@pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        (simple(gt=[[False, True], [True, True]]).drop("gt_alleles"), r"gt holds List\(Boolean\) in 2 row"),
+        (simple(gt=[[0.9, 1.9], [1.0, 1.0]]).drop("gt_alleles"), r"gt holds List\(Float64\) in 2 row"),
+        (simple(gt=[["0", "1"], ["1", "1"]]).drop("gt_alleles"), r"gt holds List\(String\) in 2 row"),
+        (simple(alts=[[1], [2]]), r"alts holds List\(Int64\) in 2 row"),
+        (simple(gt_alleles=[[0, 1], [1, 1]]), r"gt_alleles holds List\(Int64\) in 2 row"),
+        (simple(ids=[[1], None]), r"ids holds List\(Int64\) in 1 row"),
+    ],
+)  # fmt: skip
+def test_a_list_of_another_inner_type_is_refused_never_cast(rows: pl.DataFrame, why: str) -> None:
+    """`[False, True]` cast to indices reads a not-called/called flag as REF/ALT; `[0.9, 1.9]` truncates (audit 21)."""
+    with pytest.raises(ValueError, match=why):
+        load_rows(rows)
+
+
+def test_a_list_of_any_integer_type_or_of_nulls_is_read() -> None:
+    narrow = simple(gt=pl.Series([[0, 1], [1, 1]], dtype=pl.List(pl.UInt8))).drop("gt_alleles")
+    assert load_rows(narrow).calls.collect()["gt"].to_list() == [[0, 1], [1, 1]]
+    nulls = simple(ids=pl.Series([[None], None], dtype=pl.List(pl.Null)))
+    assert load_rows(nulls).calls.collect()["ids"].to_list() == [[None], None]
 
 
 @pytest.mark.parametrize(
@@ -301,6 +356,20 @@ def test_rows_of_one_class_are_held_as_a_filtered_genome_is(classes: list[str], 
     assert (got["content_filter"], got["content_filter_basis"]) == ("snv_only", basis)
     assert absence_support(got, "snv").reason == "content_filter_held" and absence_support(got, "snv", force=True)
     assert read_at(loaded)[0] == (0, "absent_as_reference")
+
+
+def test_rows_of_one_class_are_a_filter_though_no_class_was_stated() -> None:
+    """SCHEMA.md: rows all but 1% of one class are a `content_filter` "whatever was stated, as for a file" (audit 21)."""
+    n = MIN_FILTER_ALLELES
+    rows = pl.DataFrame({"chrom": ["1"] * n, "pos": range(1_000, 1_000 + n), "source_ref": ["A"] * n, "alts": [["G"]] * n, "gt": [[0, 1]] * n})
+    got = facet(load_rows(rows))
+    assert (got["content_filter"], got["content_filter_basis"]) == ("snv_only", "rows")
+    assert got["variant_classes"] is None, "left out, the classes wait for resolve_ref"
+    assert absence_support(got, "snv", force=True).reads_reference is None, "absence is still unknown"
+    assert facet(load_rows(rows.head(n - 1)))["content_filter"] is None, "too few alleles to tell"
+    assert facet(load_rows(rows, callset_type="array"))["content_filter"] is None, "a chip's classes are its design (RM303)"
+    mixed = rows.with_columns(alts=pl.when(pl.col("pos") % 10 == 0).then(pl.lit(["AT"])).otherwise("alts"))
+    assert facet(load_rows(mixed))["content_filter"] is None
 
 
 def test_one_class_alone_is_a_content_filter() -> None:

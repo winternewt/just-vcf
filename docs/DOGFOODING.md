@@ -205,3 +205,17 @@ Not fixed here: each repair is a contract choice. Why each candidate is not obvi
   the weak reference evidence a LowGQX block still carries, read as `ref` it changes nothing.
 - *Dropping filtered blocks at load:* their span would then read `outside_blocks`, unknown, which is honest but loses
   the depth and extent, and the choice is silent.
+## F38 — A VCF's REF of letters that are no base loads, and `write_vcf` writes it back
+
+Severity: low · Found 2026-12-23 by audit 21 (`load_rows` took a `source_ref` of `Z`); probed the same day on the VCF path.
+
+A synthetic VCF with `REF=Z` at one record loads with `source_ref` `Z`: the VCF loader checks each ALT
+against VCF's allele grammar (`loaders/vcf.py`, `_VCF_ALLELE_OR_DASH`), never REF. `write_vcf` writes REF as
+`coalesce(ref, source_ref)` (`writing._written_ref`), so a row `resolve_ref` did not read (not run, or a
+contig its store lacks) goes out as `REF=Z`. Once `resolve_ref` reads the row, `Z` is a `ref_mismatch` and
+the writer refuses it. VCF 4.5 allows only A, C, G, T and N in REF, an IUPAC code reduced to its first base.
+
+`load_rows` refuses such a `source_ref` since audit 21's fix, counted. Not changed here: the VCF loader
+(count such a REF as unreadable, `source_ref_read` false, as the site tables do for unreadable REF text) and
+the writer (refuse a REF outside the alphabet, `UnwritableRowsError`). Either changes what a file's facet
+holds, so it is the lead's call which one carries the rule.

@@ -175,6 +175,22 @@ def test_a_contig_given_two_sizes_lifts_nothing(tmp_path: Path) -> None:
     assert canonical_chrom("M") == canonical_chrom("chrM") == "MT"
 
 
+def test_a_target_contig_given_two_sizes_lifts_nothing(tmp_path: Path) -> None:
+    """`liftover` keeps a target contig only where the chain gives it one size (`_target_contigs`). On a minus
+    strand the size places the base, so two chains that give `chr2` two sizes at one offset are one mapping
+    read with either size (audit 21); and `X` beside `chrX` is one contig, given two sizes."""
+    # CHAINS has chr1 -> chr2 `-` at (300, 100, 60) with chr2 of 900 bases; this repeats it with 950.
+    resized = write_chain(tmp_path / "a.chain", chains=[("chr1", "chr2", "-", [(300, 100, 60)])], targets={**TARGET_SIZES, "chr2": 950})
+    added = write_chain(tmp_path / "b.chain", chains=[*CHAINS, ("chr2", "X", "+", [(350, 20, 10)])], targets={**TARGET_SIZES, "X": 650})
+    path = tmp_path / "two.chain"
+    path.write_text(added.read_text() + resized.read_text())
+    asked = pl.DataFrame({"chrom": ["chr1", "chr1", "chr2", "chr2"], "pos": [301, 101, 351, 151]})
+    result = lift_positions(asked, path)
+    assert result.positions["lift_reason"].to_list() == ["target_sizes_disagree", None, "target_sizes_disagree", "target_sizes_disagree"]
+    assert result.positions.filter(pl.col("lift_reason").is_not_null()).select("lift_chrom", "lift_pos", "lift_strand", "lift_check").null_count().row(0) == (3, 3, 3, 3)
+    assert result.reasons == {"target_sizes_disagree": 3} and set(result.reasons) <= set(UNLIFTED_POSITION_REASONS)
+
+
 @pytest.mark.parametrize("schema", [{"chrom": pl.String, "pos": pl.Int64}, {"chrom": pl.Null, "pos": pl.Null}], ids=["typed", "null"])
 def test_no_rows_give_no_rows(chain_file: Path, schema: dict) -> None:
     result = lift_positions(pl.DataFrame(schema=schema), chain_file)

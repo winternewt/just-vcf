@@ -29,7 +29,7 @@ is a lift of the calls). Schema change, additive, with its migration step and th
 which ended on its default (no alignment record) while one build meant one alignment; here one build has three.
 
 ## RM321 — Strelka2 named as a caller
-**State:** unattended · **Owner:** lead
+**State:** building, by a lead builder on branch rm321-strelka2 · **Owner:** lead
 
 Severity: low · Status: not started; item 2 of the facet grid (RM320)
 

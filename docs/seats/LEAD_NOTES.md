@@ -629,3 +629,6 @@ before 0.2.0**: b5a5613..main (RM313, RM314, RM5 own-sample, RM317-318, RM319), 
 `data/interim/audit21/` (brief, prep.txt, range.diff; reports land there). If the power cut (07:50 UTC) kills it, rerun
 the same brief after. Then: fix its confirmed findings, full suite on both polars majors, tell pm. 0.1.1 still waits
 on the person's upload, asked once.
+**04:40 UTC:** the pm's facet grid filed as RM320-RM324 (6876e48), my calls in the items. RM321 (Strelka2) building on
+branch `rm321-strelka2` by one builder; RM320 waits until 0.2.0 is cut (branch, merge after). Two runs now: audit 21
+and RM321.

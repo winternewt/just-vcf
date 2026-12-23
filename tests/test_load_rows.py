@@ -127,6 +127,12 @@ def test_position_0_is_an_insertion_before_the_first_base() -> None:
     assert calls.select("pos", "end_pos").rows() == [(0, None), (200, 200)]
 
 
+def test_a_source_ref_is_bases_as_a_vcf_writes_them() -> None:
+    """A, C, G, T and N in either case, as the VCF loader keeps REF as written; an IUPAC code is reduced first (VCF 4.5)."""
+    calls = load_rows(simple(source_ref=["acgtN", "c"], gt_alleles=[["acgtN", "G"], ["T", "T"]])).calls.collect()
+    assert calls["source_ref"].to_list() == ["acgtN", "c"] and calls["gt"].to_list() == [[0, 1], [1, 1]]
+
+
 def test_a_gt_index_past_the_alts_is_no_allele_and_counted() -> None:
     loaded = load_rows(simple(gt=[[0, 2], [1, 1]]).drop("gt_alleles"))
     assert loaded.calls.collect()["gt_alleles"].to_list() == [["A", None], ["T", "T"]]
@@ -162,6 +168,8 @@ def test_no_rows_make_an_empty_facet() -> None:
         (simple(gt=[[0, -1], [1, 1]]).drop("gt_alleles"), "1 with a gt index below 0"),
         (simple(source_ref=["G", "C"], alts=[["G"], ["T"]], gt_alleles=[["G", "G"], ["T", "T"]]), "1 with an ALT equal to source_ref"),
         (simple(source_ref=[None, "C"]), "1 with ALTs or gt but no source_ref"),
+        (simple(source_ref=["Z", "C"], gt_alleles=[["Z", "G"], ["T", "T"]]), "1 with a source_ref of other letters than A, C, G, T and N"),
+        (simple(source_ref=["R", "AT C"], alts=[["G"], ["A"]], gt_alleles=[["R", "G"], ["A", "A"]]), "2 with a source_ref of other letters"),
         (simple(alts=[["<DEL>"], ["T"]], gt_alleles=[["A", "<DEL>"], ["T", "T"]]), "1 with a symbolic ALT whose extent"),
         (simple(alts=[["<NON_REF>"], ["T"]], gt_alleles=[["A", "A"], ["T", "T"]], end_pos=[150, 200]), "1 with the shape of a reference block"),
     ],

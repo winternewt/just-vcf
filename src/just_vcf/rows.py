@@ -74,6 +74,7 @@ _SILENT_CALLSETS = frozenset({CallsetType.ARRAY, CallsetType.WES, CallsetType.PA
 """Callsets whose silence says nothing outside what they looked at (Decision 4)."""
 _DIGESTED = ("chrom", "pos", "end_pos", "ids", "source_ref", "alts", "gt_alleles", "gt", "source_gt", "split_signal")
 _DIGEST_ROWS = 200_000
+_REF_BASES = r"^[ACGTNacgtn]*$"
 
 
 def load_rows(
@@ -271,6 +272,9 @@ def _row_faults() -> dict[str, pl.Expr]:
         "an end_pos before pos": pl.col("end_pos") < pl.col("pos"),
         # The VCF loader never writes one: its end_pos is at least the REF span's last base (`vcf` `ref_end`).
         "an end_pos before the last base of source_ref": (pl.col("end_pos") >= pl.col("pos")) & (pl.col("end_pos") < ref_end),
+        # As the VCF loader keeps REF, as written; empty is an insertion point (`EMPTY_ALLELE`). VCF 4.5 reduces
+        # an IUPAC code to a base, so `R` is no REF, and a `Z` would be written as one unless resolve_ref ran.
+        "a source_ref of other letters than A, C, G, T and N": ~pl.col("source_ref").str.contains(_REF_BASES),
         "ALTs or gt but no source_ref to read them against": ~stated & ((alts.list.len() > 0).fill_null(False) | pl.col("gt").is_not_null()),
         "an ALT equal to source_ref (an array's letters are no REF and ALT: leave source_ref null)": alts.list.contains(pl.col("source_ref")),
         "a null ALT": alts.list.eval(pl.element().is_null()).list.any(),

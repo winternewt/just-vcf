@@ -2445,7 +2445,8 @@ refused with `ValueError`, counted by reason, never showing a row.
 `end_pos`, `ids` and `split_signal` (`rows.ROW_COLUMNS`). Any other column is refused, and `ref` by name: it holds only what
 `resolve_ref` read (charter 10). A list column holds its own type: `ids`, `alts` and `gt_alleles` strings, `gt` integers of
 any width. Any other inner type is refused, never cast: a Boolean `gt` would read a called flag as an ALT, a float one would
-truncate. `pos` is 1-based, and 0 only for an insertion before a contig's first base (an empty `source_ref`, VCF 4.5's
+truncate. A `source_ref` holds A, C, G, T and N, in either case, or nothing (an insertion point); other letters
+are refused. `pos` is 1-based, and 0 only for an insertion before a contig's first base (an empty `source_ref`, VCF 4.5's
 telomere, as CGI writes it). `end_pos` defaults to the last base of `source_ref`, and to null on an insertion point (an empty `source_ref`,
 as CGI's files write one), whose anchor `resolve_ref` reads; one given before it, or before `pos`, is refused. Each row is of one kind:
 

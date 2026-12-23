@@ -13,7 +13,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM320 — The library, aligner and route a caller states, on the facet
-**State:** unattended; built on a branch, merged once 0.2.0 is cut · **Owner:** lead
+**State:** building; on branch rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
 
 Severity: medium · Status: not started; first item of 0.3.0, the facet grid (`docs/proposals/PROPOSAL_FACET_GRID.md`,
 the pm's, 2026-12-23, on the person's word: "see plan for library to be able to hold such set of facets at least and do

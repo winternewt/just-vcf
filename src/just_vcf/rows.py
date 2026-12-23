@@ -75,6 +75,7 @@ _SILENT_CALLSETS = frozenset({CallsetType.ARRAY, CallsetType.WES, CallsetType.PA
 _DIGESTED = ("chrom", "pos", "end_pos", "ids", "source_ref", "alts", "gt_alleles", "gt", "source_gt", "split_signal")
 _DIGEST_ROWS = 200_000
 _REF_BASES = r"^[ACGTNacgtn]*$"
+_POS_MAX = 2**32 - 1
 
 
 def load_rows(
@@ -270,6 +271,8 @@ def _row_faults() -> dict[str, pl.Expr]:
         # 0 is VCF 4.5's point before a contig's first base: an insertion there (an empty REF, as CGI writes it).
         "a position below 1 (0 only for an insertion before the first base, an empty source_ref)": (pl.col("pos") < 0)
         | ((pl.col("pos") == 0) & (pl.col("source_ref") != EMPTY_ALLELE).fill_null(True)),
+        # `calls` holds positions in u32: past it `conform`'s strict cast would raise, uncounted.
+        f"a position past {_POS_MAX:,} (pos, end_pos or the last base of source_ref)": pl.max_horizontal("pos", "end_pos", ref_end) > _POS_MAX,
         "an end_pos before pos": pl.col("end_pos") < pl.col("pos"),
         # The VCF loader never writes one: its end_pos is at least the REF span's last base (`vcf` `ref_end`).
         "an end_pos before the last base of source_ref": (pl.col("end_pos") >= pl.col("pos")) & (pl.col("end_pos") < ref_end),

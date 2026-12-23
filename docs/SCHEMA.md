@@ -2448,7 +2448,8 @@ any width. Any other inner type is refused, never cast: a Boolean `gt` would rea
 truncate. A blank `chrom` is no contig name and is refused. A `source_ref` holds A, C, G, T and N, in either case, or nothing (an insertion point); other letters
 are refused. `pos` is 1-based, and 0 only for an insertion before a contig's first base (an empty `source_ref`, VCF 4.5's
 telomere, as CGI writes it). `end_pos` defaults to the last base of `source_ref`, and to null on an insertion point (an empty `source_ref`,
-as CGI's files write one), whose anchor `resolve_ref` reads; one given before it, or before `pos`, is refused. Each row is of one kind:
+as CGI's files write one), whose anchor `resolve_ref` reads; one given before it, or before `pos`, is refused, and so is a position past `u32`'s
+4,294,967,295. Each row is of one kind:
 
 - with a `source_ref`, its alleles are the source's: `gt` and `gt_alleles` fill each other, `source_ref_read` is true,
   `ref_check` is `not_run`, and rows that look split one per ALT are flagged (RM270);

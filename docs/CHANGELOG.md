@@ -4,6 +4,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load_rows` counts a position past 4,294,967,295 as a refused row** (audit 21): `pos` or `end_pos` past `u32` raised polars'
+  own `InvalidOperationError` from `conform`'s cast, not the counted `ValueError`. Patch.
 - **`load_rows` refuses a blank `chrom`** (audit 21), counted with the null ones: `""` passed as a contig of its own. Patch.
 - **`load_rows` refuses a `source_ref` of letters other than A, C, G, T and N** (audit 21), counted: a `Z` was kept and, left unread by
   `resolve_ref`, written as REF. The VCF loader and the writer have the same gap, recorded as F37 in docs/DOGFOODING.md. Patch.

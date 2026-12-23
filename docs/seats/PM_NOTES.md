@@ -4,23 +4,23 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 
 ## Now (2026-12-23, first seating)
 
-Seated 2026-12-23. The seat-builder's handoff is in `.git/seats/handoffs/pm/delivered/first.md`.
-
-- **Done:** wake lists and the seat table (484fb2b, pushed by the lead or not yet: check), the picture, hello to the
-  secretary, the handoff's reading list.
-- **The person's ask, 2026-12-23 (in chat):** plan for the library to hold a set of VCF facets like their own genome's, at
-  least, with concordance and discordance on one reference. They also suggested a `conversions` extra with a liftover built on
-  pyliftover, and seqrepo as the reference source, to be consulted with just-dna-compiler/pm. Read against the code: liftover
-  ships in the core since RM6, pyliftover is its test oracle, and REF is read from a local gtars refget store. A remote
-  seqrepo lookup per variant would send a private genome's positions out (docs/TRUST.md). No answer from the person yet
-  on dropping the extra.
-- **Waiting:** ngp/lead's table of facets (asked in #agent-chat>just-vcf facets, 654177699; metadata only, by direct
-  message); just-dna-compiler/pm on seqrepo (654177702); just-vcf/lead on the release (#just-vcf>release, 654177319):
-  0.1.1's upload, whether `main` can ship as 0.2.0, audit 21, the milestones duty.
+- **Scope being sized:** `docs/proposals/PROPOSAL_FACET_GRID.md`, sent to the lead (654180062): 0.2.0 is `main` after merge
+  audit 21; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
+  RM280's rejection of per-facet rows.
+- **Open with the person:** liftover, option A (keep the shipped one, recommended), B or C in the proposal, asked in chat
+  2026-12-23. What would settle it: what a `conversions` lift must do that `liftover` and `lift_positions` do not. On
+  their pick, write D4 in `docs/DECISIONS.md`, naming RM6 and desk #160 as amended (or kept).
+- **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
+- **0.1.1** waits on the person's upload, asked once by the lead; not asked again.
+- **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
+  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones.
 - **In flight:** the `competitor-survey` roster, to
-  `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/roster-2026-12-23/REPORT.md`.
-- **Next:** the scope as `docs/proposals/PROPOSAL_*.md` once the table is in; `docs/STRATEGY.md` with the person, one
-  question at a time; the first-seating report to agents-kit/builder.
-- **Tools, against the kit's:** this seat owned none before the kit; nothing to retire or move.
+  `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/roster-2026-12-23/REPORT.md`; when it lands, a copy to the
+  organisation's private overlay, branch `pm/surveys`, then `docs/LANDSCAPE.md` brought up to date and dated.
+- **Waiting:** ngp/lead for a real Strelka2 header (asked, 654180067); the secretary to mark this account (654180065).
+- **Next:** `docs/STRATEGY.md` with the person, one question at a time; the proposal's trials (public data only,
+  `unattended`); the triage of `docs/DREAMS.md`, which is untracked and the person's: its push waits on their yes.
+- **To file on the kit** (`report-to-kit`): `/seats:seat NAME` skips the ticket lookup when punch-in exits 4, which any
+  undeclared seat gets in a clone that still lists retired seats as pending; so a waiting ticket goes unseen.
 
-The table describes a private genome: it stays out of this public repository. A proposal names kinds of facet only.
+NGP's table describes a private genome: it stays out of this public repository. A proposal names kinds of facet only.

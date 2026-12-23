@@ -264,7 +264,8 @@ def _row_faults() -> dict[str, pl.Expr]:
     alts = pl.col("alts")
     ref_end = pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64) - 1
     return {
-        "no contig name": pl.col("chrom").is_null(),
+        # `canonical_chrom("")` is `""`: a blank name would pass as a contig of its own.
+        "no contig name": pl.col("chrom").is_null() | (pl.col("chrom").str.strip_chars() == ""),
         "no position": pl.col("pos").is_null(),
         # 0 is VCF 4.5's point before a contig's first base: an insertion there (an empty REF, as CGI writes it).
         "a position below 1 (0 only for an insertion before the first base, an empty source_ref)": (pl.col("pos") < 0)

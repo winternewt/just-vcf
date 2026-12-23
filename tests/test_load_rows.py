@@ -160,6 +160,7 @@ def test_no_rows_make_an_empty_facet() -> None:
         (pl.DataFrame({"chrom": ["1"], "pos": [0], "gt_alleles": [["A", "G"]]}), "1 with a position below 1"),
         (simple(pos=[None, 5]), "1 with no position"),
         (simple(chrom=[None, "1"]), "1 with no contig name"),
+        (simple(chrom=["", " "]), "2 with no contig name"),
         (simple(end_pos=[99, 200]), "1 with an end_pos before pos"),
         (simple(source_ref=["AT", "C"], alts=[["A"], ["T"]], gt_alleles=[["AT", "A"], ["T", "T"]], end_pos=[100, 200]), "1 with an end_pos before the last base of source_ref"),
         (simple(gt_alleles=[["A", "C"], ["T", "T"]]), "1 with a called allele that is neither"),

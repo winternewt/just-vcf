@@ -4,6 +4,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load_rows` refuses a blank `chrom`** (audit 21), counted with the null ones: `""` passed as a contig of its own. Patch.
 - **`load_rows` refuses a `source_ref` of letters other than A, C, G, T and N** (audit 21), counted: a `Z` was kept and, left unread by
   `resolve_ref`, written as REF. The VCF loader and the writer have the same gap, recorded as F37 in docs/DOGFOODING.md. Patch.
 - **`load_rows` takes `pos` 0 for an insertion before a contig's first base** (audit 21), an empty `source_ref` there, as the CGI

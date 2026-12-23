@@ -77,7 +77,7 @@ naming them, grouped by library with a count (CLAUDE.md §5's aggregated warning
 "unknown", never "independent": the warning says how many such facets took part.
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** unattended · **Owner:** lead
+**State:** after RM320, RM322, RM323, RM324, RM328: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
@@ -105,7 +105,7 @@ branch). Their coordinates are the same, so a lift is the wrong way out: the hin
 one collection. The refusal stays; a test pins the hint on a pair of collections that differ only in masked bases.
 
 ## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** unattended · **Owner:** lead
+**State:** building; step 1, the measurement, on branch rm327-atlas-clustering · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, 2026-12-23
 
@@ -115,7 +115,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM328 — Liftover in a `conversions` extra, starting from pyliftover
-**State:** unattended; built on a branch, merged once 0.2.0 is cut · **Owner:** lead
+**State:** building; on branch rm328-conversions-liftover, merged once 0.2.0 is cut · **Owner:** lead
 
 Severity: medium · Status: not started; the person's decision D4 (`docs/DECISIONS.md`, 2026-12-23), worked out in
 `docs/proposals/PROPOSAL_FACET_GRID.md`, "Liftover, and the reference it reads". Amends RM6 and desk #160's default

@@ -12,7 +12,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import STATED_ROUTES, load, load_rows, rejoin_split
+from just_vcf import STATED_ROUTES, load, load_rows, normalize, rejoin_split
 from just_vcf.consensus import consensus
 from just_vcf.loading import Loaded
 from just_vcf.schema import FACETS, STATED_COLUMNS
@@ -156,6 +156,13 @@ def test_a_derived_facet_inherits_the_statements(tmp_path: Path) -> None:
     assert {name: child[name] for name in STATED_COLUMNS} == STATED
 
 
+def test_a_normalized_facet_inherits_the_statements(tmp_path: Path, store) -> None:  # noqa: F811
+    parent = facet(tmp_path, "n", "X", "1", [snv("1", 100, "0/1")], store, **STATED)
+    child = normalize(parent, store).facets.collect().row(0, named=True)
+    assert child["derived_from"] == parent.facets.collect()["facet_id"].item()
+    assert {name: child[name] for name in STATED_COLUMNS} == STATED
+
+
 def test_a_consensus_carries_what_its_parents_state_alike_and_null_where_they_differ(tmp_path: Path, store) -> None:  # noqa: F811
     parents = [
         facet(tmp_path, name, caller, "1", [snv("1", 100, "0/1")], store, stated_library="LIB-A", stated_aligner=aligner, stated_route="linear")
@@ -163,6 +170,9 @@ def test_a_consensus_carries_what_its_parents_state_alike_and_null_where_they_di
     ]
     built = consensus(parents, atlas=TRIANGLE).facets.collect().row(0, named=True)
     assert {name: built[name] for name in STATED_COLUMNS} == {"stated_library": "LIB-A", "stated_aligner": None, "stated_route": "linear"}
+    # Built afresh each call: other statements on the same parents give the other row, never a kept one.
+    relabelled = [Loaded(facets=p.facets.with_columns(pl.lit("LIB-B").alias("stated_library")), calls=p.calls, blocks=p.blocks, links=p.links) for p in parents]
+    assert consensus(relabelled, atlas=TRIANGLE).facets.collect()["stated_library"].item() == "LIB-B"
 
 
 # --- the store ---------------------------------------------------------------------------------------

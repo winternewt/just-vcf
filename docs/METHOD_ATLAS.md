@@ -12,6 +12,10 @@ last CGI build is `data/output/method_atlas_cgi.*` beside it (192 pooled rows; r
 name or file is named, and the private pairs are described by their methods only. Columns and rules
 are in docs/SCHEMA.md ("A method-error atlas").
 
+Every count here was built before RM329 (2026-12-23): a deletion or MNV one side states, where the other side's `ref`
+block covers its first bases and a no-call or no block covers the rest of its REF span, may be counted in
+`one_sided_reference`, which that change reads as `no_call_block` or `unknown`. How many is not measured.
+
 ## The pairs
 
 | Set | Pairs | Assembly | What differs |

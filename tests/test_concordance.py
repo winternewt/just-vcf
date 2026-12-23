@@ -13,9 +13,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import ReferenceMismatchError, ReferenceStore, load, mint_vrs_ids, normalize, resolve_ref, sniff
+from just_vcf import ReferenceMismatchError, ReferenceStore, load, mint_vrs_ids, normalize, query, resolve_ref, sniff
 from just_vcf.concordance import SITES, SUMMARY, Agreement, concordance, summarize
 from just_vcf.loading import Loaded
+from just_vcf.query import PresenceBasis
 from test_reference import array_text
 
 RNG = random.Random(277)
@@ -455,6 +456,59 @@ def test_every_overlapping_block_of_the_other_facet_is_read(tmp_path: Path, stor
     b = facet(tmp_path, "b", gvcf, store)
     by_pos = {row["pos"]: row["absence"] for row in concordance(a, b).sites.collect().iter_rows(named=True) if row["agreement"] == "only_a"}
     assert by_pos == {100: "ref_block", 130: "no_call_block", 200: "ref_block", 400: "unknown"}
+
+
+def block(start: int, end: int, gt: str = "0/0") -> Record:
+    """A gVCF block on contig 1 over `start..end`: `ref` for `0/0`, `no_call` for `./.`."""
+    return ("1", start, base("1", start), "<*>", gt, {"END": str(end)})
+
+
+def span_allele(pos: int, length: int, kind: str) -> Record:
+    """A `0/1` allele on contig 1 whose REF is `length` bases at `pos`: a deletion to the first base, an
+    MNV changing every base, or an insertion after the one base at `pos`."""
+    ref = base("1", pos, length)
+    alt = {"deletion": ref[0], "mnv": "".join(other(b) for b in ref), "insertion": ref + other(base("1", pos + 1)) * 2}[kind]
+    return ("1", pos, ref, alt, "0/1", {})
+
+
+def test_a_block_speaks_for_a_deletion_or_an_mnv_only_over_its_whole_ref_span(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM329, the pm's case (docs/proposals/PROPOSAL_SURVEY_FINDINGS.md § 1.1). `b`'s `ref` block over the
+    first bases of `a`'s deletion said nothing of the bases it deletes after them, yet `b`'s silence read
+    `ref_block`, which the atlas counts as a one-sided reference. A no-call or uncovered base anywhere in
+    the REF span now withholds it (`no_call_block`, else `unknown`), as `query` already answered; a span
+    every base of which a `ref` block covers, one block or several, is still `ref_block`; an insertion's
+    span is its anchor base, as before."""
+    a_rows = [
+        span_allele(100, 5, "deletion"),  # b: ref 100-101, no_call 102-104 (the pm's case)
+        span_allele(200, 5, "deletion"),  # b: ref 200-201, nothing over 202-204 (the pm's case)
+        span_allele(300, 5, "deletion"),  # b: one ref block over all of it
+        span_allele(400, 5, "deletion"),  # b: two ref blocks tiling it, split at 402/403
+        span_allele(600, 1, "insertion"),  # b: a ref block ending at the anchor
+        span_allele(700, 3, "mnv"),  # b: ref 690-700 and 702-710, nothing over 701
+        span_allele(800, 5, "deletion"),  # b: ref 790-803, no_call over the last base only
+        snv("1", 1200, "0/1"),
+    ]
+    b_rows = [
+        block(100, 101), block(102, 104, "./."),
+        block(200, 201),
+        block(290, 310),
+        block(390, 402), block(403, 420),
+        block(590, 600),
+        block(690, 700), block(702, 710),
+        block(790, 803), block(804, 804, "./."),
+        snv("1", 1200, "0/1"),
+    ]  # fmt: skip
+    a, b = facet(tmp_path, "a", a_rows, store), facet(tmp_path, "b", b_rows, store)
+    result = concordance(a, b)
+    by_pos = {row["pos"]: row["absence"] for row in result.sites.collect().iter_rows(named=True) if row["agreement"] == "only_a"}
+    assert by_pos == {100: "no_call_block", 200: "unknown", 300: "ref_block", 400: "ref_block", 600: "ref_block", 700: "unknown", 800: "no_call_block"}
+    assert any(line.startswith("4 ") and "part of their REF span only" in line for line in result.warnings)
+    # `query`, asked of `b` at each allele, already read the whole span: carried unknown at each.
+    answers = {pos: query(b).carries(chrom="1", pos=pos, ref=ref, alt=alt)[0] for _, pos, ref, alt, _, _ in a_rows[:-1]}
+    assert all(answers[pos].carried is None for pos in by_pos)
+    assert {pos: answers[pos].basis for pos in (100, 200, 700, 800)} == {
+        100: PresenceBasis.NO_CALL_BLOCK, 200: PresenceBasis.REF_BLOCK, 700: PresenceBasis.REF_BLOCK, 800: PresenceBasis.NO_CALL_BLOCK,
+    }  # fmt: skip
 
 
 def _flat(pl_values: list[int]) -> list[float]:

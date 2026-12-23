@@ -3869,6 +3869,23 @@ neither declared in its header nor wrote a row on. Never a negative (Decision 4)
 where both facets state the allele. A one-sided allele stays one-sided whatever the absence says:
 reading `reference` or a block as `0/0` would turn graded absence into a call.
 
+**A block speaks for an allele over its whole REF span** (RM329). The span is `pos` to
+`pos + len(REF) - 1`, the span `query`'s `carries` reads. A deletion or an MNV replaces every base of
+its REF, so a `ref` block over its first bases says nothing of the bases after them: `ref_block` holds
+only where every base of the span reads `ref`, each base read as the position is (the block
+`nearest_block` picks over it), whether one block covers the span or several tile it (a gVCF cuts its
+blocks where the GQ band changes). A `no_call` block over any base of the span reads `no_call_block`;
+otherwise a base with no block over it reads `unknown`, whatever the facet's absence rule, since a
+facet that wrote blocks there and stopped did not say the rest is reference. Counted in a warning.
+`intervals.span_blocks` is the one rule, shared by `concordance` and `consensus`. A left-aligned
+insertion's REF is its anchor base alone, so an insertion reads as before: a caller that called the
+anchor base reference looked for an insertion there. An insertion written with a longer REF (not
+trimmed) has its whole REF read like any other span. Measured by the pm on made-up gVCFs (facet `a`
+`ACGTA>A`, facet `b` a `ref` block over the first two bases and `./.` or nothing over the rest):
+before, `b`'s silence read `ref_block`, which the atlas counts as a one-sided reference, while `query`
+already answered unknown. `query` is unchanged: it labels a span that blocks reach only in part
+`ref_block` with carried unknown, and answers carried unknown for every allele but an SNV anyway.
+
 **A probe-shaped block speaks for an SNV at its base only** (RM303). A GET-Evidence genome GFF lists
 the hom-ref sites it reports one base each (`REF` rows, loaded as one-base `ref` blocks beside its
 `SNP` rows): each is a reading of that base, as an array's SNV probe is, and says nothing of an
@@ -3884,6 +3901,9 @@ length and whatever the facet's classes or filter: a caller that called a base r
 an insertion there too, and a gVCF cut to one class keeps blocks that are its true reference calls
 for the class cut (a facet-wide block gate was built and rejected for that, and for withholding
 every block of a gVCF with no variant row). A longer block of a probe-shaped facet is read as before.
+Either kind speaks for an allele whose REF is longer than a base only over its whole REF span (RM329,
+above): a caller's one-base block at a deletion's first base leaves the bases it deletes after it
+unread, `unknown`.
 
 **`sites`**, one row per allele either facet states, in canonical order (contig rank, `pos`, `ref`,
 `alt`, then each facet's row order):
@@ -4380,7 +4400,7 @@ each with the other parent silent or reading `other_span`. `normalize` both, or 
 |---|---|---|
 | `stated` | a row states the allele | its vector (`genotype_evidence`'s `gl`, under a flat prior, or `gq`) summed by copies; else its genotype, a point mass. A `gp` row is read as its genotype unless `gp_as = likelihood`; an `hq` row (CGI's allele scores, a VCF's FORMAT HQ) has no vector and is read as its genotype, its confidence placing it in a band (`CONSENSUS_VERSION` 3; 4 for a VCF's HQ) |
 | `site` | one row at the position over the same REF span, without the allele (a hom-ref record, another ALT), in a facet that carries the allele's class | zero copies, a point mass: its vector indexes other alleles |
-| `ref_block` | a `ref` block covers the position, unless it is a one-base block of a facet whose blocks are probe-shaped and the allele is not an SNV (`class_not_carried`, silent, `CONSENSUS_VERSION` 9, RM303; concordance's rule above) | by `block_grade` (above, "The block rule"): under the default, the block's likelihoods over `[REF, <*>]`, `<*>` read as this ALT; graded by its GQ, zero copies at `1 − 10^(−GQ/10)` and the rest spread evenly over the other copies, at the ploidy its likelihoods give, else the site's; lacking what the rule reads, zero copies |
+| `ref_block` | a `ref` block covers the position, unless it is a one-base block of a facet whose blocks are probe-shaped and the allele is not an SNV (`class_not_carried`, silent, `CONSENSUS_VERSION` 9, RM303; concordance's rule above); of an allele whose REF is longer than a base, every base of the REF span reads `ref`, else the facet is silent, `no_call_block` where a `no_call` block is over a base of it, `unknown` where a base has no block (`CONSENSUS_VERSION` 11, RM329; concordance's rule above, "A block speaks for an allele over its whole REF span") | by `block_grade` (above, "The block rule"): under the default, the block's likelihoods over `[REF, <*>]`, `<*>` read as this ALT; graded by its GQ, zero copies at `1 − 10^(−GQ/10)` and the rest spread evenly over the other copies, at the ploidy its likelihoods give, else the site's; lacking what the rule reads, zero copies |
 | `absence` | nothing covers it and `absence_is_reference(facet, class, force=force)` is True on a contig the facet declared or wrote | zero copies |
 
 `gq_on_reference` reaches a row stating the allele, as `genotype_evidence` grades it; it does not
@@ -4682,6 +4702,14 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.28** (2026-12-23, RM329: a block over part of a deletion): no column changes, so
+  `SCHEMA_VERSION` stays. A `ref` block over the position of an allele whose REF is longer than a base (a deletion,
+  an MNV) speaks for it only where every base of the REF span reads `ref` ("Concordance between two facets", "A block
+  speaks for an allele over its whole REF span"). Otherwise `concordance`'s `absence` is `no_call_block` (a `no_call`
+  block over a base of the span) or `unknown` (a base with no block), where it was `ref_block`, and `consensus` reads
+  that facet as silent, where it voted zero copies. Values change in both results; `CONSENSUS_VERSION` 11 (10 with RM330), so a
+  consensus cached under 9 is not reused. `concordance` keeps no cache of its own. Insertions and SNVs are unchanged.
 
 - **No version change** (2026-12-23, RM324: parents of one stated library): no column changes. `consensus` warns on
   parents that share a `stated_library`, one line per library naming its facets with their count, and, where some

@@ -11,6 +11,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   a warning counting the contigs read, and one naming the contigs with calls left out. `consensus` takes
   `reference=` (default `reference_dir()`), opened only where collections differ. Such a consensus facet's
   `ref_seqcol_digest` is null. `CONSENSUS_VERSION` 10. Minor: a refusal lifted and an argument added.
+- **A reference block speaks for a deletion or an MNV only over its whole REF span** (RM329, the pm's survey finding).
+  Facet `a` calls `ACGTA>A`; facet `b` has a `ref` block over the first two bases and `./.` or nothing over the rest.
+  `concordance` read `b`'s silence as `ref_block` (which the atlas counts as a one-sided reference) and `consensus`
+  counted `b` as contradicting the deletion, though the block says nothing of the bases deleted after it. Now `ref_block`
+  holds only where every base of `pos..pos+len(REF)-1` reads `ref`, one block or several tiling it; a `no_call` block
+  over a base of it gives `no_call_block`, a base with no block `unknown`, and `consensus` reads that facet as silent.
+  Each counted in a warning. One rule for both, `intervals.span_blocks`. Insertions (REF is the anchor base) and SNVs
+  are unchanged; `query` already read the whole span. **Values change** in `concordance`'s `absence` and in
+  `consensus`'s votes and posteriors; `CONSENSUS_VERSION` 11 (10 with RM330), so a consensus cached earlier is recomputed. Atlas counts
+  built before this may count such deletions as compared (docs/METHOD_ATLAS.md). Patch: no shape changes, but values do.
 
 - **`consensus` warns on parents that share a stated library** (RM324). Two callers over one library's reads are not
   independent evidence, which the posterior still assumes: one warning line per shared `stated_library` names its facets

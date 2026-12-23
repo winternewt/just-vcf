@@ -45,8 +45,11 @@ and why. Disagreement is kept as rows, never resolved to a winner. The rules are
    `callset.blocks_per_probe`, covers the position of an allele other than an SNV: a GET-Evidence
    GFF's listed `REF` site speaks for an SNV at its base only, RM303), `other_alleles` (rows at the
    position, none holding the allele), a `ref` or `no_call` block over the position (a caller's block
-   of any length is read for every class), else the facet's own rule (`absence_is_reference`:
-   `reference`, or `unknown`, never a negative).
+   of any length is read for every class, over the whole REF span below), else the facet's own rule (`absence_is_reference`:
+   `reference`, or `unknown`, never a negative). Of an allele whose REF is longer than a base (a
+   deletion, an MNV), `ref_block` only where every base of the REF span reads `ref`; a `no_call` block
+   over a base of it gives `no_call_block`, a base with no block `unknown` (RM329,
+   `intervals.span_blocks`).
 6. **Structural variants meet by type and extent** (RM282), as truvari bench matches them
    (`SvMatching`, its defaults): a symbolic allele (`<DEL>`, `<DUP:TANDEM>`, `<CN0>`) pairs with at
    most one of the other facet's, of the same type (the ALT's name before any `:`), whose extent lies
@@ -90,7 +93,7 @@ from just_vcf.callset import (
     row_class_expr,
     variant_class_expr,
 )
-from just_vcf.intervals import contig_join, covering, nearest_block
+from just_vcf.intervals import SPAN, SpanReading, contig_join, covering, nearest_block, span_blocks
 from just_vcf.loaders.vcf import version_tuple
 from just_vcf.loading import Loaded
 from just_vcf.one_assembly import facet_ids, shared_contigs
@@ -152,14 +155,18 @@ class AbsenceReading(str, Enum):
     OTHER_ALLELES = "other_alleles"
     """It wrote rows at the position, none with this allele."""
     REF_BLOCK = "ref_block"
-    """A `ref` block covers the position."""
+    """A `ref` block covers the position, and of an allele whose REF is longer than a base (a deletion,
+    an MNV), every base of the REF span: one block or several tiling it (RM329)."""
     NO_CALL_BLOCK = "no_call_block"
-    """A `no_call` block covers the position."""
+    """A `no_call` block covers the position, or a base of the REF span of an allele whose position a
+    `ref` block covers (RM329)."""
     REFERENCE = "reference"
     """No row and no block: `absence_is_reference` is True for the allele's class."""
     UNKNOWN = "unknown"
     """No row and no block, and the facet's absence says nothing (`absence_is_reference` is None, or
-    the facet never had the contig)."""
+    the facet never had the contig). Or a `ref` block covers the position of an allele whose REF is
+    longer than a base, and a base of the REF span has no block over it (RM329): the block says nothing
+    of the bases a deletion or an MNV replaces after it."""
     CLASS_NOT_CARRIED = "class_not_carried"
     """It wrote one row at the position over the allele's REF, which would be read for copies (key
     `site`), but it carries no allele of the allele's class: none among its `variant_classes` where it
@@ -883,11 +890,12 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
         *[pl.when(single).then(pl.col(name)).alias(name) for name in (f"{other_side}_gt_alleles", f"{other_side}_filters", f"{other_side}_gq", f"_{other_side}_row")],
         pl.when(single).then(pl.col("pos")).alias(f"{other_side}_pos"),
     )
-    mine = _block_reading(mine, other)
+    mine = _block_reading(mine, other, one_base_ref_silent=blocks_per_probe(other_facet))
     # Nor a one-base `ref` block of a facet whose blocks are probe-shaped (RM303, `blocks_per_probe`:
     # an array, a GET-Evidence GFF's listed `REF` site) for an allele other than an SNV: it says the
     # base is reference, which is all a probe of that base looked at, and nothing of an insertion
-    # anchored there or a deletion starting there. A caller's block is read as it is.
+    # anchored there or a deletion starting there. A caller's block is read as it is, over the allele's
+    # whole REF span (`_block_reading`, RM329).
     block_unsaid = (
         pl.lit(blocks_per_probe(other_facet))
         & (pl.col("_block") == BlockKind.REF.value)
@@ -898,6 +906,13 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
         warnings.append(
             f"{count} {cls} alleles of facet {side} lie in a one-base ref block of facet {other_side}, a listed site that speaks for an SNV at its "
             "base only; not read against it (absence class_not_carried)"
+        )
+    part = (pl.col(SPAN).is_not_null() & (pl.col(SPAN) != SpanReading.REF.value) & ~block_unsaid).fill_null(False)
+    n_part = mine.filter(part).height
+    if n_part:
+        warnings.append(
+            f"{n_part} alleles of facet {side} lie in a ref block of facet {other_side} over part of their REF span only (a no-call or "
+            "uncovered base in the rest); not read as ref_block (absence no_call_block, unknown)"
         )
     classes = {cls.value: absence_is_reference(other_facet, cls) for cls in VariantClass}
     reference_classes = [name for name, verdict in classes.items() if verdict is True]
@@ -910,6 +925,10 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
         .then(pl.lit(AbsenceReading.CLASS_NOT_CARRIED.value))
         .when(pl.col("_rows").is_not_null())
         .then(pl.lit(AbsenceReading.OTHER_ALLELES.value))
+        .when(part & (pl.col(SPAN) == SpanReading.NO_CALL.value))
+        .then(pl.lit(AbsenceReading.NO_CALL_BLOCK.value))
+        .when(part)
+        .then(pl.lit(AbsenceReading.UNKNOWN.value))
         .when(pl.col("_block") == BlockKind.REF.value)
         .then(pl.lit(AbsenceReading.REF_BLOCK.value))
         .when(pl.col("_block").is_not_null())
@@ -937,10 +956,12 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
     )
 
 
-def _block_reading(mine: pl.DataFrame, other: Loaded) -> pl.DataFrame:
+def _block_reading(mine: pl.DataFrame, other: Loaded, *, one_base_ref_silent: bool) -> pl.DataFrame:
     """`_block`: the kind of the other facet's block over the position, where no row of it is there, and
     `_block_one_base`: whether that block covers one base. Where several cover it (a lifted facet keeps
-    overlapping blocks), the one `reference_support` answers with (`intervals.nearest_block`)."""
+    overlapping blocks), the one `reference_support` answers with (`intervals.nearest_block`). `SPAN`,
+    where that block is `ref` and the allele's REF is longer than a base: how the blocks read over every
+    base of the REF span (`intervals.span_blocks`, RM329), null elsewhere."""
     probe = mine.with_row_index("_probe")
     silent = probe.filter(pl.col("_rows").is_null()).select("_probe", "chrom", pl.col("pos").cast(pl.Int64).alias("_at"))
     blocks = other.blocks.select("chrom", pl.col("pos").cast(pl.Int64).alias("_start"), pl.col("end_pos").cast(pl.Int64).alias("_end"), pl.col("kind").cast(pl.String))
@@ -948,7 +969,13 @@ def _block_reading(mine: pl.DataFrame, other: Loaded) -> pl.DataFrame:
     chosen = nearest_block(hits, "_probe", start="_start", end="_end").select(
         "_probe", pl.col("kind").alias("_block"), (pl.col("_start") == pl.col("_end")).alias("_block_one_base")
     )
-    return probe.join(chosen, on="_probe", how="left", maintain_order="left").drop("_probe")
+    probe = probe.join(chosen, on="_probe", how="left", maintain_order="left")
+    longer = probe.filter((pl.col("_block") == BlockKind.REF.value).fill_null(False) & (pl.col("_ref").str.len_chars() > 1).fill_null(False))
+    spans = span_blocks(
+        longer.select("_probe", "chrom", pl.col("pos").cast(pl.Int64).alias("_at"), (pl.col("pos").cast(pl.Int64) + pl.col("_ref").str.len_chars().cast(pl.Int64) - 1).alias("_last")),
+        blocks, key="_probe", at="_at", last="_last", start="_start", end="_end", kind="kind", one_base_ref_silent=one_base_ref_silent,
+    )  # fmt: skip
+    return probe.join(spans, on="_probe", how="left", maintain_order="left").drop("_probe")
 
 
 def _declared_contigs(loaded: Loaded, facet: Mapping) -> set[str]:

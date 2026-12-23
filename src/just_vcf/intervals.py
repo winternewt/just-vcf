@@ -5,12 +5,14 @@ before it, which an as-of join finds. A lifted facet's blocks do not tile: two s
 sends to one place give overlapping blocks, which `liftover` keeps (charter 8; a lifted WGS gVCF carries
 hundreds of thousands), so an outer block can cover a position past an inner one's end, and several
 can cover one position. `covering` finds every covering interval either way, at the as-of join's cost
-where nothing overlaps; `nearest_block` picks the one block that answers for a position.
+where nothing overlaps; `nearest_block` picks the one block that answers for a position, and
+`span_blocks` reads that block at every base of a span (an allele's REF longer than a base).
 `contig_join` pairs the rows of two frames on one contig by inequalities alone, as the range joins
 here do.
 """
 
 from collections.abc import Iterable, Sequence
+from enum import Enum
 
 import polars as pl
 
@@ -94,3 +96,53 @@ def nearest_block(hits: pl.DataFrame, key: str | Sequence[str], *, start: str, e
         .unique(keys, keep="first", maintain_order=True)
         .drop("_is_ref")
     )
+
+
+class SpanReading(str, Enum):
+    """How a facet's blocks read over every base of an allele's REF span (`span_blocks`)."""
+
+    REF = "ref"
+    """Every base's block is a `ref` block: one block or several tiling the span."""
+    NO_CALL = "no_call"
+    """A base's block is a `no_call` block."""
+    GAP = "gap"
+    """No base's block is a `no_call` block, and a base has no block over it."""
+
+
+SPAN = "_span"
+"""`span_blocks`' column: a `SpanReading` value."""
+
+
+def span_blocks(
+    probes: pl.DataFrame, blocks: pl.LazyFrame, *, key: str, at: str, last: str, start: str, end: str, kind: str, one_base_ref_silent: bool = False
+) -> pl.DataFrame:
+    """One row per `key` of `probes` (`chrom`, and the closed span `at..last`, Int64): `SPAN`, how
+    `blocks` read over every base of it (RM329). Each base is read as a position is, by the one block
+    `nearest_block` picks over it; the span reads `ref` only where every base does. A deletion or an MNV
+    replaces every base of its REF, so a block over its first bases says nothing of the rest: `consensus`
+    and `concordance` ask this of a silent allele whose REF is longer than a base and whose position a
+    `ref` block covers, and read `ref_block` only on `ref`. With `one_base_ref_silent` (a facet whose
+    blocks are probe-shaped, `callset.blocks_per_probe`) a one-base `ref` block speaks for no base: it
+    looked at its base for an SNV only, and an allele of a longer span is never one.
+
+    One base per row, so the cost is the spans' summed length, read through `covering` like the
+    positions themselves."""
+    if probes.is_empty():
+        return pl.DataFrame(schema={key: probes.schema[key], SPAN: pl.String})
+    bases = probes.select(key, "chrom", pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
+    kinds = pl.col(kind).cast(pl.String)
+    if one_base_ref_silent:
+        blocks = blocks.filter(~((kinds == BlockKind.REF.value) & (pl.col(start) == pl.col(end))))
+    hits = covering(bases, blocks.select("chrom", start, end, kind), bases["chrom"].unique().to_list(), at="_base", start=start, end=end)
+    chosen = nearest_block(hits, [key, "_base"], start=start, end=end, kind=kind)
+    per = chosen.group_by(key).agg((kinds == BlockKind.NO_CALL.value).any().alias("_no_call"), (kinds == BlockKind.REF.value).sum().alias("_ref_bases"))
+    return (
+        probes.select(key, (pl.col(last) - pl.col(at) + 1).alias("_bases"))
+        .join(per, on=key, how="left")
+        .select(
+            key,
+            pl.when(pl.col("_no_call").fill_null(False)).then(pl.lit(SpanReading.NO_CALL.value))
+            .when(pl.col("_ref_bases") == pl.col("_bases")).then(pl.lit(SpanReading.REF.value))
+            .otherwise(pl.lit(SpanReading.GAP.value)).alias(SPAN),
+        )
+    )  # fmt: skip

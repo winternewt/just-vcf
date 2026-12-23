@@ -37,26 +37,6 @@ fault in 0.2.0's change notes, in 0.1.0 as well
 
 RM328's agreement test would pass with both faults in both parts: it takes these cases too.
 
-## RM320 — The library, aligner and route a caller states, on the facet
-**State:** building; on branch rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
-
-Severity: medium · Status: not started; first item of 0.3.0, the facet grid (`docs/proposals/PROPOSAL_FACET_GRID.md`,
-the pm's, 2026-12-23, on the person's word: "see plan for library to be able to hold such set of facets at least and do
-concordance/discordance on the same reference")
-
-One person's genome as a grid of callsets: several sequencing libraries, each aligned by several routes, each called by
-several callers, all under one sample name and none stating its library or route. Two DeepVariant cells differ today only
-in `source_sha256` and `source_path`. `load` takes the library (the read set), the aligner and the alignment route as the
-caller states them, recorded as stated and never mixed with what a header says: a header that contradicts one is warned
-about, neither chosen.
-
-The lead's calls, listed for veto: three flat nullable `facets` columns, `stated_library`, `stated_aligner`,
-`stated_route`, beside the header-read `aligner` (not a struct: every `facets` column is flat, and a struct would be the
-table's only one); `stated_route` a constrained vocabulary (`frozenset` + validator, CLAUDE.md §5) seeded with `linear`,
-`lifted_reads`, `graph_projected`; a lift of the reads before calling is a route, never a `liftover_to` link (that link
-is a lift of the calls). Schema change, additive, with its migration step and the facet guard's table. Reopens desk #209,
-which ended on its default (no alignment record) while one build meant one alignment; here one build has three.
-
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
 **State:** unattended; the first run stopped for the /data reformat (partial results in ~/data/interim/rm322-from-data); reruns once reads on the new /data work (the hang reported to october-mx/sysadmin, 654420166) · **Owner:** lead
 
@@ -95,16 +75,6 @@ The pm's survey (§ 1.3 of the findings above): `consensus` already builds one r
 seven states; RM323 publishes those rather than computing them again, each `ref_block` row with its grade (in the slice
 tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
 
-## RM324 — consensus warns on facets that share a stated library
-**State:** building; on branch rm324-shared-library-warning over rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
-
-Severity: low · Status: not started; item 4 of the facet grid
-
-Two callers on one alignment look independent to `consensus`, which refuses only facets made from one ancestor facet.
-Facets of one stated library (RM320) are not independent evidence: until a model for that exists, `consensus` warns,
-naming them, grouped by library with a count (CLAUDE.md §5's aggregated warnings). A facet with no stated library is
-"unknown", never "independent": the warning says how many such facets took part.
-
 ## RM325 — Consumer layouts that snps reads and sniff refuses
 **State:** after RM320, RM322, RM323, RM324, RM328: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
 
@@ -122,16 +92,6 @@ them, we drop the rows with a counted warning (3 of 8 in its AncestryDNA sample)
 Limit: `snps`'s samples are invented and their headers shortened, so they show layouts, not full real headers. Each
 format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
-
-## RM326 — concordance's hint for two GRCh38 editions
-**State:** building; on branch rm326-editions-hint, merged once 0.2.0 is cut · **Owner:** lead
-
-Severity: low · Status: not started; the pm read it, 2026-12-23
-
-Two GRCh38 facets whose REF was read from different editions (the analysis set against Ensembl's primary assembly,
-RM322) are refused with "lift one onto the other's assembly first" (`src/just_vcf/concordance.py`, the collections
-branch). Their coordinates are the same, so a lift is the wrong way out: the hint says to read both facets' REF against
-one collection. The refusal stays; a test pins the hint on a pair of collections that differ only in masked bases.
 
 ## RM327 — method_atlas intervals when errors cluster by chromosome
 **State:** building; step 1, the measurement, on branch rm327-atlas-clustering · **Owner:** lead

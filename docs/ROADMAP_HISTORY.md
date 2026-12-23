@@ -1843,3 +1843,49 @@ Name Strelka2 and its version, and check its gVCF blocks and per-sample filters,
 public one (Illumina's Strelka repository or a public run's output; a header is data, read, never code run). The
 pm's trial header was made up, so it proves nothing.
 
+
+## RM320 — The library, aligner and route a caller states, on the facet
+**Ended:** 2026-12-23 · done in 807c05e, residuals: none
+**State:** building; on branch rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
+
+Severity: medium · Status: not started; first item of 0.3.0, the facet grid (`docs/proposals/PROPOSAL_FACET_GRID.md`,
+the pm's, 2026-12-23, on the person's word: "see plan for library to be able to hold such set of facets at least and do
+concordance/discordance on the same reference")
+
+One person's genome as a grid of callsets: several sequencing libraries, each aligned by several routes, each called by
+several callers, all under one sample name and none stating its library or route. Two DeepVariant cells differ today only
+in `source_sha256` and `source_path`. `load` takes the library (the read set), the aligner and the alignment route as the
+caller states them, recorded as stated and never mixed with what a header says: a header that contradicts one is warned
+about, neither chosen.
+
+The lead's calls, listed for veto: three flat nullable `facets` columns, `stated_library`, `stated_aligner`,
+`stated_route`, beside the header-read `aligner` (not a struct: every `facets` column is flat, and a struct would be the
+table's only one); `stated_route` a constrained vocabulary (`frozenset` + validator, CLAUDE.md §5) seeded with `linear`,
+`lifted_reads`, `graph_projected`; a lift of the reads before calling is a route, never a `liftover_to` link (that link
+is a lift of the calls). Schema change, additive, with its migration step and the facet guard's table. Reopens desk #209,
+which ended on its default (no alignment record) while one build meant one alignment; here one build has three.
+
+
+## RM324 — consensus warns on facets that share a stated library
+**Ended:** 2026-12-23 · done in 807c05e, residuals: none
+**State:** building; on branch rm324-shared-library-warning over rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
+
+Severity: low · Status: not started; item 4 of the facet grid
+
+Two callers on one alignment look independent to `consensus`, which refuses only facets made from one ancestor facet.
+Facets of one stated library (RM320) are not independent evidence: until a model for that exists, `consensus` warns,
+naming them, grouped by library with a count (CLAUDE.md §5's aggregated warnings). A facet with no stated library is
+"unknown", never "independent": the warning says how many such facets took part.
+
+
+## RM326 — concordance's hint for two GRCh38 editions
+**Ended:** 2026-12-23 · done in 807c05e, residuals: none
+**State:** building; on branch rm326-editions-hint, merged once 0.2.0 is cut · **Owner:** lead
+
+Severity: low · Status: not started; the pm read it, 2026-12-23
+
+Two GRCh38 facets whose REF was read from different editions (the analysis set against Ensembl's primary assembly,
+RM322) are refused with "lift one onto the other's assembly first" (`src/just_vcf/concordance.py`, the collections
+branch). Their coordinates are the same, so a lift is the wrong way out: the hint says to read both facets' REF against
+one collection. The refusal stays; a test pins the hint on a pair of collections that differ only in masked bases.
+

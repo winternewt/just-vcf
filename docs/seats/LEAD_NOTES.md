@@ -668,3 +668,11 @@ liftover faults as known. RM320, RM324, RM326 and RM328 merged on main (807c05e)
 upload command, merge rm335 into main, take RM335 out with residuals filed (an indel at a chain's edge still lifts by
 step 2; the target's REF as a third allele, 27 rows stay behind). /data writes crawl after the reformat (sysadmin
 654422633): uv runs with a cache off /data. RM322 reruns once /data works. RM327 step 1 still with its builder.
+**22:20 UTC:** `v0.2.1` tagged (39d9c00 on `release-0.2.1`, pushed; 3362 passed both majors); both uploads are the
+person's, desk #967. Merge worktree `.worktrees/merge-0.2.1` (locked, branch merge-0.2.1, not pushed): 484e941 merges
+release-0.2.1 into main (RM335 behind RM328's seam; LIFT_VERSION 22; the pyliftover lift gets neither RM335 fix, its
+two tests xfail "RM336"), 54c53f4 merges RM330 (`one_assembly.shared_contigs`, CONSENSUS_VERSION 10). Next: merge
+`rm329-deletion-span` when its builder reports, full suite both majors there (uv with UV_CACHE_DIR in the worktree's
+data/interim), ff main, push; take RM335, RM329, RM330 out (RM335's residuals to file first: an indel at a chain's
+edge still lifts by step 2; the target's REF as a third allele, 27 rows stay behind; RM336 gains "no step 2c").
+Running: RM322 rerun (/data/just-dna-cache/rm322; /data slow under sustained writes), RM327 step 1.

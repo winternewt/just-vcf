@@ -4,6 +4,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load_rows` takes `pos` 0 for an insertion before a contig's first base** (audit 21), an empty `source_ref` there, as the CGI
+  loader writes it and `resolve_ref` anchors it. Any other `pos` below 1 is still refused; its reason now reads "a position below 1". Patch.
 - **`load_rows` leaves an insertion point's `end_pos` null** (audit 21): an empty `source_ref` got `end_pos = pos` where the CGI loader
   writes null, and a null the caller gave was filled. Patch.
 - **`load_rows` refuses an `end_pos` inside the REF span** (audit 21): `pos=100, end_pos=100, source_ref=AT` was kept, and `write_vcf`

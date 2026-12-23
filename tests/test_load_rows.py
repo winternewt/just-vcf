@@ -121,6 +121,12 @@ def test_an_insertion_point_spans_no_base() -> None:
     assert load_rows(unsaid).calls.collect()["end_pos"].to_list() == [None, 200], "a null given for it is not filled"
 
 
+def test_position_0_is_an_insertion_before_the_first_base() -> None:
+    """VCF 4.5's telomere: `pos` 0 is the point before a contig's first base, as CGI writes it (SCHEMA.md; audit 21)."""
+    calls = load_rows(simple(pos=[0, 200], source_ref=["", "C"], alts=[["T"], ["T"]], gt_alleles=[["", "T"], ["T", "T"]])).calls.collect()
+    assert calls.select("pos", "end_pos").rows() == [(0, None), (200, 200)]
+
+
 def test_a_gt_index_past_the_alts_is_no_allele_and_counted() -> None:
     loaded = load_rows(simple(gt=[[0, 2], [1, 1]]).drop("gt_alleles"))
     assert loaded.calls.collect()["gt_alleles"].to_list() == [["A", None], ["T", "T"]]
@@ -143,7 +149,9 @@ def test_no_rows_make_an_empty_facet() -> None:
         (simple().drop("gt_alleles"), "gt_alleles or gt"),
         (simple(pos=[1.0, 2.0]), "Float64"),
         (simple(alts=["G", "T"]), "it is a list"),
-        (simple(pos=[0, 5]), "1 with no position"),
+        (simple(pos=[0, 5]), "1 with a position below 1"),
+        (simple(pos=[-1, 5], source_ref=["", "C"], gt_alleles=[["", "G"], ["T", "T"]]), "1 with a position below 1"),
+        (pl.DataFrame({"chrom": ["1"], "pos": [0], "gt_alleles": [["A", "G"]]}), "1 with a position below 1"),
         (simple(pos=[None, 5]), "1 with no position"),
         (simple(chrom=[None, "1"]), "1 with no contig name"),
         (simple(end_pos=[99, 200]), "1 with an end_pos before pos"),

@@ -58,7 +58,7 @@ logger = logging.getLogger(__name__)
 
 ROW_COLUMNS: dict[str, str] = {
     "chrom": "the contig name, any spelling (Decision 7); required",
-    "pos": "the 1-based position, of an integer type; required",
+    "pos": "the 1-based position, of an integer type; 0 only for an insertion before the first base; required",
     "end_pos": "the last base of the site; by default the row's own REF span",
     "ids": "the source's identifiers, a list",
     "source_ref": "the REF the source wrote; null on a row of observed letters",
@@ -264,7 +264,10 @@ def _row_faults() -> dict[str, pl.Expr]:
     ref_end = pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64) - 1
     return {
         "no contig name": pl.col("chrom").is_null(),
-        "no position, or one below 1": pl.col("pos").is_null() | (pl.col("pos") < 1),
+        "no position": pl.col("pos").is_null(),
+        # 0 is VCF 4.5's point before a contig's first base: an insertion there (an empty REF, as CGI writes it).
+        "a position below 1 (0 only for an insertion before the first base, an empty source_ref)": (pl.col("pos") < 0)
+        | ((pl.col("pos") == 0) & (pl.col("source_ref") != EMPTY_ALLELE).fill_null(True)),
         "an end_pos before pos": pl.col("end_pos") < pl.col("pos"),
         # The VCF loader never writes one: its end_pos is at least the REF span's last base (`vcf` `ref_end`).
         "an end_pos before the last base of source_ref": (pl.col("end_pos") >= pl.col("pos")) & (pl.col("end_pos") < ref_end),

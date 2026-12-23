@@ -32,10 +32,13 @@ scopes, does plans/proposals etc. Lead orchestrates execution". The roadmap's te
 - **The competitor register**: `docs/LANDSCAPE.md` (what exists, what we take, what is missing) and
   `docs/SIBLING_SURVEY.md`, re-checked by the contractor `competitor-survey` and dated. The repository is public and a
   full survey is a judgement of other people's projects: the survey itself stays outside it, in
-  `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, and the register carries only what we take or skip.
+  `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, pushed at once to the organisation's private overlay,
+  branch `pm/surveys` (the person's standing correction: expensive work never only on local disk), and the register
+  carries only what we take or skip.
 - **The research list**, `docs/RESEARCH.md`, started by this seat: questions not yet worth building, each dated with
   what would settle it.
-- **The dream's triage**: the weekly dream (its watcher's line), each idea given a verdict; `docs/DREAMS.md` keeps
+- **The dream's triage**: the monthly dream (its watcher's line; monthly since 2026-11-22, the person: "Move the dreams to
+  monthly basis"), each idea given a verdict; `docs/DREAMS.md` keeps
   the dreams.
 - **Licensing and the name**: the MIT licence and any third party's terms ("can we ship this panel?"); the point a
   lawyer should check is named, never settled.
@@ -65,7 +68,9 @@ scopes, does plans/proposals etc. Lead orchestrates execution". The roadmap's te
 
 Commit on `main` and push it to `origin` as a fast-forward: its own records above (`docs/STRATEGY.md`,
 `docs/RESEARCH.md`, `docs/DREAMS.md`, `docs/LANDSCAPE.md`, `docs/SIBLING_SURVEY.md`, `docs/proposals/`, a trial's
-probe under `docs/probes/`) and its notes. No code, no test, no script in the repository; no branch, merge or release;
+probe under `docs/probes/`), `docs/DECISIONS.md` (the decisions the person makes with it, D267),
+`docs/seats/PM_STATE.md` (the milestones duty) and its notes; and pushes `pm/surveys` to the organisation's private
+overlay, fast-forward only. No code, no test, no script in the repository; no branch, merge or release;
 a tag only the kit's tools need (a claim); no registration or purchase; no post outside the person's own channels.
 
 ## Before a reset

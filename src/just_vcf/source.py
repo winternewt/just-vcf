@@ -28,8 +28,9 @@ The **method chain** (`method_chain`, charter 6) is every step the header record
 steps ran: alignment where a DRAGEN line says it mapped the reads, the call, and each tool that
 worked on the calls afterwards (filtering, normalization, merging, liftover, annotation, phasing),
 each with its stated version, a role from `schema.STEP_ROLES` and its key options. The reference
-the rows are against comes from `##reference=`, or from the caller's command line. A step is read
-from the line that names it, never from a file name. just-vcf's own shape (charter 2).
+the rows are against comes from `##reference=`, or from the caller's command line, or else from the
+`assembly=` every `##contig` line states (RM331). A step is read from the line that names it, never
+from a file name. just-vcf's own shape (charter 2).
 """
 
 import re
@@ -548,16 +549,18 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
     When a stated date does not parse, the order is the header's, with a warning.
 
     `reference` is `##reference=`'s base name (DRAGEN's `reference.bin` gives its directory's); with
-    none, the one reference the call steps name. Two of them leave it null with a warning; a
-    `##reference=` that differs from the caller's with no `lift` step recorded is kept, with a warning.
-    The names are compared as written and only then withheld (`<file>`), so two different unknown
-    files never agree; the warnings name no file.
+    none, the one reference the call steps name; with neither, the one `assembly=` every `##contig`
+    line states (`_assembly_reference`). Two of them leave it null with a warning; a `##reference=`
+    that differs from the caller's with no `lift` step recorded is kept, with a warning. The names are
+    compared as written and only then withheld (`<file>`), so two different unknown files never
+    agree; the warnings name no file.
     """
     caller_at = caller_at or {}
     chain = MethodChain()
     found: list[_Found] = []
     calls = {caller.name: _Found(float(caller_at.get(caller.name, 0)), Step(caller.name, caller.version, "call", (), caller.line)) for caller in callers}
     stated: list[str] = []
+    assemblies: list[str | None] = []
     gatk_named: set[str] = set()
     gatk_sources: list[tuple[int, str]] = []
     phases_by_caller: list[str] = []
@@ -588,6 +591,9 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
             ]
             continue
         key, value = _meta_pair(line)
+        if key == "contig":
+            # Each line's `assembly=`, quotes trimmed, as a base name like `##reference=`'s; None when absent or empty.
+            assemblies.append(_reference_base(_attr(value, "assembly") or "") or None)
         if not key or key.split(".")[0] in _STRUCTURAL:
             continue
         if key.startswith("bcftools") and key.endswith("Version"):
@@ -663,7 +669,7 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
 
     chain.steps = [_without_paths(item.step) for item in _ordered(found, chain.warnings)]
     called = list(dict.fromkeys(ref for item in found if item.step.role == "call" for ref in item.references))
-    chain.reference = _reference(stated, called, chain.steps, chain.warnings)
+    chain.reference = _reference(stated, called, assemblies, chain.steps, chain.warnings)
     return chain
 
 
@@ -695,26 +701,66 @@ def _ordered(found: list[_Found], warnings: list[str]) -> list[_Found]:
     return [next(by_date) if item.dated else item for item in by_line]
 
 
-def _reference(stated: list[str], called: list[str], steps: list[Step], warnings: list[str]) -> str | None:
+def _reference(
+    stated: list[str], called: list[str], assemblies: list[str | None], steps: list[Step], warnings: list[str]
+) -> str | None:
     """The one reference, withheld unless known (`_known_reference`), from base names as written.
 
-    The names are compared before any is withheld: two different unknown files are both `<file>`, and
-    comparing those would make them agree. The warnings name no file, so they withhold nothing."""
+    `##reference=` first, then the call steps' reference, then the `##contig` lines' `assembly=`
+    (`assemblies`, one entry per line). A null the first two leave by naming two references stays
+    null: a third source does not settle their conflict. The names are compared before any is
+    withheld: two different unknown files are both `<file>`, and comparing those would make them
+    agree. The warnings name no file, so they withhold nothing."""
     distinct = list(dict.fromkeys(name for name in stated if name))
     if len(distinct) > 1:
         warnings.append(f"the header names {len(distinct)} different ##reference files; reference left null")
         return None
-    if not distinct:
-        if len(called) > 1:
-            warnings.append(f"the call steps name {len(called)} different reference files; reference left null")
-            return None
-        return _known_reference(called[0]) if called else None
-    if called and distinct[0] not in called and not any(step.role == "lift" for step in steps):
-        warnings.append(
-            f"##reference and the call step{'s' if len(called) > 1 else ''} name two different reference files, and no "
-            "liftover step is recorded: the rows may have been moved to another reference by a tool the header does not name"
-        )
-    return _known_reference(distinct[0])
+    if distinct:
+        chosen, by = distinct[0], "##reference"
+        if called and chosen not in called and not any(step.role == "lift" for step in steps):
+            warnings.append(
+                f"##reference and the call step{'s' if len(called) > 1 else ''} name two different reference files, and no "
+                "liftover step is recorded: the rows may have been moved to another reference by a tool the header does not name"
+            )
+    elif len(called) > 1:
+        warnings.append(f"the call steps name {len(called)} different reference files; reference left null")
+        return None
+    elif called:
+        chosen, by = called[0], "the call step's reference"
+    else:
+        return _assembly_reference(assemblies, warnings)
+    tags = set(assemblies)
+    if len(tags) == 1 and (tag := tags.pop()) is not None and tag != chosen and _is_sequence_file(tag) == _is_sequence_file(chosen):
+        warnings.append(f"{by} and the ##contig lines' assembly= are written differently; {by} kept")
+    return _known_reference(chosen)
+
+
+def _assembly_reference(assemblies: list[str | None], warnings: list[str]) -> str | None:
+    """The `assembly=` every `##contig` line states (RM331), withheld unless known; None, with a counted
+    warning, when the lines state different values or only some state one. No tagged line, no warning."""
+    tagged = [tag for tag in assemblies if tag is not None]
+    if not tagged:
+        return None
+    if len(tagged) < len(assemblies):
+        warnings.append(f"{len(tagged)} of {len(assemblies)} ##contig lines state an assembly=; reference left null")
+        return None
+    distinct = set(tagged)
+    if len(distinct) > 1:
+        warnings.append(f"the {len(assemblies)} ##contig lines state {len(distinct)} different assembly= values; reference left null")
+        return None
+    return _known_reference(tagged[0])
+
+
+_SEQUENCE_FILE = re.compile(r"\.(?:fa|fasta|fna|2bit)(?:\.(?:gz|bgz|bz2))?$", re.IGNORECASE)
+"""A sequence file's name (`hg38.fa`, `human_GRCh38_no_alt_analysis_set.fasta`), against a bare
+assembly name (`B37`, `GRCh38`, DRAGEN's reference directory)."""
+
+
+def _is_sequence_file(name: str) -> bool:
+    """Whether `name` is a sequence file's name. A file name and a bare assembly name are not compared:
+    `build37.fa.bz2` beside `B37` names one build in two ways, and which build each names is the build
+    hints' question (`sniff.build_from_hints` warns when they differ), never a mapping made here."""
+    return bool(_SEQUENCE_FILE.search(name))
 
 
 def _reference_base(value: str) -> str:

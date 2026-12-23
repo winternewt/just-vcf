@@ -105,7 +105,7 @@ branch). Their coordinates are the same, so a lift is the wrong way out: the hin
 one collection. The refusal stays; a test pins the hint on a pair of collections that differ only in masked bases.
 
 ## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** unattended · **Owner:** lead
+**State:** building; step 1, the measurement, on branch rm327-atlas-clustering · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, 2026-12-23
 

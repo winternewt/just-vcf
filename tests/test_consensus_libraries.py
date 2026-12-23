@@ -2,8 +2,8 @@
 
 Two callers over one library's reads are not independent evidence, yet the posterior weighs every
 parent as independent. Until a model for that exists, `consensus` names such facets, one warning line
-per shared library with a count, and counts the parents that state no library: their independence is
-unknown, never assumed. Nothing is refused and no row changes. The library label is the caller's own
+per shared library with a count, and, where some parent states a library, counts the parents that
+state none: their independence is unknown, never assumed. Labels compare exactly, as recorded. Nothing is refused and no row changes. The library label is the caller's own
 and may identify a person, so no warning prints it. Every fixture is synthetic, under `tmp_path`.
 """
 
@@ -65,19 +65,21 @@ def test_distinct_libraries_give_no_warning_and_one_library_does(tmp_path: Path,
     one = consensus(_stating(parents, ["LIB-A", "LIB-A", "LIB-A"]), atlas=TRIANGLE)
     (line,) = _lines(one, SHARED)
     assert line.startswith("3 facet(s) ") and all(_id(p) in line for p in parents)
-    # A label told apart only by case or spaces is one library: a missed share would be silent.
-    spelled = consensus(_stating(parents, ["LIB-A", " lib-a", "LIB-C"]), atlas=TRIANGLE)
+    # Labels compare as recorded: one told apart only by case is another library, as the consensus row's
+    # `stated_library` reads it (null where its parents differ).
+    spelled = consensus(_stating(parents, ["LIB-A", "lib-a", "LIB-A"]), atlas=TRIANGLE)
     (line,) = _lines(spelled, SHARED)
-    assert line.startswith("2 facet(s) ") and _id(parents[0]) in line and _id(parents[1]) in line and _id(parents[2]) not in line
+    assert line.startswith("2 facet(s) ") and _id(parents[0]) in line and _id(parents[2]) in line and _id(parents[1]) not in line
+    assert spelled.facets.collect()["stated_library"].item() is None
     for result in (distinct, one, spelled):
         _no_label(result)
 
 
 def test_facets_stating_no_library_are_counted_as_unknown(tmp_path: Path, store) -> None:  # noqa: F811
     parents = _facets(tmp_path, store, 2)
+    # No parent states a library, as in every store of unstated facets: all are unknown alike, no line.
     none = consensus(_stating(parents, [None, None]), atlas=TRIANGLE)
-    assert [line.split(" facet(s)")[0] for line in _lines(none, UNKNOWN)] == ["2 of 2"]
-    assert _lines(none, SHARED) == []
+    assert _lines(none, UNKNOWN) == [] and _lines(none, SHARED) == []
     # One stated library beside one unstated is not two independent facets: still unknown.
     half = consensus(_stating(parents, ["LIB-A", None]), atlas=TRIANGLE)
     assert [line.split(" facet(s)")[0] for line in _lines(half, UNKNOWN)] == ["1 of 2"]

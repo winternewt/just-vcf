@@ -628,11 +628,13 @@ def _parents(person: Person | Loaded | Iterable[Loaded]) -> tuple[list[Loaded], 
 
 def _shared_libraries(rows: list[dict]) -> list[str]:
     """Warnings on parents that are not independent evidence by what their callers state (RM324): one
-    line per stated library two facets or more share, naming them, and one counting the facets that
-    state none, whose independence is unknown. The posterior still weighs every parent as independent;
-    nothing is refused. Labels are compared without case or surrounding space, since a share missed is
-    silent and one over-matched only warns. A label is the caller's own and may name a person, so no
-    line prints it: a shared library is told by its ordinal, the groups ordered by their first facet id."""
+    line per stated library two facets or more share, naming them, and, where some parent states a
+    library, one counting the facets that state none, whose independence is unknown. Where none states
+    one, every parent is unknown alike, as in any store of unstated facets, and the line would say
+    nothing new. The posterior still weighs every parent as independent; nothing is refused. Labels are
+    compared exactly, as recorded, so the warning agrees with the consensus row's `stated_library`. A
+    label is the caller's own and may name a person, so no line prints it: a shared library is told by
+    its ordinal, the groups ordered by their first facet id."""
     groups: dict[str, list[str]] = {}
     unstated = 0
     for row in rows:
@@ -640,13 +642,13 @@ def _shared_libraries(rows: list[dict]) -> list[str]:
         if library is None:
             unstated += 1
         else:
-            groups.setdefault(library.strip().casefold(), []).append(row["facet_id"])
+            groups.setdefault(library, []).append(row["facet_id"])
     shared = sorted(sorted(ids) for ids in groups.values() if len(ids) > 1)
     lines = [
         f"{len(ids)} facet(s) share one stated library ({k} of {len(shared)} shared), not independent evidence though the posterior weighs them as such: {', '.join(ids)}"
         for k, ids in enumerate(shared, start=1)
     ]
-    if unstated:
+    if unstated and groups:
         lines.append(
             f"{unstated} of {len(rows)} facet(s) state no library: whether they share reads with another facet is unknown, and the posterior weighs them as independent"
         )
@@ -1177,7 +1179,8 @@ def consensus(
     count twice), all on one assembly
     (equal `ref_seqcol_digest`, else one equal `assembly_label` with a warning; otherwise lift first).
     Facets that state one library (`stated_library`) are named in a warning, one line per library, and
-    facets that state none are counted as unknown: both are weighed as independent all the same (RM324).
+    facets that state none, where another does, are counted as unknown: both are weighed as independent
+    all the same (RM324).
     `atlas` is a `method_atlas` table; its pair rates become per-method rates (`method_error_rates`,
     rows of `scope`). `regions` places each allele in its region classes, and a facet is weighted by
     the highest rate among them; without it, by its `all` rate. A facet whose caller the atlas never

@@ -4277,11 +4277,13 @@ lift first.
 Parents whose callers state one library (`stated_library`, Decision 5) are two readings of the same
 reads, not independent evidence, yet the posterior weighs them as independent: until a model for that
 exists, a warning names them, one line per shared library with the count of its facets, `N facet(s)
-share one stated library (k of M shared), …: <facet ids>` (RM324). Labels are compared without case or
-surrounding space. A label is the caller's own and may name a person, so the line gives the library's
-ordinal among the shared ones, never the label, the groups ordered by their first facet id. A parent
-stating no library is unknown, never independent: one more line counts them, `U of N facet(s) state no
-library`. Nothing is refused and no row changes, so `CONSENSUS_VERSION` stays.
+share one stated library (k of M shared), …: <facet ids>` (RM324). Labels are compared exactly, as
+recorded, so the warning agrees with the consensus row's `stated_library`. A label is the caller's own
+and may name a person, so the line gives the library's ordinal among the shared ones, never the label,
+the groups ordered by their first facet id. A parent stating no library is unknown, never independent:
+where at least one parent states a library, one more line counts them, `U of N facet(s) state no
+library`. Where none states one, every parent is unknown alike, as in any store of unstated facets, and
+no line is given. Nothing is refused and no row changes, so `CONSENSUS_VERSION` stays.
 
 **The unit is one ALT allele**, as in concordance and the atlas. A row is `(chrom, pos, REF, ALT)`
 with REF as written, upper-cased, and its vector is over the copies of that ALT: 0, 1, 2 diploid, 0, 1
@@ -4601,8 +4603,9 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 ## Changes since sign-off
 
 - **No version change** (2026-12-23, RM324: parents of one stated library): no column changes. `consensus` warns on
-  parents that share a `stated_library`, one line per library naming its facets with their count, and counts those
-  that state none as unknown ("A consensus posterior", "Parents"). Labels are never printed. Nothing is refused and no
+  parents that share a `stated_library`, one line per library naming its facets with their count, and, where some
+  parent states a library, counts those that state none as unknown ("A consensus posterior", "Parents"). Labels are
+  compared exactly and never printed. Nothing is refused and no
   row changes, so `CONSENSUS_VERSION` stays 9.
 
 - **Three facet columns, 0.0.28** (2026-12-23, RM320: provenance the caller states): `facets.stated_library`,

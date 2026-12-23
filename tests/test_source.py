@@ -539,6 +539,90 @@ def test_reference_falls_back_to_the_caller_and_two_references_leave_it_null() -
     assert (detect_source([]).reference, detect_source([]).steps) == (None, [])
 
 
+NO_ALT = "human_GRCh38_no_alt_analysis_set.fasta"
+"""The `assembly=` every `##contig` line of GIAB's HG002 v4.2.1 GRCh38 benchmark carries (195 lines, no
+`##reference`; its public header, read 2026-12-24)."""
+GRCH38_LENGTHS = (("chr1", 248956422), ("chr2", 242193529), ("chrM", 16569))
+
+
+def _contigs(*assemblies: str | None) -> list[str]:
+    """`##contig` lines with GRCh38's lengths, each with the `assembly=` given (written as is) or none."""
+    lines = []
+    for (name, length), assembly in zip(GRCH38_LENGTHS, assemblies, strict=True):
+        tag = "" if assembly is None else f",assembly={assembly}"
+        lines.append(f"##contig=<ID={name},length={length}{tag}>")
+    return lines
+
+
+def test_contig_lines_that_agree_on_an_assembly_fill_the_reference() -> None:
+    """RM331: no `##reference`, no caller reference, and every `##contig` line states one `assembly=`."""
+    source = detect_source(["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT)])
+    assert (source.reference, source.warnings) == (NO_ALT, [])
+    # Quotes the VCF spec allows around a value are trimmed, and nothing else: `B37` stays `B37`.
+    quoted = detect_source(_contigs('"B37"', "B37", '"B37"'))
+    assert (quoted.reference, quoted.warnings) == ("B37", [])
+    # The control: the same header without the tags reads no reference.
+    assert detect_source(["##fileformat=VCFv4.2", *_contigs(None, None, None)]).reference is None
+
+
+def test_contig_lines_that_disagree_or_only_partly_state_an_assembly_leave_it_null() -> None:
+    disagree = detect_source(_contigs("B37", "hg19", "B37"))
+    assert disagree.reference is None
+    assert disagree.warnings == ["the 3 ##contig lines state 2 different assembly= values; reference left null"]
+    partial = detect_source(_contigs(NO_ALT, None, NO_ALT))
+    assert partial.reference is None
+    assert partial.warnings == ["2 of 3 ##contig lines state an assembly=; reference left null"]
+    # An empty `assembly=` states nothing.
+    empty = detect_source(_contigs(NO_ALT, "", NO_ALT))
+    assert (empty.reference, empty.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+
+
+def test_reference_and_the_callers_reference_outrank_the_contig_assembly() -> None:
+    """`##reference`, then the call steps' reference, then `assembly=`. They are compared only where both
+    are file names or neither is: a file name beside a bare assembly name (`hs37d5.fa`, `B37`) is a label
+    question `sniff.build_from_hints` answers, and stays quiet here."""
+    differ = "##reference and the ##contig lines' assembly= are written differently; ##reference kept"
+    file_and_label = detect_source(["##reference=file:///ref/hs37d5.fa", *_contigs("B37", "B37", "B37")])
+    assert (file_and_label.reference, file_and_label.warnings) == ("hs37d5.fa", [])
+    two_files = detect_source(["##reference=file:///ref/hg38.fa", *_contigs(NO_ALT, NO_ALT, NO_ALT)])
+    assert (two_files.reference, two_files.warnings) == ("hg38.fa", [differ])
+    same_file = detect_source([f"##reference=/refs/{NO_ALT}", *_contigs(NO_ALT, NO_ALT, NO_ALT)])
+    assert (same_file.reference, same_file.warnings) == (NO_ALT, [])
+    two_labels = detect_source(["##reference=GRCh38", *_contigs("hg38", "hg38", "hg38")])
+    assert (two_labels.reference, two_labels.warnings) == ("GRCh38", [differ])
+    called = detect_source([*CLAIR3, *_contigs(NO_ALT, NO_ALT, NO_ALT)])
+    assert (called.reference, called.warnings) == (
+        "hg38.fa", ["the call step's reference and the ##contig lines' assembly= are written differently; the call step's reference kept"]
+    )
+    # A null left by two references stays null: the tags do not settle a conflict.
+    two = detect_source(["##reference=/ref/hg19.fa", "##reference=/ref/hs37d5.fa", *_contigs("B37", "B37", "B37")])
+    assert (two.reference, two.warnings) == (None, ["the header names 2 different ##reference files; reference left null"])
+
+
+def test_a_contig_assembly_is_withheld_like_a_reference_file() -> None:
+    """A tag is free text: a path keeps its base name and an unknown name is `<file>`, compared first."""
+    stated, other = PLANTED_REFERENCES
+    one = detect_source(_contigs(stated, stated, stated))
+    assert (one.reference, one.warnings) == ("<file>", [])
+    two = detect_source(_contigs(stated, other, stated))
+    assert two.reference is None and not any("PLANTED" in w for w in two.warnings)
+    assert detect_source(_contigs(f"/refs/{NO_ALT}", f"/refs/{NO_ALT}", f"/refs/{NO_ALT}")).reference == NO_ALT
+
+
+def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> None:
+    columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
+    meta = ["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT), '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']
+    text = "\n".join([*meta, columns, "chr1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"]) + "\n"
+    loaded = load(write(tmp_path, text))
+    assert loaded.facets.collect()["reference"].to_list() == [NO_ALT]
+    assert not any("assembly=" in w for w in loaded.warnings)
+    # `vcf_text`'s own two untagged contig lines beside tagged ones: a value only some lines state.
+    records = ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"]
+    partial = load(write(tmp_path, vcf_text(records, extra_meta=("##contig=<ID=3,length=198022430,assembly=B37>",)), "partial.vcf"))
+    assert partial.facets.collect()["reference"].to_list() == [None]
+    assert sum("1 of 3 ##contig lines state an assembly=" in w for w in partial.warnings) == 1
+
+
 def test_clair3_is_a_caller_with_its_command_line_options() -> None:
     source = detect_source(CLAIR3)
     assert (source.caller, source.caller_version) == ("Clair3", "1.0.10")

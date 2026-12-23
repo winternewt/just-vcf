@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A header's `##contig` `assembly=` fills `facets.reference`** (RM331, the pm's survey finding). GIAB's HG002 benchmark
+  names the no-alt analysis set on every `##contig` line (`assembly=human_GRCh38_no_alt_analysis_set.fasta`) and has no
+  `##reference=`, so `reference` came back null. Where neither `##reference=` nor a call step names a reference and every
+  `##contig` line states one `assembly=`, that value fills it, as written (quotes trimmed, a path cut to its base name,
+  withheld as `<file>` unless every word of it is a known reference's, as `##reference=` is). Lines that disagree, or a
+  value only some lines state, leave it null with one warning counting the lines. `##reference=` and the caller's
+  reference still win; where every line's tag is written differently from the one kept, and both are sequence file names
+  or neither is, a warning says so. A conflict between two references stays null. No facet column added, `facet_id`
+  unchanged. Minor: a field filled where it was null.
 - **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
   read from different collections were refused for their digests alone; they are now read on the contigs whose refget
   sequence is one in every collection, by the check `concordance` runs, moved into `just_vcf.one_assembly` and shared by

@@ -2443,7 +2443,9 @@ refused with `ValueError`, counted by reason, never showing a row.
 
 **The rows** have `chrom`, `pos` and a genotype (`gt_alleles`, or `gt` beside `source_ref` and `alts`), and may have
 `end_pos`, `ids` and `split_signal` (`rows.ROW_COLUMNS`). Any other column is refused, and `ref` by name: it holds only what
-`resolve_ref` read (charter 10). Each row is of one kind:
+`resolve_ref` read (charter 10). A list column holds its own type: `ids`, `alts` and `gt_alleles` strings, `gt` integers of
+any width. Any other inner type is refused, never cast: a Boolean `gt` would read a called flag as an ALT, a float one would
+truncate. Each row is of one kind:
 
 - with a `source_ref`, its alleles are the source's: `gt` and `gt_alleles` fill each other, `source_ref_read` is true,
   `ref_check` is `not_run`, and rows that look split one per ALT are flagged (RM270);

@@ -107,7 +107,8 @@ def load_rows(
     An absence stated with no `variant_classes` is refused too: which classes the silence speaks for would be
     unknown here, and then filled by `resolve_ref`'s count of the rows as if the caller had said it.
 
-    Refused with `ValueError`: the above, a column not in `ROW_COLUMNS`, and rows that contradict
+    Refused with `ValueError`: the above, a column not in `ROW_COLUMNS`, a list column of another inner type
+    (never cast: a Boolean `gt` would read a flag as REF and ALT), and rows that contradict
     themselves (an allele called that is neither REF nor an ALT, `gt` against `gt_alleles`, ALTs with no
     `source_ref`), counted by reason. Letters no array writes (other than A, C, G, T, D, I) leave the
     row's genotype unread, with a warning, as a file's do.
@@ -181,9 +182,18 @@ def _typed(rows: pl.DataFrame) -> pl.DataFrame:
     for name in ("pos", "end_pos"):
         if name in rows.columns and not (rows[name].dtype.is_integer() or rows[name].dtype == pl.Null):
             raise ValueError(f"column {name} is {rows[name].dtype}; 1-based positions are of an integer type")
-    for name in _LISTS:
-        if name in rows.columns and not isinstance(rows[name].dtype, pl.List) and rows[name].dtype != pl.Null:
-            raise ValueError(f"column {name} is {rows[name].dtype}; it is a list")
+    for name, inner in _LISTS.items():
+        if name not in rows.columns or rows[name].dtype == pl.Null:
+            continue
+        dtype = rows[name].dtype
+        if not isinstance(dtype, pl.List):
+            raise ValueError(f"column {name} is {dtype}; it is a list")
+        # Never cast across kinds: `[False, True]` would become the indices `[0, 1]` and `[0.9, 1.9]` would
+        # truncate, a flag or a dosage read as REF and ALT. An integer of any width is an index as given.
+        kept = dtype.inner == pl.Null or (dtype.inner.is_integer() if inner == pl.Int64 else dtype.inner == inner)
+        if not kept:
+            held = rows[name].drop_nulls().len()
+            raise ValueError(f"column {name} holds {dtype} in {held} row(s); it is a list of {'integers' if inner == pl.Int64 else 'strings'}")
     dtypes = {
         "chrom": pl.String, "pos": pl.Int64, "end_pos": pl.Int64, "source_ref": pl.String,
         **{name: pl.List(inner) for name, inner in _LISTS.items()}, "split_signal": CALLS["split_signal"],

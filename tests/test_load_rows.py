@@ -154,6 +154,30 @@ def test_rows_that_contradict_themselves_are_refused_by_count(rows: pl.DataFrame
 
 
 @pytest.mark.parametrize(
+    ("rows", "why"),
+    [
+        (simple(gt=[[False, True], [True, True]]).drop("gt_alleles"), r"gt holds List\(Boolean\) in 2 row"),
+        (simple(gt=[[0.9, 1.9], [1.0, 1.0]]).drop("gt_alleles"), r"gt holds List\(Float64\) in 2 row"),
+        (simple(gt=[["0", "1"], ["1", "1"]]).drop("gt_alleles"), r"gt holds List\(String\) in 2 row"),
+        (simple(alts=[[1], [2]]), r"alts holds List\(Int64\) in 2 row"),
+        (simple(gt_alleles=[[0, 1], [1, 1]]), r"gt_alleles holds List\(Int64\) in 2 row"),
+        (simple(ids=[[1], None]), r"ids holds List\(Int64\) in 1 row"),
+    ],
+)  # fmt: skip
+def test_a_list_of_another_inner_type_is_refused_never_cast(rows: pl.DataFrame, why: str) -> None:
+    """`[False, True]` cast to indices reads a not-called/called flag as REF/ALT; `[0.9, 1.9]` truncates (audit 21)."""
+    with pytest.raises(ValueError, match=why):
+        load_rows(rows)
+
+
+def test_a_list_of_any_integer_type_or_of_nulls_is_read() -> None:
+    narrow = simple(gt=pl.Series([[0, 1], [1, 1]], dtype=pl.List(pl.UInt8))).drop("gt_alleles")
+    assert load_rows(narrow).calls.collect()["gt"].to_list() == [[0, 1], [1, 1]]
+    nulls = simple(ids=pl.Series([[None], None], dtype=pl.List(pl.Null)))
+    assert load_rows(nulls).calls.collect()["ids"].to_list() == [[None], None]
+
+
+@pytest.mark.parametrize(
     ("stated", "why"),
     [
         ({"absence_means": "weak_reference", "callset_type": "array"}, "contradicts callset_type 'array'"),

@@ -642,3 +642,8 @@ item still to take out with `plan-state.sh RM321 --out` once main is pushed. Aud
 local main (F37 clash: the audit's REF-letters gap renumbered F38); full suite both ways running
 (`data/interim/suite/a21-*.txt`), then push and tell pm that main is 0.2.0-ready. The builder's call kept: a caller's
 `end_pos` on an empty-REF insertion stays as given. Unlocked, for the person: the two builders' worktrees.
+**06:55 UTC:** main pushed through ad3671e: audit 21's fixes and RM321 after the full suite on both majors (3335 passed
+each), with the pm's three commits; RM321 taken out (39a83ab, residual F37). pm told main is 0.2.0-ready (the cut is
+the person's). The pm's proposals filed: RM325 (snps layouts sniff refuses), RM326 (concordance's lift hint for two
+GRCh38 editions, after 0.2.0), RM327 (atlas intervals when errors cluster); RM322 carries the counted masks and its first
+trial. Nothing in flight before the 07:50 UTC power cut. After it: RM320 on a branch once 0.2.0 is cut; RM326 likewise.

@@ -452,6 +452,14 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
             ),
         ),
     ),
+    MigrationStep(
+        "0.0.27",
+        "0.0.28",
+        "the library, aligner and route the caller states: facets.stated_library, stated_aligner, stated_route",
+        # No caveat: before 0.0.28 no load could take a statement, so null reads as a load today that states none.
+        frames={"facets": _add_after("aligner_version", {"stated_library": pl.String, "stated_aligner": pl.String, "stated_route": pl.String})},
+        added=("facets.stated_library", "facets.stated_aligner", "facets.stated_route"),
+    ),
 )
 """One step per schema version bump since the store shipped, in order."""
 

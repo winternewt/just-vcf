@@ -74,6 +74,7 @@ from just_vcf.schema import (
     LINKS,
     SCHEMA_VERSION,
     SOURCE_REF_READ,
+    STATED_COLUMNS,
     AbsenceMeans,
     EvidenceBasis,
     RefCheck,
@@ -625,6 +626,35 @@ def _parents(person: Person | Loaded | Iterable[Loaded]) -> tuple[list[Loaded], 
     return pieces, links, warnings
 
 
+def _shared_libraries(rows: list[dict]) -> list[str]:
+    """Warnings on parents that are not independent evidence by what their callers state (RM324): one
+    line per stated library two facets or more share, naming them, and, where some parent states a
+    library, one counting the facets that state none, whose independence is unknown. Where none states
+    one, every parent is unknown alike, as in any store of unstated facets, and the line would say
+    nothing new. The posterior still weighs every parent as independent; nothing is refused. Labels are
+    compared exactly, as recorded, so the warning agrees with the consensus row's `stated_library`. A
+    label is the caller's own and may name a person, so no line prints it: a shared library is told by
+    its ordinal, the groups ordered by their first facet id."""
+    groups: dict[str, list[str]] = {}
+    unstated = 0
+    for row in rows:
+        library = row["stated_library"]
+        if library is None:
+            unstated += 1
+        else:
+            groups.setdefault(library, []).append(row["facet_id"])
+    shared = sorted(sorted(ids) for ids in groups.values() if len(ids) > 1)
+    lines = [
+        f"{len(ids)} facet(s) share one stated library ({k} of {len(shared)} shared), not independent evidence though the posterior weighs them as such: {', '.join(ids)}"
+        for k, ids in enumerate(shared, start=1)
+    ]
+    if unstated and groups:
+        lines.append(
+            f"{unstated} of {len(rows)} facet(s) state no library: whether they share reads with another facet is unknown, and the posterior weighs them as independent"
+        )
+    return lines
+
+
 def _refuse_lineage(rows: list[dict], links: pl.DataFrame) -> None:
     """Refuse two parents whose lineages meet: one made from the other, or both made from one facet
     (a chip's normalized facet beside an imputation stated from the chip, two derivations of one
@@ -1148,6 +1178,9 @@ def consensus(
     facets or more, none made from another and no two made from one ancestor (the same reads would
     count twice), all on one assembly
     (equal `ref_seqcol_digest`, else one equal `assembly_label` with a warning; otherwise lift first).
+    Facets that state one library (`stated_library`) are named in a warning, one line per library, and
+    facets that state none, where another does, are counted as unknown: both are weighed as independent
+    all the same (RM324).
     `atlas` is a `method_atlas` table; its pair rates become per-method rates (`method_error_rates`,
     rows of `scope`). `regions` places each allele in its region classes, and a facet is weighted by
     the highest rate among them; without it, by its `all` rate. A facet whose caller the atlas never
@@ -1178,6 +1211,7 @@ def consensus(
         raise ValueError("without an atlas every facet is weighted by the default rate; pass default_rate=...")
     pieces, parent_links, warnings = _parents(person)
     rows = [piece.facets.collect().row(0, named=True) for piece in pieces]
+    warnings += _shared_libraries(rows)
     label, digest = _assembly(rows, warnings)
     if regions is not None and regions.assembly_label != label:
         raise ValueError(f"the regions are on {regions.assembly_label}, the facets on {label}; lift one first")
@@ -1395,5 +1429,7 @@ def _facet_row(facet_id: str, rows: list[dict], label: str | None, digest: str |
         contig_map=[{"source": chrom, "chrom": chrom} for chrom in sorted(set(calls["chrom"].to_list()))] if calls.height else [],
         derivation_inputs=[{"role": "error_rates", "name": "method_error_rates", "sha256": rates_digest}, *([prior_input] if prior_input else [])],
         subject=shared("subject"),
+        # What the callers stated of the reads: the parents' where they all state the same, else not one (RM320).
+        **{name: shared(name) for name in STATED_COLUMNS},
     )
     return pl.DataFrame([row], schema=FACETS)

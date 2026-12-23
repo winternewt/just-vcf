@@ -52,6 +52,7 @@ from just_vcf.schema import (
     conform,
     contig_map,
     empty,
+    stated_provenance,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,9 @@ def load_rows(
     variant_classes: Iterable[VariantClass | str] | None = None,
     callset_type: CallsetType | str | None = None,
     subject: str | None = None,
+    stated_library: str | None = None,
+    stated_aligner: str | None = None,
+    stated_route: str | None = None,
 ) -> Loaded:
     """The caller's `rows` as a `Loaded` holding one facet, for whatever reads one.
 
@@ -107,6 +111,8 @@ def load_rows(
       null until `resolve_ref` counts it (RM301).
     - `callset_type`: `array` is what makes each row speak for its own probe alone (RM303).
     - `subject`: as `load` takes it. It does not enter `facet_id`.
+    - `stated_library`, `stated_aligner`, `stated_route`: as `load` takes them (RM320). None enters
+      `facet_id`. With no header there is no recorded aligner for `stated_aligner` to disagree with.
 
     An absence stated with no `variant_classes` is refused too: which classes the silence speaks for would be
     unknown here, and then filled by `resolve_ref`'s count of the rows as if the caller had said it.
@@ -119,6 +125,7 @@ def load_rows(
     """
     label = _stated_text("assembly", assembly)
     subject = _stated_text("subject", subject)
+    stated = stated_provenance(stated_library, stated_aligner, stated_route)
     means = AbsenceMeans.UNKNOWN if absence_means is None else AbsenceMeans(absence_means)
     kind = None if callset_type is None else CallsetType(callset_type)
     classes = None if variant_classes is None else {VariantClass(member) for member in variant_classes}
@@ -162,6 +169,7 @@ def load_rows(
         # Every column load_rows reads is carried: nothing dropped, which is not "no notion of fields".
         "dropped_fields": [],
         "subject": subject,
+        **stated,
     }
     for warning in warnings:
         logger.warning("%s: %s", facet_id, warning)

@@ -18,6 +18,23 @@ which was built for upload on its own branch. The entries under this heading wer
   indel in a repeat as unchecked.
 - **A lifted `ref` block still says reference over a base where the two assemblies differ.**
 
+- **`consensus` warns on parents that share a stated library** (RM324). Two callers over one library's reads are not
+  independent evidence, which the posterior still assumes: one warning line per shared `stated_library` names its facets
+  with their count, and, where some parent states a library, one more counts the parents that state none, whose
+  independence is unknown. Labels match exactly, as recorded, and are never printed (a shared library is given by its
+  ordinal). Nothing is refused
+  and no row changes; `CONSENSUS_VERSION` stays at 9. Patch: warnings only.
+
+- **`load` and `load_rows` take the library, aligner and route the caller states** (RM320, schema 0.0.28). Three new
+  `facets` columns, `stated_library`, `stated_aligner` and `stated_route`, beside the header-read `aligner`: recorded as
+  stated, null where not stated, written to every facet a load returns and inherited by every derived facet; a consensus
+  keeps each where its parents all state the same. `stated_route` is one of `STATED_ROUTES` (`linear`, `lifted_reads`,
+  `graph_projected`, exported); anything else, or a blank library or aligner, is refused before the file is read. A header
+  that records another aligner than the stated one gives a load warning, counted by header aligner, and keeps both. The
+  statements do not enter `facet_id`, so a store refuses a held facet re-added with other statements (`StoreConflictError`,
+  whose message now says so). A store of 0.0.27 migrates with the three null (`migrate_store`). Minor: added columns and
+  arguments.
+
 - **Strelka2 is named as a caller** (RM321). A header with `##source=strelka` and Strelka2's germline
   `##content=strelka germline small-variant calls` gives `caller` `Strelka2` and `caller_version` from `##source_version`
   (`2.9.10`), and its `configureStrelkaGermlineWorkflow.py` command line becomes its call step. Before, `caller` was null.

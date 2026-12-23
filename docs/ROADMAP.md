@@ -31,7 +31,16 @@ which ended on its default (no alignment record) while one build meant one align
 ## RM321 — Strelka2 named as a caller
 **State:** unattended · **Owner:** lead
 
-Severity: low · Status: not started; item 2 of the facet grid (RM320)
+Severity: low · Status: built on branch `rm321-strelka2`, not merged; item 2 of the facet grid (RM320). Read on a real
+Strelka2 2.9.10 germline header and its rows (galaxyproject/tools-iuc `tools/strelka/test-data/genome_test1.vcf` and
+`variants_test2.vcf` at 33ac2a8, Strelka's own demo BAMs; docs/PROVENANCE.md). `caller` is `Strelka2`, `caller_version`
+`2.9.10`, its call step keeps `--referenceFasta`; named only with the germline `##content` line, since Strelka 1's
+somatic output writes the same `##source=strelka` with a 2.0.x version. Checked on those files, unchanged: blocks
+(`ALT .`, INFO END and the INFO flag `BLOCKAVG_min30p3a`, a `.` GT block read as `no_call`, MIN_DP as `dp_min`), the
+per-sample FT (`;`-joined, as Strelka's `GermlineFilterKeeper::write` writes it), and the variants VCF, whose header
+declares the same block keys, read with no blocks. Not done: somatic Strelka2 (no real 2.x somatic header found),
+Strelka2's own phasing (FORMAT PS "Phase set identifier", the generic words), and the two gaps in F37 (blocks carry
+GQX, not GQ or PL, so every Strelka2 block is ungraded; a block's FILTER is dropped), each a contract choice for the lead.
 
 A header with `##source=strelka` gives `caller` null today; DeepVariant, Clair3 and GATK HaplotypeCaller are named.
 Name Strelka2 and its version, and check its gVCF blocks and per-sample filters, on a real header: the builder finds a
@@ -708,6 +717,7 @@ Header evidence found while declaring the VCF formats:
 | `##GATKCommandLine*`, `##source=HaplotypeCaller…`, `##UnifiedGenotyper=` | GATK |
 | `##DeepVariant_version=` | DeepVariant |
 | `##clair3_version=` | Clair3 |
+| `##source=strelka` + `##content=strelka germline small-variant calls` | Strelka2 (germline; the source line alone is either generation) |
 | `##source=Platypus_Version_*` | Platypus |
 | `##source=GenerateSVCandidates` | Manta |
 | `##source=aengine` | FamilyTreeDNA Big Y |

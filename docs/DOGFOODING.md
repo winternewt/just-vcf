@@ -176,3 +176,30 @@ repairs, none made here, and why each is not right for this item:
   extract, which `callset_type` cannot tell from a panel (RM4); a decision for the lead, not a side
   effect of a calibration.
 - *Loading several files as one facet:* the same question for files, plus how their headers combine.
+
+## F37 — A Strelka2 gVCF block loses its confidence and its FILTER
+
+Severity: medium · Found 2026-12-23 checking RM321 on a real Strelka2 2.9.10 genome VCF (Galaxy's Strelka test output,
+Strelka's demo BAMs; docs/PROVENANCE.md).
+
+Strelka2 writes a reference block as `ALT .` with INFO END and `BLOCKAVG_min30p3a`, FORMAT `GT:GQX:DP:DPF:MIN_DP`,
+and a record FILTER (`PASS`, `LowGQX`, `LowGQX;LowDepth`). The loader reads the extent, the kind and `dp_min` right.
+Two things it does not carry:
+
+- **No grade.** The block has no GQ and no PL, only GQX ("minimum of GQ assuming variant, GQ assuming non-variant"), so
+  `blocks.gq` and `blocks.gl` are null on all 32 blocks of the file, and every Strelka2 `ref` block reads `block` under
+  each block rule (SCHEMA.md, "The block rule"): reference asserted, its number withheld. Isaac/starling gVCFs share the
+  block spelling (`formats/vcf.py`); whether their blocks carry GQ was not checked here.
+- **The block's FILTER is dropped.** `blocks` has no filter column, so the block at 900–906 (`LowGQX;LowDepth`, MIN_DP 2,
+  GQX 5) reads as plain `ref`, the same as a PASS block of depth 30. Strelka filtered it; the library asserts it.
+
+Not fixed here: each repair is a contract choice. Why each candidate is not obviously right:
+
+- *GQX into `blocks.gq`:* GQX is not GQ. On a block it is the lower of two GQs, so it states no more than GQ would, but
+  filling `gq` from it makes a Strelka2 block look graded the way a GATK block is, under a column whose meaning is GQ;
+  a `gqx` column of its own, or a rule that names it, is a schema change, and it may move Isaac facets too.
+- *A `filters` column on `blocks`:* additive, but then every reader (evidence, consensus, concordance, query,
+  `write_vcf`, the store, liftover) must decide what a filtered reference block says; read as `no_call` it throws away
+  the weak reference evidence a LowGQX block still carries, read as `ref` it changes nothing.
+- *Dropping filtered blocks at load:* their span would then read `outside_blocks`, unknown, which is honest but loses
+  the depth and extent, and the choice is silent.

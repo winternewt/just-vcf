@@ -89,6 +89,9 @@ class _Evidence:
     """`##AnnotationEngineVersion`: Genos, when FORMAT also declares its `CGIANN_*` keys."""
     caller_at: dict[str, int] = field(default_factory=dict)
     """The index of the first meta line naming each caller, where its call step sits in the chain."""
+    strelka_at: int | None = None
+    """The index of `##source=strelka`: Strelka2 when the content line says germline (`_STRELKA2_CONTENT`)."""
+    strelka_germline: bool = False
 
 
 _STRUCTURAL = ("INFO", "FORMAT", "FILTER", "ALT", "contig", "SAMPLE", "PEDIGREE", "META")
@@ -100,6 +103,12 @@ gVCF HaplotypeCaller wrote, so it is the same caller's pipeline, not a second ca
 
 _ISAAC = "Isaac Variant Caller"
 """Illumina's small-variant caller, also called starling: headers name it either way."""
+
+_STRELKA2_CONTENT = re.compile(r"^strelka germline small-variant calls$")
+"""Strelka2's germline `##content=` (`starling_streams.cpp`, v2.9.10). `##source=strelka` alone names no
+generation: Strelka 1's somatic caller writes it too, with a `##source_version` of 2.0.x (its 2013 demo
+output), and both write `##content=strelka somatic snv calls`. Only Strelka2 calls germline variants, so
+the two lines together name it; a somatic Strelka header stays unnamed."""
 
 
 def _attr(body: str, name: str) -> str | None:
@@ -191,7 +200,8 @@ _PLAIN_RULES: dict[str, Callable[[str, _Evidence], None]] = {
     "source": _source,
     "source_version": lambda v, ev: ev.versions.setdefault("source", []).append(v),
     "content": lambda v, ev: (
-        ev.callers.append(Caller(_ISAAC, None, "##content")) if re.match(r"(IsaacVariantCaller|starling)\b", v) else None
+        ev.callers.append(Caller(_ISAAC, None, "##content")) if re.match(r"(IsaacVariantCaller|starling)\b", v)
+        else setattr(ev, "strelka_germline", True) if _STRELKA2_CONTENT.match(v.strip()) else None
     ),
     "center": lambda v, ev: ev.vendors.append((v.strip(), "##center")) if v.strip() else None,
     "workflow_type": _workflow_type,
@@ -252,6 +262,13 @@ def detect_source(meta: list[str], spec_vendor: str | None = None) -> Source:
         _read_line(key, value, ev)
         for caller in ev.callers[named:]:
             ev.caller_at.setdefault(caller.name, index)
+        if key == "source" and value.strip() == "strelka" and ev.strelka_at is None:
+            ev.strelka_at = index
+
+    if ev.strelka_at is not None and ev.strelka_germline:
+        # Named on its `##source` line, so `##source_version` gives its version (`_distinct_callers`).
+        ev.callers.append(Caller("Strelka2", None, "##source"))
+        ev.caller_at.setdefault("Strelka2", ev.strelka_at)
 
     if ev.annotation_engine and any(line.startswith("##FORMAT=<ID=CGIANN_") for line in meta):
         ev.vendors.append(("Genos", "##AnnotationEngineVersion"))
@@ -484,6 +501,9 @@ _CALLER_COMMANDS: dict[str, tuple[str, _Spec]] = {
     "starling": (_ISAAC, {"-samtools-reference": "ref", "--do-short-range-phasing": "flag"}),
     "starling2": (_ISAAC, {"-samtools-reference": "ref", "--do-short-range-phasing": "flag"}),
     "run_clair3.sh": ("Clair3", {"--ref_fn": "ref", "--platform": "v", "--gvcf": "flag"}),
+    "configureStrelkaGermlineWorkflow.py": (
+        "Strelka2", {"--referenceFasta": "ref", "--exome": "flag", "--targeted": "flag", "--rna": "flag", "--disableEVS": "flag"},
+    ),
 }
 """`##commandline=`/`##cmdline=` lines whose program is a caller: their options go to its call step."""
 

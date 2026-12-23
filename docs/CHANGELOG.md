@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Strelka2 is named as a caller** (RM321). A header with `##source=strelka` and Strelka2's germline
+  `##content=strelka germline small-variant calls` gives `caller` `Strelka2` and `caller_version` from `##source_version`
+  (`2.9.10`), and its `configureStrelkaGermlineWorkflow.py` command line becomes its call step. Before, `caller` was null.
+  Strelka 1 writes the same source line, so a somatic Strelka header stays unnamed. Checked on a real 2.9.10 germline
+  genome VCF and variants VCF (Galaxy's Strelka test outputs): blocks, per-sample FT and block detection read as before.
+  Minor: a value appears where null was.
+
 - **The suite no longer writes to the user's cache.** A module- or session-scoped test fixture loaded before the per-test
   cache was set, so its spills went to the real `~/.cache/just-vcf`, where one went missing mid-run (two
   errors in `tests/test_reference_support.py`). `session_cache` in `tests/conftest.py` now points those at a temporary

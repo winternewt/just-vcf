@@ -72,3 +72,15 @@ Why: not stated. The question gave each group's drawback; the one accepted here 
 clashes with the siblings', and a refused consumer file waits longest.
 
 Rejected: the consumer first, and the pm's own unranked version of the sibling-first option, which left the other two level.
+
+## D6 — 0.2.0 is cut now, from what is finished (2026-12-23)
+
+The person, on desk #961, asked whether 0.2.0 is cut now or folded into 0.3.0: "1", the option "Cut 0.2.0 now, from what is
+finished". The lead sets the version, writes the change notes and tags it; the built pieces of 0.3.0 waiting on branches are
+merged after. The upload to PyPI stays the person's.
+
+Why: not stated. The question recommended it because just-prs waits for two of its functions (`load_rows`,
+`lift_positions`) and the siblings come first (D5). The cost it named: the siblings upgrade twice in a short time, and the
+new names are public from now on.
+
+Rejected: skipping 0.2.0 and releasing everything as one version when the 0.3.0 work is done.

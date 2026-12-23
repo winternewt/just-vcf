@@ -55,7 +55,9 @@ short:
    `kind`, `gq`, `dp_min` and `gl` unchanged; the pieces in no block, in more than one target, or on
    a target contig the collection lacks stay behind, counted in bases. A block that maps whole to one
    interval lifts whole; one crossing a chain gap or edge becomes several blocks, never one stretched
-   over the gap. A piece on a minus-strand block or another contig lifts like a row does (a block has
+   over the gap. A `ref` piece is cut again at each base where the target's base (complemented on a
+   minus strand) is not the source's: the block called the source's base there, and that base stays
+   behind as `ref_mismatch_after_lift`, counted (RM335); a `no_call` piece claims no base and lifts whole. A piece on a minus-strand block or another contig lifts like a row does (a block has
    no allele to complement). The frame keeps no block REF: an export reads it from the target
    (`write_vcf(..., blocks=True)` reads `ref_seqcol_digest`, which is the target's).
 5. **Symbolic SVs** (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>`, `<INS>`, subtypes included, every
@@ -123,6 +125,7 @@ from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batch
 from just_vcf.reference import PRIMARY, Contig, ReferenceMismatchError, ReferenceStore, _derive_array_alleles, _span, _store_for
 from just_vcf.schema import (
     BLOCKS,
+    BlockKind,
     CALLS,
     EXTRA,
     FACETS,
@@ -150,7 +153,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 21
+LIFT_VERSION = 22
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -175,7 +178,9 @@ derived again from the genotype (audit 20: a no-call, or a hom-ref call on a min
 non-VCF format that states its REF (Color, CGI, the CASAVA, SOAPsnp and Big Y tables, Nirvana, the
 key=value table) swaps as stated, RM314); 21: an indel whose room in a repeat meets a gap of one chain judged
 by its haplotypes against the target's sequence, swapped, or left behind as `gap_in_change`, where it was
-carried across and stated the person's difference on top of the assemblies' own (RM335).
+carried across and stated the person's difference on top of the assemblies' own (RM335); 22: a lifted `ref`
+block cut at each base the target writes otherwise than the source, that base left behind as
+`ref_mismatch_after_lift` (RM335).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -250,7 +255,10 @@ REASON_TEXT: dict[str, str] = {
     "multiple_targets": "it lies in more than one chain block (overlapping chains), so its target is ambiguous",
     "target_contig_unmatched": "the chain's target contig is not in the target collection, or its size differs",
     "indel_minus_strand": "an indel or SV on a minus-strand block lifted to the target contig's first base, with no base before it to anchor on",
-    "ref_mismatch_after_lift": "the target's REF equals none of the row's alleles (an SV's: its padding base differs)",
+    "ref_mismatch_after_lift": (
+        "the target's REF equals none of the row's alleles (an SV's: its padding base differs); "
+        "for a reference block's base, the target's base is not the source's base the block called (RM335)"
+    ),
     "breakend_not_lifted": (
         "a breakend ALT that is none of VCF's four forms or a single breakend (brackets that do not pair, bases other than ACGTN), "
         "a breakend beside another kind of allele, or a breakend whose REF is not one base"
@@ -647,7 +655,7 @@ def _lift_into(
     staged.unlink()
 
     calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
-    blocks_parts, block_report = _lift_blocks_into(spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts)
+    blocks_parts, block_report = _lift_blocks_into(spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources)
     block_report_parts: list[Path] = []
     if block_report.height:
         block_report_parts.append(spill.stage / "block-report.parquet")
@@ -731,7 +739,15 @@ def _target_parts(pieces: list[Path], staged: Path, name: str) -> list[Path]:
 
 
 def _lift_blocks_into(
-    spill: cache.Spill, staged: Path, chain: Chain, source_ok: dict[str, bool], targets: dict[str, Contig], facet_id: str, counts: Counter[str]
+    spill: cache.Spill,
+    staged: Path,
+    chain: Chain,
+    source_ok: dict[str, bool],
+    targets: dict[str, Contig],
+    facet_id: str,
+    counts: Counter[str],
+    store: ReferenceStore,
+    sources: dict[str, Contig],
 ) -> tuple[list[Path], pl.DataFrame]:
     """Lift the staged `blocks` a group of whole source contigs at a time, as `_lift_into` lifts the
     calls: the lifted blocks' files, in canonical order in parts of whole target contigs, and the
@@ -750,7 +766,7 @@ def _lift_blocks_into(
         lifted: list[pl.DataFrame] = []
         for chrom in batch:
             if source_ok.get(chrom):
-                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts)
+                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom))
                 left.append(behind)
                 lifted.append(pieces_of)
         if any(frame.height for frame in lifted):
@@ -773,7 +789,15 @@ def _lift_blocks_into(
 
 
 def _lift_block_contig(
-    rows: pl.DataFrame, chrom: str, chain: Chain, contig_ok: bool | None, targets: dict[str, Contig], facet_id: str, counts: Counter[str]
+    rows: pl.DataFrame,
+    chrom: str,
+    chain: Chain,
+    contig_ok: bool | None,
+    targets: dict[str, Contig],
+    facet_id: str,
+    counts: Counter[str],
+    store: ReferenceStore | None = None,
+    source: Contig | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """One source contig's blocks: (the lifted pieces as `blocks` rows, the pieces left behind as
     `lift_reason` and `_length` in bases).
@@ -781,6 +805,8 @@ def _lift_block_contig(
     Each block is cut at every segment of the chain's axis it overlaps (`_segments`: the axis is cut
     wherever the set of targets changes, so a gap, a block edge or a change of offset is a cut). A
     piece in one segment with one target lifts by that chain block's offset; the rest stays behind.
+    A `ref` piece is then cut again at each base the target writes otherwise than the source (RM335,
+    `_reference_differs`): the block called the source's base there, which is not the target's REF.
     """
     counts["blocks"] += rows.height
     start, end = _span(pl.col("pos"), pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64) + 1)
@@ -825,6 +851,8 @@ def _lift_block_contig(
     offset = pl.col("_p0") - pl.col("t_start")
     q0 = pl.when(pl.col("q_minus")).then(pl.col("q_size") - (pl.col("q_start") + offset + length)).otherwise(pl.col("q_start") + offset)
     cut = cut.with_columns(reason.alias("lift_reason"), length.alias("_length"), target.alias("_q_chrom"), q0.alias("_q0"))
+    if store is not None and source is not None:
+        cut = _reference_differs(cut, store, source, targets)
     ok = pl.col("lift_reason").is_null()
     per_block = cut.group_by("_b").agg(ok.sum().alias("lifted"), (~ok).sum().alias("left"))
     counts["blocks_whole"] += per_block.filter((pl.col("lifted") == 1) & (pl.col("left") == 0)).height
@@ -842,6 +870,77 @@ def _lift_block_contig(
         *[pl.col(name) for name in BLOCKS.names() if name not in ("facet_id", "chrom", "pos", "end_pos")],
     )
     return out.cast(dict(BLOCKS)), cut.filter(~ok).select("lift_reason", "_length")
+
+
+DIFFER_READ = 1 << 24
+"""Bases of lifted `ref` pieces read from each assembly at a time while `_reference_differs` compares them."""
+
+
+def _differing(a: str, b: str) -> list[int]:
+    """The offsets where two texts of one length differ, found by halving the stretches that do: the
+    assemblies differ at a few bases in millions, so most of the work is one comparison of equal text."""
+    found: list[int] = []
+    stack = [(0, len(a))]
+    while stack:
+        lo, hi = stack.pop()
+        if (a == b) if (lo, hi) == (0, len(a)) else a[lo:hi] == b[lo:hi]:
+            continue
+        if hi - lo <= 64:
+            found.extend(i for i in range(lo, hi) if a[i] != b[i])
+            continue
+        mid = (lo + hi) // 2
+        stack += [(mid, hi), (lo, mid)]
+    return sorted(found)
+
+
+def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig]) -> pl.DataFrame:
+    """`_lift_block_contig`'s pieces, each lifted `ref` piece cut at every base where the target's base
+    (complemented on a minus strand) is not the source's: the block said the person has the source's
+    base there, which on the target is no longer REF. That base stays behind as
+    `ref_mismatch_after_lift`, a base long, and the bases either side lift as pieces of their own. A
+    `no_call` piece claims no base and lifts whole."""
+    open_ref = cut.with_row_index("_piece").filter(pl.col("lift_reason").is_null() & (pl.col("kind") == BlockKind.REF.value))
+    if open_ref.is_empty():
+        return cut
+    hits: dict[int, list[int]] = {}
+    batch: list[tuple] = []
+
+    def compare(batch: list[tuple]) -> None:
+        reads = store.fetch(source, [(p0, p1) for _, p0, p1, _, _, _ in batch])
+        theirs: dict[int, str] = {}
+        for chrom in sorted({entry[3] for entry in batch}):
+            mine = [entry for entry in batch if entry[3] == chrom]
+            for entry, text in zip(mine, store.fetch(targets[chrom], [(q0, q0 + p1 - p0) for _, p0, p1, _, q0, _ in mine])):
+                theirs[entry[0]] = _revcomp(text) if entry[5] else text
+        for (piece, p0, _, _, _, _), ours in zip(batch, reads):
+            offsets = _differing(ours, theirs[piece])
+            if offsets:
+                hits[piece] = [p0 + offset for offset in offsets]
+
+    size = 0
+    for entry in open_ref.select("_piece", "_p0", "_p1", "_q_chrom", "_q0", "q_minus").iter_rows():
+        batch.append(entry)
+        size += entry[2] - entry[1]
+        if size >= DIFFER_READ:
+            compare(batch)
+            batch, size = [], 0
+    if batch:
+        compare(batch)
+    if not hits:
+        return cut
+    split = open_ref.filter(pl.col("_piece").is_in(list(hits)))
+    parts: list[dict] = []
+    for piece in split.iter_rows(named=True):
+        edges = [piece["_p0"] - 1, *hits[piece["_piece"]], piece["_p1"]]
+        for left, right in pairwise(edges):
+            if right > left + 1:
+                p0, p1 = left + 1, right
+                q0 = piece["_q0"] + (piece["_p1"] - p1 if piece["q_minus"] else p0 - piece["_p0"])
+                parts.append({**piece, "_p0": p0, "_p1": p1, "_length": p1 - p0, "_q0": q0})
+        parts += [{**piece, "_p0": base, "_p1": base + 1, "_length": 1, "lift_reason": "ref_mismatch_after_lift"} for base in hits[piece["_piece"]]]
+    pieces = pl.DataFrame(parts, schema=split.schema).drop("_piece")
+    kept = cut.with_row_index("_piece").filter(~pl.col("_piece").is_in(list(hits))).drop("_piece")
+    return pl.concat([kept, pieces], how="vertical").sort("_b", "_p0", maintain_order=True)
 
 
 def _derived_id(parent_id: str, chain_sha256: str, target: str) -> str:

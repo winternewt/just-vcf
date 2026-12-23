@@ -1,4 +1,4 @@
-"""RM335: `liftover` where the two assemblies differ inside an indel's repeat.
+"""RM335: `liftover` where the two assemblies differ inside an indel's repeat, or under a reference block.
 
 A tiny synthetic pair of assemblies: flanks of seeded random bases around a run of `T`s that is one base
 longer on one side than on the other, and a chain with a one-base gap in the run, at its start, middle or
@@ -9,6 +9,7 @@ code's own strings: they are read off the person's haplotypes.
 """
 
 import random
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -200,3 +201,38 @@ def test_a_lifted_repeat_row_normalizes_to_the_targets_spelling(tmp_path: Path) 
     store, lifted = lift(tmp_path, SHORT, LONG, chain, [record(RUN0, "G", "GT", "0/1", "pm")])
     (row,) = normalize(lifted.loaded, store).calls.collect().iter_rows(named=True)
     assert (row["pos"], row["ref"], row["alts"], sorted(row["gt"])) == (RUN0, "GT", ["G"], [0, 1])
+
+
+BLOCK_SOURCE = random_bases(200)
+DIFF, NO_CALL_DIFF = 120, 170
+"""0-based source positions whose base the target writes otherwise: one under a `ref` block, one under a `no_call` block."""
+BLOCK_TARGET_PLUS = "".join(random_bases(1, avoid=b) if i in (DIFF, NO_CALL_DIFF) else b for i, b in enumerate(BLOCK_SOURCE))
+
+
+@pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
+def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Path, minus: bool) -> None:
+    """A `ref` block over source 101..140 holds the base at 121, which the target writes otherwise: the
+    block is cut there, the base left behind and counted; on either side it lifts as before. A no-call
+    block over 161..180, whose base 171 differs too, claims no base, and lifts whole."""
+    target = oriented(BLOCK_TARGET_PLUS, minus)
+    strand = "-" if minus else "+"
+    chain = f"chain 100 1 200 + 0 200 1 200 {strand} 0 200 1\n200\n\n"
+    records = [
+        f"1\t101\tref_block\t{BLOCK_SOURCE[100]}\t<NON_REF>\t.\t.\tEND=140\tGT:GQ:MIN_DP\t0/0:30:12",
+        f"1\t161\tno_call\t{BLOCK_SOURCE[160]}\t<NON_REF>\t.\t.\tEND=180\tGT:GQ:MIN_DP\t./.:.:.",
+    ]
+    _, lifted = lift(tmp_path, BLOCK_SOURCE, target, chain, records)
+
+    def image(lo: int, hi: int) -> tuple[int, int]:
+        """1-based source lo..hi as 1-based target start..end."""
+        return (200 - hi + 1, 200 - lo + 1) if minus else (lo, hi)
+
+    blocks = lifted.loaded.blocks.collect()
+    got = sorted((r["pos"], r["end_pos"], r["kind"]) for r in blocks.iter_rows(named=True))
+    expected = sorted([(*image(101, DIFF), "ref"), (*image(DIFF + 2, 140), "ref"), (*image(161, 180), "no_call")])
+    assert got == expected
+    assert lifted.block_reasons == {"ref_mismatch_after_lift": 1}
+    assert any("[ref_mismatch_after_lift]" in w and "block base(s)" in w for w in lifted.loaded.warnings)
+    # Every source base is in a lifted block or counted behind.
+    assert sum(e - p + 1 for p, e, _ in got) + sum(lifted.block_reasons.values()) == 40 + 20
+    assert Counter(kind for *_, kind in got) == {"ref": 2, "no_call": 1}

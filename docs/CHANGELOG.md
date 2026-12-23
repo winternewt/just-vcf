@@ -13,6 +13,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `normalize` trims. An insertion on a block's last base beside a gap's target bases, which could sit on either side of
   them, now goes the same way (docs/SCHEMA.md, "Lifting", step 2c). A lifted facet's `facet_id` changes with the version.
   Patch: a wrong value corrected.
+- **A lifted `ref` block no longer says reference over a base where the two assemblies differ** (RM335, `LIFT_VERSION` 22).
+  The block is cut there and the base stays behind as `ref_mismatch_after_lift`, counted in `Lifted.block_reasons`; a
+  `no_call` block lifts whole. The opt-in pyliftover block check (`tests/test_liftover_chain.py`) leaves those bases out of
+  its expected pieces, read from the store. Patch: a wrong value corrected.
 
 ## 0.2.0 — 2026-12-23
 

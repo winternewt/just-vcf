@@ -1707,7 +1707,15 @@ the gap, and never merged with its neighbour even where the two pieces touch on 
 deletion leaves two adjacent target intervals whose bases were not adjacent). A piece on another
 contig or a minus-strand block lifts like a row (rows there are lifted too). `kind`, `gq`, `dp_min`
 and `gl` carry unchanged onto every piece: they are the block's own evidence, and `gl` is over
-`[REF, <*>]`, which a lift does not reorder. The frame keeps no block REF, so there is nothing to
+`[REF, <*>]`, which a lift does not reorder. **A `ref` piece is cut again at every base where the
+assemblies differ** (2026-12-23, `LIFT_VERSION` 22, RM335): the target's base there (complemented on a
+minus strand) is not the source's, so the block's "reference" names a base the target does not have,
+and the rows disagree with it there: a hom-ref `A>C` row at that base lifts swapped, as `C>A` 1/1,
+where the source reads `A` and the target `C`. The base leaves the block and stays behind as `ref_mismatch_after_lift`, counted in bases like
+any other; the bases either side lift as pieces of their own. Found by comparing each lifted piece's
+source and target bases, so a base the two write alike stays in. Rejected: writing at that base the
+row a hom-ref call would give, which agrees with the rows but states a call no caller wrote. A
+`no_call` piece claims no base and lifts whole. The frame keeps no block REF, so there is nothing to
 re-read or carry: `write_vcf(..., blocks=True)` reads each block's first base from the facet's
 `ref_seqcol_digest`, which on a lifted facet is the target (charter 10). A piece in no chain block, in
 more than one target, on a target contig the collection lacks, or on a source contig the chain does
@@ -4625,6 +4633,12 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-23, RM335: a lifted `ref` block over a base the assemblies differ at):
+  no column changes. `liftover` cuts a lifted `ref` block at each base where the target's base is not
+  the source's ("Lifting blocks"; `LIFT_VERSION` 22), that base left behind as `ref_mismatch_after_lift`,
+  where the block lifted whole and said reference there. **Values change**: such a block is two or more
+  blocks, and `Lifted.block_reasons` counts the bases. Patch: a wrong value corrected.
 
 - **No version change** (2026-12-23, RM335: an indel in a repeat the assemblies differ in): no column
   changes. `liftover` judges an indel whose room in a repeat meets a gap of one chain by its haplotypes

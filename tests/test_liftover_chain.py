@@ -4,7 +4,8 @@ GRCh37 and GRCh38 (`JUST_VCF_TEST_REFERENCE_DIR`) and UCSC's `hg19ToHg38.over.ch
 
 The blocks and SVs are synthetic, drawn at seeded positions on the real GRCh37 autosomes; no genome is
 read. Expected positions come from pyliftover's reading of the same chain, base by base, never from
-what the code under test wrote.
+what the code under test wrote; a `ref` block's base where the store's two assemblies differ is left out
+of them, read from the store (RM335).
 """
 
 import random
@@ -60,8 +61,11 @@ def base_fate(lifter, chrom: str, pos: int) -> tuple[str, int, str] | None:
     return (target, zero + 1, strand) if target in PRIMARY else None
 
 
-def expected_pieces(lifter, chrom: str, start: int, end: int) -> list[tuple[str, int, int]]:
-    pieces: list[list] = []
+def expected_pieces(lifter, chrom: str, start: int, end: int, read) -> list[tuple[str, int, int]]:
+    """A `ref` block's lifted pieces: runs of bases pyliftover sends to consecutive target bases, cut
+    again at every base where the target's base (complemented on a minus strand) is not the source's
+    (RM335). `read(chrom, first, last, target)` gives the store's bases over 1-based `first..last`."""
+    runs: list[list] = []
     previous = None
     for pos in range(start, end + 1):
         fate = base_fate(lifter, chrom, pos)
@@ -70,11 +74,26 @@ def expected_pieces(lifter, chrom: str, start: int, end: int) -> list[tuple[str,
             continue
         step = 1 if fate[2] == "+" else -1
         if previous is not None and (previous[0], previous[1] + step, previous[2]) == fate:
-            pieces[-1][2 if fate[2] == "+" else 1] = fate[1]
+            runs[-1][2 if fate[2] == "+" else 1] = fate[1]
+            runs[-1][5] = pos
         else:
-            pieces.append([fate[0], fate[1], fate[1]])
+            runs.append([fate[0], fate[1], fate[1], fate[2], pos, pos])
         previous = fate
-    return [tuple(piece) for piece in pieces]
+    pieces = []
+    for target, lo, hi, strand, first, last in runs:
+        ours, theirs = read(chrom, first, last, False), read(target, lo, hi, True)
+        if strand == "-":
+            theirs = theirs[::-1].translate(str.maketrans("ACGTN", "TGCAN"))
+        kept = [i for i in range(len(ours)) if ours[i] == theirs[i]]
+        stretches: list[list[int]] = []
+        for i in kept:
+            if stretches and stretches[-1][1] == i - 1:
+                stretches[-1][1] = i
+            else:
+                stretches.append([i, i])
+        for i0, i1 in stretches:
+            pieces.append((target, lo + i0, lo + i1) if strand == "+" else (target, hi - i1, hi - i0))
+    return pieces
 
 
 def test_blocks_lift_as_pyliftover_maps_their_bases(store: ReferenceStore, chain: Path, tmp_path: Path) -> None:
@@ -105,9 +124,14 @@ def test_blocks_lift_as_pyliftover_maps_their_bases(store: ReferenceStore, chain
     lifted = liftover(resolved, chain, store, target=collection(store, "GRCh38"))
 
     lifter = pyliftover.LiftOver(str(chain))
+    targets = by_chrom(store, collection(store, "GRCh38"))
+
+    def read(name: str, first: int, last: int, target: bool) -> str:
+        return store.fetch((targets if target else contigs)[name], [(first - 1, last)])[0].upper()
+
     expected: Counter = Counter()
     for chrom, start, end in blocks:
-        expected.update(expected_pieces(lifter, chrom, start, end))
+        expected.update(expected_pieces(lifter, chrom, start, end, read))
     got = Counter((r["chrom"], r["pos"], r["end_pos"]) for r in lifted.loaded.blocks.collect().iter_rows(named=True) if r["chrom"] in PRIMARY)
     assert got == expected
     total = sum(end - start + 1 for _, start, end in blocks)

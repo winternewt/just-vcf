@@ -87,20 +87,6 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
-## RM329 — A deletion read against another facet's block at its first base only
-**State:** building; on branch rm329-deletion-span · **Owner:** lead
-
-Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.1; goes before RM323, which would publish it
-
-Facet A calls `ACGTA>A`; facet B has a `ref` block over the first two bases and `./.`, or nothing, over the rest. `consensus`
-counts B as contradicting the deletion, and `concordance` labels B's silence `ref_block`, which the atlas counts as compared.
-`query` reads the whole span and answers unknown (the pm checked it on made-up gVCFs). docs/SCHEMA.md "One-sided alleles"
-says "over the position"; its reason (a caller that called the base looked for an insertion there) does not cover a
-deletion's later bases. The lead's call, listed for veto: for a deletion or an MNV, a no-call or uncovered base anywhere in
-the REF span withholds `ref_block` (unknown, charter 9); insertions stay as they are. It changes a written rule and values
-in both results, so SCHEMA.md's rule, `CONSENSUS_VERSION` and the concordance cache key move with it, and
-docs/METHOD_ATLAS.md says which counts predate it. How often it happens on real files is RM322's to measure.
-
 ## RM330 — consensus compares contigs, as concordance does
 **State:** building; on branch rm330-consensus-contigs · **Owner:** lead
 

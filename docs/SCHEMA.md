@@ -2462,7 +2462,7 @@ truncate. Each row is of one kind:
 - `variant_classes` are the classes the rows were kept for. The facet's column still holds what was counted, so an absence reads
   as reference only for a class that is stated and that some row carries (Decision 4). An allele of an unstated class is refused. One class
   alone is a `content_filter`, basis `stated` or `rows`, except on an array, and so are 10,000 alleles or more all but 1% of one class,
-  whatever was stated, as for a file. Such a facet's absences are held back unless `force=True`. Left out, the column is null until
+  whatever was stated and with nothing stated, as for a file. Such a facet's absences are held back unless `force=True`. Left out, the column is null until
   `resolve_ref` counts it, so an `absence_means` other than `unknown` is refused without the classes it speaks for. Rows of letters are counted by `resolve_ref` (RM301).
 - `callset_type`: state `array` for a chip. Without it an indel probe's row is read as any row is, not for its own probe alone (RM303).
 

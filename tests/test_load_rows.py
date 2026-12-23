@@ -327,6 +327,20 @@ def test_rows_of_one_class_are_held_as_a_filtered_genome_is(classes: list[str], 
     assert read_at(loaded)[0] == (0, "absent_as_reference")
 
 
+def test_rows_of_one_class_are_a_filter_though_no_class_was_stated() -> None:
+    """SCHEMA.md: rows all but 1% of one class are a `content_filter` "whatever was stated, as for a file" (audit 21)."""
+    n = MIN_FILTER_ALLELES
+    rows = pl.DataFrame({"chrom": ["1"] * n, "pos": range(1_000, 1_000 + n), "source_ref": ["A"] * n, "alts": [["G"]] * n, "gt": [[0, 1]] * n})
+    got = facet(load_rows(rows))
+    assert (got["content_filter"], got["content_filter_basis"]) == ("snv_only", "rows")
+    assert got["variant_classes"] is None, "left out, the classes wait for resolve_ref"
+    assert absence_support(got, "snv", force=True).reads_reference is None, "absence is still unknown"
+    assert facet(load_rows(rows.head(n - 1)))["content_filter"] is None, "too few alleles to tell"
+    assert facet(load_rows(rows, callset_type="array"))["content_filter"] is None, "a chip's classes are its design (RM303)"
+    mixed = rows.with_columns(alts=pl.when(pl.col("pos") % 10 == 0).then(pl.lit(["AT"])).otherwise("alts"))
+    assert facet(load_rows(mixed))["content_filter"] is None
+
+
 def test_one_class_alone_is_a_content_filter() -> None:
     """An indel-only callset's homozygous reference row at a panel SNV says nothing of the SNV (RM302)."""
     rows = simple(alts=[["AT"], ["CT"]], gt_alleles=[["A", "A"], ["C", "CT"]])

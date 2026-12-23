@@ -4,6 +4,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load_rows` infers a content filter from the rows when no `variant_classes` is stated** (audit 21), as SCHEMA.md promised and
+  as a file's load does: 10,000 alleles or more, all but 1% of one class, give `content_filter` with basis `rows`. Patch.
 - **`load_rows` refuses a list column of another inner type** (audit 21): a Boolean or float `gt`, or a `gt_alleles`, `alts` or `ids` of
   anything but strings, was cast, so `[False, True]` became the genotype 0/1. It is now refused, counted. Patch.
 - **The suite no longer writes to the user's cache.** A module- or session-scoped test fixture loaded before the per-test

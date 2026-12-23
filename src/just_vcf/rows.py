@@ -99,7 +99,8 @@ def load_rows(
     - `variant_classes`: the classes of variant the rows were kept for. A silence reads as reference only
       for a class stated here that some row carries an allele of (`absence_support`). Alleles of a class
       left out of a statement are refused. One class alone (`snv`, `indel`, `sv`) is a content filter, as
-      a file cut to one class has (Decision 4). Rows of letters have no ALT to count, so the column stays
+      a file cut to one class has (Decision 4); left out, rows all but 1% of one class still show one, as a
+      file's do. Rows of letters have no ALT to count, so the column stays
       null until `resolve_ref` counts it (RM301).
     - `callset_type`: `array` is what makes each row speak for its own probe alone (RM303).
     - `subject`: as `load` takes it. It does not enter `facet_id`.
@@ -325,11 +326,17 @@ def _split_warnings(calls: pl.DataFrame, flagged: pl.DataFrame, marked: int) -> 
 
 
 def _classes(calls: pl.DataFrame, stated: set[VariantClass] | None, kind: CallsetType | None, means: AbsenceMeans) -> tuple[dict, list[str]]:
-    """`variant_classes` and the content filter from the caller's statement, checked against the rows."""
+    """`variant_classes` and the content filter from the caller's statement, checked against the rows; with no
+    statement, the content filter the rows alone show."""
     silence = means is not AbsenceMeans.UNKNOWN
-    if stated is None:
-        return {}, []
     counts = callset.variant_class_counts(calls.lazy())
+    if stated is None:
+        # Nothing stated, so the rows alone may show a filter, as a file's do (basis `rows`); the classes
+        # themselves stay null for `resolve_ref` to count, so no absence reads as reference here.
+        content = callset.infer_content_filter(counts, [], None)
+        if kind is CallsetType.ARRAY or content.content_filter is None:
+            return {}, []
+        return {"content_filter": content.content_filter.value, "content_filter_basis": content.basis.value}, []
     codes = calls.select((~pl.col(SOURCE_REF_READ) & pl.col("gt_alleles").list.eval(pl.element().is_in(["I", "D"])).list.any()).fill_null(False).sum()).item()
     against = {cls: n for cls, n in counts.items() if n and cls not in stated}
     if codes and VariantClass.INDEL not in stated:

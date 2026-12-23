@@ -115,7 +115,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM328 — Liftover in a `conversions` extra, starting from pyliftover
-**State:** unattended; built on a branch, merged once 0.2.0 is cut · **Owner:** lead
+**State:** building; on branch rm328-conversions-liftover, merged once 0.2.0 is cut · **Owner:** lead
 
 Severity: medium · Status: not started; the person's decision D4 (`docs/DECISIONS.md`, 2026-12-23), worked out in
 `docs/proposals/PROPOSAL_FACET_GRID.md`, "Liftover, and the reference it reads". Amends RM6 and desk #160's default

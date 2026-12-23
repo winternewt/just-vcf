@@ -6,6 +6,9 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
+- 🔷 **reserved** **RM327** — method_atlas intervals widened by the spread between chromosomes (genokeeper's method, no code). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM327`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM326** — concordance's hint for two GRCh38 editions says lift, where reading both against one collection is the way out. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM326`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
+- 🔷 **reserved** **RM325** — Consumer layouts snps reads and sniff refuses (pm's list from snps e5f50eb7). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM325`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM320 — The library, aligner and route a caller states, on the facet
@@ -35,10 +38,15 @@ Severity: medium · Status: not started; gates RM323's design
 
 Before the N-way comparison is designed: time, memory and disk to load and compare about ten whole-genome gVCFs of one
 person from public data only (GIAB's HG002 callsets from several callers are the first place to look), and whether each
-caller's reference matches the store's collection contig by contig: the no-alt GRCh38 analysis set masks part of chrY,
-and just-dna-compiler's pm reports, unchecked here, that Ensembl's and UCSC's GRCh38 write `N` where NCBI's has 99
-IUPAC codes, so 15 of 25 primary contigs carry another digest. `concordance` refuses two collections whose primary
-contigs differ. Data goes on the cache disk (`/data/just-dna-cache`), sized before any download, never under `/sources`.
+caller's reference matches the store's collection contig by contig. The pm counted it from refbook's published catalogue
+(v0.2.0) on 2026-12-23, unchecked here: against the no-alt GRCh38 analysis set, 18 of 25 primary contigs differ from
+Ensembl's primary assembly, 15 by 99 IUPAC codes written as `N` and three more (chr5, 14, 19) by hard masks; the masks
+cover 14,245,431 bases on chr5, 14, 19, 21, 22 and Y, and hs38DH has the same. `concordance` refuses two collections
+whose primary contigs differ (its hint is RM326). Data goes on the cache disk (`/data/just-dna-cache`), sized before any
+download, never under `/sources`.
+
+The first trial, the pm's question: a gVCF called on the analysis set is silent in the masked regions because its caller
+saw `N` there. Do `absence` and `reference_support` read that silence as reference? Untested.
 
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
 **State:** after RM320, RM322 · **Owner:** lead
@@ -66,6 +74,44 @@ Two callers on one alignment look independent to `consensus`, which refuses only
 Facets of one stated library (RM320) are not independent evidence: until a model for that exists, `consensus` warns,
 naming them, grouped by library with a count (CLAUDE.md §5's aggregated warnings). A facet with no stated library is
 "unknown", never "independent": the warning says how many such facets took part.
+
+## RM325 — Consumer layouts that snps reads and sniff refuses
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
+e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
+`snps-2026-12-23/REPORT.md`
+
+Refused though the file holds everything a facet needs: 23andMe with two allele columns; FTDNA Family Finder
+(`# name,chromosome,position,allele1,allele2`); tellmeGen, two forms; Mapmygenome, current and older; ADNTRO;
+Diagnomics; Sano direct-to-consumer; a "PLINK" text table; CircleDNA (an exome, `A/A` genotypes). One rule may cover
+several, not tried: a 4-column rsid table whose column row is not a `#` comment. Loads but loses something: WeGene's
+stated build 37 is not read, and WeGene, 23Mofang, DNA.Land and MyHeritage get vendor null. Doubled tabs: `snps` repairs
+them, we drop the rows with a counted warning (3 of 8 in its AncestryDNA sample).
+
+Limit: `snps`'s samples are invented and their headers shortened, so they show layouts, not full real headers. Each
+format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
+one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
+
+## RM326 — concordance's hint for two GRCh38 editions
+**State:** unattended; built on a branch, merged once 0.2.0 is cut · **Owner:** lead
+
+Severity: low · Status: not started; the pm read it, 2026-12-23
+
+Two GRCh38 facets whose REF was read from different editions (the analysis set against Ensembl's primary assembly,
+RM322) are refused with "lift one onto the other's assembly first" (`src/just_vcf/concordance.py`, the collections
+branch). Their coordinates are the same, so a lift is the wrong way out: the hint says to read both facets' REF against
+one collection. The refusal stays; a test pins the hint on a pair of collections that differ only in masked bases.
+
+## RM327 — method_atlas intervals when errors cluster by chromosome
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, 2026-12-23
+
+`method_atlas` gives plain Wilson intervals, which treat alleles as independent. genokeeper divides its counts by the
+spread between chromosomes first, since errors cluster; if ours cluster too, our intervals are too narrow. First step,
+measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
+AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

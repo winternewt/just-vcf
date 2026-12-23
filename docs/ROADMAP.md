@@ -38,7 +38,7 @@ fault in 0.2.0's change notes, in 0.1.0 as well
 RM328's agreement test would pass with both faults in both parts: it takes these cases too.
 
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
-**State:** unattended; the first run stopped for the /data reformat (partial results in ~/data/interim/rm322-from-data); reruns once reads on the new /data work (the hang reported to october-mx/sysadmin, 654420166) · **Owner:** lead
+**State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
 
 Severity: medium · Status: not started; gates RM323's design
 

@@ -9,8 +9,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D4:** a `conversions` extra from pyliftover, the shipped lift staying until the extra agrees with it. Desk
   #950 stays open with that as its default; an answer there that differs amends D4. The lead files and sizes it.
-- **Open with the person:** the strategy interview for `docs/STRATEGY.md`, first question asked in chat 2026-12-23: who comes
-  first. Default: the sibling projects. If they turn away before answering, it goes to the desk.
+- **Strategy interview running:** D5 settled the order (siblings, developers, people with files). Second question asked in chat
+  2026-12-23: when the interface is promised stable. Default: not before RM316 and D4's extra are in. The rest: `docs/STRATEGY.md`, "Open".
 - **To run when unattended:** the five surveys again, each as its own `competitor-survey` run (snps, DuckHTS, refbook, MOSAIC,
   genokeeper), compared with the reports written inline on 2026-12-23; where they differ the contractor's evidence wins.
 - **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against

@@ -61,3 +61,14 @@ Rejected: keeping the shipped liftover in the core as the only one, which the pm
 
 Not decided here: when the shipped `liftover` and `lift_positions` leave the core. The pm's plan keeps them until the
 extra gives the same answers on the same tests.
+
+## D5 — Whom just-vcf serves first (2026-12-23)
+
+The person, to the pm seat on 2026-12-23, asked who comes first when needs clash, with the three groups numbered: "Prioritize
+as 1-3-2". So: the sibling projects (just-prs, just-dna-lite) first; developers building genomics tools second; people
+with their own genome files third.
+
+Why: not stated. The question gave each group's drawback; the one accepted here is that an outsider's need waits when it
+clashes with the siblings', and a refused consumer file waits longest.
+
+Rejected: the consumer first, and the pm's own unranked version of the sibling-first option, which left the other two level.

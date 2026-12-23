@@ -70,6 +70,10 @@ it is registered too late or detects too loosely.
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
 | `loaders.nirvana` | `nirvana_json`: the VCF records Illumina's Annotation Engine annotated, one facet per sample |
 
+Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
+on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,
+Illumina's GSA exports), with no position to be a `calls` row at (`loaders.text.drop_unplaced`, RM333).
+
 `loaders.table` reads each file through its spec: the column names from the file (matched against the
 spec's names and aliases, case-insensitively), the delimiter, the coordinate convention and the no-call
 spellings. Columns the frames do not carry are listed by their file names in `facets.dropped_fields`

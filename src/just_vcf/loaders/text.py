@@ -123,6 +123,22 @@ def ids_expr(column: str) -> pl.Expr:
     return pl.when(pl.col(column).is_in(["", "."])).then(None).otherwise(pl.concat_list(column))
 
 
+UNPLACED_CHROMS = frozenset({"0"})
+"""Chromosome codes of probes the manifest leaves unplaced (PLINK, Illumina's GSA exports). They have no
+position, so they cannot be `calls` rows."""
+
+
+def drop_unplaced(frame: pl.DataFrame, column: str, warnings: list[str]) -> pl.DataFrame:
+    """`frame` without its rows on an unplaced chromosome code (`UNPLACED_CHROMS`) in `column`, their count
+    appended to `warnings`. The one rule of every array table's loader (RM333), applied before the position
+    is read, so a row on chromosome 0 is counted under that reason alone."""
+    unplaced = pl.col(column).is_in(sorted(UNPLACED_CHROMS))
+    count = frame.filter(unplaced).height
+    if count:
+        warnings.append(f"{count} row(s) on chromosome 0 (probes with no mapped position) dropped")
+    return frame.filter(~unplaced)
+
+
 def chrom_columns(column: str) -> list[pl.Expr]:
     """The canonical `chrom` and the source spelling (kept for the facet's `contig_map`)."""
     return [canonical_chrom_expr(column).alias("chrom"), pl.col(column).alias("source_chrom")]

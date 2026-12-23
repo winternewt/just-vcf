@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The 23andMe-layout loader drops a call on chromosome `0` and counts it**, as the vendor-table loader already did
+  (RM333, the pm's survey finding). `0` is a probe the manifest leaves unplaced (PLINK `--recode 23`, Illumina's GSA
+  exports); `rsid_table` kept it as a `calls` row on a contig named `0`, with no warning. Now both loaders share one
+  rule (`loaders.text.drop_unplaced`): the row is dropped before its position is read, the same warning counts it
+  (`N row(s) on chromosome 0 (probes with no mapped position) dropped`), and an appended export (F3) is read so too.
+  **Rows change** for every 23andMe-layout file holding such rows (fewer `calls` rows, no `0` in `contig_map`, a chip
+  row count over the placed rows); the `facet_id` does not, so a store holding the old rows refuses the new load with
+  `StoreConflictError`. Patch: a wrong value corrected.
+
 - **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
   read from different collections were refused for their digests alone; they are now read on the contigs whose refget
   sequence is one in every collection, by the check `concordance` runs, moved into `just_vcf.one_assembly` and shared by

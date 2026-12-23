@@ -31,6 +31,7 @@ from just_vcf.formats import get_spec
 from just_vcf.formats.spec import Coordinates, FormatSpec, HeaderMode
 from just_vcf.loaders.text import (
     chrom_columns,
+    drop_unplaced,
     ids_expr,
     lines,
     one_field_alleles,
@@ -55,10 +56,6 @@ FORMATS: frozenset[str] = frozenset(
     }
 )
 """Format ids this loader reads."""
-
-UNPLACED_CHROMS = frozenset({"0"})
-"""Chromosome codes of probes the manifest leaves unplaced (Illumina, GSA exports). They have no
-position, so they cannot be `calls` rows."""
 
 _COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A"}
 
@@ -155,10 +152,7 @@ def read_table(data: bytes, spec: FormatSpec, sample: str | None = None) -> Tabl
 
     frame = _choose_sample(frame, spec, sample, meta, table)
 
-    unplaced = frame.filter(pl.col("chromosome").is_in(list(UNPLACED_CHROMS)))
-    if unplaced.height:
-        table.warnings.append(f"{unplaced.height} row(s) on chromosome 0 (probes with no mapped position) dropped")
-    frame = frame.filter(~pl.col("chromosome").is_in(list(UNPLACED_CHROMS)))
+    frame = drop_unplaced(frame, "chromosome", table.warnings)
 
     if spec.id == "genos":
         frame = _genos(frame, table)

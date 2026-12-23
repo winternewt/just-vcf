@@ -222,6 +222,33 @@ def test_a_tail_that_is_short_or_in_no_known_layout_is_not_read(tmp_path: Path) 
     assert any(w.startswith("the last 1000 data row(s) all have 6 fields") and "does not read" in w for w in odd.warnings)
 
 
+UNPLACED_WARNING = "row(s) on chromosome 0 (probes with no mapped position) dropped"
+"""The vendor-table loader's warning for chromosome 0, after its count: the rsid-table loader gives the same (RM333)."""
+
+
+def test_calls_on_chromosome_0_are_dropped_and_counted(tmp_path: Path) -> None:
+    """RM333: chromosome `0` is an unplaced probe (PLINK, Illumina's GSA exports). It has no position to
+    be a `calls` row at, so it is dropped and counted, as `loaders.table` does, here and in an appended
+    export alike. A row on chromosome 0 with no numeric position is counted under chromosome 0 only."""
+    body = "rs1\t1\t100\tAG\nrs2\t0\t0\tAA\nrs3\t0\t300\tCT\nrs4\tX\t400\tA\nrs5\t0\tnot_a_number\tGG\n"
+    rows = _data_rows(body)
+    placed = {r[0] for r in rows if r[1] != "0"}
+    unplaced = len(rows) - len(placed)
+    loaded = _load_text(tmp_path, PREAMBLE_23 + body)
+    calls = loaded.calls.collect()
+    assert set(calls["ids"].list.first().to_list()) == placed
+    assert "0" not in {entry["source"] for entry in loaded.facets.collect()["contig_map"][0].to_list()}
+    assert f"{unplaced} {UNPLACED_WARNING}" in loaded.warnings
+    assert not any("position that is not" in w for w in loaded.warnings), "counted once, under chromosome 0"
+
+    text, first, second = _two_exports()
+    zeroed = [[r[0], "0", *r[2:]] if i % 7 == 0 else r for i, r in enumerate(second)]
+    text = text.replace("".join("\t".join(r) + "\n" for r in second), "".join("\t".join(r) + "\n" for r in zeroed))
+    by_relation = _facet_calls(two := _load_text(tmp_path, text, "two.txt"))
+    assert set(by_relation["appended_export"]["ids"].list.first().to_list()) == {r[0] for r in zeroed if r[1] != "0"}
+    assert f"appended export facet: {sum(r[1] == '0' for r in zeroed)} {UNPLACED_WARNING}" in two.warnings
+
+
 def test_array_contig_codes_are_canonical_and_mapped(tmp_path: Path) -> None:
     body = "rs1\t23\t100\tA\nrs2\t24\t100\tC\nrs3\t25\t100\tAG\nrs4\t26\t100\tT\nrs5\tchrM\t50\tT\n"
     loaded = _load_text(tmp_path, "# rsid\tchromosome\tposition\tgenotype\n" + body)

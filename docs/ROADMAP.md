@@ -89,7 +89,7 @@ naming them, grouped by library with a count (CLAUDE.md §5's aggregated warning
 "unknown", never "independent": the warning says how many such facets took part.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
-**State:** waits until 2027-01-15: vrs-python's release that follows VRS 2.1, https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16); looked at again then · **Owner:** lead
+**State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 
 Severity: medium · Status: not started; filed by the correspondence seat, found by the tracker gate on G1 (`docs/GTARS_PENDING_FIXES.md`)
 

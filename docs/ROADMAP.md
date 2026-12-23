@@ -118,7 +118,7 @@ in both results, so SCHEMA.md's rule, `CONSENSUS_VERSION` and the concordance ca
 docs/METHOD_ATLAS.md says which counts predate it. How often it happens on real files is RM322's to measure.
 
 ## RM330 — consensus compares contigs, as concordance does
-**State:** unattended; built on a branch, merged once 0.2.0 is cut or desk #961's term ends · **Owner:** lead
+**State:** building; on branch rm330-consensus-contigs · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.2; goes before RM323
 

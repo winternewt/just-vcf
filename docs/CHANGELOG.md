@@ -4,6 +4,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`lift_positions` lifts nothing onto a target contig the chain gives two sizes** (audit 21): its new reason `target_sizes_disagree`, as
+  `liftover` drops such a contig. Two minus-strand chains differing only in the target's size were read as one mapping. Minor: an added reason.
 - **docs/SCHEMA.md's status line names v0.0.27**, the version the code writes (audit 21); `tests/test_schema.py` now checks the two agree. Docs.
 - **A `load_rows` facet has `dropped_fields` `[]`** (audit 21), nothing dropped, where it was null, which SCHEMA.md keeps for a format with
   no notion of fields. Patch.

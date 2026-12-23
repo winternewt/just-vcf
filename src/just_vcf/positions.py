@@ -43,6 +43,7 @@ UNLIFTED_POSITION_REASONS: dict[str, str] = {
     "outside_chains": "no chain spans it: the target has nothing aligned there",
     "chain_gap": "inside a chain's span, in a gap between its blocks: the target has no base for it",
     "multiple_targets": "the chain file sends it to more than one place, so its target is ambiguous",
+    "target_sizes_disagree": "the chain file gives the contig it sends it to more than one size, so that name is more than one sequence",
 }
 """Why a position did not lift: `lift_reason`, each with its meaning. An open vocabulary (str).
 `contig_not_in_chain` and `multiple_targets` mean what they do in `liftover`'s report; `outside_chains`
@@ -120,7 +121,7 @@ def lift_positions(
     )  # fmt: skip
     looked_up = asked.filter(pl.col("_reason").is_null()).select("_row", "_name", "_t_chrom", start.alias("_s0"))
     places = [_place_contig(rows, chain, t_chrom) for (t_chrom,), rows in looked_up.group_by("_t_chrom", maintain_order=True)]
-    placed = pl.concat(places) if places else pl.DataFrame(schema=_PLACED)
+    placed = _target_sizes_agree(pl.concat(places) if places else pl.DataFrame(schema=_PLACED), chain)
     placed = placed.join(_spellings(placed), on=["_name", "_q_chrom"], how="left")
     done = asked.select("_row", "_reason").join(placed.drop("_name", "_q_chrom"), on="_row", how="left").sort("_row")
     lifted = pl.col("_q0").is_not_null()
@@ -185,6 +186,23 @@ def _place_contig(rows: pl.DataFrame, chain: Chain, t_chrom: str) -> pl.DataFram
         .otherwise(pl.lit("outside_chains"))
         .alias("_unplaced"),
     ).cast(dict(_PLACED))  # fmt: skip
+
+
+def _target_sizes_agree(placed: pl.DataFrame, chain: Chain) -> pl.DataFrame:
+    """`placed` with no place on a target contig the chain gives more than one size, by canonical name as
+    `liftover._target_contigs` reads it. On a minus strand the size places the base, and the mapping key
+    (`liftover._segments`) leaves it out, so blocks that differ only in it would be read as one."""
+    sizes: dict[str, set[int]] = {}
+    for name, found in chain.target_sizes.items():
+        sizes.setdefault(canonical_chrom(name), set()).update(found)
+    torn = sorted(name for name in chain.target_sizes if len(sizes[canonical_chrom(name)]) > 1)
+    if not torn:
+        return placed
+    hit = pl.col("_q_chrom").is_in(torn).fill_null(False)
+    return placed.with_columns(
+        *(pl.when(~hit).then(name).alias(name) for name in ("_q_chrom", "_q0", "_minus")),
+        pl.when(hit).then(pl.lit("target_sizes_disagree")).otherwise("_unplaced").alias("_unplaced"),
+    )
 
 
 def _spellings(placed: pl.DataFrame) -> pl.DataFrame:

@@ -1697,7 +1697,8 @@ A position lifts where exactly one mapping covers its base (blocks that repeat a
 reasons (`positions.UNLIFTED_POSITION_REASONS`, an open vocabulary): `position_missing` (no contig or no position), `position_invalid`
 (below 1), `contig_not_in_chain`, `chain_sizes_disagree` (the chain gives the contig two sizes, so it names two
 sequences), `past_contig_end` (past the contig's size in the chain), `outside_chains` (no chain spans it), `chain_gap`
-(inside a chain's span, between its blocks) and `multiple_targets`. `outside_chains` and `chain_gap` are the
+(inside a chain's span, between its blocks), `multiple_targets` and `target_sizes_disagree` (the chain gives the contig it
+sends the base to two sizes, by canonical name, as `liftover` reads its target contigs). `outside_chains` and `chain_gap` are the
 report's `no_chain_block` told apart.
 
 Contig names are read through Decision 7's alias table, so `chrM`, `M` and `MT` reach one contig. `lift_chrom` is the

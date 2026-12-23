@@ -37,9 +37,9 @@ Design references, not dependencies:
 
 | Project | What it has that touches us | For us |
 |---|---|---|
-| **DuckHTS** 2.1.0 (RGenomicsETL/duckhts, extension MIT) | VCF/BCF reading, bcftools-style norm and liftover, relatedness, in DuckDB SQL; no VRS or refget | the closest neighbour. A second opinion for `normalize` and `liftover`; a survey first |
-| **refbook** 0.1.0 (abdenlab/refbook, MIT) | a catalogue of human reference editions, and naming one from a file's header | may name an edition where our label answers unknown; a survey next |
-| **snps**, unreleased work since 2.12.1 (BSD-3) | new vendor readers and build detection | compare its vendor layouts with `sniff` |
+| **DuckHTS** 2.1.0 (RGenomicsETL/duckhts, extension MIT) | VCF/BCF reading, bcftools-style norm and liftover, relatedness, in DuckDB SQL; no VRS or refget | the closest neighbour, code read 2026-12-23: its norm and liftover port bcftools', so bcftools is the nearer second opinion. Its liftover takes no genotype, and a position with several targets gets one of them with a note. Nothing to build from it |
+| **refbook** 0.1.0 (abdenlab/refbook, MIT) | a catalogue of human reference editions, and naming one from a file's header | code read and catalogue queried 2026-12-23: it names what each edition masks or rewrites (docs/proposals/PROPOSAL_FACET_GRID.md has the GRCh38 counts). Not a dependency (Python 3.13 or later); its tables are CC-BY-4.0 |
+| **snps**, unreleased work since 2.12.1 (BSD-3) | new vendor readers and build detection | compared 2026-12-23 over its sample inputs: `sniff` refuses layouts from nine sources (23andMe with two allele columns, FTDNA Family Finder, tellmeGen, Mapmygenome, ADNTRO, Diagnomics, Sano, CircleDNA, a PLINK text table); with the lead for RM2 |
 | **MOSAIC** (Sentieon/mosaic, BSD-2) | gVCF into Parquet tables, reference blocks with depth and likelihoods | compare its block table with `blocks` |
 | **pedigree-ga4gh** 1.0.0 (MIT and Apache-2.0) | GA4GH Pedigree in Python | a check for `read_pedigree` |
 

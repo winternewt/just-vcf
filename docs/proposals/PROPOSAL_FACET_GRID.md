@@ -57,11 +57,13 @@ here was made up); item 3, a day; item 4, 1 hour. A merge audit comes on top.
 that has measured these callers); structural variants.
 
 **Trials before item 3 is designed**, on public data only: the time, memory and disk of about ten whole-genome gVCFs of
-one person, and whether the reference those callers used matches the store contig by contig (the no-alt GRCh38 analysis
-set masks part of chrY, which other GRCh38 files do not). just-dna-compiler/pm reports, not checked here, that Ensembl's
-primary assembly and UCSC's hg38 write `N` where NCBI's GRCh38 has 99 IUPAC codes, so 15 of the 25 primary contigs have
-another digest there. The store is built from Ensembl's file, and `concordance` refuses two collections whose primary
-contigs differ, so every cell has to be read against one collection.
+one person, and how the reference those callers used differs from the store's. Counted on 2026-12-23 from refbook's
+catalogue (abdenlab/refbook v0.2.0, CC-BY-4.0): against the no-alt GRCh38 analysis set, 18 of the 25 primary contigs of
+Ensembl's primary assembly, the kind of file the store is built from, have another sequence. Two causes: 99 IUPAC codes on 15
+contigs, which Ensembl, GENCODE and UCSC write as `N`; and hard masks in the analysis sets, 14,245,431 bases on chromosomes
+5, 14, 19, 21, 22 and Y. hs38DH has the same primary sequences as the no-alt set. So every cell has to be read against one
+collection, since `concordance` refuses two whose primary contigs differ; and in a masked region a caller could see nothing,
+so its silence there is "not looked at", never reference. Whether our reading of absence gets that right is the first trial.
 
 ## Liftover, and the reference it reads
 
@@ -98,5 +100,5 @@ a value (9). Nothing here calls a variant. The four items conflict with nothing;
 
 ## Open
 
-- The person: option A, B or C for liftover.
+- The person: option A, B or C for liftover (desk #950; A stands if nobody answers).
 - The lead: whether item 1 is new `facets` columns or a struct; the N-way frame's shape and how it is spilled.

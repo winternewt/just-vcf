@@ -42,7 +42,7 @@ from test_unstated_ref import RECORDS
 from test_unstated_ref import vcf as unstated_vcf
 from test_unstated_ref import write_fasta as unstated_fasta
 
-VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27")
+VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28")
 """Every schema version a store can have been written under: the store shipped under 0.0.14 (merge
 6830fb7, 2026-10-23, between 0.0.14's merge 04c5db3 and 0.0.15's 8b72a46)."""
 
@@ -57,6 +57,7 @@ ADDED: dict[str, dict[str, tuple[str, ...]]] = {
     "0.0.24": {"calls": ("sv_claim",)},
     "0.0.25": {"calls": ("svlen",)},
     "0.0.27": {"calls": ("source_ref_read",)},
+    "0.0.28": {"facets": ("stated_library", "stated_aligner", "stated_route")},
 }
 """The columns each bump since the store shipped added (SCHEMA.md "Changes since sign-off")."""
 
@@ -388,7 +389,7 @@ def test_an_sv_facet_migrated_to_0024_has_its_claims_named_not_read(tmp_path: Pa
     facet_id = claims.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27"]
+    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28"]
     # Its <DEL> and <DUP> rows are named again by the step to 0.0.25: svlen was not kept before it.
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.24", "calls", ("sv_claim",), (facet_id,)),
@@ -412,7 +413,7 @@ def test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept(tmp_path: P
     facet_id = lengths.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27"]
+    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27", "0.0.28"]
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.25", "calls", ("svlen",), (facet_id,))
     ]

@@ -74,6 +74,7 @@ from just_vcf.schema import (
     LINKS,
     SCHEMA_VERSION,
     SOURCE_REF_READ,
+    STATED_COLUMNS,
     AbsenceMeans,
     EvidenceBasis,
     RefCheck,
@@ -1395,5 +1396,7 @@ def _facet_row(facet_id: str, rows: list[dict], label: str | None, digest: str |
         contig_map=[{"source": chrom, "chrom": chrom} for chrom in sorted(set(calls["chrom"].to_list()))] if calls.height else [],
         derivation_inputs=[{"role": "error_rates", "name": "method_error_rates", "sha256": rates_digest}, *([prior_input] if prior_input else [])],
         subject=shared("subject"),
+        # What the callers stated of the reads: the parents' where they all state the same, else not one (RM320).
+        **{name: shared(name) for name in STATED_COLUMNS},
     )
     return pl.DataFrame([row], schema=FACETS)

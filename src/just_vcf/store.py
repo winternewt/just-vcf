@@ -404,8 +404,8 @@ class Store:
         if differ:
             raise StoreConflictError(
                 f"facet(s) held with other rows: {'; '.join(differ)}. A held facet is never rewritten (a loader "
-                "fixed, VRS ids minted or any other step that keeps the facet_id gives other rows under the same "
-                "id); add these to a new store, or keep the held rows"
+                "fixed, VRS ids minted, a statement of library, aligner or route given otherwise, or any other step that "
+                "keeps the facet_id gives other rows under the same id); add these to a new store, or keep the held rows"
             )
 
     def _write_facet(self, manifest: StoreManifest, loaded: Loaded, facet_id: str, links: pl.DataFrame) -> None:

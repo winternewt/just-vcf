@@ -42,6 +42,7 @@ from just_vcf.schema import (
     canonical_order,
     contig_map,
     empty,
+    stated_provenance,
 )
 from just_vcf.sniff import Sniffed, SniffOutcome, build_from_hints, open_payload, sniff
 from just_vcf.source import detect_source
@@ -156,6 +157,10 @@ def load(
     sample: str | None = None,
     subject: str | None = None,
     keep_fields: Sequence[str] | None = None,
+    *,
+    stated_library: str | None = None,
+    stated_aligner: str | None = None,
+    stated_route: str | None = None,
 ) -> Loaded:
     """Load `source` (a path, or a `sniff` result for it) into the three frames, and the `links` between
     its facets when it holds several.
@@ -171,6 +176,17 @@ def load(
     the file loads as and inherited by every derived facet. Nothing fills it otherwise: not the sample
     name, not the file's contents. It does not enter `facet_id`, which identifies the data, not the
     claim. An empty or blank label is refused with `ValueError`.
+
+    `stated_library`, `stated_aligner` and `stated_route` are how the caller says the calls were made
+    (RM320): the sequencing library (the read set), the aligner, and the route the reads took to this
+    reference, one of `STATED_ROUTES` (`linear`, `lifted_reads`, `graph_projected`). Each is written to
+    every facet the file loads as, as stated, inherited by every derived facet, and null where not
+    stated; none enters `facet_id`. Nothing fills them from the file, and they never fill what a header
+    says: where the header records an aligner (`facets.aligner`) that is not `stated_aligner`
+    (compared case-insensitively), both are kept and the load warns, one line per header aligner with a
+    count of facets, choosing neither. A blank library or aligner, or a route outside the vocabulary, is
+    refused with `ValueError` before the file is read. A lift of the reads before calling is a route;
+    a lift of the calls is `liftover`'s `liftover_to` link.
 
     `keep_fields` opts in to INFO and FORMAT keys the schema does not carry (SCHEMA.md Decision 9 B),
     each named by its namespace and its key as the header declares it: `["info.DP", "format.JDP"]`. The
@@ -200,11 +216,34 @@ def load(
     """
     if subject is not None and not subject.strip():
         raise ValueError("subject must be a non-empty label, or None for no subject")
+    stated = stated_provenance(stated_library, stated_aligner, stated_route)
     keep = vcf.keep_names(keep_fields)
     loaded = _load(source, sample, keep)
-    if subject is None:
+    given = {name: value for name, value in {"subject": subject, **stated}.items() if value is not None}
+    if not given:
         return loaded
-    return loaded.model_copy(update={"facets": loaded.facets.with_columns(pl.lit(subject, dtype=FACETS["subject"]).alias("subject"))})
+    facets = loaded.facets.with_columns(pl.lit(value, dtype=FACETS[name]).alias(name) for name, value in given.items())
+    disagreements = _aligner_disagreements(facets, stated_aligner)
+    return loaded.model_copy(update={"facets": facets, "warnings": (*loaded.warnings, *disagreements)})
+
+
+def _aligner_disagreements(facets: pl.LazyFrame, stated: str | None) -> list[str]:
+    """One warning line per aligner a header records that is not the `stated` one, with a count of the
+    facets, logged under the first of them. A facet whose header records none does not disagree: it
+    says nothing. Neither value is changed (RM320)."""
+    if stated is None:
+        return []
+    header = facets.select("facet_id", "aligner").filter(pl.col("aligner").is_not_null()).collect()
+    differ = header.filter(pl.col("aligner").str.strip_chars().str.to_lowercase() != stated.strip().lower())
+    lines = []
+    for aligner, ids in sorted(differ.group_by("aligner").agg(pl.col("facet_id").sort()).iter_rows()):
+        line = (
+            f"{len(ids)} facet(s) whose header records the aligner {aligner!r}, not the stated one: both kept "
+            "(aligner, stated_aligner), neither chosen"
+        )
+        logger.warning("%s: %s", ids[0], line)
+        lines.append(line)
+    return lines
 
 
 def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:

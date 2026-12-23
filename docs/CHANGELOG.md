@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load` and `load_rows` take the library, aligner and route the caller states** (RM320, schema 0.0.28). Three new
+  `facets` columns, `stated_library`, `stated_aligner` and `stated_route`, beside the header-read `aligner`: recorded as
+  stated, null where not stated, written to every facet a load returns and inherited by every derived facet; a consensus
+  keeps each where its parents all state the same. `stated_route` is one of `STATED_ROUTES` (`linear`, `lifted_reads`,
+  `graph_projected`, exported); anything else, or a blank library or aligner, is refused before the file is read. A header
+  that records another aligner than the stated one gives a load warning, counted by header aligner, and keeps both. The
+  statements do not enter `facet_id`, so a store refuses a held facet re-added with other statements (`StoreConflictError`,
+  whose message now says so). A store of 0.0.27 migrates with the three null (`migrate_store`). Minor: added columns and
+  arguments.
+
 - **Strelka2 is named as a caller** (RM321). A header with `##source=strelka` and Strelka2's germline
   `##content=strelka germline small-variant calls` gives `caller` `Strelka2` and `caller_version` from `##source_version`
   (`2.9.10`), and its `configureStrelkaGermlineWorkflow.py` command line becomes its call step. Before, `caller` was null.

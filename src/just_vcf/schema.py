@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.27"
+SCHEMA_VERSION = "0.0.28"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -267,6 +267,34 @@ STEP_ROLES: frozenset[str] = frozenset({"align", "call", "filter", "normalize", 
 additively, so the column is `pl.String`: `other` holds a step the header records whose role is none
 of the rest (a format conversion, a gvcftools pass)."""
 
+STATED_ROUTES: frozenset[str] = frozenset({"linear", "lifted_reads", "graph_projected"})
+"""How the reads reached the reference the calls are on, as the caller states it (`facets.stated_route`,
+SCHEMA.md Decision 5, RM320): `linear`, aligned to it by a linear aligner; `lifted_reads`, aligned to
+another assembly and the alignments lifted onto it before calling; `graph_projected`, aligned to a
+pangenome graph and projected onto it. A constrained vocabulary that grows additively, so the column is
+`pl.String` and `stated_route` refuses anything else. A lift of the calls is no route: that is a
+`liftover_to` link (Decision 12)."""
+
+STATED_COLUMNS: tuple[str, ...] = ("stated_library", "stated_aligner", "stated_route")
+"""The `facets` columns the caller states and no reader fills (RM320), in schema order."""
+
+
+def stated_route(value: str | None) -> str | None:
+    """`value` if it is one of `STATED_ROUTES` or None (not stated); anything else is refused."""
+    if value is not None and value not in STATED_ROUTES:
+        raise ValueError(f"stated_route {value!r} is not one of {', '.join(sorted(STATED_ROUTES))}; leave it None where it is not known")
+    return value
+
+
+def stated_provenance(library: str | None, aligner: str | None, route: str | None) -> dict[str, str | None]:
+    """The `STATED_COLUMNS` of a facet from what the caller states, each None where not stated: a blank
+    library or aligner is refused, as is a route outside `STATED_ROUTES`."""
+    for name, value in (("stated_library", library), ("stated_aligner", aligner)):
+        if value is not None and not value.strip():
+            raise ValueError(f"{name} must be a non-empty label, or None where it is not stated")
+    return dict(zip(STATED_COLUMNS, (library, aligner, stated_route(route))))
+
+
 METHOD_STEP = pl.Struct(
     {"tool": pl.String, "version": pl.String, "role": pl.String, "options": pl.List(pl.String), "line": pl.String}
 )
@@ -303,6 +331,9 @@ FACETS = pl.Schema(
         "reference": pl.String,
         "aligner": pl.String,
         "aligner_version": pl.String,
+        "stated_library": pl.String,
+        "stated_aligner": pl.String,
+        "stated_route": pl.String,
         "method_steps": pl.List(METHOD_STEP),
         "derived_from": pl.String,
         "relation": pl.String,

@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.27.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.28.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -925,6 +925,9 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `phasing_method` | the tool and version of the one `phase` step in `method_steps` (`Eagle 2.3.5+htslib-1.4`, `DRAGEN 05.021.408.3.4.11`, `WhatsHap 1.7`). Null when the header records no phasing step, or more than one (with a warning). A caller counts as phasing its own calls only where the header declares FORMAT `PS` in that caller's own words (`method_steps`, below) |
 | `reference` | the reference the header says the rows are against: the base name of `##reference=` (`hg38.fa`, `human_g1k_v37.fasta`; DRAGEN's `…/<dir>/reference.bin` gives `<dir>`), written `<file>` unless every word of it is a known reference's (`source._known_reference`: an assembly word such as `hg38`, `GRCh37`, `hs37d5`, `GCA_000001405`, `chm13`, beside the bundles' descriptors and extensions), since a base name can carry a person's or a lab's name (`ALICESMITH-hg38.fa`); or, with no such line, the one reference the call steps' command lines name (`--reference`, `reference_sequence=`, `--ref-dir`, freeBayes `-f`). Two references leave it null with a warning. A `##reference=` that differs from the caller's command line is kept, with a warning unless a `lift` step is recorded: a lift the header does not name (Picard LiftoverVcf writes no line) shows up this way. Both checks compare the base names as written, before either is written `<file>`, so two different unknown files are two references; their warnings name no file. A label, never identity: `seqcol_digest` is that. just-vcf's own |
 | `aligner`, `aligner_version` | the tool of the one `align` step: today only DRAGEN, where its command line says `--enable-map-align true`. Null when no header line records an alignment, which is most files: the callers that read a BAM do not copy its `@PG` lines |
+| `stated_library` | the sequencing library (the read set) the calls were made from, as the caller states it at `load(..., stated_library=...)` or `load_rows` (RM320): a label, verbatim, never read from the file, never inferred. Null = not stated. Facets of one library share reads, so they are not independent evidence. Like `subject` it is a claim, not identity: `facet_id` does not digest it, and it can identify a person if the caller makes it so. Every derived step's facet inherits its parent's; a consensus its parents' where they all state the same, else null. just-vcf's own shape |
+| `stated_aligner` | the aligner as the caller states it (`stated_aligner=...`, RM320), kept as written beside the header-read `aligner` and never mixed with it: neither fills the other. Where the header records an aligner that is not this one (compared case-insensitively, spaces at either end aside), both are kept and the load warns, one line per header aligner with a count of facets, choosing neither; a header that records none does not disagree. Null = not stated. Not in `facet_id`; inherited as `stated_library` is. just-vcf's own shape |
+| `stated_route` | how the reads reached the reference the calls are on, as the caller states it (`stated_route=...`, RM320): `linear` (a linear aligner, onto it), `lifted_reads` (aligned to another assembly and the alignments lifted onto it before calling), `graph_projected` (aligned to a pangenome graph and projected onto it). A constrained vocabulary, `schema.STATED_ROUTES`, that grows additively, so a string; anything else is refused with `ValueError` before the file is read. A lift of the calls is no route: that is a `liftover_to` link (Decision 12), and a lifted facet keeps its parent's route. Null = not stated. Not in `facet_id`; inherited as `stated_library` is. just-vcf's own shape |
 | `method_steps` | `list[struct{tool, version, role, options, line}]`: every step the header records, in the order the steps ran (charter 6). `role` is one of `align`, `call`, `filter`, `normalize`, `merge`, `lift`, `annotate`, `phase`, `other` (`schema.STEP_ROLES`, an open vocabulary, so a string). `options` are the step's key options as written (`-m -both`, `selectTypeToInclude=[SNP]`, `mode=SNP`), from a list kept per tool: inputs, outputs, sample names and defaults are not kept, a path or file name is written `<path>`, a reference or chain keeps its base name where it is a known reference's, as `reference` does, else `<file>`. A `tool` or `version` written as a path (`/home/<name>/bin/CrossMap`) is `<path>` too. `line` is the meta key it came from. One call step per caller name; command lines of the same caller add their options to it. Order is header order, except that steps whose line states a run date (GATK, DRAGEN, bcftools) are sorted by it among the places they hold, since htsjdk writes meta lines sorted by text. These are the steps the header records: a facet just-vcf derived (`normalize`, `liftover`, `rejoin_split`) keeps its parent's list, and what just-vcf did is in `links.provenance` (Decision 12). Each facet of a caller split (Decision 8) carries the whole file's chain, both call steps and the merge; `caller` says which half it is. `[]` = a VCF header that records no step; null = not a VCF. just-vcf's own shape (charter 2) |
 | `derived_from`, `relation` | parent facet and how: `liftover_to` (Cat-VRS, written by `liftover`), or a documented just-vcf relation (`caller_split`, `merge`, `normalized`, `split_rejoined`, `appended_export`, and `imputed_from`, which only a caller states, Decision 12). `appended_export`, like `caller_split`, has no parent: a second export appended to a file after the first, in another layout (F3), loaded as its own facet beside the first's; `derived_from` stays null, since neither export was made from the other, and the two share `source_sha256` and `member` (below, "Two exports in one file"). A facet with several parents (`merge`) has `derived_from` null and its parents in `links` (Decision 12), which also links a caller split's facets and an appended export to the first; Decision 12 states how the two agree |
 | `contig_map` | `list[struct{source, chrom}]`: how this file's contig names were mapped (Decision 7) |
@@ -2438,7 +2441,8 @@ to connect.
 ## A facet from a caller's rows: `load_rows` (RM317)
 
 A caller that keeps its own normalized rows has no file to load. `load_rows(rows, *, assembly=None,
-absence_means=None, variant_classes=None, callset_type=None, subject=None)` makes them a `Loaded` with one facet, for whatever
+absence_means=None, variant_classes=None, callset_type=None, subject=None, stated_library=None, stated_aligner=None,
+stated_route=None)` makes them a `Loaded` with one facet, for whatever
 reads one. It adds no column and no term. What the caller leaves out is recorded as unknown, and what the rows contradict is
 refused with `ValueError`, counted by reason, never showing a row.
 
@@ -2470,9 +2474,11 @@ as CGI's files write one), whose anchor `resolve_ref` reads; one given before it
   whatever was stated and with nothing stated, as for a file. Such a facet's absences are held back unless `force=True`. Left out, the column is null until
   `resolve_ref` counts it, so an `absence_means` other than `unknown` is refused without the classes it speaks for. Rows of letters are counted by `resolve_ref` (RM301).
 - `callset_type`: state `array` for a chip. Without it an indel probe's row is read as any row is, not for its own probe alone (RM303).
+- `stated_library`, `stated_aligner`, `stated_route`: as `load` takes them (RM320, Decision 5). With no header there is no
+  recorded aligner to disagree with.
 
 **Identity.** The facet names no source: `source_sha256`, `format_id` and `family` are null. `facet_id` digests the rows in
-canonical order, their contig spellings and the statements, but not the `subject`. The same rows in any order give one id and equal frames, on
+canonical order, their contig spellings and the statements, but not the `subject` or the stated library, aligner and route. The same rows in any order give one id and equal frames, on
 polars 1.x and 2.x. Two facets with no `source_sha256` share no known source, so a person's relatedness check compares them
 (before, `(null, null, null)` counted as one source).
 
@@ -3443,6 +3449,7 @@ a step fails it.
 | 0.0.23 → 0.0.24 | calls | adds `sv_claim` (null) after `alt_copy_numbers` | facets whose `dropped_fields` list INFO `SVCLAIM` (a VCF 4.5 SV file, and anything derived from it): `sv_claim` null means not read, not "no claim", so `concordance` does not decompose their `<DEL>` and `<DUP>` (each counted as a claim not read) until the source is loaded again |
 | 0.0.24 → 0.0.25 | calls | adds `svlen` (null) after `sv_claim` | facets holding a row with a symbolic `<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>` or `<INS>` (`Caveat.rows`): SVLEN was read into `end_pos` and not kept, so `svlen` null there means not known, not "stated none"; `concordance` sizes their `<INS>` pairs by type and distance only and `write_vcf` writes no `<INS>` SVLEN until the source is loaded again (into a new store: the store refuses the reloaded facet as other rows, RM305) |
 | 0.0.25 → 0.0.26 | none | nothing: `calls.extra` (`keep_fields`) is opt-in and a store never holds it | none |
+| 0.0.27 → 0.0.28 | facets | adds `stated_library`, `stated_aligner`, `stated_route` (null) after `aligner_version` | none: no load before 0.0.28 could take a statement, so null reads as a load today that states none |
 | 0.0.26 → 0.0.27 | calls | adds `source_ref_read` after `source_ref`, filled where the stored row proves it (the step reads each row's facet): True on a row holding a `source_ref`, and on every row of a facet the VCF loader read (it reads REF on every record); False on every row of a genotype table (`rsid_table` and `table` loaders, which read no REF), and on a row with no `source_ref` in a facet read from a file (no `derived_from`, or a stated lineage; not a consensus), where no step has cleared it; null otherwise | facets a step made from another format (a normalized or lifted Color, CGI, site-table, Nirvana or key=value facet, a lifted consensus) holding a row with no `source_ref` (`Caveat.rows`): such a row may be a stated row the step moved or one whose source stated no REF, so `source_ref_read` is null for not known and `liftover` routes it by the rule before 0.0.27, counted, until the source is loaded again and the steps repeated |
 
 A step never invents a value: an added column is null, except where the stored row itself proves its
@@ -4584,6 +4591,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **Three facet columns, 0.0.28** (2026-12-23, RM320: provenance the caller states): `facets.stated_library`,
+  `stated_aligner` and `stated_route` (`str`, after `aligner_version`), taken by `load` and `load_rows` as the caller
+  states them, written to every facet a load returns and inherited by every derived facet (Decision 5). `stated_route`
+  is a constrained vocabulary, `STATED_ROUTES` (`linear`, `lifted_reads`, `graph_projected`); anything else is refused.
+  None enters `facet_id`, so a store refuses a held facet re-added with other statements, as any other row that differs.
+  Nothing is read from the file and nothing fills the header's `aligner`: a header aligner that is not the stated one
+  is a load warning, both kept. A consensus carries each where its parents all state the same. A store of 0.0.27
+  migrates with the three null, which is what a load stating nothing gives ("Store migration"). Minor: added columns.
+
 - **One calls column, 0.0.27** (2026-12-12, RM314: a per-row marker of a REF the source stated):
   `calls.source_ref_read` (`bool`, after `source_ref`), set by every loader (True where it read a
   `source_ref`, False elsewhere) and carried by every step (`rejoin_split` and `consensus` write True on
@@ -5340,6 +5356,12 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   the rule above is a minor bump, 0.0.10. Rule change in `resolve_ref`:
   in a `mixed` facet, array rows that are not strand-safe keep `ref` with `alts` and `gt` null
   (Decision 2), a new null combination on rows that were filled before.
+
+- **0.0.28** (2026-12-23, RM320): `facets.stated_library`, `stated_aligner`, `stated_route` (`str` or null), the
+  library, aligner and route the caller states (the entry at the top of this list).
+
+- **0.0.27** (2026-12-12, RM314): `calls.source_ref_read` (`bool` or null), whether the loader read a REF from the
+  source for the row (the entry at the top of this list).
 
 - **0.0.26** (2026-12-11, RM310): `calls.extra` (`struct`, only on a load given `keep_fields`), the
   kept INFO and FORMAT keys (the entry at the top of this list).

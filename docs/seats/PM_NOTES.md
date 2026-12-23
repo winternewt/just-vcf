@@ -9,9 +9,10 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D4:** a `conversions` extra from pyliftover, the shipped lift staying until the extra agrees with it. Desk
   #950 stays open with that as its default; an answer there that differs amends D4. The lead files and sizes it.
-- **Strategy interview running:** D5 settled the order (siblings, developers, people with files). Second question asked in chat
-  2026-12-23: when the interface is promised stable. Default: not before RM316 and D4's extra are in. The rest: `docs/STRATEGY.md`, "Open".
-- **To run when unattended:** the five surveys again, each as its own `competitor-survey` run (snps, DuckHTS, refbook, MOSAIC,
+- **Strategy interview running:** D5 settled the order (siblings, developers, people with files). The second, when the interface
+  is promised stable, is desk #962. Default: not before RM316 and D4's extra are in. The rest: `docs/STRATEGY.md`, "Open".
+- **0.2.0, cut or folded into 0.3.0:** desk #961, 7-day term, the lead told (654397495). On a yes, relay it to the lead at once.
+- **Running since 2026-12-23 evening:** the five surveys again, each as its own `competitor-survey` run (snps, DuckHTS, refbook, MOSAIC,
   genokeeper), compared with the reports written inline on 2026-12-23; where they differ the contractor's evidence wins.
 - **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against
   the charter's "the frame is the product", an application, the schema as an open standard.

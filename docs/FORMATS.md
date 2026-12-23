@@ -78,7 +78,10 @@ Illumina's GSA exports), with no position to be a `calls` row at (`loaders.text.
 spec's names and aliases, case-insensitively), the delimiter, the coordinate convention and the no-call
 spellings. Columns the frames do not carry are listed by their file names in `facets.dropped_fields`
 (deCODEme's `Variation`, a Final Report's GenCall score and intensities). A file whose columns lack what
-its format needs is refused with `TableLayoutError`. MyHeritage exports load as `rsid_result_csv`
+its format needs is refused with `TableLayoutError`. A Final Report's plus-strand alleles are read from
+one field (`Alleles - Plus`) or from one column per allele (`Allele1 - Plus`, `Allele2 - Plus`, RM333),
+as the file states them; a report with only Forward, Design or Top alleles is refused, since putting
+those on the plus strand needs the manifest. MyHeritage exports load as `rsid_result_csv`
 (the `ftdna` spec excludes them), with the vendor left unclaimed; no MyHeritage file was available to
 check that against. A table with a sample column (a Final Report of several samples, Color) loads one
 sample at a time: `load(path, sample=…)`, with `just_vcf.table_samples(path)` listing the ids in the

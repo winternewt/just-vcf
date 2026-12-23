@@ -497,6 +497,64 @@ def test_table_samples_lists_the_sample_column(tmp_path: Path) -> None:
         table_samples(vcf)
 
 
+PLUS_PAIR_ROWS = [
+    ("rs1", "1", "100", "A", "G"),
+    ("rs2", "1", "200", "-", "-"),
+    ("rs3", "X", "300", "T", "T"),
+    ("rs4", "MT", "400", "I", "I"),
+    ("rs5", "0", "0", "A", "A"),
+    ("rs6", "2", "600", "D", "I"),
+    ("rs7", "XY", "700", "C", "G"),
+]
+"""A Final Report's rows with one plus-strand allele per column (`-` a missing allele; chromosome 0 unplaced)."""
+
+
+def test_final_report_with_one_plus_strand_allele_per_column_loads(tmp_path: Path) -> None:
+    """RM333: Report Wizard can write the plus-strand alleles one per column (`Allele1 - Plus`, `Allele2 -
+    Plus`) instead of in one field. They are in the file, so the report loads, read as AncestryDNA's two
+    columns are; and as observed alleles only: REF still waits for the reference (charter 10)."""
+    text = REPORT_HEAD + "SNP Name\tChr\tMapInfo\tAllele1 - Plus\tAllele2 - Plus\tGC Score\n" + "".join(
+        f"{rsid}\t{chrom}\t{pos}\t{a1}\t{a2}\t0.9\n" for rsid, chrom, pos, a1, a2 in PLUS_PAIR_ROWS
+    )
+    loaded = _load_text(tmp_path, text, "pair.txt")
+    placed = [row for row in PLUS_PAIR_ROWS if row[1] != "0"]
+    got = {k: (v["chrom"], v["pos"], v["gt_alleles"], v["source_gt"]) for k, v in _by_id(loaded).items()}
+    assert got == {
+        rsid: (canonical_chrom(chrom), int(pos), [None if a == "-" else a for a in (a1, a2)], a1 + a2)
+        for rsid, chrom, pos, a1, a2 in placed
+    }
+    calls = loaded.calls.collect()
+    assert calls["ref"].null_count() == calls.height and not calls["source_ref_read"].any(), "observed alleles, never REF"
+    assert loaded.facets.collect()["dropped_fields"].to_list() == [["GC Score"]]
+    assert f"{len(PLUS_PAIR_ROWS) - len(placed)} row(s) on chromosome 0 (probes with no mapped position) dropped" in loaded.warnings
+
+    # The same calls written in one field (`Alleles - Plus`, `-` for a no-call) give the same alleles.
+    one_field = REPORT_HEAD + "SNP Name\tChr\tMapInfo\tAlleles - Plus\tGC Score\n" + "".join(
+        f"{rsid}\t{chrom}\t{pos}\t{'-' if a1 == a2 == '-' else a1 + a2}\t0.9\n" for rsid, chrom, pos, a1, a2 in PLUS_PAIR_ROWS
+    )
+    same = _by_id(_load_text(tmp_path, one_field, "field.txt"))
+    assert {k: v["gt_alleles"] for k, v in same.items()} == {k: v[2] for k, v in got.items()}
+
+    # Both layouts in one file: the one field is read, the two columns are listed as dropped.
+    both = REPORT_HEAD + "SNP Name\tChr\tMapInfo\tAlleles - Plus\tAllele1 - Plus\tAllele2 - Plus\n" + "".join(
+        f"{rsid}\t{chrom}\t{pos}\t{a1 + a2}\t{a1}\t{a2}\n" for rsid, chrom, pos, a1, a2 in placed
+    )
+    read = _load_text(tmp_path, both, "both.txt")
+    assert {k: v["source_gt"] for k, v in _by_id(read).items()} == {row[0]: row[3] + row[4] for row in placed}
+    assert read.facets.collect()["dropped_fields"].to_list() == [["Allele1 - Plus", "Allele2 - Plus"]]
+
+
+def test_final_report_with_half_a_plus_strand_pair_is_refused(tmp_path: Path) -> None:
+    """One plus-strand allele column without its pair cannot be read, and the refusal names the missing
+    column: it does not send the reader to the manifest for alleles the file half holds."""
+    text = REPORT_HEAD + "SNP Name\tChr\tMapInfo\tAllele1 - Plus\tAllele1 - Forward\tAllele2 - Forward\nrs1\t1\t100\tA\tA\tG\n"
+    with pytest.raises(TableLayoutError) as refused:
+        _load_text(tmp_path, text, "half.txt")
+    message = str(refused.value)
+    assert "no column for allele2_plus" in message
+    assert "manifest" not in message and "allele1_plus" not in message
+
+
 def test_final_report_without_plus_strand_alleles_is_refused(tmp_path: Path) -> None:
     text = REPORT_HEAD + (
         "SNP Name\tSample ID\tAllele1 - Forward\tAllele2 - Forward\tGC Score\n"

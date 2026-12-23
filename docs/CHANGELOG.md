@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A Final Report with one plus-strand allele per column loads** (RM333, the pm's survey finding). Report Wizard can
+  write the plus-strand alleles as `Allele1 - Plus` and `Allele2 - Plus` instead of one `Alleles - Plus` field; such a
+  report was refused, the message saying the alleles would have to come from the chip's manifest, though they are in the
+  file. The spec now declares the two columns (`allele1_plus`, `allele2_plus`; FORMAT_REGISTRY.md regenerated) and the
+  loader reads them as AncestryDNA's two columns are: `gt_alleles` the two observed alleles, a `-` in either a missing
+  one, `source_gt` the two joined. REF still comes only from the reference. Where a file has both layouts the one
+  field is read and the two columns are listed in `dropped_fields`; a half pair is refused naming the column it lacks.
+  Forward, Design or Top alleles alone are still refused. Patch: a file now read.
 - **Ids joined with `;` in a table's id field are split into `ids`** (RM333, the pm's survey finding). SelfDecode's own
   format note says it joins several ids of one site with `;`; a loader kept `rs3;rs9` as one entry, `["rs3;rs9"]`, so a
   lookup by either id missed the row, and SCHEMA.md already said `ids` were split. `loaders.text.ids_expr`, which every

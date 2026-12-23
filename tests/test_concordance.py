@@ -597,11 +597,14 @@ def test_two_collections_differing_on_a_primary_contig_are_refused_with_the_way_
         concordance(a, b, reference=store)
     message = str(refused.value)
     assert hint in message
+    if hint == EDITIONS:
+        assert "as loaded" in message
     assert ({EDITIONS, LIFT} - {hint}).pop() not in message
 
 
 def test_the_editions_hint_is_the_way_out(tmp_path: Path, store: ReferenceStore) -> None:
-    """The way the hint names works: b read again against a's collection is compared."""
+    """The way the hint names works: b as loaded, read against a's collection, is compared. A facet
+    already read cannot be read again (`resolve_ref` refuses it), so the hint says "as loaded"."""
     second, _ = SECOND_COLLECTIONS["masked_at_equal_lengths"]
     a = facet(tmp_path, "a", [snv("1", 100, "0/1")], store)
     digest_a = a.facets.collect()["ref_seqcol_digest"][0]

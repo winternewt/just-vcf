@@ -420,7 +420,7 @@ def _shared_contigs(fa: Mapping, fb: Mapping, reference: "ReferenceStore | Path 
             # as N; RM326). A lift would move nothing; REF read against one collection compares them.
             raise ReferenceMismatchError(
                 f"{ids}: REF read from two editions of one assembly (primary contig(s) {', '.join(differ)} differ in sequence "
-                f"at equal lengths); read both facets' REF against one collection first (resolve_ref with collection={da} or {db})"
+                f"at equal lengths); read both facets' REF against one collection first (resolve_ref on each facet as loaded, collection={da} or {db})"
             )
         if differ or not shared & PRIMARY:
             reason = f"primary contig(s) {', '.join(differ)} differ in sequence" if differ else "no primary contig has one sequence in both"

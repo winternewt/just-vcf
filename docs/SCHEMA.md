@@ -3658,9 +3658,10 @@ match stay unread either way), and the rest are counted as `contig_not_shared`. 
 (`ReferenceMismatchError`): lift one facet first. Where every primary contig that differs has one
 length in both collections, the coordinates are one assembly's and the bases another edition's (the
 no-alt analysis set's masks and IUPAC codes written as `N` against Ensembl's primary assembly); the pair
-is refused all the same, and the way out is to read both facets' REF against one collection. Neither facet read and one equal `assembly_label`
-on both is compared with a warning, since a label is not the assembly (charter 3); anything else is
-refused. Rejected: comparing by label alone. GRCh37 and hg19 share it and differ in MT.
+is refused all the same, and the way out is to read both facets' REF against one collection
+(`resolve_ref` on each facet as loaded, with `collection=`). Neither facet read and one equal
+`assembly_label` on both is compared with a warning, since a label is not the assembly (charter 3);
+anything else is refused. Rejected: comparing by label alone. GRCh37 and hg19 share it and differ in MT.
 
 **The unit is one ALT allele**, Decision 1's per-allele view. Sequence alleles meet as below;
 symbolic structural-variant alleles meet by type and extent ("Structural variants", below, RM282),

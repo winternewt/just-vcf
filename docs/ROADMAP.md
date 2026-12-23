@@ -109,7 +109,7 @@ release) a collection came from, and RM322's trial notes say to read a grid agai
 later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
 
 ## RM333 — Consumer-table faults
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm333-consumer-tables · **Owner:** lead
 
 Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 3; quick, not waiting for RM325
 

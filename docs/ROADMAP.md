@@ -57,7 +57,7 @@ is a lift of the calls). Schema change, additive, with its migration step and th
 which ended on its default (no alignment record) while one build meant one alignment; here one build has three.
 
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
-**State:** building; trials on public HG002 gVCFs, branch rm322-grid-trials · **Owner:** lead
+**State:** unattended; the first run stopped for the /data reformat (partial results in ~/data/interim/rm322-from-data); reruns once reads on the new /data work (the hang reported to october-mx/sysadmin, 654420166) · **Owner:** lead
 
 Severity: medium · Status: not started; gates RM323's design
 

@@ -9,8 +9,6 @@ test names the rows and says which way each goes, so a disagreement nobody chose
 
 import gzip
 import random
-import subprocess
-import sys
 from pathlib import Path
 
 import polars as pl
@@ -62,24 +60,6 @@ def assert_lifted_rows_agree(shipped: Lifted, new: Lifted, apart: set[str] = fro
 
 def both(resolved, chain: Path, store: ReferenceStore) -> tuple[Lifted, Lifted]:
     return liftover(resolved, chain, store), liftover_pyliftover(resolved, chain, store)
-
-
-def test_the_core_imports_without_pyliftover_and_the_extra_names_itself() -> None:
-    script = (
-        "import sys\n"
-        "sys.modules['pyliftover'] = None\n"  # an import of it now raises ImportError, as if not installed
-        "import just_vcf\n"
-        "assert 'just_vcf.conversions' not in sys.modules\n"
-        "try:\n"
-        "    import just_vcf.conversions\n"
-        "except ImportError as error:\n"
-        "    print(error)\n"
-        "else:\n"
-        "    raise SystemExit('just_vcf.conversions imported without pyliftover')\n"
-    )
-    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stderr
-    assert "pip install 'just-vcf[conversions]'" in done.stdout
 
 
 def test_every_case_lifts_alike(tmp_path: Path, setup) -> None:

@@ -384,6 +384,9 @@ class _Positions(Protocol):
     keyed: dict[str, object]
     """What the derived `facet_id` and the spill key carry beside `LIFT_VERSION`; empty for the chain's own,
     so its ids stay as they were."""
+    spill_keyed: dict[str, object]
+    """What the spill key alone carries besides (a library version the warnings name, say), so a run of
+    another version is not handed an earlier run's warnings; it names no different facet."""
     step: str
     step_version: str
     across_gaps: bool
@@ -416,6 +419,7 @@ class _ChainPositions:
 
     chain: Chain
     keyed: dict[str, object] = field(default_factory=dict)
+    spill_keyed: dict[str, object] = field(default_factory=dict)
     step: str = "liftover"
     step_version: str = str(LIFT_VERSION)
     across_gaps: bool = True
@@ -598,7 +602,8 @@ def _lift(
         # with the rule they are carried by (`EXTRA_RULE`), so neither is one an earlier rule wrote.
         declared = loaded.extra_declarations if EXTRA in loaded.calls.collect_schema() else ()
         carried = {"_extra_declarations": [d.model_dump() for d in declared], "_extra_rule": EXTRA_RULE} if declared else {}
-        keyed = {**facet, "_lift": named, **carried, **({"_positions": positions.keyed} if positions.keyed else {})}
+        own = {**positions.keyed, **positions.spill_keyed}
+        keyed = {**facet, "_lift": named, **carried, **({"_positions": own} if own else {})}
         key = spill.key([staged, staged_blocks], keyed)
         done = spill.find(key)
         if done is None:

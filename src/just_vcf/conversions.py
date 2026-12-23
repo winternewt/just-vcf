@@ -150,10 +150,9 @@ def _hits(chain: PyliftoverChain, chrom: str, s0: int) -> frozenset[tuple[str, i
 
 def _span_fate(found: list[frozenset[tuple[str, int, bool]]]) -> tuple[str | None, tuple[str, int, bool] | None]:
     """A REF span's (reason, place) from each of its bases' places, in order: `liftover._place`'s ladder,
-    read base by base. The place is (the chain's target name, 0-based forward start, minus). A span of no
-    bases (a REF left empty) has no base to look up, and no place."""
-    if not found:
-        return "no_chain_block", None
+    read base by base. The place is (the chain's target name, 0-based forward start, minus). A span has at
+    least one base: `resolve_ref` anchors an insertion point's empty REF, or leaves its REF unread
+    (`ref_unread`, which no placement sees)."""
     if any(len(places) > 1 for places in found):
         return "multiple_targets", None
     if all(found):
@@ -172,6 +171,7 @@ class _PyliftoverPositions:
 
     chain: PyliftoverChain
     keyed: dict[str, object] = field(default_factory=lambda: {"positions": "pyliftover", "positions_version": CONVERSIONS_LIFT_VERSION})
+    spill_keyed: dict[str, object] = field(default_factory=lambda: {"pyliftover": _PYLIFTOVER})
     step: str = "liftover_pyliftover"
     step_version: str = f"{LIFT_VERSION}.{CONVERSIONS_LIFT_VERSION}"
     across_gaps: bool = False

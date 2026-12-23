@@ -9,6 +9,7 @@ import json
 import re
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from just_vcf import load, open_payload, sniff
@@ -611,3 +612,104 @@ def test_every_role_is_in_the_vocabulary() -> None:
             "##bcftools_concatCommand=concat -a; Date=Tue Mar 19 03:30:00 2024", "##gvcftools_cmdline=/opt/set_haploid_region --ref /ref/hg19.fa"]
     roles = {step.role for step in detect_source(meta).steps}
     assert roles == STEP_ROLES
+
+
+# Strelka2's own meta lines, verbatim from a real 2.9.10 germline genome VCF: the Galaxy tool's test
+# output, galaxyproject/tools-iuc tools/strelka/test-data/genome_test1.vcf at 33ac2a8a3e932712a1fae4dbec9599297fc49ae3
+# (Strelka's demo BAMs, NA12891 on its 5 kb `demo20` contig; docs/PROVENANCE.md). Galaxy writes `.` for
+# the dates, so those two lines are left out. No row of it is copied.
+STRELKA2 = [
+    "##fileformat=VCFv4.1",
+    "##source=strelka",
+    "##source_version=2.9.10",
+    "##cmdline=./configureStrelkaGermlineWorkflow.py --bam input_sample_0.bam --bam input_sample_1.bam --bam input_sample_2.bam "
+    "--disableSequenceErrorEstimation --config=/tmp/tmpmywmzdlj/job_working_directory/000/7/configs/tmpzw3187cr "
+    "--referenceFasta input_ref.fasta --runDir results",
+    "##reference=file:///tmp/tmpmywmzdlj/job_working_directory/000/7/working/input_ref.fasta",
+    "##content=strelka germline small-variant calls",
+]
+STRELKA2_DECLARED = [
+    "##contig=<ID=demo20,length=5000>",
+    '##INFO=<ID=END,Number=1,Type=Integer,Description="End position of the region described in this record">',
+    '##INFO=<ID=BLOCKAVG_min30p3a,Number=0,Type=Flag,Description="Non-variant multi-site block. Non-variant blocks are defined '
+    "independently for each sample. All sites in such a block are constrained to be non-variant, have the same filter value, and "
+    'have sample values {GQX,DP,DPF} in range [x,y], y <= max(x+3,(x*1.3)).">',
+    '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+    '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">',
+    '##FORMAT=<ID=GQX,Number=1,Type=Integer,Description="Empirically calibrated genotype quality score for variant sites, otherwise '
+    'minimum of {Genotype quality assuming variant position,Genotype quality assuming non-variant position}">',
+    '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Filtered basecall depth used for site genotyping. In a non-variant multi-site '
+    'block this value represents the average of all sites in the block.">',
+    '##FORMAT=<ID=DPF,Number=1,Type=Integer,Description="Basecalls filtered from input prior to site genotyping. In a non-variant '
+    'multi-site block this value represents the average of all sites in the block.">',
+    '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Minimum filtered basecall depth used for site genotyping within a '
+    'non-variant multi-site block">',
+    '##FORMAT=<ID=AD,Number=.,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed. For indels '
+    "this value only includes reads which confidently support each allele (posterior prob 0.51 or higher that read contains "
+    'indicated allele vs all other intersecting indel alleles)">',
+    "##FORMAT=<ID=FT,Number=1,Type=String,Description=\"Sample filter, 'PASS' indicates that all filters have passed for this sample\">",
+    '##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">',
+    '##FILTER=<ID=LowGQX,Description="Locus GQX is below threshold or not present">',
+    '##FILTER=<ID=LowDepth,Description="Locus depth is below 3">',
+]
+# Strelka 1's somatic demo output (2013) writes the same `##source=strelka`, with a 2.0 version:
+# genome-vendor/strelka demo/expected_results/all.somatic.snvs.vcf at 052ad46bca7275fddf0ab174a70b184b3d5ddbf2.
+STRELKA1_SOMATIC = ["##source=strelka", "##source_version=2.0.2-29-ged3977a", "##content=strelka somatic snv calls"]
+
+
+def test_strelka2_is_named_from_its_source_and_its_germline_content_line() -> None:
+    source = detect_source(STRELKA2)
+    assert (source.vendor, source.caller, source.caller_version, source.callset_type) == (None, "Strelka2", "2.9.10", None)
+    assert source.warnings == []
+    assert _chain(STRELKA2) == [("Strelka2", "2.9.10", "call", ("--referenceFasta <file>",))]
+    assert source.reference == "<file>"
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        STRELKA1_SOMATIC,  # Strelka 1 shares the source line; only Strelka2 has a germline caller
+        ["##source=strelka", "##source_version=2.9.10"],  # no content line: either generation, somatic or germline
+        ["##content=strelka germline small-variant calls"],  # no source line
+    ],
+)
+def test_strelka_without_strelka2s_germline_lines_stays_unnamed(meta: list[str]) -> None:
+    source = detect_source(meta)
+    assert (source.caller, source.caller_version, source.steps, source.warnings) == (None, None, [], [])
+
+
+def test_a_strelka2_genome_vcf_loads_its_blocks_and_its_variants_vcf_has_none(tmp_path: Path) -> None:
+    """Strelka2's header above with rows written here in its shapes (Strelka's gvcf_writer.cpp): a
+    no-coverage block `.`, reference blocks `ALT .` with END and the BLOCKAVG_min30p3a flag carrying GQX
+    and MIN_DP but no GQ or PL, a one-site non-variant record without END, and a variant whose sample
+    filter FT is `;`-joined. BLOCKAVG_min30p3a is an INFO flag declared in the variants VCF as well, so
+    only the rows can say there are blocks: the same header over variant rows alone has none."""
+    columns = "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSAMPLE1"
+    block = "GT:GQX:DP:DPF:MIN_DP"
+    variant = "GT:GQ:GQX:DP:AD:FT:PL"
+    gvcf = [
+        f"demo20\t1\t.\tA\t.\t.\tLowGQX\tEND=40;BLOCKAVG_min30p3a\t{block}\t.:.:0:0:0",
+        f"demo20\t41\t.\tC\t.\t.\tPASS\tEND=60;BLOCKAVG_min30p3a\t{block}\t0/0:30:20:0:17",
+        f"demo20\t61\t.\tG\tT\t40\tLowGQX;LowDepth\t.\t{variant}\t0/1:12:9:2:1,1:LowGQX;LowDepth:20,0,30",
+        f"demo20\t62\t.\tA\t.\t.\tPASS\t.\t{block}\t0/0:28:21:0:21",
+        f"demo20\t63\t.\tC\tA\t90\tPASS\t.\t{variant}\t1/1:50:30:22:0,22:PASS:400,50,0",
+        f"demo20\t64\t.\tT\t.\t.\tPASS\tEND=99;BLOCKAVG_min30p3a\t{block}\t0/0:33:24:1:19",
+    ]
+    meta = [*STRELKA2, *STRELKA2_DECLARED]
+    loaded = load(write(tmp_path, "\n".join([*meta, columns, *gvcf]) + "\n", "genome.S1.vcf"))
+    facet = loaded.facets.collect().row(0, named=True)
+    calls, blocks = loaded.calls.collect(), loaded.blocks.collect()
+    assert (facet["caller"], facet["caller_version"], facet["absence_means"]) == ("Strelka2", "2.9.10", "blocks")
+    assert blocks.select("pos", "end_pos", "kind", "gq", "dp_min").rows() == [
+        (1, 40, "no_call", None, 0), (41, 60, "ref", None, 17), (64, 99, "ref", None, 19),
+    ]
+    assert calls["pos"].to_list() == [61, 62, 63]
+    assert calls["sample_filters"].to_list() == [["LowGQX", "LowDepth"], None, ["PASS"]]
+    assert calls["filters"].to_list() == [["LowGQX", "LowDepth"], ["PASS"], ["PASS"]]
+    assert calls["ad"].to_list() == [[1, 1], None, [0, 22]]
+    assert calls.filter(pl.col("pos") == 62)["alts"].to_list() == [[]]
+
+    variants = [row for row in gvcf if "\tEND=" not in row]
+    plain = load(write(tmp_path, "\n".join([*meta, columns, *variants]) + "\n", "variants.vcf"))
+    row = plain.facets.collect().row(0, named=True)
+    assert (row["caller"], row["absence_means"], plain.blocks.collect().height) == ("Strelka2", "unknown", 0)

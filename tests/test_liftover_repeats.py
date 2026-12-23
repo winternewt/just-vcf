@@ -237,21 +237,24 @@ def test_indels_in_a_chain_nested_in_another_chains_gap_lift_as_before(tmp_path:
 
 
 BLOCK_SOURCE = random_bases(200)
-DIFF, NO_CALL_DIFF = 120, 170
-"""0-based source positions whose base the target writes otherwise: one under a `ref` block, one under a `no_call` block."""
-BLOCK_TARGET_PLUS = "".join(random_bases(1, avoid=b) if i in (DIFF, NO_CALL_DIFF) else b for i, b in enumerate(BLOCK_SOURCE))
+DIFF, BETWEEN_DIFF, NO_CALL_DIFF = 120, 145, 170
+"""0-based source positions whose base the target writes otherwise: one under a `ref` block, one between two
+`ref` blocks, under none, and one under a `no_call` block."""
+BLOCK_TARGET_PLUS = "".join(random_bases(1, avoid=b) if i in (DIFF, BETWEEN_DIFF, NO_CALL_DIFF) else b for i, b in enumerate(BLOCK_SOURCE))
 
 
 @pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
 def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Path, minus: bool) -> None:
     """A `ref` block over source 101..140 holds the base at 121, which the target writes otherwise: the
-    block is cut there, the base left behind and counted; on either side it lifts as before. A no-call
-    block over 161..180, whose base 171 differs too, claims no base, and lifts whole."""
+    block is cut there, the base left behind and counted; on either side it lifts as before. A `ref`
+    block over 151..158 lifts whole: the base at 146 between the two differs, but no block covers it. A
+    no-call block over 161..180, whose base 171 differs too, claims no base, and lifts whole."""
     target = oriented(BLOCK_TARGET_PLUS, minus)
     strand = "-" if minus else "+"
     chain = f"chain 100 1 200 + 0 200 1 200 {strand} 0 200 1\n200\n\n"
     records = [
         f"1\t101\tref_block\t{BLOCK_SOURCE[100]}\t<NON_REF>\t.\t.\tEND=140\tGT:GQ:MIN_DP\t0/0:30:12",
+        f"1\t151\tref_after\t{BLOCK_SOURCE[150]}\t<NON_REF>\t.\t.\tEND=158\tGT:GQ:MIN_DP\t0/0:20:9",
         f"1\t161\tno_call\t{BLOCK_SOURCE[160]}\t<NON_REF>\t.\t.\tEND=180\tGT:GQ:MIN_DP\t./.:.:.",
     ]
     _, lifted = lift(tmp_path, BLOCK_SOURCE, target, chain, records)
@@ -262,10 +265,10 @@ def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Pa
 
     blocks = lifted.loaded.blocks.collect()
     got = sorted((r["pos"], r["end_pos"], r["kind"]) for r in blocks.iter_rows(named=True))
-    expected = sorted([(*image(101, DIFF), "ref"), (*image(DIFF + 2, 140), "ref"), (*image(161, 180), "no_call")])
+    expected = sorted([(*image(101, DIFF), "ref"), (*image(DIFF + 2, 140), "ref"), (*image(151, 158), "ref"), (*image(161, 180), "no_call")])
     assert got == expected
     assert lifted.block_reasons == {"ref_mismatch_after_lift": 1}
     assert any("[ref_mismatch_after_lift]" in w and "block base(s)" in w for w in lifted.loaded.warnings)
     # Every source base is in a lifted block or counted behind.
-    assert sum(e - p + 1 for p, e, _ in got) + sum(lifted.block_reasons.values()) == 40 + 20
-    assert Counter(kind for *_, kind in got) == {"ref": 2, "no_call": 1}
+    assert sum(e - p + 1 for p, e, _ in got) + sum(lifted.block_reasons.values()) == 40 + 8 + 20
+    assert Counter(kind for *_, kind in got) == {"ref": 3, "no_call": 1}

@@ -873,7 +873,7 @@ def _lift_block_contig(
 
 
 DIFFER_READ = 1 << 24
-"""Bases of lifted `ref` pieces read from each assembly at a time while `_reference_differs` compares them."""
+"""Bases read from each assembly at a time while `_reference_differs` compares them under the lifted `ref` pieces."""
 
 
 def _differing(a: str, b: str) -> list[int]:
@@ -898,36 +898,46 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
     (complemented on a minus strand) is not the source's: the block said the person has the source's
     base there, which on the target is no longer REF. That base stays behind as
     `ref_mismatch_after_lift`, a base long, and the bases either side lift as pieces of their own. A
-    `no_call` piece claims no base and lifts whole."""
+    `no_call` piece claims no base and lifts whole.
+
+    The two assemblies are compared once per axis segment the `ref` pieces lie in, from the first such
+    piece's start to the last one's end, `DIFFER_READ` bases at a time; the pieces holding a differing
+    base are found by a sorted search, and only they are cut."""
     open_ref = cut.with_row_index("_piece").filter(pl.col("lift_reason").is_null() & (pl.col("kind") == BlockKind.REF.value))
     if open_ref.is_empty():
         return cut
-    hits: dict[int, list[int]] = {}
-    batch: list[tuple] = []
-
-    def compare(batch: list[tuple]) -> None:
-        reads = store.fetch(source, [(p0, p1) for _, p0, p1, _, _, _ in batch])
-        theirs: dict[int, str] = {}
-        for chrom in sorted({entry[3] for entry in batch}):
-            mine = [entry for entry in batch if entry[3] == chrom]
-            for entry, text in zip(mine, store.fetch(targets[chrom], [(q0, q0 + p1 - p0) for _, p0, p1, _, q0, _ in mine])):
-                theirs[entry[0]] = _revcomp(text) if entry[5] else text
-        for (piece, p0, _, _, _, _), ours in zip(batch, reads):
-            offsets = _differing(ours, theirs[piece])
-            if offsets:
-                hits[piece] = [p0 + offset for offset in offsets]
-
+    spans = (
+        open_ref.group_by("seg")
+        .agg(pl.col("_p0").min(), pl.col("_p1").max(), *(pl.col(name).first() for name in ("t_start", "q_start", "q_size", "q_minus", "_q_chrom")))
+        .sort("_p0")
+    )
+    chunks: list[tuple[int, int, str, int, bool]] = []
+    for p0, p1, t_start, q_start, q_size, minus, chrom in spans.select("_p0", "_p1", "t_start", "q_start", "q_size", "q_minus", "_q_chrom").iter_rows():
+        for c0 in range(p0, p1, DIFFER_READ):
+            c1 = min(p1, c0 + DIFFER_READ)
+            q0 = q_size - (q_start + c0 - t_start + c1 - c0) if minus else q_start + c0 - t_start
+            chunks.append((c0, c1, chrom, q0, minus))
+    found: list[int] = []
+    batch: list[tuple[int, int, str, int, bool]] = []
     size = 0
-    for entry in open_ref.select("_piece", "_p0", "_p1", "_q_chrom", "_q0", "q_minus").iter_rows():
-        batch.append(entry)
-        size += entry[2] - entry[1]
-        if size >= DIFFER_READ:
-            compare(batch)
-            batch, size = [], 0
-    if batch:
-        compare(batch)
-    if not hits:
+    for index, chunk in enumerate(chunks):
+        batch.append(chunk)
+        size += chunk[1] - chunk[0]
+        if size < DIFFER_READ and index + 1 < len(chunks):
+            continue
+        ours = store.fetch(source, [(c0, c1) for c0, c1, *_ in batch])
+        for chrom in sorted({entry[2] for entry in batch}):
+            mine = [(entry, text) for entry, text in zip(batch, ours) if entry[2] == chrom]
+            theirs = store.fetch(targets[chrom], [(q0, q0 + c1 - c0) for (c0, c1, _, q0, _), _ in mine])
+            for ((c0, _, _, _, minus), text), other in zip(mine, theirs):
+                found += [c0 + offset for offset in _differing(text, _revcomp(other) if minus else other)]
+        batch, size = [], 0
+    if not found:
         return cut
+    differing = pl.Series(sorted(found), dtype=pl.Int64)
+    first = differing.search_sorted(open_ref["_p0"], side="left")
+    last = differing.search_sorted(open_ref["_p1"], side="left")
+    hits = {piece: differing[lo:hi].to_list() for piece, lo, hi in zip(open_ref["_piece"], first, last) if hi > lo}
     split = open_ref.filter(pl.col("_piece").is_in(list(hits)))
     parts: list[dict] = []
     for piece in split.iter_rows(named=True):

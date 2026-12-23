@@ -67,7 +67,7 @@ This amends RM280's rejection of per-facet rows as a second copy of the parents'
 for, and not kept. Sized at about a day of a builder's time.
 
 ## RM324 — consensus warns on facets that share a stated library
-**State:** after RM320 · **Owner:** lead
+**State:** building; on branch rm324-shared-library-warning over rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead
 
 Severity: low · Status: not started; item 4 of the facet grid
 

@@ -162,7 +162,7 @@ haplotypes over the room up to the edge, or leave the row behind with a reason w
 The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
 
 ## RM339 — span_blocks: the grade, query, the cost
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm339-span-grade · **Owner:** lead
 
 Severity: low · Status: not started; RM329's residuals
 

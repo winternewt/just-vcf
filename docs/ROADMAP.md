@@ -121,7 +121,7 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
    from the manifest, though they are in the file (survey). The pm's reading: one changed condition in `_single_site`.
 
 ## RM334 — method_atlas's keys
-**State:** unattended · **Owner:** lead
+**State:** after RM327 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
 

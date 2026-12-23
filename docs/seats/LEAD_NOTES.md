@@ -632,3 +632,8 @@ on the person's upload, asked once.
 **04:40 UTC:** the pm's facet grid filed as RM320-RM324 (6876e48), my calls in the items. RM321 (Strelka2) building on
 branch `rm321-strelka2` by one builder; RM320 waits until 0.2.0 is cut (branch, merge after). Two runs now: audit 21
 and RM321.
+**Audit 21 done** (report `data/interim/audit21/report.md`): no high; eleven medium/low, mostly `load_rows` input checks
+(Boolean/float gt cast to indices, content filter not inferred, end_pos shorter than REF, pos 0, empty chrom, REF
+letters, u32 pos), `lift_positions` and a self-contradicting chain, `dropped_fields` null, SCHEMA's version line, and an
+unchecked VRS cache question (RM319). All but one taken to branch `audit21-fix` (one builder); left as is: a
+`load_rows` facet_id without the subject (documented, warned). Next audit after six more merges, counting from this fix.

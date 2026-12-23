@@ -76,7 +76,8 @@ def simple(**columns: list) -> pl.DataFrame:
 def test_what_is_not_stated_is_unknown() -> None:
     loaded = load_rows(simple())
     got = facet(loaded)
-    stated = {"facet_id": got["facet_id"], "absence_means": "unknown", "contig_map": [{"source": "1", "chrom": "1"}]}
+    # Every column the rows carry is carried, so nothing is dropped (`[]`, as for a 23andMe file), not "no notion of fields".
+    stated = {"facet_id": got["facet_id"], "absence_means": "unknown", "contig_map": [{"source": "1", "chrom": "1"}], "dropped_fields": []}
     assert got == {name: stated.get(name) for name in FACETS}
     assert absence_support(got, "snv").reads_reference is None
     assert loaded.warnings == ()

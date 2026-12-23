@@ -159,6 +159,8 @@ def load_rows(
         "absence_means": means.value,
         **columns,
         "contig_map": contigs,
+        # Every column load_rows reads is carried: nothing dropped, which is not "no notion of fields".
+        "dropped_fields": [],
         "subject": subject,
     }
     for warning in warnings:

@@ -366,19 +366,21 @@ def test_a_gff_one_base_ref_block_says_nothing_of_an_indel(tmp_path: Path, grch3
 
 def test_a_callers_one_base_ref_block_is_read_for_an_indel_as_before(tmp_path: Path, grch37_store: ReferenceStore) -> None:
     """The control: a caller's gVCF block over the same bases is the caller's reference call, which
-    speaks for an insertion anchored there too: `ref_block`, as before, even one base long."""
+    speaks for an insertion anchored there too: `ref_block`, as before, even one base long. A deletion
+    replaces the bases after its first, which the one-base block does not cover: `unknown` since RM329,
+    as any caller's block over part of a deletion's REF span reads."""
     wgs, alleles = block_genome(tmp_path, grch37_store)
     caller = gvcf(tmp_path, grch37_store, [BLOCK_AT, BLOCK_AT + 10, BLOCK_AT + 20], [(1700, 1)])
     sites = concordance(wgs, caller).sites.collect()
-    for kind in ("insertion", "deletion", "snv"):
-        pos, _, alt, _ = alleles[kind]
-        assert one(sites, pos, alt)["absence"] == "ref_block", kind
+    expected = {"insertion": "ref_block", "deletion": "unknown", "snv": "ref_block"}
+    assert {kind: one(sites, alleles[kind][0], alleles[kind][2])["absence"] for kind in expected} == expected
 
 
 def test_the_consensus_reads_a_gff_one_base_block_only_for_an_snv(tmp_path: Path, grch37_store: ReferenceStore) -> None:
     """RM303 in the consensus: the GFF's one-base block at an insertion's anchor is silent on it
     (`class_not_carried`), never a vote of zero copies; at an SNV it still votes. A caller's gVCF block
-    there votes zero copies of the insertion, as before."""
+    there votes zero copies of the insertion, as before, and not of the deletion, whose later bases it
+    does not cover (RM329)."""
     wgs, alleles = block_genome(tmp_path, grch37_store)
     wgs = labelled(wgs, "X")
     listed = labelled(gff(tmp_path, grch37_store, [BLOCK_AT, BLOCK_AT + 10, BLOCK_AT + 20], [(1700, 1)]), "Y")
@@ -394,9 +396,9 @@ def test_the_consensus_reads_a_gff_one_base_block_only_for_an_snv(tmp_path: Path
 
     caller = labelled(gvcf(tmp_path, grch37_store, [BLOCK_AT, BLOCK_AT + 10, BLOCK_AT + 20], [(1700, 1)]), "Y")
     result = consensus([wgs, caller], atlas=TRIANGLE)
-    for kind in ("insertion", "deletion", "snv"):
-        pos, _, alt, _ = alleles[kind]
-        assert (at(result, pos, alt)["s_contradicted"], at(result, pos, alt)["s_silent"]) == (1, 0), kind
+    expected = {"insertion": (1, 0), "deletion": (0, 1), "snv": (1, 0)}
+    votes = {kind: at(result, alleles[kind][0], alleles[kind][2]) for kind in expected}
+    assert {kind: (row["s_contradicted"], row["s_silent"]) for kind, row in votes.items()} == expected
 
 
 def test_a_gff_one_base_block_at_a_panel_snv_is_read_as_before(tmp_path: Path, grch37_store: ReferenceStore) -> None:

@@ -55,7 +55,7 @@ The first trial, the pm's question: a gVCF called on the analysis set is silent 
 saw `N` there. Do `absence` and `reference_support` read that silence as reference? Untested.
 
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
-**State:** after RM320, RM322, RM329, RM330 · **Owner:** lead
+**State:** after RM322, RM329, RM330 · **Owner:** lead
 
 Severity: medium · Status: not started; item 3 of the facet grid
 

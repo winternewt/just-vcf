@@ -1947,3 +1947,15 @@ the REF span withholds `ref_block` (unknown, charter 9); insertions stay as they
 in both results, so SCHEMA.md's rule, `CONSENSUS_VERSION` and the concordance cache key move with it, and
 docs/METHOD_ATLAS.md says which counts predate it. How often it happens on real files is RM322's to measure.
 
+
+## RM330 — consensus compares contigs, as concordance does
+**Ended:** 2026-12-23 · done in b64ccd4, residuals: none
+**State:** building; on branch rm330-consensus-contigs · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.2; goes before RM323
+
+`consensus` refuses facets whose collection digests differ (`consensus.py`, the collections check); `concordance` compares
+contig by contig. Two GRCh38 editions with the same primary chromosomes are refused by one and read by the other (the pm's
+survey: all 78 edition pairs refused, 30 of them with equal primaries). The same contig check in both, shared, not written
+twice; RM326's hint goes with it.
+

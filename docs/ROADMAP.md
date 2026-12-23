@@ -87,16 +87,6 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
-## RM330 — consensus compares contigs, as concordance does
-**State:** building; on branch rm330-consensus-contigs · **Owner:** lead
-
-Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 1.2; goes before RM323
-
-`consensus` refuses facets whose collection digests differ (`consensus.py`, the collections check); `concordance` compares
-contig by contig. Two GRCh38 editions with the same primary chromosomes are refused by one and read by the other (the pm's
-survey: all 78 edition pairs refused, 30 of them with equal primaries). The same contig check in both, shared, not written
-twice; RM326's hint goes with it.
-
 ## RM331 — A header's `assembly=` tag fills `reference`
 **State:** unattended · **Owner:** lead
 

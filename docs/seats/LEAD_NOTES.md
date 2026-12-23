@@ -660,3 +660,11 @@ first: `rm320-stated-facets`, `rm324-shared-library-warning` (on rm320; 1b9711d;
 parent states a library, labels compared exactly), `rm326-editions-hint`, `rm328-conversions-liftover` (building).
 Order: 320, 324, 326, 328, one full suite both majors, push. Running: RM322 trials (public HG002 gVCFs under
 /data/just-dna-cache/rm322, cap 120 GB), RM327 step 1 (docs only, merged when done). RM325 after the grid and RM328 (D5).
+**21:00 UTC:** 0.2.0 cut and tagged (2bb92cb, `v0.2.0`), built in `dist/`, waiting for the person's upload
+(`cd /sources/just-vcf && UV_CACHE_DIR=/tmp/uv-publish uv publish dist/just_vcf-0.2.0*`). Its notes name RM335's two
+liftover faults as known. RM320, RM324, RM326 and RM328 merged on main (807c05e) after the full suite on both majors
+(3385 each), and taken out; RM328's residual is RM336. **0.2.1** = v0.2.0 + RM335 on branch `release-0.2.1`
+(`.worktrees/release-0.2.1`, locked; 39d9c00): full suite both majors running; then tag `v0.2.1`, build, give the
+upload command, merge rm335 into main, take RM335 out with residuals filed (an indel at a chain's edge still lifts by
+step 2; the target's REF as a third allele, 27 rows stay behind). /data writes crawl after the reformat (sysadmin
+654422633): uv runs with a cache off /data. RM322 reruns once /data works. RM327 step 1 still with its builder.

@@ -1422,6 +1422,9 @@ holding that collection and the target.
      sequence; the survey counted 351 swaps of 378 such indels on HG002 and none kept.
    - Equal to none stays behind. Rejected: writing the target's REF in as a further allele (the
      survey's 27 "additions"), which states a genotype over an allele the caller never weighed.
+   - A gap meets a row only through its own chain, one whose blocks hold the row's first or last base.
+     A chain nested in another chain's gap (an inversion, a transposed stretch) lifts its rows through
+     its own blocks, as before: the outer gap's room spans them, but it is no gap of theirs.
    - Not changed: an indel whose room ends at a chain's edge (unaligned bases, another chain) lifts by
      step 2 as before; such a room meets no gap of one chain. A substitution between the assemblies in
      the room is not a meeting either: the row's change still has one place, and the base is the

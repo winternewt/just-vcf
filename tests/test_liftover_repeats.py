@@ -203,6 +203,39 @@ def test_a_lifted_repeat_row_normalizes_to_the_targets_spelling(tmp_path: Path) 
     assert (row["pos"], row["ref"], row["alts"], sorted(row["gt"])) == (RUN0, "GT", ["G"], [0, 1])
 
 
+NEST_SOURCE = list(random_bases(2000))
+NEST_SOURCE[524:530] = "GCACAT"
+NEST_SOURCE = "".join(NEST_SOURCE)
+NESTED = (500, 560)
+"""Source stretch a second chain maps, inside the first chain's gap."""
+
+
+@pytest.mark.parametrize("outer", ["two_sided", "large"])
+def test_indels_in_a_chain_nested_in_another_chains_gap_lift_as_before(tmp_path: Path, outer: str) -> None:
+    """Controls, which pass before the fix too: chain 1 maps source 0..400 and 1,400..1,900 around a gap
+    (two-sided and under `ROLLED_GAP`, or a source-only one over it), and chain 2 maps source 500..560,
+    inside that gap, to a place of its own. An insertion and a deletion in a short repeat there lift
+    through chain 2, as written: chain 1's gap is no gap of the chain they lift through."""
+    a, b = (400, 1400)
+    gap_bases = random_bases(300 if outer == "two_sided" else 0)
+    if outer == "two_sided":
+        a, b = 400, 700
+    target = NEST_SOURCE[:a] + gap_bases + NEST_SOURCE[b:1900] + random_bases(50) + NEST_SOURCE[NESTED[0] : NESTED[1]] + random_bases(50)
+    q2 = len(NEST_SOURCE[:a] + gap_bases + NEST_SOURCE[b:1900]) + 50
+    n = len(NEST_SOURCE)
+    chain = (
+        f"chain 1000 1 {n} + 0 1900 1 {len(target)} + 0 {q2 - 50} 1\n{a} {b - a} {len(gap_bases)}\n{1900 - b}\n\n"
+        f"chain 500 1 {n} + {NESTED[0]} {NESTED[1]} 1 {len(target)} + {q2} {q2 + 60} 2\n60\n\n"
+    )
+    x = next(at for at in range(505, 520) if "C" not in NEST_SOURCE[at : at + 2])
+    records = [record(x + 1, NEST_SOURCE[x], NEST_SOURCE[x] + "C", "0/1", "ins"), record(525, "GCA", "G", "1/1", "del")]
+    _, lifted = lift(tmp_path, NEST_SOURCE, target, chain, records)
+    assert lifted.reasons == {}
+    calls = {r["ids"][0]: (r["pos"], r["ref"], r["alts"]) for r in lifted.loaded.calls.collect().iter_rows(named=True)}
+    shift = q2 - NESTED[0]
+    assert calls == {"ins": (x + 1 + shift, NEST_SOURCE[x], [NEST_SOURCE[x] + "C"]), "del": (525 + shift, "GCA", ["G"])}
+
+
 BLOCK_SOURCE = random_bases(200)
 DIFF, NO_CALL_DIFF = 120, 170
 """0-based source positions whose base the target writes otherwise: one under a `ref` block, one under a `no_call` block."""

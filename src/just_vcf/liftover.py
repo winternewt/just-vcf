@@ -111,7 +111,7 @@ from collections import Counter
 from collections.abc import Callable
 from bisect import bisect_right
 from itertools import accumulate, combinations_with_replacement, pairwise
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import polars as pl
@@ -1919,6 +1919,8 @@ class _Room:
     hi: int
     j0: int
     j1: int
+    chain: int | None = None
+    """For a gap of the chain, the chain it is a gap of."""
 
 
 def _room(seq: str, w0: int, length: int, a: int, b: int, inserted: str) -> "_Room | None":
@@ -2049,13 +2051,16 @@ source (`_gap_rooms`): it stays where the chain puts it, so a row reads it as on
 is no repeat's contraction or expansion, and rolling it would read its whole span."""
 
 
-def _gap_rooms(blocks: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig]) -> list[_Room]:
+def _gap_rooms(
+    blocks: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig]
+) -> tuple[list[_Room], dict[int, list[tuple[int, int]]]]:
     """Every gap of one chain on a source contig, read as a change against the source (its source-only
     bases replaced by its target-only ones, a shared first or last base set aside, `_placements`), at
-    its room (`_room`), sorted; the ones with no junction inside are left out, since they meet nothing.
-    A gap whose target contig the collection lacks is left out too: no row lifts through it."""
+    its room (`_room`), sorted, each naming its chain; the ones with no junction inside are left out,
+    since they meet nothing. A gap whose target contig the collection lacks is left out too: no row
+    lifts through it. With them, each chain's runs on the source (`t_start`, `t_end`), in order."""
     length = source.length
-    gaps: list[tuple[int, int, str, int, int, bool]] = []
+    gaps: list[tuple[int, int, str, int, int, bool, int]] = []
     """Per gap: its source-only bases `[a, b)`, and its target-only ones as (contig, forward range, strand)."""
     chains: dict[int, list[dict]] = {}
     for block in blocks.sort("chain", "t_start", "t_end", "block").iter_rows(named=True):
@@ -2071,15 +2076,15 @@ def _gap_rooms(blocks: pl.DataFrame, store: ReferenceStore, source: Contig, targ
             if chrom not in targets or after["t_start"] < before["t_end"] or q1 < q0 or (after["t_start"] == before["t_end"] and q1 == q0):
                 continue
             f0, f1 = (before["q_size"] - q1, before["q_size"] - q0) if before["q_minus"] else (q0, q1)
-            gaps.append((before["t_end"], after["t_start"], chrom, f0, f1, before["q_minus"]))
+            gaps.append((before["t_end"], after["t_start"], chrom, f0, f1, before["q_minus"], before["chain"]))
     rooms: list[_Room] = []
     small = []
     for gap in gaps:
-        a, b, _, f0, f1, _ = gap
+        a, b, _, f0, f1, _, chain = gap
         if b - a <= ROLLED_GAP and f1 - f0 <= ROLLED_GAP:
             small.append(gap)
         else:
-            rooms.append(_Room(max(a - 1, 0), a + 1, a, a) if a == b else _Room(a, b, a + 1, b - 1))
+            rooms.append(_Room(max(a - 1, 0), a + 1, a, a, chain) if a == b else _Room(a, b, a + 1, b - 1, chain))
     inserted: dict[int, str] = {}
     for chrom in sorted({gap[2] for gap in small}):
         mine = [index for index, gap in enumerate(small) if gap[2] == chrom]
@@ -2099,9 +2104,16 @@ def _gap_rooms(blocks: pl.DataFrame, store: ReferenceStore, source: Contig, targ
             if room is None:
                 again.append(index)
             else:
-                rooms.append(room)
+                rooms.append(replace(room, chain=small[index][6]))
         pending, flank = again, flank * 4
-    return sorted((room for room in rooms if room.j0 <= room.j1), key=lambda room: (room.j0, room.j1, room.lo, room.hi))
+    held = {chain: [(run["t_start"], run["t_end"]) for run in runs] for chain, runs in chains.items()}
+    return sorted((room for room in rooms if room.j0 <= room.j1), key=lambda room: (room.j0, room.j1, room.lo, room.hi, room.chain)), held
+
+
+def _holds(runs: list[tuple[int, int]], x: int) -> bool:
+    """Whether source base `x` lies in one of a chain's runs (`_gap_rooms`)."""
+    index = bisect_right(runs, x, key=lambda run: run[0]) - 1
+    return index >= 0 and x < runs[index][1]
 
 
 def _meeting(rooms: list[_Room], gaps: list[_Room], reach: list[int]) -> list[_Room]:
@@ -2127,7 +2139,8 @@ def _place_repeat(
     `rows` are placed sequence rows (`_place`). An indel's room is every place its change could equally
     sit against the source (`_room`). A gap of one chain is a change too, the assemblies' own: its
     source-only bases taken out and its target-only ones put in, rolled through the source alike
-    (`_gap_rooms`). Where the two share a junction inside both rooms (`_meet`), the assemblies differ in
+    (`_gap_rooms`). Where the two share a junction inside both rooms (`_meet`), the gap being one of a
+    chain that holds the row's first or last base (not of a chain whose gap a nested chain fills), the assemblies differ in
     the very repeat the person's indel is about, and carrying the change across (step 2) would add the
     person's difference to the assemblies' own (source `TTTT`, target `TTTTT`, `G>GT` lifting as six Ts).
     Such a row is judged by sequences instead: over a window holding its rooms, the gaps' and its REF
@@ -2150,7 +2163,7 @@ def _place_repeat(
     wanted = rows.filter(open_ & indel).select(
         "_row", "_s0", "_e0", pl.col("ref").str.to_uppercase(), alts.list.eval(pl.element().str.to_uppercase()).alias("alts"), "gt_alleles", "source_alleles"
     )
-    gaps = _gap_rooms(blocks, store, source, targets) if wanted.height else []
+    gaps, held = _gap_rooms(blocks, store, source, targets) if wanted.height else ([], {})
     if not gaps:
         return pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
     reach = list(accumulate((gap.j1 for gap in gaps), max))
@@ -2167,7 +2180,9 @@ def _place_repeat(
             if rooms is None:
                 again.append(item)
                 continue
-            met = _meeting(rooms, gaps, reach)
+            # A gap meets a row only through its own chain: one holding the row's first or last base (a chain
+            # nested in another's gap lifts its rows through its own blocks, whatever the outer gap is).
+            met = [gap for gap in _meeting(rooms, gaps, reach) if _holds(held[gap.chain], s0) or _holds(held[gap.chain], e0 - 1)]
             if not met:
                 continue
             values = _repeat_lift(store, source, targets, axis, s0, e0, ref, row_alts, gt_alleles, source_alleles, [*rooms, *met])

@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`consensus` warns on parents that share a stated library** (RM324). Two callers over one library's reads are not
+  independent evidence, which the posterior still assumes: one warning line per shared `stated_library` names its facets
+  with their count, and one more counts the parents that state no library, whose independence is unknown. Labels match
+  without case or surrounding space and are never printed (a shared library is given by its ordinal). Nothing is refused
+  and no row changes; `CONSENSUS_VERSION` stays at 9. Patch: warnings only.
+
 - **`load` and `load_rows` take the library, aligner and route the caller states** (RM320, schema 0.0.28). Three new
   `facets` columns, `stated_library`, `stated_aligner` and `stated_route`, beside the header-read `aligner`: recorded as
   stated, null where not stated, written to every facet a load returns and inherited by every derived facet; a consensus

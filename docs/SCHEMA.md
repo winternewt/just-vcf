@@ -4274,6 +4274,15 @@ are allowed. All on one assembly: equal `ref_seqcol_digest`s, or, where any face
 one equal `assembly_label` with a warning (charter 3). Anything else is `ReferenceMismatchError`:
 lift first.
 
+Parents whose callers state one library (`stated_library`, Decision 5) are two readings of the same
+reads, not independent evidence, yet the posterior weighs them as independent: until a model for that
+exists, a warning names them, one line per shared library with the count of its facets, `N facet(s)
+share one stated library (k of M shared), …: <facet ids>` (RM324). Labels are compared without case or
+surrounding space. A label is the caller's own and may name a person, so the line gives the library's
+ordinal among the shared ones, never the label, the groups ordered by their first facet id. A parent
+stating no library is unknown, never independent: one more line counts them, `U of N facet(s) state no
+library`. Nothing is refused and no row changes, so `CONSENSUS_VERSION` stays.
+
 **The unit is one ALT allele**, as in concordance and the atlas. A row is `(chrom, pos, REF, ALT)`
 with REF as written, upper-cased, and its vector is over the copies of that ALT: 0, 1, 2 diploid, 0, 1
 haploid. The rows are every sequence ALT a parent states in a row the consensus reads (it passed its

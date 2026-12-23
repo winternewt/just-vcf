@@ -2,7 +2,21 @@
 
 What shipped, newest first. Cross-repo integration changes made on our side are recorded here too.
 
-## Unreleased
+## 0.2.0 — 2026-12-23
+
+Cut from what was finished on `main` (the person's D6, desk #961). Minor: added columns, reasons and functions; nothing a
+0.1 consumer reads is removed or renamed. It carries 0.1.1's fix too (S9, `import just_vcf` starts no Polars thread pool),
+which was built for upload on its own branch. The entries under this heading were Unreleased until now; schema v0.0.27. Tested on polars
+2.x (the lock) and 1.44.2: 3,335 passed on each.
+
+**Known faults, in 0.1.0 as well; fixed in 0.2.1 (RM335):**
+
+- **`liftover` can state a wrong genotype for an indel in a repeat whose length differs between the assemblies.** Source run
+  `TTTT`, target `TTTTT`, a person `G>GT` 1/1 (five Ts on both copies) lifts unswapped as `G>GT` 1/1 with no reason, which spells
+  six. Measured on public GIAB HG002, chr21 and chr22, GRCh37 to GRCh38: 203 such rows lifted, and none of the 198 inside GIAB's
+  confident regions is in its GRCh38 benchmark, where 14,555 of the other 14,561 lifted indels are. Until 0.2.1, treat a lifted
+  indel in a repeat as unchecked.
+- **A lifted `ref` block still says reference over a base where the two assemblies differ.**
 
 - **Strelka2 is named as a caller** (RM321). A header with `##source=strelka` and Strelka2's germline
   `##content=strelka germline small-variant calls` gives `caller` `Strelka2` and `caller_version` from `##source_version`

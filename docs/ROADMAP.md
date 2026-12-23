@@ -6,6 +6,7 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
+- 🔷 **reserved** **RM335** — liftover states a wrong genotype for an indel whose repeat length differs between assemblies; a lifted ref block says reference over a base the assemblies differ at. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM335`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM334** — method_atlas keys: counts reused by plan place, region sets pooled by name, carried_pass's filtered 0/0 misses. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM334`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM333** — Consumer-table faults: chromosome 0 kept, ;-joined ids, a one-allele-per-column Final Report refused. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM333`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM332** — A facet called on a masked GRCh38 edition: its masked spans read as no_call. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM332`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
@@ -17,6 +18,23 @@ Active items only, newest decisions first. Shipped items move to
 - 🔷 **reserved** **RM326** — concordance's hint for two GRCh38 editions says lift, where reading both against one collection is the way out. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM326`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - 🔷 **reserved** **RM325** — Consumer layouts snps reads and sniff refuses (pm's list from snps e5f50eb7). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM325`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
+
+## RM335 — liftover's genotype for an indel whose repeat differs between assemblies
+**State:** urgent; the fix ships as 0.2.1 · **Owner:** lead
+
+Severity: high · Status: not started; the pm's finding (`docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` § 5), named as a known
+fault in 0.2.0's change notes, in 0.1.0 as well
+
+1. Source run `TTTT`, target `TTTTT`, a person `G>GT` 1/1 (five Ts on both copies): `liftover` lifts it unswapped as
+   `G>GT` 1/1 with no reason, which spells six; it should match the target's spelling of the same haplotype, or stay
+   behind with a reason where that cannot be told (charter 8). Measured by the pm's survey on public GIAB HG002, chr21 and
+   chr22, GRCh37 to GRCh38: 203 such rows lifted; none of the 198 inside GIAB's confident regions is in its GRCh38
+   benchmark, where 14,555 of the other 14,561 lifted indels are. The test: the pm's case, and the HG002 counts as an
+   opt-in check.
+2. A lifted `ref` block still says reference over a base where the two assemblies differ: that base leaves the block, or
+   the block is split there, with a counted reason.
+
+RM328's agreement test would pass with both faults in both parts: it takes these cases too.
 
 ## RM320 — The library, aligner and route a caller states, on the facet
 **State:** building; on branch rm320-stated-facets, merged once 0.2.0 is cut · **Owner:** lead

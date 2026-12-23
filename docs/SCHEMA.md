@@ -2445,7 +2445,8 @@ refused with `ValueError`, counted by reason, never showing a row.
 `end_pos`, `ids` and `split_signal` (`rows.ROW_COLUMNS`). Any other column is refused, and `ref` by name: it holds only what
 `resolve_ref` read (charter 10). A list column holds its own type: `ids`, `alts` and `gt_alleles` strings, `gt` integers of
 any width. Any other inner type is refused, never cast: a Boolean `gt` would read a called flag as an ALT, a float one would
-truncate. `end_pos` defaults to the last base of `source_ref`; one given before it, or before `pos`, is refused. Each row is of one kind:
+truncate. `end_pos` defaults to the last base of `source_ref`, and to null on an insertion point (an empty `source_ref`,
+as CGI's files write one), whose anchor `resolve_ref` reads; one given before it, or before `pos`, is refused. Each row is of one kind:
 
 - with a `source_ref`, its alleles are the source's: `gt` and `gt_alleles` fill each other, `source_ref_read` is true,
   `ref_check` is `not_run`, and rows that look split one per ALT are flagged (RM270);

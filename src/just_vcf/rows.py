@@ -38,6 +38,7 @@ from just_vcf.schema import (
     BLOCKS,
     CALLS,
     CONTENT_FILTER_KEEPS,
+    EMPTY_ALLELE,
     SOURCE_REF_READ,
     AbsenceMeans,
     AssemblyLabelBasis,
@@ -288,7 +289,10 @@ def _refuse(rows: pl.DataFrame, faults: dict[str, pl.Expr]) -> None:
 def _calls(rows: pl.DataFrame) -> pl.DataFrame:
     """The rows as `calls`, as a loader writes them; `facet_id` is filled once it is known."""
     stated = pl.col("source_ref").is_not_null()
-    ref_end = pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64).clip(lower_bound=1) - 1
+    # An insertion point (`source_ref` empty) covers no base: no end is filled for it, and `resolve_ref` gives
+    # it its anchor's, as `cgi` writes it.
+    point = pl.col("source_ref") == EMPTY_ALLELE
+    ref_end = pl.when(~point).then(pl.col("pos") + pl.col("source_ref").str.len_chars().cast(pl.Int64) - 1)
     # The letters as an export writes them: `row_class_expr` reads an indel probe's I and D here once
     # `resolve_ref` has spelled the alleles as sequences.
     letters = pl.col("_called").list.eval(pl.element().fill_null("-")).list.join("")

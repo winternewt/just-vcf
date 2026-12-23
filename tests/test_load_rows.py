@@ -112,6 +112,15 @@ def test_gt_and_gt_alleles_fill_each_other() -> None:
     assert by_gt.equals(by_alleles) and by_gt.equals(both.calls.collect())
 
 
+def test_an_insertion_point_spans_no_base() -> None:
+    """An empty `source_ref` (CGI's native files) covers no reference base: `end_pos` stays null until
+    `resolve_ref` anchors it, as `cgi` writes it (SCHEMA.md `end_pos`; audit 21)."""
+    rows = simple(source_ref=["", "C"], alts=[["T"], ["T"]], gt_alleles=[["", "T"], ["T", "T"]])
+    assert load_rows(rows).calls.collect()["end_pos"].to_list() == [None, 200]
+    unsaid = rows.with_columns(end_pos=pl.Series([None, None], dtype=pl.Int64))
+    assert load_rows(unsaid).calls.collect()["end_pos"].to_list() == [None, 200], "a null given for it is not filled"
+
+
 def test_a_gt_index_past_the_alts_is_no_allele_and_counted() -> None:
     loaded = load_rows(simple(gt=[[0, 2], [1, 1]]).drop("gt_alleles"))
     assert loaded.calls.collect()["gt_alleles"].to_list() == [["A", None], ["T", "T"]]

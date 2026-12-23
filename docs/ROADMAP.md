@@ -8,6 +8,75 @@ Active items only, newest decisions first. Shipped items move to
 
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM320 — The library, aligner and route a caller states, on the facet
+**State:** unattended; built on a branch, merged once 0.2.0 is cut · **Owner:** lead
+
+Severity: medium · Status: not started; first item of 0.3.0, the facet grid (`docs/proposals/PROPOSAL_FACET_GRID.md`,
+the pm's, 2026-12-23, on the person's word: "see plan for library to be able to hold such set of facets at least and do
+concordance/discordance on the same reference")
+
+One person's genome as a grid of callsets: several sequencing libraries, each aligned by several routes, each called by
+several callers, all under one sample name and none stating its library or route. Two DeepVariant cells differ today only
+in `source_sha256` and `source_path`. `load` takes the library (the read set), the aligner and the alignment route as the
+caller states them, recorded as stated and never mixed with what a header says: a header that contradicts one is warned
+about, neither chosen.
+
+The lead's calls, listed for veto: three flat nullable `facets` columns, `stated_library`, `stated_aligner`,
+`stated_route`, beside the header-read `aligner` (not a struct: every `facets` column is flat, and a struct would be the
+table's only one); `stated_route` a constrained vocabulary (`frozenset` + validator, CLAUDE.md §5) seeded with `linear`,
+`lifted_reads`, `graph_projected`; a lift of the reads before calling is a route, never a `liftover_to` link (that link
+is a lift of the calls). Schema change, additive, with its migration step and the facet guard's table. Reopens desk #209,
+which ended on its default (no alignment record) while one build meant one alignment; here one build has three.
+
+## RM321 — Strelka2 named as a caller
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; item 2 of the facet grid (RM320)
+
+A header with `##source=strelka` gives `caller` null today; DeepVariant, Clair3 and GATK HaplotypeCaller are named.
+Name Strelka2 and its version, and check its gVCF blocks and per-sample filters, on a real header: the builder finds a
+public one (Illumina's Strelka repository or a public run's output; a header is data, read, never code run). The
+pm's trial header was made up, so it proves nothing.
+
+## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
+**State:** after RM320 · **Owner:** lead
+
+Severity: medium · Status: not started; gates RM323's design
+
+Before the N-way comparison is designed: time, memory and disk to load and compare about ten whole-genome gVCFs of one
+person from public data only (GIAB's HG002 callsets from several callers are the first place to look), and whether each
+caller's reference matches the store's collection contig by contig: the no-alt GRCh38 analysis set masks part of chrY,
+and just-dna-compiler's pm reports, unchecked here, that Ensembl's and UCSC's GRCh38 write `N` where NCBI's has 99
+IUPAC codes, so 15 of 25 primary contigs carry another digest. `concordance` refuses two collections whose primary
+contigs differ. Data goes on the cache disk (`/data/just-dna-cache`), sized before any download, never under `/sources`.
+
+## RM323 — An N-way reading: consensus's per-facet states given out as rows
+**State:** after RM320, RM322 · **Owner:** lead
+
+Severity: medium · Status: not started; item 3 of the facet grid
+
+`concordance` takes two facets (39 cells are 741 runs). `consensus` already reads every facet at every stated allele
+(`stated`, `site`, `ref_block`, `absence`, silent with a reason) but returns only counts. Give the reading out: one row
+per allele and facet, its state (carries it, called reference, called something else, no-call, filtered, not looked at),
+genotype and confidence; a summary counting agreement patterns by library, route and caller (RM320). No winner picked
+(charter 8), no state folded into a boolean (charter 7). Meets indels by VRS id, as `concordance` does, not by spelling
+as `consensus` does today; its test is agreement with `concordance` on every pair.
+
+The lead's calls, listed for veto: the frame is long (allele × facet), lazy, spilled to parquet in the cache under a key
+of the facets' ids and the library version, like `consensus`'s; computed on demand, never stored in the person's store.
+This amends RM280's rejection of per-facet rows as a second copy of the parents' calls: here they are the answer asked
+for, and not kept. Sized at about a day of a builder's time.
+
+## RM324 — consensus warns on facets that share a stated library
+**State:** after RM320 · **Owner:** lead
+
+Severity: low · Status: not started; item 4 of the facet grid
+
+Two callers on one alignment look independent to `consensus`, which refuses only facets made from one ancestor facet.
+Facets of one stated library (RM320) are not independent evidence: until a model for that exists, `consensus` warns,
+naming them, grouped by library with a count (CLAUDE.md §5's aggregated warnings). A facet with no stated library is
+"unknown", never "independent": the warning says how many such facets took part.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: vrs-python's release that follows VRS 2.1, https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16); looked at again then · **Owner:** lead
 

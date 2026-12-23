@@ -637,3 +637,8 @@ and RM321.
 letters, u32 pos), `lift_positions` and a self-contradicting chain, `dropped_fields` null, SCHEMA's version line, and an
 unchecked VRS cache question (RM319). All but one taken to branch `audit21-fix` (one builder); left as is: a
 `load_rows` facet_id without the subject (documented, warned). Next audit after six more merges, counting from this fix.
+**05:50 UTC:** RM321 merged (6700003) and pushed after the full suite on both majors (3313 passed each); its plan
+item still to take out with `plan-state.sh RM321 --out` once main is pushed. Audit 21's fixes merged as 57a6606 on
+local main (F37 clash: the audit's REF-letters gap renumbered F38); full suite both ways running
+(`data/interim/suite/a21-*.txt`), then push and tell pm that main is 0.2.0-ready. The builder's call kept: a caller's
+`end_pos` on an empty-REF insertion stays as given. Unlocked, for the person: the two builders' worktrees.

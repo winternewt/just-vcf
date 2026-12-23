@@ -177,9 +177,12 @@ def test_calls_tied_on_every_grade_are_ordered_by_their_alleles(tmp_path: Path) 
 def lifted_overlapping_blocks(tmp_path: Path) -> Loaded:
     """A gVCF lifted through a chain that sends two source regions to one place, so its lifted blocks
     overlap, as `liftover` keeps them (charter 8): target 1–100 from source 1–100 (a `ref` block, PL
-    0,30,300) and target 51–70 from source 151–170 (a `no_call` block)."""
+    0,30,300) and target 51–70 from source 151–170 (a `no_call` block). The target's first 100 bases
+    are the source's, as the first chain says, so the `ref` block lifts whole: one over bases the
+    assemblies write otherwise is cut there (RM335)."""
     rng = random.Random(3)
-    source, target = "".join(rng.choice("ACGT") for _ in range(300)), "".join(rng.choice("ACGT") for _ in range(200))
+    source = "".join(rng.choice("ACGT") for _ in range(300))
+    target = source[:100] + "".join(rng.choice("ACGT") for _ in range(100))
     store = ReferenceStore.open(tmp_path / "store")
     source_digest = store.add_fasta(write_fasta(tmp_path / "s.fa", {"1": source}), assembly_label="GRCh37")
     target_digest = store.add_fasta(write_fasta(tmp_path / "t.fa", {"1": target}), assembly_label="GRCh38")

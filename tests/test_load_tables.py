@@ -426,6 +426,17 @@ def test_genos_with_other_columns_is_refused(tmp_path: Path) -> None:
 REPORT_HEAD = "[Header]\nGSGT Version\t2.0.4\nContent\tGSA-24v2-0_A1.bpm\nNum Samples\t2\n[Data]\n"
 
 
+def test_ids_joined_with_semicolons_are_split(tmp_path: Path) -> None:
+    """RM333: an id field joining several ids with `;` gives one `ids` entry each, trimmed, in order, in the
+    vendor tables as in the 23andMe layout (`text.ids_expr`, one rule)."""
+    rows = [("rs3;rs9", "100"), (" rs4 ; ;rs5", "200"), ("rs6", "300"), (";", "400")]
+    text = "RSID,CHROMOSOME,POSITION,RESULT\n" + "".join(f'"{rsid}","1","{pos}","AG"\n' for rsid, pos in rows)
+    calls = _load_text(tmp_path, text, "export.csv").calls.collect()
+    expected = {int(pos): [p.strip() for p in rsid.split(";") if p.strip()] or None for rsid, pos in rows}
+    assert dict(zip(calls["pos"], calls["ids"].to_list())) == expected
+    assert calls.filter(pl.col("ids").list.contains("rs9"))["pos"].to_list() == [100]
+
+
 def test_final_report_tab_and_comma_exports_load_alike(tmp_path: Path) -> None:
     spec = get_spec("illumina_final_report")
     tab = _load_text(tmp_path, spec.example, "tab.txt")

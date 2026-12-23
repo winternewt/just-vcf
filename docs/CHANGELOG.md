@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Ids joined with `;` in a table's id field are split into `ids`** (RM333, the pm's survey finding). SelfDecode's own
+  format note says it joins several ids of one site with `;`; a loader kept `rs3;rs9` as one entry, `["rs3;rs9"]`, so a
+  lookup by either id missed the row, and SCHEMA.md already said `ids` were split. `loaders.text.ids_expr`, which every
+  table loader builds `ids` with (the 23andMe layout, the vendor tables, a Final Report's probe name, the site tables'
+  `dbSNP` and Big Y name columns), now gives one entry per id, trimmed, in the order written, empty entries and `.` left
+  out, and null where none is left. VCF's `ID` was already split on `;`. **Values change** in `ids` for files with such
+  fields (and so in what `resolve_ref`'s rsid lookups and `chip`'s marker overlap read); the `facet_id` does not, so a
+  store holding the old rows refuses the new load with `StoreConflictError`. Patch: a wrong value corrected.
 - **The 23andMe-layout loader drops a call on chromosome `0` and counts it**, as the vendor-table loader already did
   (RM333, the pm's survey finding). `0` is a probe the manifest leaves unplaced (PLINK `--recode 23`, Illumina's GSA
   exports); `rsid_table` kept it as a `calls` row on a contig named `0`, with no warning. Now both loaders share one

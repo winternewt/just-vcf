@@ -249,6 +249,35 @@ def test_calls_on_chromosome_0_are_dropped_and_counted(tmp_path: Path) -> None:
     assert f"appended export facet: {sum(r[1] == '0' for r in zeroed)} {UNPLACED_WARNING}" in two.warnings
 
 
+def _split_ids(field: str) -> list[str] | None:
+    """The test's own reading of an id field: `;`-separated ids, trimmed, in order, empty and `.` left out."""
+    ids = [part.strip() for part in field.strip().split(";") if part.strip() not in ("", ".")]
+    return ids or None
+
+
+def test_ids_joined_with_semicolons_are_split(tmp_path: Path) -> None:
+    """RM333: SelfDecode joins several ids of one site with `;` (its format note). Each id is its own entry
+    of `ids`, so a lookup by either finds the row; blanks around an id and empty entries are not ids."""
+    preamble = "".join(line + "\n" for line in get_spec("selfdecode").example.splitlines() if line.startswith("#"))
+    body = (
+        "rs3;rs9\t1\t100\tAG\n"
+        "rs4 ; ;rs5;\t1\t200\tCC\n"
+        "rs6\t1\t300\tTT\n"
+        "rs8;rs7;rs8\t1\t400\tGT\n"
+        ";\t1\t500\tGG\n"
+        ".\t1\t600\tAA\n"
+    )
+    loaded = _load_text(tmp_path, preamble + body)
+    assert loaded.facets.collect()["format_id"].to_list() == ["selfdecode"]
+    calls = loaded.calls.collect()
+    rows = _data_rows(body)
+    assert dict(zip(calls["pos"], calls["ids"].to_list())) == {int(r[2]): _split_ids(r[0]) for r in rows}
+    for row in rows:
+        for rsid in _split_ids(row[0]) or []:
+            found = calls.filter(pl.col("ids").list.contains(rsid))["pos"].to_list()
+            assert found == [int(row[2])], f"{rsid} finds its row"
+
+
 def test_array_contig_codes_are_canonical_and_mapped(tmp_path: Path) -> None:
     body = "rs1\t23\t100\tA\nrs2\t24\t100\tC\nrs3\t25\t100\tAG\nrs4\t26\t100\tT\nrs5\tchrM\t50\tT\n"
     loaded = _load_text(tmp_path, "# rsid\tchromosome\tposition\tgenotype\n" + body)

@@ -118,9 +118,22 @@ def single_position_end(alleles: str, pos: str) -> pl.Expr:
     return pl.when(single_bases & any_called).then(pl.col(pos)).otherwise(None)
 
 
+ID_SEPARATOR = ";"
+"""What joins several ids of one site in one field: SelfDecode's format note says it joins them so, and VCF's
+`ID` is a list on the same separator, which `write_vcf` joins `ids` with."""
+
+
 def ids_expr(column: str) -> pl.Expr:
-    """`ids` from a one-identifier column; null where the source wrote none."""
-    return pl.when(pl.col(column).is_in(["", "."])).then(None).otherwise(pl.concat_list(column))
+    """`ids` from an identifier column: one entry per id the field joins with `ID_SEPARATOR` (RM333), each
+    trimmed of blanks, in the order written (a repeat kept); an empty entry or `.` is no id. Null where no
+    id is left, `;` alone included."""
+    parts = (
+        pl.col(column)
+        .str.split(ID_SEPARATOR)
+        .list.eval(pl.element().str.strip_chars())
+        .list.eval(pl.element().filter(~pl.element().is_in(["", "."])))
+    )
+    return pl.when(parts.list.len() > 0).then(parts).otherwise(None)
 
 
 UNPLACED_CHROMS = frozenset({"0"})

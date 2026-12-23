@@ -76,7 +76,7 @@ seven states; RM323 publishes those rather than computing them again, each `ref_
 tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** after RM320, RM322, RM323, RM324, RM328: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
+**State:** after RM322, RM323: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,

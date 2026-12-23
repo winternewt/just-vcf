@@ -45,7 +45,7 @@ and why. Disagreement is kept as rows, never resolved to a winner. The rules are
    `callset.blocks_per_probe`, covers the position of an allele other than an SNV: a GET-Evidence
    GFF's listed `REF` site speaks for an SNV at its base only, RM303), `other_alleles` (rows at the
    position, none holding the allele), a `ref` or `no_call` block over the position (a caller's block
-   of any length is read for every class), else the facet's own rule (`absence_is_reference`:
+   of any length is read for every class, over the whole REF span below), else the facet's own rule (`absence_is_reference`:
    `reference`, or `unknown`, never a negative). Of an allele whose REF is longer than a base (a
    deletion, an MNV), `ref_block` only where every base of the REF span reads `ref`; a `no_call` block
    over a base of it gives `no_call_block`, a base with no block `unknown` (RM329,
@@ -917,7 +917,8 @@ def _one_sided(rest: pl.DataFrame, other: Loaded, other_facet: Mapping, side: st
     # Nor a one-base `ref` block of a facet whose blocks are probe-shaped (RM303, `blocks_per_probe`:
     # an array, a GET-Evidence GFF's listed `REF` site) for an allele other than an SNV: it says the
     # base is reference, which is all a probe of that base looked at, and nothing of an insertion
-    # anchored there or a deletion starting there. A caller's block is read as it is.
+    # anchored there or a deletion starting there. A caller's block is read as it is, over the allele's
+    # whole REF span (`_block_reading`, RM329).
     block_unsaid = (
         pl.lit(blocks_per_probe(other_facet))
         & (pl.col("_block") == BlockKind.REF.value)

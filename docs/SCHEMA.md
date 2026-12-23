@@ -3846,6 +3846,9 @@ length and whatever the facet's classes or filter: a caller that called a base r
 an insertion there too, and a gVCF cut to one class keeps blocks that are its true reference calls
 for the class cut (a facet-wide block gate was built and rejected for that, and for withholding
 every block of a gVCF with no variant row). A longer block of a probe-shaped facet is read as before.
+Either kind speaks for an allele whose REF is longer than a base only over its whole REF span (RM329,
+above): a caller's one-base block at a deletion's first base leaves the bases it deletes after it
+unread, `unknown`.
 
 **`sites`**, one row per allele either facet states, in canonical order (contig rank, `pos`, `ref`,
 `alt`, then each facet's row order):

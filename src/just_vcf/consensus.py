@@ -984,7 +984,8 @@ def _readings(
     total = weights.list.sum()
     # A one-base `ref` block of a facet whose blocks are probe-shaped (RM303, `blocks_per_probe`: an
     # array, a GET-Evidence GFF's listed `REF` site) speaks for an SNV at its base only: for any other
-    # allele it is silent (`class_not_carried`), never a vote of zero copies. A caller's block votes.
+    # allele it is silent (`class_not_carried`), never a vote of zero copies. A caller's block votes,
+    # where it holds the allele's whole REF span (RM329, below).
     probe_block = (
         pl.lit(blocks_per_probe(facet))
         & (pl.col("_kind") == "ref")

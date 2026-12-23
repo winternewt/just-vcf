@@ -364,7 +364,7 @@ def test_a_gff_one_base_ref_block_says_nothing_of_an_indel(tmp_path: Path, grch3
     assert any("indel alleles of facet a lie in a one-base ref block of facet b" in line for line in result.warnings), result.warnings
 
 
-def test_a_callers_one_base_ref_block_is_read_for_an_indel_as_before(tmp_path: Path, grch37_store: ReferenceStore) -> None:
+def test_a_callers_one_base_ref_block_is_read_for_an_insertion_as_before(tmp_path: Path, grch37_store: ReferenceStore) -> None:
     """The control: a caller's gVCF block over the same bases is the caller's reference call, which
     speaks for an insertion anchored there too: `ref_block`, as before, even one base long. A deletion
     replaces the bases after its first, which the one-base block does not cover: `unknown` since RM329,

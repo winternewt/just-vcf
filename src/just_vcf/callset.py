@@ -601,7 +601,8 @@ def blocks_per_probe(facet: Mapping[str, object]) -> bool:
     """Whether a one-base `ref` block of the facet is read per probe (RM303): an array
     (`reads_per_probe`), or a format in `PROBE_BLOCK_FORMATS`. Such a block speaks for an SNV at its base
     and says nothing of an insertion anchored there, a deletion starting there or an MNV; a longer block
-    of it, and every block of any other facet, is read as it is."""
+    of it, and every block of any other facet, is read as it is, over an allele's whole REF span (RM329,
+    `intervals.span_blocks`)."""
     return reads_per_probe(facet) or facet.get("format_id") in PROBE_BLOCK_FORMATS
 
 

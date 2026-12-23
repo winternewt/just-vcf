@@ -77,7 +77,7 @@ naming them, grouped by library with a count (CLAUDE.md §5's aggregated warning
 "unknown", never "independent": the warning says how many such facets took part.
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** unattended · **Owner:** lead
+**State:** after RM320, RM322, RM323, RM324, RM328: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,

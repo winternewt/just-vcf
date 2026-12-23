@@ -40,7 +40,27 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   by reason against `liftover` and `lift_positions` on their own suites' synthetic assemblies, and opt-in against
   `lift_positions` on 20,000 random positions through each of UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1 and hs1ToHg38
   chains, all alike. `just_vcf` itself never imports the module. `liftover` and `lift_positions` keep their names and
-  answers. Minor.
+  answers. It reads no chain gaps, so of 0.2.1's two `liftover` fixes (RM335) it takes neither: an indel in a repeat
+  the assemblies differ in is carried across as before, and it lifts no block (RM336). Minor.
+
+## 0.2.1 — 2026-12-23
+
+The two liftover faults 0.2.0 named as known (RM335), fixed; nothing else changes. Patch: wrong values corrected; some rows
+that lifted before now stay behind with a reason.
+
+- **`liftover` no longer states a wrong genotype for an indel in a repeat whose length differs between the assemblies**
+  (RM335, `LIFT_VERSION` 21). Source run `TTTT`, target `TTTTT`, a person `G>GT` 1/1 (five Ts on both copies) lifted
+  unswapped as `G>GT` 1/1 with no reason, which spells six. Where a gap of one chain, read as a change of its own and rolled
+  through the repeat, shares a place to sit with the row's indel, each allele's haplotype over the repeat is now compared
+  with the target's sequence there: the row keeps, swaps (here `GT>G` 0/0: the person's run is the target's), or stays
+  behind as `gap_in_change` when no allele is the target's (`G>GTT` against five Ts). The lifted alleles are trimmed as
+  `normalize` trims. An insertion on a block's last base beside a gap's target bases, which could sit on either side of
+  them, now goes the same way (docs/SCHEMA.md, "Lifting", step 2c). A lifted facet's `facet_id` changes with the version.
+  Patch: a wrong value corrected.
+- **A lifted `ref` block no longer says reference over a base where the two assemblies differ** (RM335, `LIFT_VERSION` 22).
+  The block is cut there and the base stays behind as `ref_mismatch_after_lift`, counted in `Lifted.block_reasons`; a
+  `no_call` block lifts whole. The opt-in pyliftover block check (`tests/test_liftover_chain.py`) leaves those bases out of
+  its expected pieces, read from the store. Patch: a wrong value corrected.
 
 ## 0.2.0 — 2026-12-23
 

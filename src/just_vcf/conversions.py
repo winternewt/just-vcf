@@ -23,7 +23,13 @@ left behind here, each counted with its own reason (`CONVERSION_REASONS`):
 
 - a REF span whose two ends each have one target but which crosses a gap or block edge between them
   (`across_chain_gap`): `liftover` lifts some of those across a gap of one chain (its step 2b);
-- the `blocks` frame of a gVCF (`blocks_not_lifted`): `liftover` cuts each block at the chain's gaps and edges.
+- the `blocks` frame of a gVCF (`blocks_not_lifted`): `liftover` cuts each block at the chain's gaps and edges,
+  and leaves out each `ref` base the target writes otherwise than the source (RM335).
+
+A third goes unseen: an indel in a repeat whose length differs between the assemblies (a gap of one chain where
+it could equally sit) is judged by `liftover` from its haplotypes against the target (its step 2c, RM335), but
+pyliftover gives no gaps, so here it is carried across as an indel elsewhere is, and may state the person's
+difference on top of the assemblies' own (RM336).
 
 The chain file is opened here, never by pyliftover: compression is told by magic bytes (pyliftover goes by a
 `.gz` name), a UTF-8 BOM is dropped (pyliftover would skip the first chain), and pyliftover's download path

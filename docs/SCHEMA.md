@@ -1384,9 +1384,54 @@ holding that collection and the target.
    - One chain means one chain id. Rejected: any colinear pair of blocks on one contig and strand,
      which would lift across two alignments that happen to sit near each other. A chain listed twice
      (F14) still lifts once, and so does one whose blocks another chain repeats in part (both tested).
-   - Not changed: a row whose REF span lies inside one block lifts by step 2 as before, even where an
-     insertion sits at the block's edge, next to a gap's target bases (`A` → `AT` on a block's last base
-     is put before them, though the chain would allow after).
+   - A row whose REF span lies inside one block lifts by step 2 as before, unless its indel's repeat
+     meets a gap of the chain (2c). Until 0.2.0 (`LIFT_VERSION` 20) that held even where an insertion
+     sat at the block's edge, next to a gap's target bases: `A` → `AT` on a block's last base was put
+     before them, though the chain would allow after. Those two places are two haplotypes, so such a
+     row now goes by 2c, and stays behind unless one of them is the target's.
+
+   **2c. An indel in a repeat the assemblies differ in** (2026-12-23, `LIFT_VERSION` 21, RM335). An
+   indel's room is every place its change could equally sit against the source: the change at its
+   left-most placement, rolled left and right through the repeat as `normalize` aligns (a pure
+   insertion or deletion; any other change stays put). A gap of one chain is a change too, the
+   assemblies' own: its source-only bases taken out and its target-only ones put in, a shared first or
+   last base set aside, rolled alike (a gap of more than `ROLLED_GAP`, 1,000, bases on a side is not
+   rolled). Where the row's room and a gap's share a junction inside both (an insertion may sit at
+   every junction of its room; a deletion's are those strictly inside its room, so a deletion that
+   merely ends where a gap begins, as `Axyz`+`CGT` → `Axyz` above, is not met), carrying the change
+   across says the person differs from the target by what they differ from the source, on top of the
+   assemblies' own difference in that same repeat. Source run `TTTT`, target `TTTTT`, a person `G>GT`
+   1/1, five Ts on both copies: carried, it lifts as `G>GT` 1/1 over five, which spells six (measured
+   by the pm's survey on public GIAB HG002, chr21 and chr22, GRCh37 to GRCh38: 203 such rows lifted,
+   none of the 198 inside GIAB's confident regions in its GRCh38 benchmark). Such a row is judged by
+   sequences instead. Over a window holding the row's room, the gaps' it meets and its REF span, with a
+   mapped base either side, each allele's haplotype is the source's bases there with that allele in
+   place of REF, and the target's bases over the window's image through one chain (gap bases included)
+   are compared with them: equal to REF's keeps the row, equal to an ALT's swaps it and the genotype
+   indices follow, as in step 3. The person above is `GT>G` 0/0 on the target: their five Ts are its
+   REF. Each allele, the target's REF and the carried `gt_alleles` and `source_alleles` are then the
+   window's sequences on the target's forward strand with their shared last bases, then first bases,
+   trimmed while one is left in each (`normalize`'s trim, inside the window; `normalize` on the lifted
+   facet left-aligns past it), so a minus strand needs no re-anchoring: the window has a base either
+   side. Equal to none (`G>GTT`, six Ts, against five), or a window no one chain maps, leaves the row
+   behind as `gap_in_change`, its text widened; where step 2's own reading of the REF span already
+   fails for another reason (the span runs off a block, crosses another chain, a gap too large) that
+   reason is kept, and the row is lifted only where the haplotypes say. Decisions, each with what was
+   rejected:
+   - A meeting is a shared junction inside both rooms, not any gap near the row. Rejected: any gap
+     touching the room (the survey's first proposal), which also leaves behind a deletion beside a
+     gap whose bases are no copy of it, a row step 2b lifts with one meaning.
+   - The haplotypes decide, so the person's alleles follow the target where one of them is its
+     sequence; the survey counted 351 swaps of 378 such indels on HG002 and none kept.
+   - Equal to none stays behind. Rejected: writing the target's REF in as a further allele (the
+     survey's 27 "additions"), which states a genotype over an allele the caller never weighed.
+   - A gap meets a row only through its own chain, one whose blocks hold the row's first or last base.
+     A chain nested in another chain's gap (an inversion, a transposed stretch) lifts its rows through
+     its own blocks, as before: the outer gap's room spans them, but it is no gap of theirs.
+   - Not changed: an indel whose room ends at a chain's edge (unaligned bases, another chain) lifts by
+     step 2 as before; such a room meets no gap of one chain. A substitution between the assemblies in
+     the room is not a meeting either: the row's change still has one place, and the base is the
+     target's reference, as anywhere a row does not cover.
 3. **Alleles.** On a minus-strand block every allele (`alts`, `gt_alleles`, `source_alleles`) is
    reverse-complemented, in place, so the vectors stay indexed. `ref` is read from the target over the
    lifted span. Where it equals the parent's REF (carried across, complemented on a minus block), the
@@ -1668,7 +1713,15 @@ the gap, and never merged with its neighbour even where the two pieces touch on 
 deletion leaves two adjacent target intervals whose bases were not adjacent). A piece on another
 contig or a minus-strand block lifts like a row (rows there are lifted too). `kind`, `gq`, `dp_min`
 and `gl` carry unchanged onto every piece: they are the block's own evidence, and `gl` is over
-`[REF, <*>]`, which a lift does not reorder. The frame keeps no block REF, so there is nothing to
+`[REF, <*>]`, which a lift does not reorder. **A `ref` piece is cut again at every base where the
+assemblies differ** (2026-12-23, `LIFT_VERSION` 22, RM335): the target's base there (complemented on a
+minus strand) is not the source's, so the block's "reference" names a base the target does not have,
+and the rows disagree with it there: a hom-ref `A>C` row at that base lifts swapped, as `C>A` 1/1,
+where the source reads `A` and the target `C`. The base leaves the block and stays behind as `ref_mismatch_after_lift`, counted in bases like
+any other; the bases either side lift as pieces of their own. Found by comparing each lifted piece's
+source and target bases, so a base the two write alike stays in. Rejected: writing at that base the
+row a hom-ref call would give, which agrees with the rows but states a call no caller wrote. A
+`no_call` piece claims no base and lifts whole. The frame keeps no block REF, so there is nothing to
 re-read or carry: `write_vcf(..., blocks=True)` reads each block's first base from the facet's
 `ref_seqcol_digest`, which on a lifted facet is the target (charter 10). A piece in no chain block, in
 more than one target, on a target contig the collection lacks, or on a source contig the chain does
@@ -1719,7 +1772,9 @@ base of a REF span, each end of an SV, each breakend and its mate. A span is pla
 places run on, one contig and strand; a base with two places is `multiple_targets`. The chain's size check, REF read on the
 target, the swap and every reason after the placement are `liftover`'s code. Two reasons are its own: `across_chain_gap`
 (a span whose first and last bases each have one place but which crosses a gap or block edge; `liftover` judges it by step
-2b) and `blocks_not_lifted` (each `blocks` row on a contig the chain covers, which `liftover` cuts at the chain). The
+2b) and `blocks_not_lifted` (each `blocks` row on a contig the chain covers, which `liftover` cuts at the chain). Since
+pyliftover gives no gaps, step 2c is not run: an indel in a repeat the assemblies differ in is carried across as any indel
+is, where `liftover` judges it by its haplotypes (RM336). The
 derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION` beside `LIFT_VERSION`, and its link's step is
 `liftover_pyliftover`, version `"<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>"`. pyliftover refuses a chain file that gives one
 contig name two sizes; the core reads it and leaves that contig's rows behind.
@@ -4632,6 +4687,21 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   Nothing is read from the file and nothing fills the header's `aligner`: a header aligner that is not the stated one
   is a load warning, both kept. A consensus carries each where its parents all state the same. A store of 0.0.27
   migrates with the three null, which is what a load stating nothing gives ("Store migration"). Minor: added columns.
+
+- **No version change** (2026-12-23, RM335: a lifted `ref` block over a base the assemblies differ at):
+  no column changes. `liftover` cuts a lifted `ref` block at each base where the target's base is not
+  the source's ("Lifting blocks"; `LIFT_VERSION` 22), that base left behind as `ref_mismatch_after_lift`,
+  where the block lifted whole and said reference there. **Values change**: such a block is two or more
+  blocks, and `Lifted.block_reasons` counts the bases. Patch: a wrong value corrected.
+
+- **No version change** (2026-12-23, RM335: an indel in a repeat the assemblies differ in): no column
+  changes. `liftover` judges an indel whose room in a repeat meets a gap of one chain by its haplotypes
+  against the target's sequence ("Lifting", step 2c; `LIFT_VERSION` 21), where it carried the change
+  across and stated the person's difference on top of the assemblies' own. **Values change**: such a
+  row is swapped (source `TTTT`, target `TTTTT`, `G>GT` 1/1 lifts as `GT>G` 0/0, where it lifted as
+  `G>GT` 1/1 over five Ts) or left behind as `gap_in_change` (a reason that exists; its text is
+  widened), and an insertion on a block's last base beside a gap's target bases is one of them. A
+  lifted facet's `facet_id` changes with the version. Patch: a wrong value corrected.
 
 - **One calls column, 0.0.27** (2026-12-12, RM314: a per-row marker of a REF the source stated):
   `calls.source_ref_read` (`bool`, after `source_ref`), set by every loader (True where it read a

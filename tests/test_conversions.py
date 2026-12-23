@@ -297,10 +297,13 @@ def test_synthetic_rows_on_grch37_lift_alike_through_hg19_to_hg38(test_reference
     assert_lifted_rows_agree(shipped, new, apart=set(differ))
 
 
-# RM335: two faults the pm found in the core's liftover, which the new lift shares (or, for blocks, does not
-# reach). Each test states the right outcome; both lifts are expected to fail it until RM335 is fixed.
-RM335 = pytest.mark.xfail(reason="RM335", strict=False)
+# RM335: two faults the pm found in the core's liftover, which the new lift shared (or, for blocks, did not
+# reach). Each test states the right outcome. 0.2.1 fixed both in `liftover`, from the chain's gaps and blocks;
+# pyliftover's point lookups give neither, so `liftover_pyliftover` still carries the indel across and lifts no
+# block, and is expected to fail both until RM336 closes or states that difference.
+RM336 = pytest.mark.xfail(reason="RM336", strict=False)
 LIFTS = {"liftover": liftover, "liftover_pyliftover": liftover_pyliftover}
+RM335_LIFTS = [pytest.param("liftover"), pytest.param("liftover_pyliftover", marks=RM336)]
 
 
 def lift_one_contig(tmp_path: Path, lifter, source_seq: str, target_seq: str, chain: str, header: list[str], records: list[str]) -> Lifted:
@@ -315,8 +318,7 @@ def lift_one_contig(tmp_path: Path, lifter, source_seq: str, target_seq: str, ch
     return lifter(resolve_ref(load(vcf), store, collection=source), path, store, target=target)
 
 
-@RM335
-@pytest.mark.parametrize("name", sorted(LIFTS))
+@pytest.mark.parametrize("name", RM335_LIFTS)
 def test_an_insertion_the_target_already_holds_is_not_lifted_as_one_more_base(tmp_path: Path, name: str) -> None:
     """The source's run of four Ts is five on the target (the chain's one-base target gap after it). A person
     G>GT 1/1 has five Ts on both copies, the target's own sequence: lifted unswapped as G>GT 1/1 it spells
@@ -338,12 +340,11 @@ def test_an_insertion_the_target_already_holds_is_not_lifted_as_one_more_base(tm
         assert haplotype == target_seq, (alleles, call["gt"])
 
 
-@RM335
-@pytest.mark.parametrize("name", sorted(LIFTS))
+@pytest.mark.parametrize("name", RM335_LIFTS)
 def test_a_lifted_reference_block_leaves_out_a_base_the_assemblies_differ_at(tmp_path: Path, name: str) -> None:
     """Source and target differ at one base inside a reference block: the person's base there is the source's,
     so on the target it is not reference. Right: that base is in no lifted block, and the block's other bases
-    are. (The new lift lifts no block yet, `blocks_not_lifted`, so it fails the second half too.)"""
+    are. (The pyliftover lift lifts no block yet, `blocks_not_lifted`, so it fails the second half too.)"""
     source_seq = "ACGATCCAGA" * 10
     differ = 40  # 0-based
     target_seq = source_seq[:differ] + next(b for b in "ACGT" if b != source_seq[differ]) + source_seq[differ + 1 :]

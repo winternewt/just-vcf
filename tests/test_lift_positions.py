@@ -2,7 +2,7 @@
 
 The chain is synthetic: `CHAINS` names each chain's ungapped runs, and both the chain file and the
 expected place of every base are written from it, the second one base at a time. pyliftover (the
-`liftover` extra) is an independent reading of the same file.
+`conversions` extra) is an independent reading of the same file.
 """
 
 from collections import defaultdict

@@ -18,6 +18,7 @@ Coordinates: positions are 1-based in and out; the chain is 0-based half-open. `
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
@@ -97,6 +98,15 @@ def lift_positions(
     already has one of `POSITION_COLUMNS`, or whose `pos` is not of an integer type.
     """
     chain = chain if isinstance(chain, Chain) else read_chain(chain)
+    return _lift_positions(positions, chain, lambda rows, t_chrom: _place_contig(rows, chain, t_chrom), chrom, pos)
+
+
+def _lift_positions(
+    positions: pl.DataFrame | pl.LazyFrame, chain: Chain, place: Callable[[pl.DataFrame, str], pl.DataFrame], chrom: str, pos: str
+) -> LiftedPositions:
+    """`lift_positions`' body: `chain`'s name and contig sizes check the rows, and `place(rows, t_chrom)`
+    gives each row on canonical source contig `t_chrom` its place or reason (`_PLACED`, as `_place_contig`
+    does by the chain's own blocks; `just_vcf.conversions` passes pyliftover's)."""
     frame = positions.lazy().collect()
     _check_columns(frame, chrom, pos)
     asked = frame.select(pl.col(chrom).cast(pl.String).alias("_name"), pl.col(pos).cast(pl.Int64).alias("_pos")).with_row_index("_row")
@@ -120,7 +130,7 @@ def lift_positions(
         .alias("_reason"),
     )  # fmt: skip
     looked_up = asked.filter(pl.col("_reason").is_null()).select("_row", "_name", "_t_chrom", start.alias("_s0"))
-    places = [_place_contig(rows, chain, t_chrom) for (t_chrom,), rows in looked_up.group_by("_t_chrom", maintain_order=True)]
+    places = [place(rows, t_chrom) for (t_chrom,), rows in looked_up.group_by("_t_chrom", maintain_order=True)]
     placed = _target_sizes_agree(pl.concat(places) if places else pl.DataFrame(schema=_PLACED), chain)
     placed = placed.join(_spellings(placed), on=["_name", "_q_chrom"], how="left")
     done = asked.select("_row", "_reason").join(placed.drop("_name", "_q_chrom"), on="_row", how="left").sort("_row")

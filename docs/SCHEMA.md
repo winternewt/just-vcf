@@ -1712,6 +1712,18 @@ mitochondrion of 16,571 bases, not rCRS; positions lifted from a mitochondrion o
 pyliftover on a synthetic chain (`tests/test_lift_positions.py`), and once, 2026-12-16, on 192,000 random positions through each of
 UCSC's `hg19ToHg38` and `hg38ToHs1` and Ensembl's `GRCh38_to_GRCh37`, with no difference.
 
+**Lifting with pyliftover's positions: `just_vcf.conversions`** (RM328, D4; the `conversions` extra). `liftover_pyliftover`
+and `lift_positions_pyliftover` return `liftover`'s `Lifted` and `lift_positions`' `LiftedPositions`, the same columns,
+reasons and warnings, with each position looked up by pyliftover's `convert_coordinate` over the same chain file: every
+base of a REF span, each end of an SV, each breakend and its mate. A span is placed where every base has one place and the
+places run on, one contig and strand; a base with two places is `multiple_targets`. The chain's size check, REF read on the
+target, the swap and every reason after the placement are `liftover`'s code. Two reasons are its own: `across_chain_gap`
+(a span whose first and last bases each have one place but which crosses a gap or block edge; `liftover` judges it by step
+2b) and `blocks_not_lifted` (each `blocks` row on a contig the chain covers, which `liftover` cuts at the chain). The
+derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION` beside `LIFT_VERSION`, and its link's step is
+`liftover_pyliftover`, version `"<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>"`. pyliftover refuses a chain file that gives one
+contig name two sizes; the core reads it and leaves that contig's rows behind.
+
 **`end_pos`.** It is named apart from polars-bio's `end` because that value is wrong for symbolic SV
 alleles (P3), so the two must not share a name. The rule follows VCF 4.5's computed END:
 
@@ -2298,7 +2310,7 @@ relation terms GA4GH defines.
 | `from_facet_id` (required) | the facet the link starts at: for lineage, the facet the step read |
 | `to_facet_id` (required) | the facet it ends at: for lineage, the facet the step made |
 | `relation` (required) | one of the relations below. An open vocabulary (`pl.String`); `just_vcf.links.RELATIONS` lists the documented values |
-| `provenance` | `struct{step, step_version, derivation_inputs}`: the public function that made the link (`load`, `rejoin_split`, `normalize`, `liftover`), or on a relation a caller states the tool the caller names (`imputed_from`, below), the version of its rule as a string (the `REJOIN_VERSION`, `NORMALIZE_VERSION` or `LIFT_VERSION` its `facet_id` digests; null for `load`, which has no versioned rule and digests none), and the files this step read besides its parent and its reference collection, in `facets.derivation_inputs`' shape (a liftover's chain; `[]` when it read none) |
+| `provenance` | `struct{step, step_version, derivation_inputs}`: the public function that made the link (`load`, `rejoin_split`, `normalize`, `liftover`, `liftover_pyliftover`), or on a relation a caller states the tool the caller names (`imputed_from`, below), the version of its rule as a string (the `REJOIN_VERSION`, `NORMALIZE_VERSION` or `LIFT_VERSION` its `facet_id` digests, `liftover_pyliftover`'s `<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>`; null for `load`, which has no versioned rule and digests none), and the files this step read besides its parent and its reference collection, in `facets.derivation_inputs`' shape (a liftover's chain; `[]` when it read none) |
 
 **Direction.** A lineage link points from the parent to the facet made from it, as Cat-VRS reads
 `liftover_to`: from the defining allele to the one related to it (the term verbatim, charter 2). So

@@ -35,13 +35,14 @@ dependencies = [
 just-vcf = "just_vcf.cli:app"
 
 [project.optional-dependencies]
-# `reference` and `liftover` are kept though no code imports pysam or pyliftover any more (REF is
-# read from gtars' refget store, liftover runs in polars): desk #160's term ended on keeping them,
-# 2026-11-26. pysam has no Windows wheels, hence the marker.
+# `reference` is kept though no code imports pysam any more (REF is read from gtars' refget store):
+# desk #160's term ended on keeping it, 2026-11-26. pysam has no Windows wheels, hence the marker.
 reference = [
     "pysam>=0.24.0 ; sys_platform != 'win32'",
 ]
-liftover = [
+# pyliftover for `just_vcf.conversions`, the liftover whose positions it gives (RM328, D4); it replaces
+# the unused `liftover` extra of 0.1.0. The core's own `liftover` and `lift_positions` need nothing.
+conversions = [
     "pyliftover>=0.4.1",
 ]
 # numpy for the ancestry PCA projection and KNN; threadpoolctl caps BLAS to one thread while the

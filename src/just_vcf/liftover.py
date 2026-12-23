@@ -89,6 +89,10 @@ the old REF, whose copy number, claim and length the source did not state. Re-mi
 
 Coordinates: `pos` is 1-based; chains and the store are 0-based half-open. `reference._span` converts
 a row to the store's range and `_to_pos` converts a lifted start back, the only two places (charter 13).
+
+Where positions come from is one seam (`_Positions`): here the chain's own blocks (`_ChainPositions`);
+`just_vcf.conversions` passes pyliftover's lookups instead (RM328), and every step above after the
+placement is this module's code for both.
 """
 
 import gzip
@@ -102,6 +106,7 @@ from collections.abc import Callable
 from itertools import combinations_with_replacement, pairwise
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict
@@ -347,13 +352,86 @@ class Chain:
     segments: dict[str, pl.DataFrame] = field(default_factory=dict, compare=False, repr=False)
     """`_segments` per source contig, filled as a lift asks for them: breakend mates lie on any contig,
     so one contig's axis is read once per lift rather than once per contig whose breakends point at it."""
+    contig_blocks: dict[str, pl.DataFrame] = field(default_factory=dict, compare=False, repr=False)
+    """`blocks` per source contig, filled as a lift asks for them, as `segments` is."""
+
+
+BLOCK_COLUMNS = pl.Schema(
+    {"block": pl.UInt32, "t_chrom": pl.String, "t_start": pl.Int64, "t_end": pl.Int64, "q_chrom": pl.String, "q_start": pl.Int64, "q_size": pl.Int64, "q_minus": pl.Boolean, "chain": pl.Int64}
+)
+"""`Chain.blocks`' columns."""
+
+
+def _contig_blocks(chain: Chain, chrom: str) -> pl.DataFrame:
+    """The chain's blocks on source contig `chrom`, filtered once per chain."""
+    if chrom not in chain.contig_blocks:
+        chain.contig_blocks[chrom] = chain.blocks.filter(pl.col("t_chrom") == chrom)
+    return chain.contig_blocks[chrom]
 
 
 def _contig_segments(chain: Chain, chrom: str) -> pl.DataFrame:
     """The chain's axis on source contig `chrom` (`_segments`), computed once per chain."""
     if chrom not in chain.segments:
-        chain.segments[chrom] = _segments(chain.blocks.filter(pl.col("t_chrom") == chrom))
+        chain.segments[chrom] = _segments(_contig_blocks(chain, chrom))
     return chain.segments[chrom]
+
+
+class _Positions(Protocol):
+    """Where a lift's positions come from (RM328): the chain's own blocks (`_ChainPositions`, `liftover`), or
+    another reading of the chain (`just_vcf.conversions`, pyliftover). Everything after the placement (the
+    REF read on the target, the swap, the reasons, the derived facet) is the same code for both."""
+
+    keyed: dict[str, object]
+    """What the derived `facet_id` and the spill key carry beside `LIFT_VERSION`; empty for the chain's own,
+    so its ids stay as they were."""
+    spill_keyed: dict[str, object]
+    """What the spill key alone carries besides (a library version the warnings name, say), so a run of
+    another version is not handed an earlier run's warnings; it names no different facet."""
+    step: str
+    step_version: str
+    across_gaps: bool
+    """Whether a REF span across a gap of one chain is lifted by step 2b, which reads the chain's blocks."""
+    blocks_reason: str | None
+    """None: `blocks` rows are cut at the chain's gaps and edges and lifted (step 4, which reads the chain's
+    blocks). Else every block on a contig the chain covers stays behind with this reason."""
+    reason_text: dict[str, str]
+    """Reasons of its own beside `REASON_TEXT`."""
+    note: str
+    """Said in the first warning, after the chain's name and digest."""
+
+    def covers(self, chrom: str) -> bool:
+        """Whether the chain places anything on source contig `chrom`."""
+        ...
+
+    def place(self, rows: pl.DataFrame, chrom: str) -> pl.DataFrame:
+        """`rows` (`_row`, `_s0`, `_e0`: a 0-based half-open REF span on source contig `chrom`) with each
+        span's canonical target contig (`_q_chrom`), 0-based forward target start (`_q0`) and strand
+        (`_minus`), or why it has none (`_reason2`): `multiple_targets` where any base has more than one
+        target, none where every base has the same one mapping, `split_across_blocks` where some base has
+        none (another reason of its own may tell that case finer), `no_chain_block` where none has one. The
+        target contig is checked against the collection after (`_target_checked`)."""
+        ...
+
+
+@dataclass(frozen=True)
+class _ChainPositions:
+    """The chain's own blocks, read by `read_chain`: `liftover`'s positions."""
+
+    chain: Chain
+    keyed: dict[str, object] = field(default_factory=dict)
+    spill_keyed: dict[str, object] = field(default_factory=dict)
+    step: str = "liftover"
+    step_version: str = str(LIFT_VERSION)
+    across_gaps: bool = True
+    blocks_reason: str | None = None
+    reason_text: dict[str, str] = field(default_factory=dict)
+    note: str = ""
+
+    def covers(self, chrom: str) -> bool:
+        return not _contig_blocks(self.chain, chrom).is_empty()
+
+    def place(self, rows: pl.DataFrame, chrom: str) -> pl.DataFrame:
+        return _place(rows, _contig_blocks(self.chain, chrom), _contig_segments(self.chain, chrom))
 
 
 def read_chain(path: Path | str) -> Chain:
@@ -395,10 +473,7 @@ def read_chain(path: Path | str) -> Chain:
         if len(parts) == 3:
             t += size + int(parts[1])
             q += size + int(parts[2])
-    blocks = pl.DataFrame(
-        columns,
-        schema={"t_chrom": pl.String, "t_start": pl.Int64, "t_end": pl.Int64, "q_chrom": pl.String, "q_start": pl.Int64, "q_size": pl.Int64, "q_minus": pl.Boolean, "chain": pl.Int64},
-    ).with_row_index("block")
+    blocks = pl.DataFrame(columns, schema={name: dtype for name, dtype in BLOCK_COLUMNS.items() if name != "block"}).with_row_index("block")
     return Chain(name=path.name, sha256=hashlib.sha256(data).hexdigest(), blocks=blocks, source_sizes=source_sizes, target_sizes=target_sizes)
 
 
@@ -482,6 +557,20 @@ def liftover(
     target collection's digest; without it, the one collection whose contig sizes match the chain's
     target side on every primary contig is used, and anything else is refused. The input is not changed.
     """
+
+    def chain_positions() -> tuple[Chain, _Positions]:
+        read = chain if isinstance(chain, Chain) else read_chain(chain)
+        return read, _ChainPositions(read)
+
+    return _lift(loaded, chain_positions, reference, target)
+
+
+def _lift(
+    loaded: Loaded, chain_positions: Callable[[], "tuple[Chain, _Positions]"], reference: "ReferenceStore | Path | str | None", target: str | None
+) -> Lifted:
+    """`liftover`'s body, its positions from `chain_positions()`: the chain (whose name, digest and contig
+    sizes check it against both assemblies) and where its positions come from (`_Positions`). It is called
+    after the facet and the store are checked, so a bad facet is refused before a chain is read."""
     cache.sweep_stale(cache.LIFT_SPILL, _VERSIONS)
     parent = loaded.facets.collect()
     if parent.height != 1:
@@ -493,12 +582,12 @@ def liftover(
     store, _ = _store_for(reference)
     if source_digest not in store.collections():
         raise ReferenceMismatchError(f"facet {facet['facet_id']}: the store does not hold collection {source_digest}, which REF was read from")
-    chain = chain if isinstance(chain, Chain) else read_chain(chain)
+    chain, positions = chain_positions()
     source_ok = _check_source(chain, store, source_digest, facet["facet_id"])
     target_digest = _choose_target(chain, store, target, facet["facet_id"])
     target_contigs = _target_contigs(chain, store, target_digest)
 
-    facet_id = _derived_id(facet["facet_id"], chain.sha256, target_digest)
+    facet_id = _derived_id(facet["facet_id"], chain.sha256, target_digest, positions.keyed)
     entry = cache_dir() / "frames" / f"{facet_id}-{SCHEMA_VERSION}"
     with cache.spilling(entry, cache.LIFT_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id), _GROUPS) as spill:
         # Streamed to parquet once, so each group of contigs below is a filtered scan; its bytes key the result,
@@ -513,13 +602,14 @@ def liftover(
         # with the rule they are carried by (`EXTRA_RULE`), so neither is one an earlier rule wrote.
         declared = loaded.extra_declarations if EXTRA in loaded.calls.collect_schema() else ()
         carried = {"_extra_declarations": [d.model_dump() for d in declared], "_extra_rule": EXTRA_RULE} if declared else {}
-        keyed = {**facet, "_lift": named, **carried}
+        own = {**positions.keyed, **positions.spill_keyed}
+        keyed = {**facet, "_lift": named, **carried, **({"_positions": own} if own else {})}
         key = spill.key([staged, staged_blocks], keyed)
         done = spill.find(key)
         if done is None:
             done = _lift_into(
                 spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest, declared,
-                vcf=facet["format_id"] in VCF_FORMATS,
+                vcf=facet["format_id"] in VCF_FORMATS, positions=positions,
             )
     calls_parts = done.files("calls")
     report_parts = done.files("report")
@@ -571,7 +661,7 @@ def liftover(
         calls=calls,
         blocks=lifted_blocks,
         links=derived_links(
-            loaded.links, facet["facet_id"], facet_id, RELATION, step="liftover", step_version=str(LIFT_VERSION), derivation_inputs=chain_input
+            loaded.links, facet["facet_id"], facet_id, RELATION, step=positions.step, step_version=positions.step_version, derivation_inputs=chain_input
         ),
         warnings=loaded.warnings + tuple(warnings),
         schema_version=loaded.schema_version,
@@ -611,6 +701,7 @@ def _lift_into(
     target_digest: str,
     declarations: tuple[ExtraDeclaration, ...] = (),
     vcf: bool = False,
+    positions: _Positions | None = None,
 ) -> cache.Committed:
     """Lift the staged `calls` and `blocks` into the spill's stage, and commit it as the generation `key`.
 
@@ -618,14 +709,15 @@ def _lift_into(
     filtered scan, its report one file; the lifted rows are then written in canonical order in parts of
     whole target contigs (`canonical_parts`). Within a group a contig the chain covers is lifted on its
     own, through its own chain blocks; the rows of the group's other contigs take their reason together
-    (`_lift_group`), with no pass of their own (F24)."""
+    (`_lift_group`), with no pass of their own (F24). `positions` places them (default the chain's own blocks)."""
+    positions = positions if positions is not None else _ChainPositions(chain)
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     counts: Counter[str] = Counter()
     lifted_parts: list[Path] = []
     report_parts: list[Path] = []
     for index, batch in enumerate(canonical_batches(sizes)):
-        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations, vcf)
+        report, lifted = _lift_group(_by_contig(source, batch), batch, chain, source_ok, store, target_contigs, facet_id, counts, declarations, vcf, positions)
         report_parts.append(spill.stage / f"report-{index:05d}.parquet")
         report.write_parquet(report_parts[-1], row_group_size=SPILL_ROW_GROUP)
         if lifted.height:
@@ -634,13 +726,13 @@ def _lift_into(
     staged.unlink()
 
     calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
-    blocks_parts, block_report = _lift_blocks_into(spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts)
+    blocks_parts, block_report = _lift_blocks_into(spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, positions.blocks_reason)
     block_report_parts: list[Path] = []
     if block_report.height:
         block_report_parts.append(spill.stage / "block-report.parquet")
         block_report.write_parquet(block_report_parts[-1])
-    reasons = {reason: counts[f"reason:{reason}"] for reason in sorted(UNLIFTED_REASONS) if counts[f"reason:{reason}"]}
-    warnings = _warnings(counts, reasons, block_report, chain, store, source_digest, target_digest)
+    reasons = {reason: counts[f"reason:{reason}"] for reason in sorted(UNLIFTED_REASONS | positions.reason_text.keys()) if counts[f"reason:{reason}"]}
+    warnings = _warnings(counts, reasons, block_report, chain, store, source_digest, target_digest, positions)
     # The canonical target contigs lifted breakends name as mates, for the facet's `contig_map`.
     mate_contigs = sorted(key.removeprefix("bnd_mate_chrom:") for key in counts if key.startswith("bnd_mate_chrom:"))
     mate_parts: list[Path] = []
@@ -669,6 +761,7 @@ def _lift_group(
     counts: Counter[str],
     declarations: tuple[ExtraDeclaration, ...] = (),
     vcf: bool = False,
+    positions: _Positions | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """The rows of a group of whole source contigs (`batch`, in canonical order; `rows` by contig,
     taken out as they are lifted): (the report rows,
@@ -682,19 +775,20 @@ def _lift_group(
     any placement (`contig_not_in_chain`, `chain_contig_mismatch`, or the row's own, which comes
     first), so none is placed and the contig named is only the fitness's.
     """
+    positions = positions if positions is not None else _ChainPositions(chain)
     reports: dict[str, pl.DataFrame] = {}
     lifted: list[pl.DataFrame] = []
     for fit in (None, False):
         unfit = [chrom for chrom in batch if source_ok.get(chrom) is fit]
         if unfit:
             unfit_rows = pl.concat([rows.pop(chrom) for chrom in unfit], how="vertical")
-            report = _lift_contig(unfit_rows, unfit[0], chain, source_ok, store, targets, facet_id, counts, {}, declarations, vcf)[0]
+            report = _lift_contig(unfit_rows, unfit[0], chain, source_ok, store, targets, facet_id, counts, {}, declarations, vcf, positions)[0]
             # Contig by contig as they went in, each in the parent's order.
             reports |= {chrom: frame for (chrom,), frame in report.partition_by("chrom", as_dict=True, maintain_order=True).items()}
     covered = [chrom for chrom in batch if source_ok.get(chrom)]
-    mates = _mate_places([rows[chrom] for chrom in covered], chain, source_ok, targets)
+    mates = _mate_places([rows[chrom] for chrom in covered], positions, source_ok, targets)
     for chrom in covered:
-        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations, vcf)
+        reports[chrom], rows_lifted = _lift_contig(rows.pop(chrom), chrom, chain, source_ok, store, targets, facet_id, counts, mates, declarations, vcf, positions)
         lifted.append(rows_lifted)
     report = pl.concat([reports[chrom] for chrom in batch], how="vertical")
     return report, pl.concat(lifted, how="vertical") if lifted else pl.DataFrame()
@@ -714,11 +808,19 @@ def _target_parts(pieces: list[Path], staged: Path, name: str) -> list[Path]:
 
 
 def _lift_blocks_into(
-    spill: cache.Spill, staged: Path, chain: Chain, source_ok: dict[str, bool], targets: dict[str, Contig], facet_id: str, counts: Counter[str]
+    spill: cache.Spill,
+    staged: Path,
+    chain: Chain,
+    source_ok: dict[str, bool],
+    targets: dict[str, Contig],
+    facet_id: str,
+    counts: Counter[str],
+    held: str | None = None,
 ) -> tuple[list[Path], pl.DataFrame]:
     """Lift the staged `blocks` a group of whole source contigs at a time, as `_lift_into` lifts the
     calls: the lifted blocks' files, in canonical order in parts of whole target contigs, and the
-    `BLOCK_REPORT` of what stayed behind."""
+    `BLOCK_REPORT` of what stayed behind. `held` (`_Positions.blocks_reason`) keeps every block on a
+    contig the chain covers behind with that reason."""
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     pieces: list[Path] = []
@@ -733,7 +835,7 @@ def _lift_blocks_into(
         lifted: list[pl.DataFrame] = []
         for chrom in batch:
             if source_ok.get(chrom):
-                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts)
+                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, held)
                 left.append(behind)
                 lifted.append(pieces_of)
         if any(frame.height for frame in lifted):
@@ -756,7 +858,14 @@ def _lift_blocks_into(
 
 
 def _lift_block_contig(
-    rows: pl.DataFrame, chrom: str, chain: Chain, contig_ok: bool | None, targets: dict[str, Contig], facet_id: str, counts: Counter[str]
+    rows: pl.DataFrame,
+    chrom: str,
+    chain: Chain,
+    contig_ok: bool | None,
+    targets: dict[str, Contig],
+    facet_id: str,
+    counts: Counter[str],
+    held: str | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """One source contig's blocks: (the lifted pieces as `blocks` rows, the pieces left behind as
     `lift_reason` and `_length` in bases).
@@ -764,13 +873,14 @@ def _lift_block_contig(
     Each block is cut at every segment of the chain's axis it overlaps (`_segments`: the axis is cut
     wherever the set of targets changes, so a gap, a block edge or a change of offset is a cut). A
     piece in one segment with one target lifts by that chain block's offset; the rest stays behind.
+    With `held`, every block of a contig the chain covers stays behind with that reason, uncut.
     """
     counts["blocks"] += rows.height
     start, end = _span(pl.col("pos"), pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64) + 1)
     work = rows.with_row_index("_b").with_columns(start.alias("_s0"), end.alias("_e0"))
-    chain_blocks = chain.blocks.filter(pl.col("t_chrom") == chrom)
-    if not contig_ok or chain_blocks.is_empty():
-        reason = "contig_not_in_chain" if contig_ok is None else "chain_contig_mismatch" if contig_ok is False else "no_chain_block"
+    chain_blocks = _contig_blocks(chain, chrom)
+    if not contig_ok or held is not None or chain_blocks.is_empty():
+        reason = "contig_not_in_chain" if contig_ok is None else "chain_contig_mismatch" if contig_ok is False else held or "no_chain_block"
         counts["blocks_left"] += rows.height
         behind = work.select(pl.lit(reason).alias("lift_reason"), (pl.col("_e0") - pl.col("_s0")).alias("_length"))
         return pl.DataFrame(schema=BLOCKS), behind
@@ -827,9 +937,12 @@ def _lift_block_contig(
     return out.cast(dict(BLOCKS)), cut.filter(~ok).select("lift_reason", "_length")
 
 
-def _derived_id(parent_id: str, chain_sha256: str, target: str) -> str:
+def _derived_id(parent_id: str, chain_sha256: str, target: str, positions: dict[str, object] | None = None) -> str:
+    """The derived facet's id. `positions` (`_Positions.keyed`) is empty for the chain's own blocks, so
+    `liftover`'s ids are what they were; another reading of the chain names itself, and gets its own."""
     key = json.dumps(
-        {"chain": chain_sha256, "derived_from": parent_id, "operation": RELATION, "reference": target, "version": LIFT_VERSION}, sort_keys=True
+        {"chain": chain_sha256, "derived_from": parent_id, "operation": RELATION, "reference": target, "version": LIFT_VERSION, **(positions or {})},
+        sort_keys=True,
     )
     return hashlib.sha256(key.encode()).hexdigest()[:32]
 
@@ -917,12 +1030,15 @@ def _lift_contig(
     mates: "dict[tuple[str, int], _MateFate]",
     declarations: tuple[ExtraDeclaration, ...] = (),
     vcf: bool = False,
+    positions: _Positions | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """One source contig's rows: (the report rows, the lifted `calls` rows). `source_ok` is every
     source contig's fitness (`_check_source`): a breakend's mate may lie on any of them. `mates` is
     where each breakend mate the rows name lands (`_mate_places`). `declarations` are a kept `extra`'s
     (`Loaded.extra_declarations`), which a swapped row's lists follow (`_swap`). `vcf` says the facet
-    was read by the VCF loader: the fallback for a row whose `source_ref_read` is unknown (`_lifted_rows`)."""
+    was read by the VCF loader: the fallback for a row whose `source_ref_read` is unknown (`_lifted_rows`).
+    `positions` places every span and point (default the chain's own blocks, `_ChainPositions`)."""
+    positions = positions if positions is not None else _ChainPositions(chain)
     contig_ok = source_ok.get(chrom)
     counts["rows"] += rows.height
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
@@ -956,24 +1072,28 @@ def _lift_contig(
         reason.alias("lift_reason"), start.alias("_s0"), end.alias("_e0"), extent.alias("_sv"), liftable_breakend.alias("_bnd")
     )
 
-    blocks = chain.blocks.filter(pl.col("t_chrom") == chrom)
     candidates = work.filter(pl.col("lift_reason").is_null())
     placed_columns = ["_row", "_reason2", "_q_chrom", "_q0", "_minus", "_reanchor", "_t_ref", "_swap", "_new_end", *_BND_PLACED, *_GAP_PLACED]
-    if candidates.height and blocks.height:
-        segments = _contig_segments(chain, chrom)
-        sequence = _place(candidates.filter(~pl.col("_sv") & ~pl.col("_bnd")), blocks, targets, segments)
-        # A span crossing a block edge may lie across a gap of one chain (step 2b); the rest read as before.
-        across = (pl.col("_reason2") == "split_across_blocks").fill_null(False)
-        within = _with_nulls(_read_target(sequence.filter(~across), store, targets), _GAP_PLACED)
-        gapped = _place_gap(sequence.filter(across), blocks, segments, store, targets)
+    if candidates.height and positions.covers(chrom):
+
+        def place(rows: pl.DataFrame) -> pl.DataFrame:
+            return _target_checked(positions.place(rows, chrom), targets)
+
+        sequence = place(candidates.filter(~pl.col("_sv") & ~pl.col("_bnd")))
+        parts = [sequence]
+        if positions.across_gaps:
+            # A span crossing a block edge may lie across a gap of one chain (step 2b); the rest read as before.
+            across = (pl.col("_reason2") == "split_across_blocks").fill_null(False)
+            parts = [sequence.filter(~across), _place_gap(sequence.filter(across), _contig_blocks(chain, chrom), _contig_segments(chain, chrom), store, targets)]
+        parts[0] = _with_nulls(_read_target(parts[0], store, targets), _GAP_PLACED)
         sequence = _with_nulls(
-            pl.concat([part.select(placed_columns[:8] + list(_GAP_PLACED)) for part in (within, gapped)], how="vertical").with_columns(
+            pl.concat([part.select(placed_columns[:8] + list(_GAP_PLACED)) for part in parts], how="vertical").with_columns(
                 pl.lit(None, dtype=pl.Int64).alias("_new_end")
             ),
             _BND_PLACED,
         )
-        svs = _with_nulls(_with_nulls(_place_sv(candidates.filter(pl.col("_sv")), blocks, segments, store, targets), _BND_PLACED), _GAP_PLACED)
-        bnds = _with_nulls(_place_bnd(candidates.filter(pl.col("_bnd")), chrom, blocks, chain, store, targets, counts, mates), _GAP_PLACED)
+        svs = _with_nulls(_with_nulls(_place_sv(candidates.filter(pl.col("_sv")), place, store, targets), _BND_PLACED), _GAP_PLACED)
+        bnds = _with_nulls(_place_bnd(candidates.filter(pl.col("_bnd")), chrom, place, store, targets, counts, mates), _GAP_PLACED)
         placed = pl.concat([part.select(placed_columns) for part in (sequence, svs, bnds)], how="vertical")
         work = work.join(placed, on="_row", how="left", maintain_order="left")
         work = work.with_columns(pl.coalesce("lift_reason", "_reason2").alias("lift_reason"))
@@ -1052,8 +1172,7 @@ def _mirror_pairs(values: list[int | None] | None, flips: list[bool]) -> list[in
 def _place_bnd(
     rows: pl.DataFrame,
     chrom: str,
-    blocks: pl.DataFrame,
-    chain: Chain,
+    place: Callable[[pl.DataFrame], pl.DataFrame],
     store: ReferenceStore,
     targets: dict[str, Contig],
     counts: Counter[str],
@@ -1062,7 +1181,7 @@ def _place_bnd(
     """Each breakend row's target from its own position and every ALT's mate, or why it has none
     (`_reason2`), with the rewritten ALTs (`_bnd_alts`) and intervals.
 
-    POS is placed as a one-base span, as an SNV's is, and the target's base there read: it must be
+    POS is placed as a one-base span, as an SNV's is (`place`, on the row's own contig, target checked), and the target's base there read: it must be
     the source's REF, complemented on a minus-strand block (the base at POS is part of the joined
     sequence, unlike a symbolic SV's padding base). Each mate is placed the same way through the
     chain blocks of the contig it names, as `mates` holds it (`_mate_places`; `breakend_mate_not_lifted`
@@ -1088,7 +1207,7 @@ def _place_bnd(
             ),
             _BND_PLACED,
         )
-    own = _place(rows.select("_row", "_s0", "_e0"), blocks, targets, _contig_segments(chain, chrom))
+    own = place(rows.select("_row", "_s0", "_e0"))
     bases: dict[int, str] = {}
     readable = own.filter(pl.col("_reason2").is_null())
     for target in sorted(readable["_q_chrom"].unique().to_list()):
@@ -1176,12 +1295,12 @@ _MateFate = tuple[str | None, str | None, int | None, bool | None]
 the 0-based target position, and whether its chain block is on the minus strand."""
 
 
-def _mate_places(frames: list[pl.DataFrame], chain: Chain, source_ok: dict[str, bool], targets: dict[str, Contig]) -> dict[tuple[str, int], _MateFate]:
+def _mate_places(frames: list[pl.DataFrame], placer: _Positions, source_ok: dict[str, bool], targets: dict[str, Contig]) -> dict[tuple[str, int], _MateFate]:
     """Where the mate of every breakend ALT among the rows of `frames` lands, keyed by its canonical
     contig and POS.
 
     The mates are gathered from every row of a group of source contigs and placed one mate contig at a
-    time, each in one pass through its own chain blocks (`_place`, one base), whichever source contigs
+    time, each in one pass through its own chain blocks (`placer.place`, one base), whichever source contigs
     name them: a group costs one placement per mate contig, where it cost one per pair of a source
     contig and a mate contig (F24). A position's fate depends on that position alone, so a mate is
     placed the same in any company; rows that turn out not to be lifted only add positions nobody asks
@@ -1199,14 +1318,13 @@ def _mate_places(frames: list[pl.DataFrame], chain: Chain, source_ok: dict[str, 
     for mate_chrom in sorted(positions):
         at = sorted(positions[mate_chrom])
         ok = source_ok.get(mate_chrom)
-        mate_blocks = chain.blocks.filter(pl.col("t_chrom") == mate_chrom)
-        if not ok or mate_blocks.is_empty():
+        if not ok or not placer.covers(mate_chrom):
             cause = "contig_not_in_chain" if ok is None else "chain_contig_mismatch" if ok is False else "no_chain_block"
             fates.update({(mate_chrom, pos): (cause, None, None, None) for pos in at})
             continue
         s0, e0 = _span(pl.col("_mpos"), pl.lit(1))
         part = pl.DataFrame({"_mpos": at}, schema={"_mpos": pl.Int64}).with_row_index("_row")
-        found = _place(part.select("_row", s0.alias("_s0"), e0.alias("_e0")), mate_blocks, targets, _contig_segments(chain, mate_chrom))
+        found = _target_checked(placer.place(part.select("_row", s0.alias("_s0"), e0.alias("_e0")), mate_chrom), targets)
         fates.update(zip(((mate_chrom, pos) for pos in at), found.select("_reason2", "_q_chrom", "_q0", "_minus").iter_rows(), strict=True))
     return fates
 
@@ -1248,7 +1366,7 @@ def _lifted_bnd_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, count
 
 
 
-def _place_sv(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame, store: ReferenceStore, targets: dict[str, Contig]) -> pl.DataFrame:
+def _place_sv(rows: pl.DataFrame, place: Callable[[pl.DataFrame], pl.DataFrame], store: ReferenceStore, targets: dict[str, Contig]) -> pl.DataFrame:
     """Each SV row's target from its two ends, lifted as points, or why it has none (`_reason2`); the
     new 0-based start (`_q0`), the new 1-based `end_pos` (`_new_end`) and the target's REF base.
 
@@ -1256,7 +1374,8 @@ def _place_sv(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame, 
     block has its event's image at `[image(END), image(POS) - 1]`, so its new POS is the base before
     that, `image(END) - 1`, and its new END `image(POS) - 1`: the length is kept, and the anchor is the
     target's base before the event, as a re-anchored indel's is. A segment (no ALT, `[POS, END]`
-    inclusive, as a block) maps to `[image(END), image(POS)]`.
+    inclusive, as a block) maps to `[image(END), image(POS)]`. `place` puts a span on the target (on the
+    rows' own contig, target checked).
     """
     if rows.is_empty():
         return rows.with_columns(
@@ -1271,8 +1390,8 @@ def _place_sv(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame, 
         )
     start_s0, start_e0 = _span(pl.col("pos"), pl.lit(1))
     end_s0, end_e0 = _span(pl.col("end_pos"), pl.lit(1))
-    at_pos = _place(rows.select("_row", start_s0.alias("_s0"), start_e0.alias("_e0")), blocks, targets, segments)
-    at_end = _place(rows.select("_row", end_s0.alias("_s0"), end_e0.alias("_e0")), blocks, targets, segments).select(
+    at_pos = place(rows.select("_row", start_s0.alias("_s0"), start_e0.alias("_e0")))
+    at_end = place(rows.select("_row", end_s0.alias("_s0"), end_e0.alias("_e0"))).select(
         "_row", pl.col("_reason2").alias("_end_reason"), pl.col("_q_chrom").alias("_end_chrom"), pl.col("_q0").alias("_end_q0"), pl.col("_minus").alias("_end_minus")
     )
     rows = rows.join(at_pos.select("_row", "_reason2", "_q_chrom", pl.col("_q0").alias("_pos_q0"), "_minus"), on="_row", how="left", maintain_order="left")
@@ -1397,8 +1516,9 @@ def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts
     return out.select(calls_columns(out))
 
 
-def _place(rows: pl.DataFrame, blocks: pl.DataFrame, targets: dict[str, Contig], segments: pl.DataFrame) -> pl.DataFrame:
-    """Each row's block, target contig and 0-based target start, or why it has none (`_reason2`).
+def _place(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame) -> pl.DataFrame:
+    """Each row's block, target contig and 0-based target start, or why it has none (`_reason2`), by the
+    chain's own blocks (`_ChainPositions.place`); the target contig is checked after (`_target_checked`).
     `segments` is `_segments(blocks)`, the contig's axis the chain holds once (`_contig_segments`)."""
     by_start = rows.select("_row", "_s0", "_e0").sort("_s0")
     first = by_start.join_asof(
@@ -1441,10 +1561,15 @@ def _place(rows: pl.DataFrame, blocks: pl.DataFrame, targets: dict[str, Contig],
         pl.when(pl.col("_reason2").is_null()).then(q0).alias("_q0"),
         pl.when(pl.col("_reason2").is_null()).then(pl.col("q_minus")).alias("_minus"),
     )
-    placed = placed.with_columns(
+    return rows.join(placed.select("_row", "_reason2", "_q_chrom", "_q0", "_minus"), on="_row", how="left", maintain_order="left")
+
+
+def _target_checked(placed: pl.DataFrame, targets: dict[str, Contig]) -> pl.DataFrame:
+    """Placed rows (`_Positions.place`) whose target contig the target collection lacks, or holds at another
+    size than the chain's, are `target_contig_unmatched`."""
+    return placed.with_columns(
         pl.when(pl.col("_reason2").is_null() & ~pl.col("_q_chrom").is_in(list(targets))).then(pl.lit("target_contig_unmatched")).otherwise(pl.col("_reason2")).alias("_reason2")
     )
-    return rows.join(placed.select("_row", "_reason2", "_q_chrom", "_q0", "_minus"), on="_row", how="left", maintain_order="left")
 
 
 def _read_target(rows: pl.DataFrame, store: ReferenceStore, targets: dict[str, Contig]) -> pl.DataFrame:
@@ -1967,13 +2092,22 @@ def _swapped_genotypes(values: list, k: int, alleles: int, ploidy: int) -> list:
 
 
 def _warnings(
-    counts: Counter[str], reasons: dict[str, int], block_report: pl.DataFrame, chain: Chain, store: ReferenceStore, source: str, target: str
+    counts: Counter[str],
+    reasons: dict[str, int],
+    block_report: pl.DataFrame,
+    chain: Chain,
+    store: ReferenceStore,
+    source: str,
+    target: str,
+    positions: _Positions | None = None,
 ) -> list[str]:
+    positions = positions if positions is not None else _ChainPositions(chain)
+    texts = {**REASON_TEXT, **positions.reason_text}
     source_label = store.assembly_label(source) or source
     target_label = store.assembly_label(target) or target
     lines = [
         f"{counts['lifted']} of {counts['rows']} row(s) lifted from {source_label} to {target_label} through chain {chain.name} "
-        f"(sha256 {chain.sha256}); REF read from collection {target}"
+        f"(sha256 {chain.sha256}){positions.note}; REF read from collection {target}"
     ]
     if counts["swapped"]:
         lines.append(f"{counts['swapped']} lifted row(s) had the target's REF as an ALT: REF and that ALT swapped, the genotype re-indexed")
@@ -2054,7 +2188,7 @@ def _warnings(
     if counts["other_contig"]:
         lines.append(f"{counts['other_contig']} row(s) lifted to another contig than their source's; phase sets cleared on {counts['phase_cleared']}")
     for reason, count in reasons.items():
-        lines.append(f"{count} row(s) not lifted: {REASON_TEXT[reason]} [{reason}]")
+        lines.append(f"{count} row(s) not lifted: {texts[reason]} [{reason}]")
     if counts["blocks"]:
         lines.append(
             f"{counts['blocks']} block(s): {counts['blocks_whole']} lifted whole, {counts['blocks_split']} lifted in part or cut at a chain "
@@ -2066,7 +2200,7 @@ def _warnings(
             f"{counts['block_minus']} lifted block(s) on minus-strand chain blocks, {counts['block_other_contig']} on another contig than their source's"
         )
     for reason, pieces, bases in block_report.iter_rows():
-        lines.append(f"{bases} block base(s) in {pieces} piece(s) not lifted: {REASON_TEXT[reason]} [{reason}]")
+        lines.append(f"{bases} block base(s) in {pieces} piece(s) not lifted: {texts[reason]} [{reason}]")
     if counts["block_overlaps"]:
         lines.append(
             f"{counts['block_overlaps']} lifted block(s) overlap another on the target (two source regions the chain sends to one place); both kept"

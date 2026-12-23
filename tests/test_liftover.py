@@ -2,7 +2,7 @@
 
 A synthetic source assembly, a target built from it by known edits, and the chain file describing
 those edits, all under tmp_path. Expected positions and bases are computed from the construction;
-pyliftover (the `[liftover]` extra) is a second, independent reading of the chain.
+pyliftover (the `[conversions]` extra) is a second, independent reading of the chain.
 """
 
 import gzip

@@ -316,8 +316,12 @@ PGP-wide counts of VCFs by producer:
 ## 4. Gaps: facets nobody has
 
 - **T2T-CHM13:** none, private or PGP. Every file is NCBI36, GRCh37 or GRCh38.
-- **Read-backed or HiFi phasing:** none. The only phased data is Genes for Good's statistically imputed and
-  phased VCFs (PGP). No PacBio anywhere.
+- **HiFi or long-read phasing:** none, and no PacBio anywhere. Short-read, read-backed phasing exists in PGP:
+  just-dna-compiler's probe of the local PGP-HMS copy (2026-12-23, counts only; its `docs/probes/VCF_PHASING.md`
+  § 5) found 7 VCFs with `PS` (6 DRAGEN-style, 1 GATK HaplotypeCaller; 9 to 14 % of heterozygotes phased, blocks
+  8 to 10 bases at the median) and 9 more with phase only in GATK's `PGT`/`PID`, `GT` unphased. Statistical
+  phasing: Genes for Good's imputed and phased VCFs and two Minimac3 imputations (a pipe, no `PS`). Complete
+  Genomics files carry their own haplotype links (`hapLink`). Not re-measured here.
 - **Long-read calls:** none. `nanopore` has raw ONT FASTQ only; `oxford` has stub BAMs. No Clair3-ONT, no Dorado,
   no Sniffles output.
 - **Trio / pedigree:** none. felis has a second person (library 13) and an unknown third (library 14), with no

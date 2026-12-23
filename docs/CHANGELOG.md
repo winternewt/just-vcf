@@ -2,7 +2,10 @@
 
 What shipped, newest first. Cross-repo integration changes made on our side are recorded here too.
 
-## Unreleased
+## 0.2.1 — 2026-12-23
+
+The two liftover faults 0.2.0 named as known (RM335), fixed; nothing else changes. Patch: wrong values corrected; some rows
+that lifted before now stay behind with a reason.
 
 - **`liftover` no longer states a wrong genotype for an indel in a repeat whose length differs between the assemblies**
   (RM335, `LIFT_VERSION` 21). Source run `TTTT`, target `TTTTT`, a person `G>GT` 1/1 (five Ts on both copies) lifted

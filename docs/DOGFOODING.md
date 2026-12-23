@@ -187,8 +187,10 @@ and a record FILTER (`PASS`, `LowGQX`, `LowGQX;LowDepth`). The loader reads the 
 Two things it does not carry:
 
 - **No grade.** The block has no GQ and no PL, only GQX ("minimum of GQ assuming variant, GQ assuming non-variant"), so
-  `blocks.gq` and `blocks.gl` are null on all 32 blocks of the file, and every Strelka2 `ref` block reads `block` under
-  each block rule (SCHEMA.md, "The block rule"): reference asserted, its number withheld. Isaac/starling gVCFs share the
+  `blocks.gq` and `blocks.gl` are null on all 32 blocks of the file. `genotype_evidence` on it, under each of the three
+  block rules, with and without `gq_on_reference`, grades the 30 `ref` blocks `block` (reference asserted, its number
+  withheld), the 2 `no_call` blocks `no_call`, 19 variant records `gl` from PL, and the 2 one-site non-variant records
+  (`ALT .` with no END, also GQX only: one after a variant, one a haploid `GT 0` inside a het deletion) `gt_only`. Isaac/starling gVCFs share the
   block spelling (`formats/vcf.py`); whether their blocks carry GQ was not checked here.
 - **The block's FILTER is dropped.** `blocks` has no filter column, so the block at 900–906 (`LowGQX;LowDepth`, MIN_DP 2,
   GQX 5) reads as plain `ref`, the same as a PASS block of depth 30. Strelka filtered it; the library asserts it.

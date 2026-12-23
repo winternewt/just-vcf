@@ -640,8 +640,13 @@ STRELKA2_DECLARED = [
     'minimum of {Genotype quality assuming variant position,Genotype quality assuming non-variant position}">',
     '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Filtered basecall depth used for site genotyping. In a non-variant multi-site '
     'block this value represents the average of all sites in the block.">',
+    '##FORMAT=<ID=DPF,Number=1,Type=Integer,Description="Basecalls filtered from input prior to site genotyping. In a non-variant '
+    'multi-site block this value represents the average of all sites in the block.">',
     '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Minimum filtered basecall depth used for site genotyping within a '
     'non-variant multi-site block">',
+    '##FORMAT=<ID=AD,Number=.,Type=Integer,Description="Allelic depths for the ref and alt alleles in the order listed. For indels '
+    "this value only includes reads which confidently support each allele (posterior prob 0.51 or higher that read contains "
+    'indicated allele vs all other intersecting indel alleles)">',
     "##FORMAT=<ID=FT,Number=1,Type=String,Description=\"Sample filter, 'PASS' indicates that all filters have passed for this sample\">",
     '##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Normalized, Phred-scaled likelihoods for genotypes as defined in the VCF specification">',
     '##FILTER=<ID=LowGQX,Description="Locus GQX is below threshold or not present">',
@@ -701,6 +706,7 @@ def test_a_strelka2_genome_vcf_loads_its_blocks_and_its_variants_vcf_has_none(tm
     assert calls["pos"].to_list() == [61, 62, 63]
     assert calls["sample_filters"].to_list() == [["LowGQX", "LowDepth"], None, ["PASS"]]
     assert calls["filters"].to_list() == [["LowGQX", "LowDepth"], ["PASS"], ["PASS"]]
+    assert calls["ad"].to_list() == [[1, 1], None, [0, 22]]
     assert calls.filter(pl.col("pos") == 62)["alts"].to_list() == [[]]
 
     variants = [row for row in gvcf if "\tEND=" not in row]

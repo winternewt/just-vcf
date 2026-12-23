@@ -105,7 +105,9 @@ _ISAAC = "Isaac Variant Caller"
 """Illumina's small-variant caller, also called starling: headers name it either way."""
 
 _STRELKA2_CONTENT = re.compile(r"^strelka germline small-variant calls$")
-"""Strelka2's germline `##content=` (`starling_streams.cpp`, v2.9.10). `##source=strelka` alone names no
+"""Strelka2's germline `##content=` (`starling_streams.cpp`, read at v2.7.0, v2.9.0 and v2.9.10). The program
+names itself `strelka` from v2.7.0; to v2.6.0 the same code wrote `##source=starling` and `##content=starling
+small-variant calls`, read as Isaac Variant Caller (`_ISAAC`). `##source=strelka` alone names no
 generation: Strelka 1's somatic caller writes it too, with a `##source_version` of 2.0.x (its 2013 demo
 output), and both write `##content=strelka somatic snv calls`. Only Strelka2 calls germline variants, so
 the two lines together name it; a somatic Strelka header stays unnamed."""

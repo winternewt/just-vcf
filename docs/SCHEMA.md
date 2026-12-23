@@ -4341,9 +4341,19 @@ facet beside an imputation stated from the chip, a normalize and a liftover of o
 imputations stated from one chip). The refusal names the nearest shared ancestor (merge audit 15:
 only a parent made from another given one was refused). No `CONSENSUS_VERSION` change: a refusal
 alters no consensus facet that is still made. Kin facets (a PGP merge's freeBayes and VarScan2)
-are allowed. All on one assembly: equal `ref_seqcol_digest`s, or, where any facet's REF was not read,
-one equal `assembly_label` with a warning (charter 3). Anything else is `ReferenceMismatchError`:
-lift first.
+are allowed. All on one assembly, by concordance's rule ("Concordance between two facets", "One
+assembly"), the one check both run (`one_assembly.shared_contigs`, RM330): equal `ref_seqcol_digest`s
+read every contig; parents read against several collections read only the contigs whose refget sequence
+is one in every collection, with a warning counting them and one naming the contigs with calls left
+out, and a primary contig whose sequence differs, or none shared, is `ReferenceMismatchError` with
+concordance's message and its way out (lift first; for editions of one assembly at equal lengths, read
+their REF against one collection). `reference=` names the store holding the collections, opened only
+where they differ. Where any facet's REF was not read, one equal `assembly_label` stands for it with a
+warning (charter 3), and the parents read are compared as above. Anything else is
+`ReferenceMismatchError`: lift first. The consensus facet's `ref_seqcol_digest` is the parents' where
+they share one and null where they differ ("The facet"): no one collection is the one its REF came from.
+`CONSENSUS_VERSION` 10, where such parents were refused for their digests alone (all 78 pairs of GRCh38
+editions in the pm's survey, 30 of them equal on every primary contig).
 
 Parents whose callers state one library (`stated_library`, Decision 5) are two readings of the same
 reads, not independent evidence, yet the posterior weighs them as independent: until a model for that

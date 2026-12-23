@@ -18,7 +18,9 @@ are in docs/SCHEMA.md ("A consensus posterior"); in short:
    (`class_not_carried`, RM300). An array's rows are read per probe instead (RM303): only its rows of
    the allele's own class are read for it, and rows of other classes alone leave it silent
    (`class_not_carried`); a `ref` block over it (zero copies, graded by the block's likelihoods where
-   it has them), but a one-base block of a facet whose blocks are probe-shaped (a GET-Evidence GFF's
+   it has them), and of an allele whose REF is longer than a base, `ref` over every base of the REF
+   span, else silent (RM329: a block over a deletion's first bases says nothing of the rest), but a
+   one-base block of a facet whose blocks are probe-shaped (a GET-Evidence GFF's
    listed site) only for an SNV, silent (`class_not_carried`) for any other allele (RM303); its silence
    where `absence_is_reference` says it reads as reference; otherwise nothing.
 3. **An error rate turns a statement into a likelihood.** A statement whose row's own confidence
@@ -61,7 +63,7 @@ from just_vcf.callset import (
 )
 from just_vcf.concordance import _covered, _declared_contigs
 from just_vcf.evidence import BlockGrade, GradeBasis, _calls_evidence, _ref_block_grade
-from just_vcf.intervals import covering, nearest_block
+from just_vcf.intervals import SPAN, SpanReading, covering, nearest_block, span_blocks
 from just_vcf.links import CONSENSUS, LINEAGE_RELATIONS, canonical_links, links_frame
 from just_vcf.loading import Loaded
 from just_vcf.person import Person, SubjectError, _pieces
@@ -101,7 +103,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 9
+CONSENSUS_VERSION = 10
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -111,7 +113,9 @@ no allele of an allele's class is not read for its copies, `class_not_carried`, 
 that wrote no allele of any class, `variant_classes` `[]`, is not such a facet, and its rows are read,
 `no_variant_allele`, audit 18; 8: an array's row is read only for alleles of its own probe's class,
 whatever classes the chip carries, RM303; 9: a one-base `ref` block of a facet whose blocks are
-probe-shaped, a GET-Evidence GFF's listed site, votes for an SNV at its base only, RM303)."""
+probe-shaped, a GET-Evidence GFF's listed site, votes for an SNV at its base only, RM303; 10: a `ref`
+block votes for an allele whose REF is longer than a base only where every base of the REF span reads
+`ref`, RM329)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -730,7 +734,9 @@ SNV-only facet's row at the base an insertion is anchored on. Of an array (`call
 it wrote rows at the position and none of the allele's class (`callset.row_class_expr`): each row
 probes its own allele, whatever classes the chip carries (RM303). Likewise a one-base `ref` block
 over the position of a facet whose blocks are probe-shaped (`callset.blocks_per_probe`: a
-GET-Evidence GFF's listed `REF` site) for any allele but an SNV (RM303)."""
+GET-Evidence GFF's listed `REF` site) for any allele but an SNV (RM303). `no_call_block` and `unknown`
+also where a `ref` block covers the position of an allele whose REF is longer than a base and a base of
+the REF span reads `no_call`, or no block (RM329, `intervals.span_blocks`)."""
 
 
 def _passes(filters: pl.Expr) -> pl.Expr:
@@ -856,9 +862,11 @@ def _readings(
     gp_as: GpReading,
     force: bool,
     duplicates: Counter,
+    part_spans: Counter,
     block_grade: BlockGrade = BlockGrade.LIKELIHOODS,
 ) -> pl.DataFrame:
-    """What one facet says about each allele of `sites` on `chrom` (`_READING`)."""
+    """What one facet says about each allele of `sites` on `chrom` (`_READING`). `part_spans` counts, per
+    facet, the alleles whose position a `ref` block covers and the rest of whose REF span it does not."""
     key = ["pos", "_ref_key", "alt"]
     mine = stated.sort("_row").unique(subset=key, keep="first", maintain_order=True)
     duplicates[facet["facet_id"]] += stated.height - mine.height
@@ -947,7 +955,7 @@ def _readings(
         pl.when(readable & pl.col("_pass") & pl.col("_called")).then(pl.col("_count")).alias("_hard"),
     )  # fmt: skip
 
-    silent = rest.filter(pl.col("_rows").is_null()).select("_site", "pos", "variant_class").with_columns(pl.col("pos").cast(pl.Int64).alias("_at"))
+    silent = rest.filter(pl.col("_rows").is_null()).select("_site", "pos", "variant_class", "_ref_key").with_columns(pl.col("pos").cast(pl.Int64).alias("_at"))
     # Inside a record that starts before the position and spans it (a deletion): not absent, and no
     # reading of this allele either.
     spans = (
@@ -984,6 +992,20 @@ def _readings(
         & (pl.col("variant_class").cast(pl.String) != VariantClass.SNV.value)
     ).fill_null(False)
     is_ref = (pl.col("_kind") == "ref").fill_null(False) & ~probe_block
+    # A deletion or an MNV replaces every base of its REF (RM329): a `ref` block over its position says
+    # nothing of the bases after it, so the block speaks only where every base of the span reads `ref`
+    # (`span_blocks`, the position rule at each base). A no-call block over a base of it leaves the facet
+    # silent as `no_call_block`, a base nothing covers as `unknown`. An insertion's REF is its anchor
+    # base, read as before: a caller that called that base looked for an insertion there.
+    longer = probe.filter((is_ref & ~pl.col("_covered") & (pl.col("_ref_key").str.len_chars() > 1)).fill_null(False))
+    span_reads = span_blocks(
+        longer.select("_site", pl.lit(chrom).alias("chrom"), "_at", (pl.col("_at") + pl.col("_ref_key").str.len_chars().cast(pl.Int64) - 1).alias("_last")),
+        blocks, key="_site", at="_at", last="_last", start="_bstart", end="_bend", kind="_kind", one_base_ref_silent=blocks_per_probe(facet),
+    )  # fmt: skip
+    probe = probe.join(span_reads, on="_site", how="left", maintain_order="left")
+    part = (pl.col(SPAN).is_not_null() & (pl.col(SPAN) != SpanReading.REF.value)).fill_null(False)
+    part_spans[facet["facet_id"]] += probe.filter(part).height
+    is_ref = is_ref & ~part
     # The block rule (`BlockGrade`), as `genotype_evidence` applies it; `gq_on_reference` speaks for
     # calls only here, so a block is graded by GQ only under the rule that says so.
     rule = _ref_block_grade(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)
@@ -994,6 +1016,8 @@ def _readings(
         pl.when(pl.col("_covered")).then(pl.lit("covered"))
         .when(is_ref).then(pl.lit("ref_block"))
         .when(probe_block).then(pl.lit("class_not_carried"))
+        .when(part & (pl.col(SPAN) == SpanReading.NO_CALL.value)).then(pl.lit("no_call_block"))
+        .when(part).then(pl.lit("unknown"))
         .when(pl.col("_kind").is_not_null()).then(pl.lit("no_call_block"))
         .when(pl.col("variant_class").cast(pl.String).is_in(reads_reference)).then(pl.lit("absence"))
         .otherwise(pl.lit("unknown")).alias("_reading"),
@@ -1259,6 +1283,7 @@ def consensus(
     declared = {row["facet_id"]: _declared_contigs(piece, row) for piece, row in zip(pieces, rows)}
     silent_counts: Counter[tuple[str, str]] = Counter()
     duplicates: Counter[str] = Counter()
+    part_spans: Counter[str] = Counter()
     calls_out, support_out = [], []
     covered, alleles = 0, 0
     for chrom in contigs:
@@ -1284,7 +1309,7 @@ def consensus(
         for piece, row, frame, own in zip(pieces, rows, evidence, stated):
             reading = _readings(
                 sites, frame, own, piece, row, chrom, declared[row["facet_id"]], pass_only=pass_only, gp_as=gp_as, force=force, duplicates=duplicates,
-                block_grade=block_grade,
+                part_spans=part_spans, block_grade=block_grade,
             ).with_columns(pl.lit(row["facet_id"]).alias("_facet"))
             per_facet.append(reading)
         readings = pl.concat(per_facet).join(site_rates, on=["_site", "_facet"], how="left")
@@ -1321,6 +1346,12 @@ def consensus(
     for facet, count in sorted(duplicates.items()):
         if count:
             warnings.append(f"facet {facet}: {count} allele(s) stated by several rows; the first row in file order was read")
+    for facet, count in sorted(part_spans.items()):
+        if count:
+            warnings.append(
+                f"facet {facet}: {count} deletion or MNV allele(s) lie in a ref block over part of their REF span only (a no-call or uncovered "
+                "base in the rest); silent there (no_call_block, unknown), not a vote of zero copies"
+            )
     by_facet: dict[str, list[str]] = {}
     for (facet, reason), count in sorted(silent_counts.items()):
         by_facet.setdefault(facet, []).append(f"{reason} {count}")

@@ -1035,3 +1035,55 @@ def test_a_vector_becomes_copies_of_the_allele_haploid_and_multiallelic() -> Non
     assert (got[1]["_ploidy"], got[1]["_q0"], got[1]["_q1"], got[1]["_q2"]) == (1, pytest.approx(0.2), pytest.approx(0.8), None)
     # A length that fits neither ploidy, and an allele listed twice, give nothing.
     assert set(got) == {0, 1}
+
+
+def ref_block(start: int, end: int, gt: str = "0/0") -> tuple:
+    """A gVCF block on contig 1 over `start..end`: `ref` for `0/0`, `no_call` for `./.`."""
+    return ("1", start, base("1", start), "<*>", gt, ".", {"END": str(end)})
+
+
+def span_allele(pos: int, length: int, kind: str) -> tuple:
+    """A `0/1` allele on contig 1 whose REF is `length` bases at `pos`: a deletion to the first base, an
+    MNV changing every base, or an insertion after the one base at `pos`."""
+    ref = SEQ["1"][pos - 1 : pos - 1 + length]
+    alt = {"deletion": ref[0], "mnv": "".join(other(b) for b in ref), "insertion": ref + other(base("1", pos + 1)) * 2}[kind]
+    return ("1", pos, ref, alt, "0/1", "PASS", {})
+
+
+def test_a_block_speaks_for_a_deletion_or_an_mnv_only_over_its_whole_ref_span(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM329, the pm's case (docs/proposals/PROPOSAL_SURVEY_FINDINGS.md § 1.1). Y's `ref` block over the
+    first bases of X's deletion said nothing of the bases it deletes after them, yet Y was read as a vote
+    of zero copies. A no-call or uncovered base anywhere in the REF span now leaves Y silent; a span
+    every base of which a `ref` block covers, one block or several, still votes; an insertion's span is
+    its anchor base, as before."""
+    x_rows = [
+        span_allele(100, 5, "deletion"),  # Y: ref 100-101, no_call 102-104 (the pm's case)
+        span_allele(200, 5, "deletion"),  # Y: ref 200-201, nothing over 202-204 (the pm's case)
+        span_allele(300, 5, "deletion"),  # Y: one ref block over all of it
+        span_allele(400, 5, "deletion"),  # Y: two ref blocks tiling it, split at 402/403
+        span_allele(600, 1, "insertion"),  # Y: a ref block ending at the anchor
+        span_allele(700, 3, "mnv"),  # Y: ref 690-700 and 702-710, nothing over 701
+        span_allele(800, 5, "deletion"),  # Y: ref 790-803, no_call over the last base only
+        snv("1", 1500, "0/1"),
+    ]
+    y_rows = [
+        ref_block(100, 101), ref_block(102, 104, "./."),
+        ref_block(200, 201),
+        ref_block(290, 310),
+        ref_block(390, 402), ref_block(403, 420),
+        ref_block(590, 600),
+        ref_block(690, 700), ref_block(702, 710),
+        ref_block(790, 803), ref_block(804, 804, "./."),
+        snv("1", 1500, "0/1"),
+    ]  # fmt: skip
+    x = facet(tmp_path, "x", "X", "1", x_rows, store)
+    y = facet(tmp_path, "y", "Y", "1", y_rows, store)
+    result = consensus([x, y], atlas=TRIANGLE)
+    votes = {row["pos"]: (row["s_supported"], row["s_contradicted"], row["s_silent"]) for row in rows_of(result)}
+    withheld, read = (100, 200, 700, 800), (300, 400, 600)
+    assert {pos: votes[pos] for pos in withheld} == dict.fromkeys(withheld, (1, 0, 1))
+    assert {pos: votes[pos] for pos in read} == dict.fromkeys(read, (1, 1, 0))
+    # Silent by what the span holds: a no-call block over a base of it, else a base nothing covers.
+    reasons = silent_reasons(result, y)
+    assert "no_call_block 2" in reasons and "unknown 2" in reasons
+    assert any(line.startswith(f"facet {y.facets.collect()['facet_id'][0]}: 4 ") and "part of their REF span only" in line for line in result.warnings)

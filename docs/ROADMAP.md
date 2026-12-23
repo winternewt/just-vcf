@@ -103,27 +103,6 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
-## RM328 — Liftover in a `conversions` extra, starting from pyliftover
-**State:** building; on branch rm328-conversions-liftover, merged once 0.2.0 is cut · **Owner:** lead
-
-Severity: medium · Status: not started; the person's decision D4 (`docs/DECISIONS.md`, 2026-12-23), worked out in
-`docs/proposals/PROPOSAL_FACET_GRID.md`, "Liftover, and the reference it reads". Amends RM6 and desk #160's default
-
-1. A `conversions` extra naming pyliftover, its import guarded (CLAUDE.md §5); it replaces the unused `[liftover]`
-   extra, a packaging change the changelog names.
-2. Positions come from pyliftover. A position with several targets, or none, stays behind with its counted reason,
-   never one of them picked (charter 8).
-3. REF is read on the target from the local gtars refget store (charter 10), a swap re-indexes the genotype, and a lifted
-   row whose REF fits no allele stays behind. Never a seqrepo over REST: each lookup would send a position of a person's
-   genome off the machine (`docs/TRUST.md`). A local seqrepo may be a second source later.
-4. Its test is agreement with the shipped `liftover` and `lift_positions`, row by row and reason by reason, on public
-   data and the chains the suite already uses. The shipped ones stay in the core, under their names, until it passes:
-   0.2.0 and what just-prs was promised (`lift_positions`) do not change. When they leave is not decided (D4).
-
-The lead's calls, listed for veto: the extra's entry point is a new name beside `liftover`, so both run side by side for
-the comparison; the REF read, the swap and the reasons are the shipped code's, shared, not written twice. Sized at about
-a day of a builder's time.
-
 ## RM329 — A deletion read against another facet's block at its first base only
 **State:** unattended; built on a branch, merged once 0.2.0 is cut or desk #961's term ends · **Owner:** lead
 

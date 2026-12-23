@@ -14,9 +14,10 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **0.1.1** waits on the person's upload, asked once by the lead; not asked again.
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
   `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones.
-- **In flight:** the `competitor-survey` roster, to
-  `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/roster-2026-12-23/REPORT.md`; when it lands, a copy to the
-  organisation's private overlay, branch `pm/surveys`, then `docs/LANDSCAPE.md` brought up to date and dated.
+- **Roster done 2026-12-23**, `docs/LANDSCAPE.md` corrected from it. The report: `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`,
+  a git clone of the private fogbank-isles/just-vcf, branch `pm/surveys`; push each new survey there. Surveys next, in order
+  (`unattended`, code reads): DuckHTS, refbook, snps at HEAD, genokeeper (AGPL: its method only), MOSAIC. Running DuckHTS on public samples
+  needs a row in docs/TRUST.md, which only the person sets: asked if the code read shows it is worth it.
 - **Answered:** ngp/lead sent a real Strelka2 2.9.10 header (654180565) and takes the long layout; the account is marked.
 - **Next:** `docs/STRATEGY.md` with the person, one question at a time; the proposal's trials (public data only,
   `unattended`); the triage of `docs/DREAMS.md`, which is untracked and the person's: its push waits on their yes.

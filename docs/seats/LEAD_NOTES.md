@@ -654,3 +654,9 @@ in a `conversions` extra. Built on branches, waiting for the person's 0.2.0 cut,
 facet_id, so a facet already stored cannot gain statements in place (re-adding it with them is a StoreConflictError);
 `query.FacetProvenance` and the CLI do not show them (`stated_library` can name a person, as `subject`). At merge, write
 both into RM320's done note; the in-place amend is a new item if a user needs it.
+**17:30 UTC:** pin v0.1.409. A lead watcher `trunk-ahead` (885a5c6) wakes the lead for any commit on local main origin
+lacks (the pm's D5 sat 45 min). Held branches, merged after desk #961's term (2026-12-30) unless the person cuts 0.2.0
+first: `rm320-stated-facets`, `rm324-shared-library-warning` (on rm320; 1b9711d; the unknown-library line only when one
+parent states a library, labels compared exactly), `rm326-editions-hint`, `rm328-conversions-liftover` (building).
+Order: 320, 324, 326, 328, one full suite both majors, push. Running: RM322 trials (public HG002 gVCFs under
+/data/just-dna-cache/rm322, cap 120 GB), RM327 step 1 (docs only, merged when done). RM325 after the grid and RM328 (D5).

@@ -13,6 +13,7 @@ from just_vcf.schema import (
     CONTIG_RANK,
     FACETS,
     LINKS,
+    SCHEMA_VERSION,
     canonical_chrom,
     canonical_chrom_expr,
     canonical_order,
@@ -21,6 +22,12 @@ from just_vcf.schema import (
 )
 
 SCHEMA_DOC = Path(__file__).resolve().parent.parent / "docs" / "SCHEMA.md"
+
+
+def test_the_document_names_the_schema_version_the_code_writes() -> None:
+    """Its status line said v0.0.26 a release after the code moved to 0.0.27 (audit 21)."""
+    status = next(line for line in SCHEMA_DOC.read_text().splitlines() if line.startswith("Status:"))
+    assert re.search(r"now v(\d+\.\d+\.\d+)", status).group(1) == SCHEMA_VERSION
 
 
 def _section(heading: str) -> str:

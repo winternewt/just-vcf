@@ -4,6 +4,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **docs/SCHEMA.md's status line names v0.0.27**, the version the code writes (audit 21); `tests/test_schema.py` now checks the two agree. Docs.
 - **A `load_rows` facet has `dropped_fields` `[]`** (audit 21), nothing dropped, where it was null, which SCHEMA.md keeps for a format with
   no notion of fields. Patch.
 - **`load_rows` counts a position past 4,294,967,295 as a refused row** (audit 21): `pos` or `end_pos` past `u32` raised polars'

@@ -14,8 +14,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
   `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones.
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
-  fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook.
-  Next (`unattended`, code reads): MOSAIC, genokeeper (AGPL: its method only). No TRUST row is needed for DuckHTS.
+  fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
+  MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
 - **With the lead:** the vendor layouts for RM2 (654208296); the masked regions of GRCh38 editions for RM322.
 - **Answered:** ngp/lead sent a real Strelka2 2.9.10 header (654180565) and takes the long layout; the account is marked.
 - **Next:** `docs/STRATEGY.md` with the person, one question at a time; the proposal's trials (public data only,

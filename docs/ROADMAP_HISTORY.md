@@ -1912,3 +1912,22 @@ The lead's calls, listed for veto: the extra's entry point is a new name beside 
 the comparison; the REF read, the swap and the reasons are the shipped code's, shared, not written twice. Sized at about
 a day of a builder's time.
 
+
+## RM335 — liftover's genotype for an indel whose repeat differs between assemblies
+**Ended:** 2026-12-23 · done in v0.2.1 (39d9c00), on main in b64ccd4, residuals: RM336, RM337
+**State:** urgent; building on branch rm335-liftover-repeats from v0.2.0, released as 0.2.1 · **Owner:** lead
+
+Severity: high · Status: not started; the pm's finding (`docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` § 5), named as a known
+fault in 0.2.0's change notes, in 0.1.0 as well
+
+1. Source run `TTTT`, target `TTTTT`, a person `G>GT` 1/1 (five Ts on both copies): `liftover` lifts it unswapped as
+   `G>GT` 1/1 with no reason, which spells six; it should match the target's spelling of the same haplotype, or stay
+   behind with a reason where that cannot be told (charter 8). Measured by the pm's survey on public GIAB HG002, chr21 and
+   chr22, GRCh37 to GRCh38: 203 such rows lifted; none of the 198 inside GIAB's confident regions is in its GRCh38
+   benchmark, where 14,555 of the other 14,561 lifted indels are. The test: the pm's case, and the HG002 counts as an
+   opt-in check.
+2. A lifted `ref` block still says reference over a base where the two assemblies differ: that base leaves the block, or
+   the block is split there, with a counted reason.
+
+RM328's agreement test would pass with both faults in both parts: it takes these cases too.
+

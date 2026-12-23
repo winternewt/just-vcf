@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`concordance` tells two editions of one assembly from two assemblies** (RM326). Two collections whose differing primary
+  contigs all have one length in both (GRCh38's no-alt analysis set against Ensembl's primary assembly: masks and IUPAC codes
+  written as `N`) are still refused, now with "read both facets' REF against one collection" and both collections' digests,
+  since a lift would move nothing. A length that differs, or no primary contig in both, keeps "lift one onto the other's
+  assembly first". Patch: same refusal, another message.
+
 - **Strelka2 is named as a caller** (RM321). A header with `##source=strelka` and Strelka2's germline
   `##content=strelka germline small-variant calls` gives `caller` `Strelka2` and `caller_version` from `##source_version`
   (`2.9.10`), and its `configureStrelkaGermlineWorkflow.py` command line becomes its call step. Before, `caller` was null.

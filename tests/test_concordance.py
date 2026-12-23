@@ -562,16 +562,53 @@ def test_the_result_is_deterministic_and_in_canonical_order(tmp_path: Path, stor
     assert keys == sorted(keys, key=lambda k: (rank[k[0]], k[1]))
 
 
-def test_facets_on_different_assemblies_are_refused(tmp_path: Path, store: ReferenceStore) -> None:
+def _masked(seq: str, start: int, length: int) -> str:
+    """`seq` with `length` bases from 1-based `start` hard-masked to `N`, as an edition masks a region."""
+    return seq[: start - 1] + "N" * length + seq[start - 1 + length :]
+
+
+EDITIONS = "read both facets' REF against one collection"
+LIFT = "lift one onto the other's assembly"
+
+# The second collection, beside SEQ, and the hint its refusal gives. Equal lengths with other bases are
+# one assembly's coordinates read from another edition (the analysis set's masks and IUPAC codes written
+# as N, RM322); a length that differs is another assembly; no primary contig in both says neither.
+SECOND_COLLECTIONS = {
+    "masked_at_equal_lengths": (dict(SEQ, **{"1": _masked(SEQ["1"], 600, 300), "X": _masked(SEQ["X"], 1, 50)}), EDITIONS),
+    "one_base_at_equal_length": (dict(SEQ, **{"1": SEQ["1"][:99] + other(SEQ["1"][99]) + SEQ["1"][100:]}), EDITIONS),
+    "longer": (dict(SEQ, **{"1": SEQ["1"] + "ACGTACGTAC"}), LIFT),
+    "one_masked_one_longer": (dict(SEQ, **{"1": _masked(SEQ["1"], 600, 300), "2": SEQ["2"][:-10]}), LIFT),
+    "no_primary_contig_in_both": ({"5": "".join(RNG.choice("ACGT") for _ in range(900))}, LIFT),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SECOND_COLLECTIONS))
+def test_two_collections_differing_on_a_primary_contig_are_refused_with_the_way_out(tmp_path: Path, store: ReferenceStore, case: str) -> None:
+    second, hint = SECOND_COLLECTIONS[case]
     a = facet(tmp_path, "a", [snv("1", 100, "0/1")], store)
-    # Another collection whose contig 1 is another sequence of the same length: another assembly.
-    changed = dict(SEQ, **{"1": SEQ["1"][:99] + other(SEQ["1"][99]) + SEQ["1"][100:]})
-    store.add_fasta(write_fasta(tmp_path / "other.fa", changed))
-    b_loaded = load(write_vcf(tmp_path / "b.vcf", [snv("1", 200, "0/1")]))
-    digest_b = next(d for d in store.collections() if d != a.facets.collect()["ref_seqcol_digest"][0])
-    b = resolve_ref(b_loaded, store, collection=digest_b)
-    with pytest.raises(ReferenceMismatchError, match="lift one"):
+    digest_b = store.add_fasta(write_fasta(tmp_path / "second.fa", second))
+    # A row the second collection reads: outside every mask, on a contig it holds.
+    chrom = "1" if "1" in second else "5"
+    ref = second[chrom][199]
+    records: list[Record] = [(chrom, 200, ref, other(ref), "0/1", {})]
+    b_raw = load(write_vcf(tmp_path / "b.vcf", records, contigs={name: len(seq) for name, seq in second.items()}))
+    b = resolve_ref(b_raw, store, collection=digest_b)
+    with pytest.raises(ReferenceMismatchError) as refused:
         concordance(a, b, reference=store)
+    message = str(refused.value)
+    assert hint in message
+    assert ({EDITIONS, LIFT} - {hint}).pop() not in message
+
+
+def test_the_editions_hint_is_the_way_out(tmp_path: Path, store: ReferenceStore) -> None:
+    """The way the hint names works: b read again against a's collection is compared."""
+    second, _ = SECOND_COLLECTIONS["masked_at_equal_lengths"]
+    a = facet(tmp_path, "a", [snv("1", 100, "0/1")], store)
+    digest_a = a.facets.collect()["ref_seqcol_digest"][0]
+    store.add_fasta(write_fasta(tmp_path / "second.fa", second))
+    b_raw = load(write_vcf(tmp_path / "b.vcf", [snv("1", 100, "0/1")]))
+    result = concordance(a, resolve_ref(b_raw, store, collection=digest_a), reference=store)
+    assert result.sites.collect().select("chrom", "pos", "agreement").rows() == [("1", 100, "match")]
 
 
 def test_two_collections_sharing_sequences_compare_the_shared_contigs(tmp_path: Path, store: ReferenceStore) -> None:

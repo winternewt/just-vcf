@@ -3655,7 +3655,10 @@ every contig. Two collections compare the contigs whose refget sequence is the s
 `1` and UCSC `chr1` of GRCh38 are one sequence; a VCF's alt contigs that `resolve_ref` could not
 match stay unread either way), and the rest are counted as `contig_not_shared`. A primary contig
 (1-22, X, Y) whose sequence differs, or no primary contig shared, refuses the pair
-(`ReferenceMismatchError`): lift one facet first. Neither facet read and one equal `assembly_label`
+(`ReferenceMismatchError`): lift one facet first. Where every primary contig that differs has one
+length in both collections, the coordinates are one assembly's and the bases another edition's (the
+no-alt analysis set's masks and IUPAC codes written as `N` against Ensembl's primary assembly); the pair
+is refused all the same, and the way out is to read both facets' REF against one collection. Neither facet read and one equal `assembly_label`
 on both is compared with a warning, since a label is not the assembly (charter 3); anything else is
 refused. Rejected: comparing by label alone. GRCh37 and hg19 share it and differ in MT.
 

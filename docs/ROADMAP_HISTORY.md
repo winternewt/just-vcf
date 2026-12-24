@@ -2092,3 +2092,15 @@ lift), and the deprecation path the person's answer implies. Also, from RM336:
 3. Ensembl's GRCh38_to_GRCh37 chain is unchecked, both for parser equality and for contigs given two sizes.
 4. Optional: trim the per-base Python around `convert_coordinate` (at most about 2× on rows).
 
+
+## RM327 — method_atlas intervals when errors cluster by chromosome
+**Ended:** 2026-12-24 · done in 25d09b4, residuals: RM347
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, 2026-12-23
+
+`method_atlas` gives plain Wilson intervals, which treat alleles as independent. genokeeper divides its counts by the
+spread between chromosomes first, since errors cluster; if ours cluster too, our intervals are too narrow. First step,
+measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
+AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
+

@@ -86,16 +86,6 @@ Limit: `snps`'s samples are invented and their headers shortened, so they show l
 format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
-## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
-
-Severity: low · Status: not started; the pm's proposal, 2026-12-23
-
-`method_atlas` gives plain Wilson intervals, which treat alleles as independent. genokeeper divides its counts by the
-spread between chromosomes first, since errors cluster; if ours cluster too, our intervals are too narrow. First step,
-measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
-AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
-
 ## RM334 — method_atlas's keys
 **State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
 

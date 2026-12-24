@@ -66,7 +66,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** building; step 1, the measurement, on branch rm327-atlas-clustering · **Owner:** lead
+**State:** building; step 1 measured (errors cluster by chromosome, intervals 2 to 6.6 times too narrow), step 2 on branch rm327-atlas-clustering · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, 2026-12-23
 

@@ -23,6 +23,11 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **GenoPred read 2026-12-24** on the person's word: `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`, sent to the lead to file; scripts in the overlay, `genopred-ancestry-2026-12-24/`.
+- **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Next, once the person adds TRUST rows for GLIMPSE2 and Beagle 5.5: the chr22 trial on public PGP pairs. The
+  charter's sentence on imputation servers is theirs to change; wording proposed there.
+- **D11, ancestry "fits no group":** accepted, RM363, the lead builds it after RM358. Still to pass to just-prs/lead: GenoPred's score scaling by PC position, and that RM346's fix needs
+  a release plus their pin raised above 0.2.
+- **Asked 2026-12-24, no answer yet:** a 0.2.2 with RM346's fix alone, or wait for 0.3.0 (the pm's pick: 0.2.2).
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with

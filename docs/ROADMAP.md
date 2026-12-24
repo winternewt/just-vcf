@@ -235,6 +235,23 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
+## RM349 — The core's liftover leaves the core
+**State:** blocked: desk #994 · **Owner:** lead
+
+Severity: medium · Status: not started; RM336's follow-up and residuals (D4)
+
+RM336 made `just_vcf.conversions`' pyliftover lift give the core's answers on every liftover test; the one difference
+left, speed (row placement about 270 s per million rows against 5.5 s), is desk #994: keep pyliftover's lookup, or only
+its chain parser. On the answer: move the core's `liftover` and `lift_positions` out (D4), with what the answer keeps
+(`read_chain`, `_place`, `_ChainPositions`, `positions._place_contig`, about 140 lines, go if the lookup stays; the gap,
+repeat and block logic travels to the extra either way), a changelog line for consumers (just-prs imports the core's
+lift), and the deprecation path the person's answer implies. Also, from RM336:
+1. The full-autosome opt-in agreement run (RM336's 7,040-row GRCh37 figure) needs a whole GRCh37+GRCh38 reference store;
+   only chr21/22 ran.
+2. `tests/test_liftover_chain.py` raises `KeyError` on a partial reference store instead of skipping.
+3. Ensembl's GRCh38_to_GRCh37 chain is unchecked, both for parser equality and for contigs given two sizes.
+4. Optional: trim the per-base Python around `convert_coordinate` (at most about 2× on rows).
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

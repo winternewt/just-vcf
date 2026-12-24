@@ -719,12 +719,22 @@ _AUTOSOME_COUNT = 22
 """How many numbered autosomes a human genome has; a contig numbered past it is no human one's."""
 
 
+def _contig_number(name: str) -> int | None:
+    """The number a contig name is, bare (`23`) or after a `chr`, `Chr` or `CHR` (`chr23`, a dog's VCF); None
+    for any other name, one with a leading zero included. Read for detection only: the name is kept as written."""
+    digits = name[3:] if name[:3] in _CHR_PREFIXES else name
+    return int(digits) if digits.isascii() and digits.isdigit() and not digits.startswith("0") else None
+
+
+_CHR_PREFIXES = frozenset({"chr", "Chr", "CHR"})
+
+
 def numbered_past_autosomes(chroms: Iterable[str]) -> list[str]:
-    """The canonical contig names that are a number past 22 (`23`, `38`), in numeric order. A human genome
+    """The canonical contig names that are a number past 22 (`23`, `chr38`), in numeric order. A human genome
     numbers no contig so once PLINK's codes have been read (`PLINK_CONTIG_CODES`); a genome with more
-    autosomes does (S13). A name with a leading zero or anything but digits is no number here."""
-    numbered = {name for name in chroms if name.isascii() and name.isdigit() and not name.startswith("0")}
-    return sorted((name for name in numbered if int(name) > _AUTOSOME_COUNT), key=int)
+    autosomes does (S13), bare or `chr`-prefixed, which `CONTIG_ALIASES` leaves as written past `chr22`."""
+    numbered = {name: number for name in chroms if (number := _contig_number(name)) is not None}
+    return sorted((name for name, number in numbered.items() if number > _AUTOSOME_COUNT), key=lambda name: (numbered[name], name))
 
 
 def past_autosomes_warning(chroms: Iterable[str]) -> str | None:

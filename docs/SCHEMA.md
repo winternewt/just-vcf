@@ -2066,8 +2066,8 @@ FTDNA, Final Reports) write them so; `schema.PLINK_CONTIG_CODES` holds them apar
 `CONTIG_ALIASES`, and only those loaders read with them (`canonical_chrom(..., plink_codes=True)`), their
 `contig_map` too. A VCF, a BAM or a coverage file names its contigs in its own header, where `23` is a
 genome's 23rd: a cow's or a dog's, which have 29 and 38 numbered autosomes. Read as `X`, its calls would sit
-beside the file's own X. A load whose rows or header name a contig numbered past 22 warns, once, with the
-count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
+beside the file's own X. A load whose rows or header name a contig numbered past 22, bare or `chr`-prefixed (a dog's
+`chr23`, which the table never stripped), warns, once, with the count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
 genome's layout (the build from contig lengths, the karyotype, the callset type) does not describe it. A human
 VCF written with PLINK's numbering gets the same warning, its `23` kept as `23`: which genome numbers a
 contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
@@ -4883,7 +4883,7 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   changes, so `SCHEMA_VERSION` stays. A VCF's, a BAM's, a coverage file's, a site table's (CASAVA, SOAPsnp, Color,
   GET-Evidence), a CGI, key=value or Nirvana file's, and `load_rows`' contig `23`, `24`, `25` or `26` keeps its name in
   `chrom` and `contig_map`, where it read `X`, `Y`, `XY` and `MT` (Decision 7). PLINK's `--recode 23` table, the array
-  exports and a panel's sites read the codes as before. A load whose contigs are numbered past 22 warns once. **Values
+  exports and a panel's sites read the codes as before. A load whose contigs are numbered past 22 (`23`, `chr23`) warns once. **Values
   change** on such files only. `COVERAGE_VERSION` 3, since `alignment_coverage`'s spill is keyed by the header and held
   the old names: every coverage facet's `facet_id` changes, and a cached alignment's windows are computed again.
 

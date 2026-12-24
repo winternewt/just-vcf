@@ -63,7 +63,8 @@ def test_the_expression_and_the_map_follow_the_scalar(plink_codes: bool) -> None
 
 
 def test_numbered_past_autosomes_reads_canonical_names() -> None:
-    assert numbered_past_autosomes(["1", "22", "X", "MT", "XY", "chr23", "023", "23", "38", "100", "NKLS02000880.1"]) == ["23", "38", "100"]
+    names = ["1", "22", "X", "MT", "XY", "chr23", "023", "chr023", "23", "38", "100", "chrUn_KI270302v1", "NKLS02000880.1", "chr", "chrchr23"]
+    assert numbered_past_autosomes(names) == ["23", "chr23", "38", "100"]
     assert numbered_past_autosomes([]) == []
 
 
@@ -87,6 +88,22 @@ def test_a_vcf_keeps_its_contigs_past_22(tmp_path: Path) -> None:
     (evidence,) = sex_chromosome_evidence(loaded)
     assert not evidence
     assert evidence.reason == "no_build"
+
+
+def test_a_chr_named_genome_past_22_is_warned_of_too(tmp_path: Path) -> None:
+    """A dog's VCF says `chr1` to `chr38`: the table strips `chr` from the human names only, so `chr23` stays as
+    written, and the load warns as for a bare `23`."""
+    path = tmp_path / "dog.vcf"
+    meta = ["##fileformat=VCFv4.2", '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']
+    meta += [f"##contig=<ID=chr{name},length=1000000>" for name in NON_HUMAN]
+    rows = [f"chr{c}\t{p}\t.\tA\tG\t50\tPASS\t.\tGT\t0/1" for c, p in SITES]
+    path.write_text("\n".join([*meta, "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1", *rows]) + "\n")
+    loaded = load(path)
+    calls = loaded.calls.collect()
+    assert sorted(zip(calls["chrom"], calls["pos"])) == sorted((canonical_chrom(f"chr{c}"), p) for c, p in SITES)
+    assert {"22", "chr23", "chr38", "X"} <= set(calls["chrom"])
+    past = [w for w in loaded.warnings if "numbered past 22" in w]
+    assert len(past) == 1 and past[0].startswith("16 contig(s) numbered past 22 (chr23, chr24,"), loaded.warnings
 
 
 def test_a_breakend_mate_on_23_stays_on_23_through_a_write(tmp_path: Path) -> None:

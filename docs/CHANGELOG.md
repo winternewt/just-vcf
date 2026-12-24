@@ -11,7 +11,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `schema.PLINK_CONTIG_CODES`, read through `canonical_chrom(name, plink_codes=True)` (and `canonical_chrom_expr`,
   `contig_map`) by PLINK's `--recode 23` table, the array exports and a panel's sites only. VCF, gVCF, BAM and CRAM
   coverage, coverage files, site tables, CGI, key=value, Nirvana and `load_rows` keep a contig `23` as `23`. A load
-  or coverage read whose contigs are numbered past 22 warns once, with the count: such a file is no human genome, and
+  or coverage read whose contigs are numbered past 22, bare or `chr`-prefixed (`23`, a dog's `chr23`), warns once, with the count: such a file is no human genome, and
   its build, karyotype and callset type, read by a human genome's layout, do not describe it (a non-human file gets no
   build from its contig lengths, so its karyotype is `no_build`). An opt-in test reads a cut of a public cow VCF
   (`JUST_VCF_NONHUMAN_DIR`, `scripts/nonhuman_vcfs.py`, one of the files S15 named). **Values change** on files with

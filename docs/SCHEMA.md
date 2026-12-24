@@ -4748,10 +4748,14 @@ spelling carries, else it is an allele of its spelling alone. Pairwise, `concord
 and spelling second, which is not transitive over N facets; this rule is what makes one grouping of
 them, and where a facet carries no id at all a warning names it (its indels meet the others by spelling
 only), as it does when none does. An allele's own spelling, where a facet that does not state it is read,
-is the least `(pos, REF, ALT)` among the rows stating it, the left-aligned one where callers left-align.
-`concordance(A, C)` reads a silent `C` at `A`'s spelling and `concordance(B, C)` at `B`'s, so where `A` and
-`B` spell one indel at two positions, one of the two pairs can read `C` at a position it does not: only
-where `C`'s blocks or rows differ between the two positions inside the repeat.
+is the least `(pos, REF, ALT)` among the rows stating it: the left-aligned one where callers left-align,
+and at one position the shortest REF (`G`→`GT` before a padded `GA`→`GTA`). `concordance(A, C)` reads a
+silent `C` at `A`'s spelling and `concordance(B, C)` at `B`'s, so where `A` spells an allele otherwise than
+the least spelling, the pair `(A, C)` can read `C` otherwise: at another position of a repeat, or at the same
+position over a REF of another length, where `C`'s one row there is over the same REF span for one spelling
+and not the other (`site` against `other_alleles`), or a block covers one span and not the other. Measured on
+RM322's HG002 chr22 (docs/GRID_TRIALS.md): 20 of 198,377 sites of DeepVariant 1.0 against DeepTrio 1.10, 106 of
+205,599 of DRAGEN's graph run (which pads many SNVs and insertions with a REF base) against DeepTrio.
 
 **Each facet is read** by `consensus`'s rule (`consensus._readings`, the code both run), reported as
 `reading` (`ReadingKind`): `stated` (a row states the allele), `site` (its one row at the position over
@@ -4829,8 +4833,13 @@ one-sided allele's silent facet maps to `concordance`'s `absence` (`ref_block`, 
 `absence` as `reference`, `unknown`, `class_not_carried`, and `several_rows`, `other_span`, `ref_unstated`
 as `other_alleles`); and the alleles either facet states are exactly the pair's sites. Two rules differ
 and are pinned there: `covered` is `consensus`'s own (`concordance` reads a position inside a facet's record
-by its blocks and its absence rule); and the spelling a silent facet is read at (above). The control meets
-alleles by spelling, as `consensus` does, and fails on exactly the alleles two facets spell differently.
+by its blocks and its absence rule); and the spelling a silent facet is read at (above), which the synthetic set
+keeps from mattering. A third: a facet stating one allele in several rows is read by its first, where
+`concordance` keeps every pairing (a warning counts them). The control meets alleles by spelling, as
+`consensus` does, and fails on exactly the alleles two facets spell differently. On RM322's HG002 chr22, three
+pairs read 598,415 `concordance` sites: the one-run pair (a DeepTrio gVCF against its own VCF) agreed on all
+194,439; the other two on all but `covered` (1,323 and 2,370) and the spelling cases above, plus 6 alleles
+DeepVariant 1.0 states in two rows.
 
 Rejected: per-facet rows inside `consensus`'s result, which RM280 rejected as a second copy of the parents'
 calls; here they are the answer asked for, and not kept. Building them from `concordance` pairs: a pair of

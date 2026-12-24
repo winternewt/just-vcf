@@ -311,6 +311,9 @@ def _read_all(
             if held and sum(f.height for f in held) + frame.height > SPILL_PART_ROWS:
                 flush()
             held.append(frame)
+            # A contig at the bound is a part of its own: written now, not held while the next is read.
+            if frame.height >= SPILL_PART_ROWS:
+                flush()
         flush()
         if not parts:
             part = spill.stage / "rows-00000.parquet"

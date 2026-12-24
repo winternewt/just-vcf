@@ -216,7 +216,7 @@ polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 ref
 seat files it upstream once checked against PLINK 2's spec.
 
 ## RM352 — liftover: the target's base added as REF where it matches no allele
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 3
 

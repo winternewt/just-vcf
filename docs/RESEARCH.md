@@ -22,4 +22,9 @@ the first real file that carries them.
 
 RM281 waits for a probe source nobody publishes. People with both an array and a whole genome could show what a code means. The
 risk is a value filled from the source that checks it, so the people learned from and the people checked must differ.
-**First step:** count the PGP-HMS participants who have both.
+**Counted 2026-12-24**, over the 880 uploads on disk, each read by `sniff`, not by its label: of the 231 people PGP itself
+sequenced (123 with Complete Genomics files, 110 with a VCF), 76 also have a 23andMe file, 8 an AncestryDNA one, 8 a Family Tree DNA
+one. A floor: a genome a person uploaded themselves, a file not public and a file over the 2.5 GB cap are not counted.
+Enough to learn 23andMe's codes from some people and check them on others; too few for the other two vendors.
+**Next step:** split the 76 by chip version (RM281 lacks v4's probes), and count the `I`/`D` rows whose site the person's sequencing
+covers. Not checked yet: whether each pair is one person (relatedness).

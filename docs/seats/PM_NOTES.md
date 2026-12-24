@@ -7,7 +7,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D4:** a `conversions` extra from pyliftover, the shipped lift staying until the extra agrees with it. Built: RM328 is on `main` (807c05e), its gaps are RM336. Desk
-  #950 stays open with that as its default; an answer there that differs amends D4.
+  #950 is withdrawn (decided in chat).
 - **Strategy interview:** D5 settled the order (siblings, developers, people with files), D7 the stable interface (1.0 only after
   RM316 and D4's extra; asked again 2027-01-15 if VRS 2.1 has not shipped). The rest: `docs/STRATEGY.md`, "Open".
 - **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.

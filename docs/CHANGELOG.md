@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` reads a base in a one-base chain gap as aligned** (RM351, D8). A single-base row (REF and every ALT one
+  base, a site record with no ALT included) on a base the chain leaves out as a gap of exactly one base on both sides
+  (a `size 1 1` line) was left behind as `no_chain_block`. It is now placed at the offset of the blocks either side and
+  its REF compared with the target's base as on any row: kept, swapped where that base is an ALT, or
+  `ref_mismatch_after_lift`. A gVCF block over such a base is cut there and the base compared, as RM335 compares a
+  block's bases. Looked up per base, never by merging the chain's blocks, so steps 2b and 2c see the same gaps; an
+  indel meeting the gap, a longer equal gap and a base another chain covers lift as before. bcftools +liftover's
+  `--max-snp-gap 1` is the idea (docs/PROVENANCE.md). On public GIAB HG002 v4.2.1, chr21 and chr22, through hg19ToHg38,
+  70 of 70 called sites and 58 of 58 reference sites there agree with GIAB's GRCh38 benchmark, while gaps of 2 to 5
+  bases agree at 1 of 4 reference sites and stay unlifted (opt-in `tests/test_liftover_gap_base_hg002.py`).
+  `lift_positions` keeps `chain_gap`, and the pyliftover test oracle (`tests/pyliftover_oracle.py`) does not read these bases.
+  **Values change**: such rows and block bases are lifted where they were left behind, and `LIFT_VERSION` is 23, so
+  every lifted facet's `facet_id` changes. Minor: rows lifted that were not; no shape changes.
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's
   `liftover` extra named pyliftover, which no code imported; it is removed, and no extra takes its place, so
   `pip install "just-vcf[liftover]"` now installs the core alone with a warning that the extra does not exist (uv's checked on the built wheel). `liftover` and

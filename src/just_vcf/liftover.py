@@ -160,7 +160,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 22
+LIFT_VERSION = 23
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -187,7 +187,9 @@ key=value table) swaps as stated, RM314); 21: an indel whose room in a repeat me
 by its haplotypes against the target's sequence, swapped, or left behind as `gap_in_change`, where it was
 carried across and stated the person's difference on top of the assemblies' own (RM335); 22: a lifted `ref`
 block cut at each base the target writes otherwise than the source, that base left behind as
-`ref_mismatch_after_lift` (RM335).
+`ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
+sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
+where it was `no_chain_block` (RM351).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -250,7 +252,10 @@ REASON_TEXT: dict[str, str] = {
     "split_flagged": "flagged as one record of a pre-split site (RM270); run rejoin_split first",
     "contig_not_in_chain": "a contig the chain does not cover",
     "chain_contig_mismatch": "a contig whose size in the chain differs from the source assembly's",
-    "no_chain_block": "no chain block covers it (a gap in the alignment)",
+    "no_chain_block": (
+        "no chain block covers it (a gap in the alignment; a single-base row or a block's base in a gap of exactly one base "
+        "on both sides of one chain is read as aligned, RM351)"
+    ),
     "split_across_blocks": "its REF span runs off a chain block: its first or last base is in no block (a gap's source-only bases, or past the chain's end)",
     "split_across_chains": "no one chain holds every block-covered piece of its REF span: its ends lie in blocks of different chains (another alignment, target contig or strand), or it crosses a block of another chain",
     "gap_in_change": (
@@ -376,6 +381,8 @@ class Chain:
     so one contig's axis is read once per lift rather than once per contig whose breakends point at it."""
     contig_blocks: dict[str, pl.DataFrame] = field(default_factory=dict, compare=False, repr=False)
     """`blocks` per source contig, filled as a lift asks for them, as `segments` is."""
+    gap_bases: dict[str, pl.DataFrame] = field(default_factory=dict, compare=False, repr=False)
+    """`_gap_bases` per source contig, filled as a lift asks for them, as `segments` is."""
 
 
 BLOCK_COLUMNS = pl.Schema(
@@ -396,6 +403,13 @@ def _contig_segments(chain: Chain, chrom: str) -> pl.DataFrame:
     if chrom not in chain.segments:
         chain.segments[chrom] = _segments(_contig_blocks(chain, chrom))
     return chain.segments[chrom]
+
+
+def _contig_gap_bases(chain: Chain, chrom: str) -> pl.DataFrame:
+    """The chain's one-base gaps on source contig `chrom` (`_gap_bases`), computed once per chain."""
+    if chrom not in chain.gap_bases:
+        chain.gap_bases[chrom] = _gap_bases(_contig_blocks(chain, chrom), _contig_segments(chain, chrom))
+    return chain.gap_bases[chrom]
 
 
 class _Positions(Protocol):
@@ -536,6 +550,97 @@ def _segments(blocks: pl.DataFrame) -> pl.DataFrame:
     return frame.with_row_index("seg").with_columns(
         (pl.col("depth") >= 1).cast(pl.Int64).cum_sum().alias("covered_cum"),
         (pl.col("depth") >= 2).cast(pl.Int64).cum_sum().alias("multi_cum"),
+    )
+
+
+GAP_BASE_SCHEMA = pl.Schema({"g": pl.Int64, "gap_block": pl.UInt32, "gap_targets": pl.UInt32})
+"""`_gap_bases`' columns: the base's 0-based source position, the block before it, how many mappings read it."""
+
+
+def _gap_bases(blocks: pl.DataFrame, segments: pl.DataFrame) -> pl.DataFrame:
+    """One source contig's bases that a chain leaves out as a gap of exactly one base on both sides (a `size 1 1`
+    line: one source base, one target base, the blocks either side at one offset), and that no block of any chain
+    covers (RM351). Such a base reads as aligned at that offset: `g`, its 0-based source position; `gap_block`, the
+    block before it, whose offset it takes; `gap_targets`, how many mappings read it so (blocks that repeat a
+    mapping count once, F14, as `_segments` counts them; more than one is `multiple_targets`).
+
+    A base another chain's block covers is left to that block: in a net a chain nested in a gap says the gap's
+    bases align elsewhere. The axis (`_segments`) is not changed, so steps 2b and 2c still see the gap: merging the
+    blocks would change which indels meet it. bcftools +liftover reads such a gap so (`--max-snp-gap`, default 1);
+    a longer equal gap is not read (docs/PROVENANCE.md)."""
+    if blocks.is_empty():
+        return pl.DataFrame(schema=GAP_BASE_SCHEMA)
+    length = pl.col("t_end") - pl.col("t_start")
+    found = (
+        blocks.sort("chain", "block")
+        .with_columns(pl.col("t_start").shift(-1).over("chain").alias("_t_next"), pl.col("q_start").shift(-1).over("chain").alias("_q_next"))
+        .filter((pl.col("_t_next") - pl.col("t_end") == 1) & (pl.col("_q_next") - (pl.col("q_start") + length) == 1) & (length > 0))
+        .select(
+            pl.col("t_end").alias("g"),
+            pl.col("block").alias("gap_block"),
+            pl.struct("q_chrom", "q_minus", (pl.col("q_start") - pl.col("t_start")).alias("_offset")).alias("_mapping"),
+        )
+    )
+    if found.is_empty():
+        return pl.DataFrame(schema=GAP_BASE_SCHEMA)
+    # Only a base in no block: its segment on the axis has depth 0.
+    found = found.sort("g").join_asof(segments.select("seg_start", "depth"), left_on="g", right_on="seg_start", strategy="backward")
+    return (
+        found.filter(pl.col("depth") == 0)
+        .group_by("g")
+        .agg(pl.col("gap_block").min(), pl.col("_mapping").n_unique().cast(pl.UInt32).alias("gap_targets"))
+        .sort("g")
+        .select(GAP_BASE_SCHEMA.names())
+        .cast(dict(GAP_BASE_SCHEMA))
+    )
+
+
+def _single_base(alts: pl.Expr) -> pl.Expr:
+    """A row whose REF and every ALT are one base: what a one-base gap may lift (RM351). An indel anchored there
+    is not one: where it goes in beside the gap is a question of the gap's bases, as in steps 2b and 2c."""
+    return (pl.col("ref").str.len_chars() == 1) & alts.list.eval(pl.element().str.len_chars() == 1).list.all()
+
+
+def _gap_base_placed(placed: pl.DataFrame, chain: Chain, chrom: str, counts: Counter[str]) -> pl.DataFrame:
+    """Placed rows (`_place`) left as `no_chain_block` that are single-base rows on a one-base gap's base
+    (`_gap_bases`): placed there at the offset of the blocks either side (RM351), or `multiple_targets` where
+    two mappings read it. The target's REF is then read and compared as on any row (`_read_target`)."""
+    gaps = _contig_gap_bases(chain, chrom)
+    alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
+    open_ = ((pl.col("_reason2") == "no_chain_block") & _single_base(alts)).fill_null(False)
+    if gaps.is_empty() or placed.filter(open_).is_empty():
+        return placed
+    blocks = _contig_blocks(chain, chrom).select(pl.col("block").alias("gap_block"), "t_start", "q_chrom", "q_start", "q_size", "q_minus")
+    hits = (
+        placed.filter(open_)
+        .select("_row", "_s0")
+        .join(gaps, left_on="_s0", right_on="g", how="inner")
+        .join(blocks, on="gap_block", how="left")
+    )
+    if hits.is_empty():
+        return placed
+    offset = pl.col("_s0") - pl.col("t_start")
+    q0 = pl.when(pl.col("q_minus")).then(pl.col("q_size") - (pl.col("q_start") + offset + 1)).otherwise(pl.col("q_start") + offset)
+    names = {name: canonical_chrom(name) for name in hits["q_chrom"].drop_nulls().unique().to_list()}
+    one = pl.col("gap_targets") == 1
+    hits = hits.select(
+        "_row",
+        pl.when(one).then(None).otherwise(pl.lit("multiple_targets")).alias("_g_reason"),
+        pl.when(one).then(pl.col("q_chrom").replace_strict(names, default=None, return_dtype=pl.String)).alias("_g_chrom"),
+        pl.when(one).then(q0).alias("_g_q0"),
+        pl.when(one).then(pl.col("q_minus")).alias("_g_minus"),
+    )
+    counts["gap_base_rows"] += hits.filter(pl.col("_g_reason").is_null()).height
+    hit = pl.col("_g_q0").is_not_null() | pl.col("_g_reason").is_not_null()
+    return (
+        placed.join(hits, on="_row", how="left", maintain_order="left")
+        .with_columns(
+            pl.when(hit).then(pl.col("_g_reason")).otherwise(pl.col("_reason2")).alias("_reason2"),
+            pl.when(hit).then(pl.col("_g_chrom")).otherwise(pl.col("_q_chrom")).alias("_q_chrom"),
+            pl.when(hit).then(pl.col("_g_q0")).otherwise(pl.col("_q0")).alias("_q0"),
+            pl.when(hit).then(pl.col("_g_minus")).otherwise(pl.col("_minus")).alias("_minus"),
+        )
+        .drop("_g_reason", "_g_chrom", "_g_q0", "_g_minus")
     )
 
 
@@ -743,7 +848,7 @@ def _lift_into(
 
     calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
     blocks_parts, block_report = _lift_blocks_into(
-        spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources
+        spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources, gap_bases=isinstance(positions, _ChainPositions)
     )
     block_report_parts: list[Path] = []
     if block_report.height:
@@ -839,10 +944,12 @@ def _lift_blocks_into(
     counts: Counter[str],
     store: ReferenceStore,
     sources: dict[str, Contig],
+    gap_bases: bool = True,
 ) -> tuple[list[Path], pl.DataFrame]:
     """Lift the staged `blocks` a group of whole source contigs at a time, as `_lift_into` lifts the
     calls: the lifted blocks' files, in canonical order in parts of whole target contigs, and the
-    `BLOCK_REPORT` of what stayed behind."""
+    `BLOCK_REPORT` of what stayed behind. `gap_bases` reads a one-base gap's base as aligned (RM351): the
+    chain's own positions do, another reading of them (pyliftover's) does not, as for the rows."""
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     pieces: list[Path] = []
@@ -857,7 +964,7 @@ def _lift_blocks_into(
         lifted: list[pl.DataFrame] = []
         for chrom in batch:
             if source_ok.get(chrom):
-                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom))
+                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases)
                 left.append(behind)
                 lifted.append(pieces_of)
         if any(frame.height for frame in lifted):
@@ -889,13 +996,16 @@ def _lift_block_contig(
     counts: Counter[str],
     store: ReferenceStore | None = None,
     source: Contig | None = None,
+    gap_bases: bool = False,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """One source contig's blocks: (the lifted pieces as `blocks` rows, the pieces left behind as
     `lift_reason` and `_length` in bases).
 
     Each block is cut at every segment of the chain's axis it overlaps (`_segments`: the axis is cut
     wherever the set of targets changes, so a gap, a block edge or a change of offset is a cut). A
-    piece in one segment with one target lifts by that chain block's offset; the rest stays behind.
+    piece in one segment with one target lifts by that chain block's offset; the rest stays behind. With
+    `gap_bases`, a piece on a one-base gap's base (`_gap_bases`, a piece of one base, since its segment is that
+    base) lifts by the offset of the blocks either side (RM351), and is compared as below.
     A `ref` piece is then cut again at each base the target writes otherwise than the source (RM335,
     `_reference_differs`): the block called the source's base there, which is not the target's REF.
     """
@@ -926,8 +1036,18 @@ def _lift_block_contig(
         .explode("seg", empty_as_null=False)
         .join(segments.select("seg", "seg_start", "seg_end", "depth", "seg_block"), on="seg", how="left")
         .with_columns(pl.max_horizontal("_s0", "seg_start").alias("_p0"), pl.min_horizontal("_e0", "seg_end").alias("_p1"))
-        .join(chain_blocks.select(pl.col("block").alias("seg_block"), "t_start", "q_chrom", "q_start", "q_size", "q_minus"), on="seg_block", how="left")
     )
+    if gap_bases:
+        # A one-base gap's segment is that base: one mapping reads it as covered by the block before it, two as
+        # doubly covered; the axis itself is not changed (`_gap_bases`).
+        gaps = _contig_gap_bases(chain, chrom)
+        cut = cut.join(gaps.rename({"g": "seg_start"}), on="seg_start", how="left", maintain_order="left").with_columns(
+            pl.when(pl.col("gap_targets") == 1).then(pl.col("gap_block")).otherwise(pl.col("seg_block")).alias("seg_block"),
+            pl.when(pl.col("gap_targets") >= 1).then(pl.min_horizontal(pl.col("gap_targets"), 2).cast(pl.Int64)).otherwise(pl.col("depth")).alias("depth"),
+        )
+        counts["gap_base_block_bases"] += cut.filter(pl.col("gap_targets") == 1).height
+        cut = cut.drop("gap_block", "gap_targets")
+    cut = cut.join(chain_blocks.select(pl.col("block").alias("seg_block"), "t_start", "q_chrom", "q_start", "q_size", "q_minus"), on="seg_block", how="left")
     names = {name: canonical_chrom(name) for name in cut["q_chrom"].drop_nulls().unique().to_list()}
     target = pl.col("q_chrom").replace_strict(names, default=None, return_dtype=pl.String)
     reason = (
@@ -1188,7 +1308,12 @@ def _lift_contig(
         def place(rows: pl.DataFrame) -> pl.DataFrame:
             return _target_checked(positions.place(rows, chrom), targets)
 
-        sequence = place(candidates.filter(~pl.col("_sv") & ~pl.col("_bnd")))
+        sequence = positions.place(candidates.filter(~pl.col("_sv") & ~pl.col("_bnd")), chrom)
+        if isinstance(positions, _ChainPositions):
+            # A single-base row on a one-base gap's base reads as aligned (RM351): the chain's own reading of its
+            # gaps. Another reading of the positions (pyliftover's lookups) has no place for that base.
+            sequence = _gap_base_placed(sequence, chain, chrom, counts)
+        sequence = _target_checked(sequence, targets)
         # An indel whose repeat holds a gap of the chain is judged by its haplotypes (RM335); of the rest, a
         # span crossing a block edge may lie across a gap of one chain (step 2b), and the others read as before.
         blocks, segments = _contig_blocks(chain, chrom), _contig_segments(chain, chrom)
@@ -2663,6 +2788,11 @@ def _warnings(
             f"{counts['repeat_lifted']} lifted indel(s) sat in a repeat whose length differs between the assemblies (a gap of the chain "
             "where they could equally sit): each allele's haplotype over the repeat compared with the target's sequence there, "
             f"{counts['repeat_swapped']} of them swapped, alleles trimmed as normalize trims"
+        )
+    if counts["gap_base_rows"] or counts["gap_base_block_bases"]:
+        lines.append(
+            f"{counts['gap_base_rows']} single-base row(s) and {counts['gap_base_block_bases']} block base(s) in a gap of exactly one base on "
+            "both sides of one chain read as aligned, at the offset of the blocks either side; REF compared on the target as on any row"
         )
     if counts["dosage_withheld"]:
         lines.append(f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele)")

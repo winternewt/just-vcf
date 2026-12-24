@@ -24,6 +24,7 @@ from just_vcf.schema import CALLS
 
 import test_liftover as lift
 import test_liftover_bnd as bnd
+import test_liftover_gap_base as gap
 import test_liftover_repeats as rep
 import test_lift_positions as bare
 from pyliftover_oracle import PyliftoverChain, lift_positions_pyliftover, liftover_pyliftover, read_pyliftover_chain
@@ -339,10 +340,9 @@ def test_synthetic_blocks_on_grch37_lift_alike_through_hg19_to_hg38(test_referen
     resolved = resolve_ref(load(vcf), store, collection=source)
     shipped = liftover(resolved, chain, store, target=target)
     new = liftover_pyliftover(resolved, chain, store, target=target)
-    ours, theirs = (lifted.loaded.blocks.drop("facet_id").collect() for lifted in (new, shipped))
-    assert theirs.height > 0
-    assert ours.equals(theirs)
-    assert new.block_reasons == shipped.block_reasons
+    assert shipped.loaded.blocks.collect().height > 0
+    # Alike but at one-base gaps' bases, which `liftover` alone reads as aligned (RM351).
+    gap.assert_gap_bases_are_the_cores_alone(resolved, shipped, new, chain)
     # The chain's gaps cut some block, and some base the assemblies differ at left a `ref` block.
     assert {"no_chain_block", "ref_mismatch_after_lift"} <= set(new.block_reasons)
 
@@ -423,3 +423,21 @@ REPEAT_TESTS = [
 def test_the_core_repeat_suite_passes_with_pyliftover_positions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case, arguments: dict) -> None:
     monkeypatch.setattr(rep, "liftover", liftover_pyliftover)
     case(tmp_path, **arguments)
+
+
+def test_a_base_in_a_one_base_gap_is_liftovers_alone(tmp_path: Path) -> None:
+    """RM351: `liftover` reads a single-base row, and a block's base, in a one-base gap of one chain as aligned;
+    pyliftover gives that base no target, so `liftover_pyliftover` leaves them `no_chain_block`. Every other row
+    and block piece lifts alike."""
+    shipped, new = gap.lift_with(tmp_path / "core"), gap.lift_with(tmp_path / "pyliftover", liftover_pyliftover)
+    apart = disagreements(shipped, new)
+    assert set(apart) == {*gap.GAP_BASE_ROWS, "doubly"}
+    assert {theirs[0] for _, theirs in apart.values()} == {"no_chain_block"}
+    assert apart["doubly"][0][0] == "multiple_targets"
+    assert_lifted_rows_agree(shipped, new, gap.GAP_BASE_ROWS)
+    ours, theirs = (set(lifted.loaded.blocks.select("chrom", "pos", "end_pos", "kind", "gq").collect().rows()) for lifted in (new, shipped))
+    assert ours < theirs
+    # block_same's base, which the target writes as the source does; block_differs' is left behind by both.
+    assert [pos == end_pos for _, pos, end_pos, _, _ in theirs - ours] == [True]
+    # block_same's and block_differs' bases, and block_doubly's, which the core reads two ways.
+    assert new.block_reasons["no_chain_block"] - shipped.block_reasons["no_chain_block"] == 3

@@ -1347,6 +1347,34 @@ holding that collection and the target.
    strand and offset count once: Ensembl's chains list them twice, F14). The span's start then moves by the block's offset; on a
    minus-strand block the forward start is the image of the span's last base.
 
+   **2a. A base in a one-base gap** (2026-12-24, `LIFT_VERSION` 23, RM351). A gap of exactly one base on both
+   sides of one chain (a `size 1 1` line: one source base, one target base, the blocks either side at one offset)
+   is read as an aligned base, at that offset, for a single-base row: REF and every ALT one base, a site record with
+   no ALT included. The target's base is then read and compared as on any row (step 3): equal to REF keeps the
+   row, equal to an ALT swaps it, neither leaves it behind as `ref_mismatch_after_lift`. A `blocks` piece on that
+   base lifts so too ("Lifting blocks"). Until 0.2.1 such a base was `no_chain_block`. Measured first by the pm on
+   public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38, at the sites confident in both benchmarks
+   where the two references write the base differently: HG002's GRCh37 bases there, carried to that base, agree
+   with GIAB's GRCh38 benchmark at 69 of 69 called sites and 58 of 58 reference sites; the opt-in
+   `tests/test_liftover_gap_base_hg002.py` repeats the count, and finds one more called site, on a minus-strand
+   block, which agrees too. Decisions, each with what was rejected:
+   - Looked up per base; the chain's blocks are not merged across the gap, as bcftools +liftover merges them
+     when it reads the chain (`--max-snp-gap`, default 1; `liftover.c`, `LIFTOVER_VERSION` 2026-02-06, read by the
+     pm, not run). Merged, the gap would leave the axis, and so change which indels meet a gap (steps 2b, 2c).
+   - Single-base rows only. An indel anchored on the base, or one whose REF span ends in it, keeps its reason
+     (`no_chain_block`, `split_across_blocks`): where it goes in beside the gap, or what it takes out of it, is a
+     question of the gap's bases, which 2b and 2c answer. An MNV across it is `gap_in_change` or
+     `split_across_blocks` as before.
+   - One base, not longer equal gaps. On the same data a gap of 2 to 5 bases on both sides agrees at 16 of 16
+     called sites but only 1 of 4 reference sites: few, but enough not to go past bcftools' own default of 1. They
+     stay `no_chain_block`, and the opt-in test's control.
+   - A base another chain's block covers lifts by that block, as before. In a net, a chain nested in a gap says
+     the gap's bases align elsewhere; reading the gap too would give the base two targets. Two chains' one-base
+     gaps that read the same base two ways are `multiple_targets` (blocks repeating a mapping count once, F14).
+   - The chain's own positions only. `lift_positions` keeps `chain_gap` there: it reads no sequence that could
+     check the base. pyliftover, as UCSC's liftOver, gives the base no target, so the test oracle (`tests/pyliftover_oracle.py`) does not
+     read it either, for rows or blocks; its agreement with `liftover` expects these bases as ours alone.
+
    **2b. Across a gap of one chain** (2026-11-03, `LIFT_VERSION` 14). A sequence row (SNV, MNV,
    indel, an SNV written in context) whose span crosses a block edge still lifts where all of these
    hold, each failure its own reason:
@@ -1761,7 +1789,9 @@ assemblies differ** (2026-12-23, `LIFT_VERSION` 22, RM335): the target's base th
 minus strand) is not the source's, so the block's "reference" names a base the target does not have,
 and the rows disagree with it there: a hom-ref `A>C` row at that base lifts swapped, as `C>A` 1/1,
 where the source reads `A` and the target `C`. The base leaves the block and stays behind as `ref_mismatch_after_lift`, counted in bases like
-any other; the bases either side lift as pieces of their own. Found by comparing each lifted piece's
+any other; the bases either side lift as pieces of their own. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
+23, RM351) is a piece of its own at the offset of the blocks either side, compared so too: kept where the target writes
+the source's base, left behind as `ref_mismatch_after_lift` where it does not. Found by comparing each lifted piece's
 source and target bases, so a base the two write alike stays in. Rejected: writing at that base the
 row a hom-ref call would give, which agrees with the rows but states a call no caller wrote. A
 `no_call` piece claims no base and lifts whole. The frame keeps no block REF, so there is nothing to
@@ -1798,7 +1828,8 @@ reasons (`positions.UNLIFTED_POSITION_REASONS`, an open vocabulary): `position_m
 sequences), `past_contig_end` (past the contig's size in the chain), `outside_chains` (no chain spans it), `chain_gap`
 (inside a chain's span, between its blocks), `multiple_targets` and `target_sizes_disagree` (the chain gives the contig it
 sends the base to two sizes, by canonical name, as `liftover` reads its target contigs). `outside_chains` and `chain_gap` are the
-report's `no_chain_block` told apart.
+report's `no_chain_block` told apart. A base in a one-base gap of one chain stays `chain_gap` here, though `liftover` lifts a
+single-base row there (step 2a): nothing is read that could check the base.
 
 Contig names are read through Decision 7's alias table, so `chrM`, `M` and `MT` reach one contig. `lift_chrom` is the
 row's own spelling where the target is the same contig; otherwise the target's name with the row's `chr` prefix or
@@ -1819,13 +1850,17 @@ all, is `split_across_blocks`, as `liftover` places it. The chain's blocks are p
 row: tested on every synthetic chain and on UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1 and hs1ToHg38). On them run
 `liftover`'s steps that read the chain's gaps and edges: a span across a gap of one chain (step 2b), an indel in a
 repeat the assemblies differ in (step 2c), and the cutting of `blocks` at the chain and at each base the assemblies
-differ at ("Lifting blocks"). The chain's size check, REF read on the target, the swap and every reason after the
+differ at ("Lifting blocks"), but not step 2a: a base in a one-base gap has no target by pyliftover, so a row or a block's
+base there stays `no_chain_block`, `liftover`'s alone. The chain's size check, REF read on the target, the swap and every reason after the
 placement are `liftover`'s code too, so what the agreement tests (`tests/test_pyliftover_oracle.py`) compare is the
 placement alone. They run in the ordinary suite: `liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and
 `test_liftover_repeats` run again with the oracle as the lift), `lift_positions` on its synthetic chains, and opt-in on
 synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693 rows, 7 carried across a
 gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419 bases left out where the
-assemblies differ) and on 20,000 random positions through each of the four UCSC chains, all alike. The oracle's derived
+assemblies differ) and on 20,000 random positions through each of the four UCSC chains, all alike. Since step 2a (RM351)
+the two differ by design at one-base gaps' bases: the agreement tests check that the difference is exactly those bases,
+counted from the chain's lines, each a lifted row, a one-base piece or `ref_mismatch_after_lift` in `liftover`'s lift and
+`no_chain_block` in the oracle's. The oracle's derived
 facet digests its own `ORACLE_LIFT_VERSION` beside `LIFT_VERSION`, so its `facet_id` and spill are never the core's.
 
 Where the oracle differs from the core, by design, so the tests name the rows:

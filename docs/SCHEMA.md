@@ -3910,7 +3910,10 @@ load average of 230 to 340 throughout (the runs at `nice 18`, polars getting 3 t
 14 to 21 wall minutes), so the wall-clock difference between runs is mostly noise, and the call's own time
 is the figure. Peak memory showed no cost: 13.2 and 13.4 GB with the span reading, 15.3 GB without; the
 peak is set elsewhere in `concordance`. The call in the shape `consensus` makes, carrying each block's likelihoods and
-GQ to pick the weakest, took 175 s over the same alleles and blocks.
+GQ to pick the weakest, took 175 s over the same alleles and blocks in the first run, and 119 and 106 s in a later one
+whose plain call took 91 s: the grade adds about a quarter, not the doubling the first run suggested. Joining the
+likelihoods onto the found blocks after `covering` instead of carrying them through its sort was built and measured in
+that later run (133 and 109 s, the same answer) and dropped: the sort of every block was not where the time went.
 
 **The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
 that states the least confidence in hom-ref grades the whole span, where the block over the first base

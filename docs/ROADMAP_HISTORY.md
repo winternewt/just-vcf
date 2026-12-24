@@ -1970,3 +1970,17 @@ GIAB's HG002 header names the no-alt analysis set in a `##contig` line's `assemb
 back null. Where `##reference` is absent and every contig line agrees on one `assembly=`, it fills `reference`, recorded as
 read from the header; disagreeing tags leave it null with a counted warning. The facet guard's table moves with it.
 
+
+## RM333 — Consumer-table faults
+**Ended:** 2026-12-24 · done in c8fe7af, residuals: RM341
+**State:** building; on branch rm333-consumer-tables · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 3; quick, not waiting for RM325
+
+1. The rsid-table loader keeps a call on chromosome `0` with no warning; `loaders/table.py` drops and counts it. The same
+   rule in both (checked by the pm).
+2. Ids joined with `;` stay one string, `["rs3;rs9"]`, so a lookup by either misses the row; SelfDecode's own format note
+   says it joins them so. Split into the list (checked by the pm, on a 23andMe-shaped file).
+3. A Final Report with one plus-strand allele per column is refused, and the message says the alleles would have to come
+   from the manifest, though they are in the file (survey). The pm's reading: one changed condition in `_single_site`.
+

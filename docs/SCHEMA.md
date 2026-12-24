@@ -3891,7 +3891,14 @@ are its own, asked of `span_blocks` as facts beside the span's reading and mappe
 the position rule picks a `ref` block over that base (blocks that overlap, a lifted facet's), where
 `concordance` and `consensus` read that base `ref`; and its `gq` is a block's only where one `ref`
 block covers the whole span by itself, null over a span several blocks tile, where `consensus` grades
-by the weakest of them.
+by the weakest of them. Where no block reaches the span, or every block reaching it covers all of it
+(always so over one base, and over a span one block covers alone), every base has the same blocks
+over it, so `carries` reads the three facts off the blocks it already holds and asks `span_blocks`
+only of a span blocks reach in part or tile: its polars pipeline made each call about five times
+dearer. On 298 synthetic deletions each inside one block, run back to back with the code before the
+rewire on a loaded machine (2026-12-24), a call took 45 and 49 ms against 53 and 52 ms before; the
+same deletions moved to straddle two blocks, which still take `span_blocks`, took 232 and 238 ms
+against 49 and 42 ms.
 
 What the span reading costs (RM339, measured 2026-12-24): `concordance` of two public HG002 whole-genome
 DeepVariant gVCFs on GRCh38 (pangenome-aware DeepVariant 1.11 with HPRC v2.1, 8.0M calls and 37.7M blocks,

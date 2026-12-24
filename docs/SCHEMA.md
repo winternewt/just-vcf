@@ -3897,16 +3897,18 @@ arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
   `unknown`, with a warning, whatever the rows would say. Rows `write_vcf_zarr` left out under
   `resolved_only=True` are recorded nowhere in the store, so their absence cannot be told.
 - **Values the spec writes as sentinels** are read as nulls: an integer -1 or -2, a float NaN (its
-  missing and padding NaNs read alike through polars-bio, so a list is cut to its row's count by its
+  missing `0x7F800001` and padding `0x7F800002` keep their payloads through polars-bio, but the loader
+  reads every NaN as null and drops float padding only by cutting a list to its row's count by its
   Number: alleles, ALTs, or genotypes of a haploid or diploid GT), a string `.` or `""`. A list of
   nothing but missing values is null, as the writer writes a null list. Where no count is known (a G
   list in a store without `call_genotype`, or on a ploidy above 2), the list is not cut: one the writer
   padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted), or, above
   diploid, keeps its trailing padding as nulls.
 - **Registration.** polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, so two
-  stores named alike would read each other's rows; the loader registers each under a name of its own,
-  keyed on the store's files (path, size, modification time, inode) so a store rewritten in place is read
-  anew (`loaders.vcf_zarr._register`), as the VCF loader keys a VCF.
+  stores named alike, scanned from several threads, race on that one name and fail ("table already
+  exists", "No table named", P6(a)), though each reads its own rows; the loader registers each under a
+  name of its own, keyed on the store's files (path, size, modification time, inode) so a store rewritten
+  in place is read anew (`loaders.vcf_zarr._register`), as the VCF loader keys a VCF.
 
 ## What an imputation server checks (RM287)
 

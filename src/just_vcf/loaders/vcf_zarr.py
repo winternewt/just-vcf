@@ -14,8 +14,10 @@ polars-bio reads the store (`scan_vcf_zarr`'s provider, registered under a name 
   alone), so what an absent one would say is unknown, and the loader fills those facet columns as null.
 - **The spec's sentinels become nulls**: an integer -1 (missing) or -2 (padding), a float NaN, a
   string `.` or `""`. A list is cut to the row's own count where its Number gives one (R, A, and G
-  for a haploid or diploid GT; a float's missing and padding NaNs read alike through polars-bio), and
-  a list of nothing but missing values is null, as the writer writes a null list.
+  for a haploid or diploid GT), and a list of nothing but missing values is null, as the writer writes
+  a null list. A float's missing (`0x7F800001`) and padding (`0x7F800002`) NaNs keep their payloads
+  through polars-bio, but the loader does not tell them apart: every NaN is null, and float padding is
+  dropped only by that cut to the row's count.
 - **`end_pos`** comes from the store's `variant_length` (polars-bio's `end`), read as INFO END
   wherever it is not REF's own extent, since the store writes no END.
 - **FILTER**: polars-bio renders a row with no filter flag set as `PASS`, the way it renders a row
@@ -387,8 +389,10 @@ def stated_version(store: Store) -> str | None:
 def _register(store: Store, info: list[str], fmt: list[str], sample: str | None) -> str:
     """The store registered with polars-bio under a name of its own, once per store path, files (their
     sizes and modification times), fields and sample: `scan_vcf_zarr` registers under the directory's
-    stem, so two stores named alike (`out.vcz` in two folders) would read each other's rows, and a key
-    of the path alone would read an earlier store's schema for one rewritten in its place."""
+    stem, so two stores named alike (`out.vcz` in two folders), or one store scanned from several threads,
+    race on that one table name and fail with "table already exists" or "No table named" (P6(a)); each
+    still reads its own rows. A key of the path alone would read an earlier store's schema for one
+    rewritten in its place."""
     key = f"{store.path.resolve()}:{store.signature}:{sorted(info)}:{sorted(fmt)}:{sample}"
     name = f"just_vcf_zarr_{hashlib.sha256(key.encode()).hexdigest()[:24]}"
     with _REGISTRATION_LOCK:

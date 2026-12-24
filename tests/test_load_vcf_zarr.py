@@ -219,8 +219,9 @@ def test_a_copy_of_a_store_is_the_same_facet_and_a_changed_one_is_not(tmp_path: 
 
 
 def test_two_stores_of_one_name_read_their_own_rows(tmp_path: Path) -> None:
-    """polars-bio's `scan_vcf_zarr` registers a store under its directory's stem; the loader registers
-    under a name of its own, so `a/out.vcz` and `b/out.vcz` never read each other's rows."""
+    """polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, where two stores named
+    alike race on the one name from several threads (P6(a)) though each reads its own rows; the loader
+    registers under a name of its own, and `a/out.vcz` and `b/out.vcz` each load their own rows."""
     a = write_vcf_zarr(loaded_from(tmp_path, RICH[:3], name="a.vcf", fmt=RICH_FORMAT), tmp_path / "a" / "out.vcz").path
     b = write_vcf_zarr(loaded_from(tmp_path, RICH[3:], name="b.vcf", fmt=RICH_FORMAT), tmp_path / "b" / "out.vcz").path
     first, second = load(a), load(b)

@@ -11,7 +11,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import ContigNames, load, write_vcf
+from just_vcf import ContigNames, load, write_vcf, write_vcf_zarr
 from just_vcf.coverage import alignment_coverage, read_coverage
 from just_vcf.karyotype import sex_chromosome_evidence
 from just_vcf.schema import CONTIG_ALIASES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, numbered_past_autosomes
@@ -104,6 +104,26 @@ def test_a_dense_genome_past_22_gets_no_inferred_callset_type(tmp_path: Path) ->
     human = [r for r in rows if r.split("\t", 1)[0] in names]
     typed = load(non_human_vcf(tmp_path / "dense22.vcf", human, names)).facets.collect().row(0, named=True)
     assert typed["callset_type"] is not None
+
+
+def test_a_vcf_zarr_store_past_22_is_read_as_a_vcf_is(tmp_path: Path) -> None:
+    """A VCF Zarr store (RM359) is loaded by the VCF's rules: its contigs past 22 keep their names, warn once, and
+    leave the callset type uninferred. Written from the dense non-human VCF above, with the 22-contig store as the
+    control that the inference does type."""
+    rows = [f"{c}\t{p}\t.\tA\tG\t50\tPASS\t.\tGT:DP\t0/1:30" for c in NON_HUMAN for p in range(1000, 1_000_000, 9000)]
+    store = write_vcf_zarr(load(non_human_vcf(tmp_path / "dense.vcf", rows)), tmp_path / "dense.vcz").path
+    loaded = load(store)
+    facet = loaded.facets.collect().row(0, named=True)
+    assert facet["format_id"] == "vcf_zarr"
+    assert {entry["chrom"] for entry in facet["contig_map"]} == set(NON_HUMAN)
+    past = [w for w in loaded.warnings if "numbered past 22" in w]
+    assert len(past) == 1 and past[0].startswith("16 contig(s) numbered past 22 (23, 24, 25, 26,"), loaded.warnings
+    assert (facet["callset_type"], facet["absence_means"]) == (None, "unknown")
+    names = [*(str(n) for n in range(1, 23)), "X"]
+    human = [r for r in rows if r.split("\t", 1)[0] in names]
+    control = load(write_vcf_zarr(load(non_human_vcf(tmp_path / "dense22.vcf", human, names)), tmp_path / "dense22.vcz").path)
+    assert not [w for w in control.warnings if "numbered past 22" in w]
+    assert control.facets.collect().row(0, named=True)["callset_type"] is not None
 
 
 def test_a_chr_named_genome_past_22_is_warned_of_too(tmp_path: Path) -> None:

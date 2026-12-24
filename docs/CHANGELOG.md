@@ -14,7 +14,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   or coverage read whose contigs are numbered past 22, bare or `chr`-prefixed (`23`, a dog's `chr23`), warns once, with the count: such a file is no human genome, and
   its build, karyotype and callset type, read by a human genome's layout, do not describe it. A VCF numbered so gets no
   inferred callset type (the cow cut and a dense synthetic genome typed `panel` before; S13 saw dog, cow and horse typed
-  `wgs`), so `absence_means` is `unknown`; a type the header states stands. A non-human file gets no build from its
+  `wgs`), so `absence_means` is `unknown`; a type the header states stands. A VCF Zarr store (RM359) is read so too:
+  it warns once and gets no inferred type. A non-human file gets no build from its
   contig lengths, so its karyotype is `no_build`. An opt-in test reads a cut of a public cow VCF
   (`JUST_VCF_NONHUMAN_DIR`, `scripts/nonhuman_vcfs.py`, one of the files S15 named). **Values change** on files with
   contigs 23 to 26 outside PLINK's tables and the arrays, a human VCF written with PLINK's numbering included, whose

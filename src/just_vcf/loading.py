@@ -1341,8 +1341,14 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         infer_filter=source.callset_type is not CallsetType.ARRAY,
     )
     warnings += class_warnings
+    # As for a VCF (RM357): contigs numbered past 22 warn once, and a type the header does not state is not
+    # inferred by a human genome's counts, so absence stays unknown.
+    contigs = _contigs(stats["chroms"], warnings, declared=[contig["name"] for contig in header.contigs])
+    past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
     if source.callset_type:
         kind = source.callset_type
+    elif past_22:
+        kind = None
     else:
         inference = callset.classify(spilled, list(header.format), callset.imputation_marker(header.meta, list(header.info)), _content_filter(classes))
         logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
@@ -1375,7 +1381,7 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         "sorted_name_length_pairs_digest": sorted_name_length_pairs_digest(header.contigs),
         "absence_means": absence.value,
         **classes,
-        "contig_map": contig_map(stats["chroms"]),
+        "contig_map": contigs,
         "header_contigs": header.contigs if store_contigs is not None else None,
         "vcf_version": vcf_zarr.stated_version(store),
         "sample_meta": header.sample_meta or None,

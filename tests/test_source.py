@@ -625,6 +625,7 @@ public VCF headers read for RM340, 2026-12-24). Two names joined by `/`, not a p
         ("file:///refs/GRCh38/hg38", "hg38"),
         ("plantedlab/hg38.fa", "hg38.fa"),
         ("hg19/hg19.fa", "hg19.fa"),
+        ("hg19/hg19.fa.bz2", "hg19.fa.bz2"),
         ("PLANTEDSMITH/hg38", "hg38"),
         ("GRCh37/PlantedMito:rCRS", "<file>"),
         ("GRCh38/", "GRCh38"),  # a directory: its name, as before
@@ -640,11 +641,16 @@ def test_names_joined_by_a_slash_are_one_reference_and_a_path_is_still_cut(value
     assert "lanted" not in str(stated.reference) + str(tagged.reference)
 
 
-def test_names_joined_by_a_slash_agree_with_themselves_and_not_with_one_of_their_parts() -> None:
-    """The kept value is compared as written: `GRCh37/Mito:rCRS` twice is one reference, beside a caller's
-    `GRCh37` it is a different name (both labels, so the warning fires)."""
+def test_names_joined_by_a_slash_are_compared_by_their_last_name_as_before() -> None:
+    """Only what is kept changes: the comparisons read the last name, as the cut did before RM340. So
+    `GRCh38/hg38` agrees with a caller's `-f GRCh38/hg38` (a path to it, cut) and with `/refs/GRCh38/hg38`,
+    and is no dispute; beside `assembly=GRCh37`, `GRCh37/Mito:rCRS` is written differently, as `Mito:rCRS` was."""
     twice = detect_source([f"##reference={GENES_FOR_GOOD}"] * 2)
     assert (twice.reference, twice.warnings) == (GENES_FOR_GOOD, [])
+    called = detect_source(["##reference=GRCh38/hg38", '##commandline="/opt/bin/freebayes -f GRCh38/hg38 /work/x.bam"'])
+    assert (called.reference, called.reference_disputed, called.warnings) == ("GRCh38/hg38", False, [])
+    two = detect_source(["##reference=GRCh38/hg38", "##reference=/refs/GRCh38/hg38"])
+    assert (two.reference, two.warnings) == ("GRCh38/hg38", [])
     beside = detect_source([f"##reference={GENES_FOR_GOOD}", *_contigs("GRCh37", "GRCh37", "GRCh37")])
     assert (beside.reference, beside.warnings) == (
         GENES_FOR_GOOD, ["##reference and the ##contig lines' assembly= are written differently; ##reference kept"]
@@ -656,7 +662,7 @@ def test_names_joined_by_a_slash_agree_with_themselves_and_not_with_one_of_their
     [
         ("GRCh37p13", "GRCh37p13"),  # `##source=intersection_dbSNP_23andme`'s header
         ("1000GenomesGRCh37", "1000GenomesGRCh37"),  # Minimac3's imputed VCFs
-        ("hs37d5-cnv-anchor.v7", "hs37d5-cnv-anchor.v7"),  # a DRAGEN reference directory
+        ("hs37d5-cnv-anchor.v7", "hs37d5-cnv-anchor.v7"),  # 6 headers, 2 of them beside a DRAGEN line
         ("Mito:rCRS", "Mito:rCRS"),
         # Names that state no edition stay withheld (each seen in a public header but `38`).
         ("genome.fa", "<file>"), ("ref.fa", "<file>"), ("1065.fa", "<file>"), ("9", "<file>"), ("38", "<file>"),
@@ -667,7 +673,7 @@ def test_names_joined_by_a_slash_agree_with_themselves_and_not_with_one_of_their
 )  # fmt: skip
 def test_plain_reference_names_real_headers_write_are_kept(name: str, expected: str) -> None:
     """RM340: the public headers' plain names withheld before: a version glued to the assembly, two known
-    words written in camel case, DRAGEN's anchored-hash-table word, a `:` between names."""
+    words written in camel case, `cnv-anchor`, a `:` between names."""
     assert detect_source([f"##reference={name}"]).reference == expected
     assert detect_source(_contigs(name, name, name)).reference == expected
 
@@ -689,6 +695,13 @@ def test_a_tag_naming_the_species_states_no_edition(species: str) -> None:
     assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
     # The caller's reference still fills it.
     assert detect_source([f"##reference={species}", *CLAIR3]).reference == "hg38.fa"
+
+
+@pytest.mark.parametrize("value", ["file:///refs/human", "/staging/Homo_sapiens/reference.bin", "/refs/Homo sapiens"])
+def test_a_path_named_for_the_species_is_still_a_withheld_file(value: str) -> None:
+    """A path names a file, whatever the file is called: the species rule reads a bare value only."""
+    assert detect_source([f"##reference={value}"]).reference == "<file>"
+    assert detect_source(_contigs(value, value, value)).reference == "<file>"
 
 
 def test_a_species_beside_an_edition_or_another_word_is_not_only_the_species() -> None:

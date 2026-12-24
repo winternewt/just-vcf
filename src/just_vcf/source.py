@@ -725,15 +725,20 @@ def _reference(
     (`assemblies`, one entry per line). A null the first two leave by naming two references stays
     null: a third source does not settle their conflict. The names are compared before any is
     withheld: two different unknown files are both `<file>`, and comparing those would make them
-    agree. The warnings name no file, so they withhold nothing."""
-    distinct = list(dict.fromkeys(name for name in stated if name))
+    agree. Names joined by `/` are compared by their last name (`_compared`). The warnings name no file,
+    so they withhold nothing."""
+    firsts: dict[str, str] = {}
+    for name in stated:
+        if name:
+            firsts.setdefault(_compared(name), name)
+    distinct = list(firsts.values())
     if len(distinct) > 1:
         warnings.append(f"the header names {len(distinct)} different ##reference files; reference left null")
         return None, False
     disputed = False
     if distinct:
         chosen, by = distinct[0], "##reference"
-        if called and chosen not in called and not any(step.role == "lift" for step in steps):
+        if called and _compared(chosen) not in called and not any(step.role == "lift" for step in steps):
             disputed = True
             warnings.append(
                 f"##reference and the call step{'s' if len(called) > 1 else ''} name two different reference files, and no "
@@ -747,7 +752,12 @@ def _reference(
     else:
         return _assembly_reference(assemblies, warnings), False
     tags = set(assemblies)
-    if len(tags) == 1 and (tag := tags.pop()) is not None and tag != chosen and _is_sequence_file(tag) == _is_sequence_file(chosen):
+    if (
+        len(tags) == 1
+        and (tag := tags.pop()) is not None
+        and _compared(tag) != _compared(chosen)
+        and _is_sequence_file(tag) == _is_sequence_file(chosen)
+    ):
         warnings.append(f"{by} and the ##contig lines' assembly= are written differently; {by} kept")
     return _known_reference(chosen), disputed
 
@@ -761,11 +771,18 @@ def _assembly_reference(assemblies: list[str | None], warnings: list[str]) -> st
     if len(tagged) < len(assemblies):
         warnings.append(f"{len(tagged)} of {len(assemblies)} ##contig lines state an assembly=; reference left null")
         return None
-    distinct = set(tagged)
+    distinct = {_compared(tag) for tag in tagged}
     if len(distinct) > 1:
         warnings.append(f"the {len(assemblies)} ##contig lines state {len(distinct)} different assembly= values; reference left null")
         return None
     return _known_reference(tagged[0])
+
+
+def _compared(name: str) -> str:
+    """The name a comparison reads: the last of names joined by `/` (`_joined_names`), the name itself
+    otherwise. The cut read that one before RM340 kept the whole, and a caller's `-f GRCh38/hg38` is a
+    path to `hg38`, so `GRCh38/hg38` agrees with it, and with `/refs/GRCh38/hg38`, as it did."""
+    return name.rsplit("/", 1)[-1]
 
 
 _SEQUENCE_FILE = re.compile(r"\.(?:fa|fasta|fna|2bit)(?:\.(?:gz|bgz|bz2))?$", re.IGNORECASE)
@@ -806,20 +823,23 @@ def _joined_names(text: str) -> bool:
         len(parts) > 1
         and "\\" not in text
         and all(parts)
-        and not any(_PATHLIKE.search(part) for part in parts)
+        and not any(_PATHLIKE.search(part) or _SEQUENCE_FILE.search(part) for part in parts)
         and all(_known_reference(part) != FILE_PLACEHOLDER for part in parts)
     )
 
 
-_SPECIES_WORD = re.compile(r"homo|sapiens|human|hsapiens", re.IGNORECASE)
+_SPECIES_WORD = re.compile(r"homo|sapiens|human", re.IGNORECASE)
 
 
 def _edition_name(value: str) -> str:
     """A `##reference=` or `assembly=` value's base name (`_reference_base`), or `""` where it names only the
     species (`Homo sapiens`, `human`): that says which organism, not which reference, so it states none, as
     an empty value does, rather than a name withheld as `<file>`. Broad's hg38 dictionary carries
-    `SP:Homo sapiens` beside `AS:38`, so a tool that wrote the wrong field into `assembly=` would write it."""
+    `SP:Homo sapiens` beside `AS:38`, so a tool that wrote the wrong field into `assembly=` would write it.
+    Only a bare value: a path names a file (`/refs/human`), and its base name is withheld like any other."""
     base = _reference_base(value)
+    if re.search(r"[/\\]", _strip_url(value)):
+        return base
     words = [word for word in _NAME_SEPARATOR.split(base) if word]
     return "" if words and all(_SPECIES_WORD.fullmatch(word) for word in words) else base
 
@@ -839,11 +859,12 @@ T2T's `_rCRS` set carry)."""
 _REFERENCE_WORD = re.compile(
     r"\d+|[prv]\d+|ucsc|human|homo|sapiens|assembly|primary|toplevel|dna|sm|rm|genome|genomic|nt|alt|aware|masked"
     r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|mito|cnv|graph|rna|to|over|chain|ref|reference"
-    r"|anchor|anchored|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
+    r"|anchor|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
     re.IGNORECASE,
 )
 """The other words such a name is made of: versions, the bundles' descriptors (NCBI's decoy set
-`hs38d1`, UCSC's `analysisSet`, DRAGEN's anchored hash tables, `hs37d5-cnv-anchor.v7`), extensions."""
+`hs38d1`, UCSC's `analysisSet`; `cnv` and `anchor` from `hs37d5-cnv-anchor.v7`, a reference directory 6 public
+headers name, 2 of them beside a DRAGEN line), extensions."""
 
 _NAME_SEPARATOR = re.compile(r"[._+\-:/\s]+")
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")

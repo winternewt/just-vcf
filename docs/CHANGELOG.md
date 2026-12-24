@@ -13,7 +13,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   null. Minor: a field filled where it was null.
 - **A `##reference=` or `assembly=` naming only the species states no reference** (RM340). `Homo sapiens` (or
   `Homo_sapiens`, `human`) says which organism, not which edition: Broad's hg38 dictionary carries it as `SP:` beside
-  `AS:38`. It was written `<file>`, which says a reference's name was withheld; now it states none, as an empty value
+  `AS:38`. A bare value only: a path named for the species (`/refs/human`) still names a file, withheld. It was written `<file>`, which says a reference's name was withheld; now it states none, as an empty value
   does, so the caller's reference or the other source fills `reference` where one names it, and otherwise it stays
   null. Beside `##reference=GRCh38` it no longer draws the "written differently" warning; among `##contig` lines that
   name an edition it counts as a line that states none. No public header read (272) carries it. **Values change**:
@@ -24,9 +24,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   path cut took `Mito:rCRS` and withheld it. Names joined by `/` where nothing marks a path (no leading separator or
   URL, no file extension, every part a known name on its own) are now one value, `GRCh37/Mito:rCRS`, and `GRCh38/hg38`
   likewise; any other `/` is still a path's and its base name is read (`plantedlab/hg38.fa` gives `hg38.fa`, as
-  before). `rCRS` is an assembly word and `mito` a descriptor. Words glued without a separator are read piece by piece
-  (`GRCh37p13`, 23andMe's `intersection_dbSNP_23andme` header; `1000GenomesGRCh37`, Minimac3's), and DRAGEN's
-  `anchor`/`anchored` hash-table word joins the descriptors (`hs37d5-cnv-anchor.v7`, 6 headers). Every word must still
+  before), and comparisons read the last of the joined names, as the cut did, so `GRCh38/hg38` beside a caller's
+  `-f GRCh38/hg38` or `/refs/GRCh38/hg38` is no dispute. `rCRS` is an assembly word and `mito` a descriptor, so
+  `Mito:rCRS` alone is kept too. Words glued without a separator are read piece by piece
+  (`GRCh37p13`, 23andMe's `intersection_dbSNP_23andme` header; `1000GenomesGRCh37`, Minimac3's), and `anchor`
+  joins the descriptors (`hs37d5-cnv-anchor.v7`, a reference directory 6 headers name, 2 beside a DRAGEN line). Every word must still
   be known, so a name carrying any other word stays `<file>`; a bare number (`38`, `9`) names no assembly and stays
   `<file>` too. **Values change**: `facets.reference` (and a step's reference option) of such files is the name where
   it was `<file>`. No column added, `facet_id` unchanged, so a store holding the old rows refuses the new load with

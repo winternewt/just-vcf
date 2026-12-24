@@ -215,6 +215,36 @@ SV's END, per-row R2), mode 0x11 phase sets, HDS, `PAR1`/`PAR2` names, multi-all
 polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 refuse the whole fileset; the correspondence
 seat files it upstream once checked against PLINK 2's spec.
 
+## RM361 — The N-way reading after RM323
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM323's residuals
+
+1. A facet silent at an allele is read at the least spelling any facet wrote, so adding a facet can change another's
+   reading (`site` became `other_span` where DRAGEN pads REF). Read each silent facet at the allele's VRS-normalised
+   span instead, or state the dependence in docs/SCHEMA.md with the HG002 count.
+2. `covered` maps to state `other` whatever covers the allele, RefCall and `./.` rows included, so "called something
+   else" is not always true; split it by what covers it.
+3. `consensus` still meets indels by spelling where `readings` meets them by VRS id; switch it (a `CONSENSUS_VERSION`
+   bump) so the two agree on real data (RM323 measured 0.7% and 1.2% differences on HG002 chr22, mostly `covered` and
+   spelling).
+4. Mixed minted and unminted facets meet by spelling for the unminted ones, with a warning only.
+5. `readings`'s own memory on a large contig (chr1, 12 facets) is unmeasured; RM323's 6.1 GB peak on chr22 is the
+   whole process's.
+
+## RM362 — VCF Zarr stores after RM359
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM359's residuals
+
+1. `keep_fields` is refused for a store (its extra arrays go to `dropped_fields`).
+2. Zipped stores are not recognised.
+3. GL/GP lists at a ploidy above 2 keep their padding as nulls, with no count to cut them to.
+4. The filter-flag count loops over variants in Python, chunk by chunk; a store's stats are not cached as a VCF's are.
+5. No store with samples written by another tool (bio2zarr) has been loaded; the only outside store here is sites-only.
+6. The loader reads contigs and filter flags with its own reader where polars-bio returns none; it goes when polars-bio
+   returns them (the correspondence seat's ledger names the upstream gaps).
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 

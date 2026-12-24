@@ -18,8 +18,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   REF holding an `N`, and a row with no ALT, a reference call (D9's). bcftools +liftover's `SWAP=-1` is the idea
   (docs/PROVENANCE.md). Measured on public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38: 18 of 104,967
   rows gain the target's REF (17 indels of the 358 judged by their haplotypes, which were `gap_in_change`, and 1 other
-  indel, which was `ref_mismatch_after_lift`; no SNV), so 104,840 lift where 104,822 did; the survey's 27 of 378 was
-  another run, and the added rows were not compared with GIAB's GRCh38 benchmark. **Values change**: such rows lift,
+  indel, which was `ref_mismatch_after_lift`; no SNV), so 104,840 lift where 104,822 did. The code before this change
+  counts the same 358 repeat indels (341 swapped, 17 left behind) on these inputs, so the survey's 27 of 378 comes
+  from its own run, not from this change; the added rows were not compared with GIAB's GRCh38 benchmark. `write_vcf_zarr`
+  still leaves an added row's vectors out, counted. **Values change**: such rows lift,
   `LIFT_VERSION` 24. Minor: rows lifted that were not, a report column added.
 - **`liftover` carries a `*` allele beside a sequence ALT** (RM354, D8). A row such as `G>C,*` (the `*` an allele a
   deletion upstream spans) was left behind as `allele_not_sequence`. The `*` is now carried in its slot as it is,

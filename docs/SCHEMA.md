@@ -3769,7 +3769,9 @@ beside it and renamed into place.
   `call_GL`, `call_GP`, `call_DS`, `call_PS` (PS-kind sets as integers), `call_FT`, `call_CN`,
   `variant_SVTYPE`, `variant_CIPOS`, `variant_CIEND`, `variant_CN`, `variant_SVLEN` and
   `variant_JUST_VCF_SPLIT`. AD, GL
-  and GP are written only where they are indexed over the written REF and ALTs. **A dimension has one
+  and GP are written only where they are indexed over the written REF and ALTs: a lifted row whose REF the
+  lift added (RM352), which `write_vcf` writes with the added allele's slots missing, has them left out here,
+  counted, not re-placed (not built). **A dimension has one
   size** over the store (audit 20, 2026-12-12): `alleles` and `alt_alleles` from the widest row's
   alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and every
   array on one is padded to it with the fill value; AD was sized from its own widest row, narrower than

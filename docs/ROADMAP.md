@@ -104,18 +104,6 @@ fixes, the haplotype comparison of step 2c and the cut of a `ref` block at a bas
 agreement tests on those cases are xfail "RM336"). Each is closed or stated as a difference
 the person accepts before the core's lift can leave.
 
-## RM337 — liftover: an indel whose room ends at a chain's edge
-**State:** building; measured genome-wide, none found, branch rm337-chain-edge merges with RM339 · **Owner:** lead
-
-Severity: medium · Status: not started; RM335's residual (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed" bullet)
-
-RM335 compares each allele's haplotype with the target's sequence only where a gap of one chain shares the row's room.
-An indel whose room ends at a chain's edge (unaligned bases after it, or another chain) meets no gap of one chain, so it
-still lifts by step 2: a repeat whose length differs between the assemblies across that edge can give the genotype
-RM335 fixed elsewhere. To do: count such rows on the pm's HG002 chr21/chr22 lift (GRCh37 to GRCh38) first; then compare
-haplotypes over the room up to the edge, or leave the row behind with a reason where the target's side cannot be read.
-The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
-
 ## RM339 — span_blocks: the grade, query, the cost
 **State:** building; on branch rm339-span-grade · **Owner:** lead
 

@@ -1998,3 +1998,17 @@ spans, shipped as a small table with its source in docs/PROVENANCE.md. Also: the
 release) a collection came from, and RM322's trial notes say to read a grid against an unmasked edition (Ensembl 110 or
 later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
 
+
+## RM337 — liftover: an indel whose room ends at a chain's edge
+**Ended:** 2026-12-24 · done in df93e57 (measured: 0 of 585,850 HG002 GRCh37 indels past a chain edge, chr1-22; an opt-in test keeps the count), residuals: none
+**State:** building; measured genome-wide, none found, branch rm337-chain-edge merges with RM339 · **Owner:** lead
+
+Severity: medium · Status: not started; RM335's residual (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed" bullet)
+
+RM335 compares each allele's haplotype with the target's sequence only where a gap of one chain shares the row's room.
+An indel whose room ends at a chain's edge (unaligned bases after it, or another chain) meets no gap of one chain, so it
+still lifts by step 2: a repeat whose length differs between the assemblies across that edge can give the genotype
+RM335 fixed elsewhere. To do: count such rows on the pm's HG002 chr21/chr22 lift (GRCh37 to GRCh38) first; then compare
+haplotypes over the room up to the edge, or leave the row behind with a reason where the target's side cannot be read.
+The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
+

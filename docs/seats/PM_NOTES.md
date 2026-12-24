@@ -2,13 +2,13 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-23, first seating)
+## Now (2026-12-24, evening)
 
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
-- **Liftover is decided, D8 (amends D4):** ours stays in the core, pyliftover is a dev-only comparison, RM349 is dropped. The lead moves the
-  code. What to take from bcftools: `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`; its item 1
-  (a reference block becomes a variant where the assemblies differ) is decided, D9.
+- **Liftover is decided, D8 (amends D4):** ours stays in the core, pyliftover is a dev-only comparison, RM349 is dropped; the
+  code moved on 2026-12-24 (RM350). What to take from bcftools: `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`; its item 1
+  (a reference block becomes a variant where the assemblies differ) is decided, D9. The lead's: RM351 (merging), RM355 (D9), RM352 to RM354, RM356.
 - **Strategy interview:** D5 settled the order (siblings, developers, people with files), D7 the stable interface (1.0 only after
   RM316; asked again 2027-01-15 if VRS 2.1 has not shipped). The rest: `docs/STRATEGY.md`, "Open".
 - **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.
@@ -18,6 +18,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   The inline DuckHTS report said "nothing to build": wrong.
 - **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against
   the charter's "the frame is the product", an application, the schema as an open standard.
+- **Research under way:** 23andMe v4's codes from paired PGP people, `docs/RESEARCH.md`; next step written there. Files are on Krypton,
+  `pgp-hms/participants`; scripts in the overlay, `pgp-paired-2026-12-24/`. `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
@@ -25,7 +27,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
-- **With the lead:** the vendor layouts for RM2 (654208296); the masked regions of GRCh38 editions for RM322.
+- **With the lead:** the vendor layouts for RM2 (654208296).
+- **Nothing waits on the person** as of 2026-12-24 19:50 CET. Dates ahead: 2026-12-29 (polars-bio's wheel answer), 2027-01-15 (VRS 2.1, D7).
 - **Answered:** ngp/lead sent a real Strelka2 2.9.10 header (654180565) and takes the long layout; the account is marked.
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 - **Kit:** the exit 4 punch-in fault is filed as #1605, by others; nothing owed.

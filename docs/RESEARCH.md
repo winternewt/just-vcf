@@ -26,5 +26,8 @@ risk is a value filled from the source that checks it, so the people learned fro
 sequenced (123 with Complete Genomics files, 110 with a VCF), 76 also have a 23andMe file, 8 an AncestryDNA one, 8 a Family Tree DNA
 one. A floor: a genome a person uploaded themselves, a file not public and a file over the 2.5 GB cap are not counted.
 Enough to learn 23andMe's codes from some people and check them on others; too few for the other two vendors.
-**Next step:** split the 76 by chip version (RM281 lacks v4's probes), and count the `I`/`D` rows whose site the person's sequencing
-covers. Not checked yet: whether each pair is one person (relatedness).
+**By chip, 2026-12-24** (85 files of 77 people, one of them a CSV export; the version inferred by just-vcf, a person with two versions
+counted in each): v1 or v2 16, v3 43, v4 20, v5 3, not told 2. So v4, the chip RM281 lacks probes for, has 20 people, ten to learn from and
+ten to check on at most; 13 v4 and 23 v3 people were already compared with their Complete Genomics calls for RM281 (2026-11-07).
+**Next step:** at the v4 sites that carry only an internal id, count how many have a sequenced indel in enough of the 20 to say what `I` and
+`D` mean, and check first that each pair is one person (relatedness).

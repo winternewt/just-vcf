@@ -1429,7 +1429,18 @@ holding that collection and the target.
      A chain nested in another chain's gap (an inversion, a transposed stretch) lifts its rows through
      its own blocks, as before: the outer gap's room spans them, but it is no gap of theirs.
    - Not changed: an indel whose room ends at a chain's edge (unaligned bases, another chain) lifts by
-     step 2 as before; such a room meets no gap of one chain. A substitution between the assemblies in
+     step 2 as before; such a room meets no gap of one chain. Measured first (RM337, 2026-12-24): on
+     GIAB HG002 v4.2.1, GRCh37 chr21 and chr22 (104,967 records, 16,402 with an indel), through UCSC
+     hg19ToHg38 (sha256 `5c0598e5…`, 22 chains on the two contigs), 16,228 indels lie in one chain, and
+     none has a room, its flank bases included, past the first or last block of every chain holding its
+     REF span; the nearest two REF spans are within 100 bases of a chain's end, their rooms inside it. The
+     count's control, an insertion duplicating each chain's first or last base, is past the edge 44 times
+     of 44, and step 2 lifts 25 of them as written (18 are `target_contig_unmatched`, their chains
+     going to contigs the measured target lacked, one is `ref_mismatch_after_lift`): the case can arise, and these data hold none. Comparing haplotypes there
+     would need the target's bases past the chain's image, which no chain maps, so such a row would stay
+     behind rather than lift. The other 1,131 chains of the primary contigs are unmeasured; the opt-in
+     `tests/test_liftover_chain_edge.py` counts over whatever contigs its inputs share and fails where it
+     finds one. A substitution between the assemblies in
      the room is not a meeting either: the row's change still has one place, and the base is the
      target's reference, as anywhere a row does not cover.
 3. **Alleles.** On a minus-strand block every allele (`alts`, `gt_alleles`, `source_alleles`) is

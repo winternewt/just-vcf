@@ -83,6 +83,7 @@ from just_vcf.rows import load_rows
 from just_vcf.schema import (
     BLOCKS,
     CALLS,
+    DERIVED_EVIDENCE,
     FACETS,
     LINKS,
     SCHEMA_VERSION,
@@ -116,6 +117,7 @@ __version__ = version("just-vcf")
 __all__ = [
     "BLOCKS",
     "CALLS",
+    "DERIVED_EVIDENCE",
     "FACETS",
     "GENOTYPE_EVIDENCE",
     "GENOTYPE_EVIDENCE_AT",

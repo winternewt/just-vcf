@@ -140,6 +140,7 @@ from just_vcf.schema import (
     PhaseSetKind,
     RefCheck,
     canonical_chrom,
+    derived_evidence,
     extra_declared,
     unstated_sequence_alt,
 )
@@ -868,9 +869,9 @@ def _scan(calls: pl.LazyFrame) -> dict:
 
 
 def _derived() -> pl.Expr:
-    """A row `liftover` derived from a reference call (`evidence_basis = ref_block` on a `calls` row, RM355): the one
-    value `load` reads back from `EVIDENCE_INFO_KEY`."""
-    return (pl.col("evidence_basis").cast(pl.String) == "ref_block").fill_null(False)
+    """A row `liftover` derived rather than a caller recorded (`evidence_basis` in `DERIVED_EVIDENCE`, RM355): the
+    values `load` reads back from `EVIDENCE_INFO_KEY`."""
+    return derived_evidence()
 
 
 def _bracketed(alt: pl.Expr) -> pl.Expr:

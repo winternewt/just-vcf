@@ -7,7 +7,9 @@ import polars as pl
 import pytest
 
 from just_vcf import (
+    DERIVED_EVIDENCE,
     ContigNames,
+    EvidenceBasis,
     Loaded,
     UnsortedRowsError,
     UnwritableRowsError,
@@ -608,3 +610,12 @@ def test_a_row_derived_from_a_reference_call_keeps_its_mark_through_a_write(tmp_
     ]
     plain = write_vcf(loaded_from(tmp_path, records, name="plain.vcf", fmt=("GT", "GQ", "DP")), tmp_path / "plain.vcf.gz")
     assert "JUST_VCF_EVIDENCE" not in plain_text(plain.path)
+
+
+def test_every_derived_evidence_value_is_one_the_writer_tags_and_the_loader_reads() -> None:
+    """RM355: the readers that tell a derived row from a caller's call test `DERIVED_EVIDENCE` as a set, so a further
+    kind (D13's variant inferred from silence, RM367) is one more member there. Each member is an `EvidenceBasis`
+    value; `assay` and `absence` (a materialised row, never stored) are not members."""
+    assert DERIVED_EVIDENCE <= {member.value for member in EvidenceBasis}
+    assert not DERIVED_EVIDENCE & {EvidenceBasis.ASSAY.value, EvidenceBasis.ABSENCE.value}
+    assert EvidenceBasis.REF_BLOCK.value in DERIVED_EVIDENCE

@@ -98,7 +98,7 @@ from just_vcf.loaders.vcf import version_tuple
 from just_vcf.loading import Loaded
 from just_vcf.one_assembly import facet_ids, shared_contigs
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore
-from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom, canonical_chrom_expr, enum_dtype, unstated_sequence_alt
+from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom, canonical_chrom_expr, derived_evidence, enum_dtype, unstated_sequence_alt
 from just_vcf.writing import extent_is_each_alts_own
 
 logger = logging.getLogger(__name__)
@@ -415,7 +415,7 @@ def _with_derived(sites: pl.DataFrame, a: pl.LazyFrame, b: pl.LazyFrame, warning
     out = []
     for side, calls in (("a", a), ("b", b)):
         derived = (
-            calls.select((pl.col("evidence_basis").cast(pl.String) != "assay").fill_null(False).alias("_d"))
+            calls.select(derived_evidence().alias("_d"))
             .with_row_index("_row")
             .filter(pl.col("_d"))
             .select("_row")

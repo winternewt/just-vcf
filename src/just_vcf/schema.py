@@ -108,6 +108,20 @@ class EvidenceBasis(str, Enum):
     """Materialised from a whole-genome callset's silence (charter 11)."""
 
 
+DERIVED_EVIDENCE: frozenset[str] = frozenset({EvidenceBasis.REF_BLOCK.value})
+"""The `evidence_basis` values of a `calls` row `liftover` derived rather than a caller recorded (RM355): today
+`ref_block`, a variant restating a reference call where the target writes another base. Every reader that must
+tell such a row from a caller's call tests membership here, never one value, so a further kind (D13's variant
+inferred from a plain VCF's silence, RM367) is one more `EvidenceBasis` member added here: `write_vcf` writes it
+as `JUST_VCF_EVIDENCE=<value>` and `load` reads back any value listed here. Not `absence`, which marks a row
+`genotype_evidence_at` materialises, never a stored one."""
+
+
+def derived_evidence() -> pl.Expr:
+    """True on a `calls` row whose `evidence_basis` is one of `DERIVED_EVIDENCE` (RM355), False elsewhere."""
+    return pl.col("evidence_basis").cast(pl.String).is_in(sorted(DERIVED_EVIDENCE)).fill_null(False)
+
+
 class BlockKind(str, Enum):
     """What a row of the `blocks` frame covers."""
 

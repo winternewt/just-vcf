@@ -666,11 +666,15 @@ and `dosage` already say that. It is an enum:
   has `gl`. On a `calls` row it marks a row `liftover` derived from a reference call where the target
   assembly writes another base than the source (RM355, D9, "Lifting" step 3a): a `ref` block's base, or a
   single-base `0/0` record with no ALT. The row states the source's base as an ALT on the target; no caller
-  called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value.
-  `write_vcf` writes the mark as INFO `JUST_VCF_EVIDENCE=ref_block` (`Number=1`, `String`, declared in the
-  header only where such a row is, and counted in a warning), so a reader that ignores the key still reads a
-  valid record, and `load` reads it back into `evidence_basis`; any other value of the key is none just-vcf
-  writes and reads as `assay`, counted. Rejected: a FORMAT field, though the mark is about the one sample's
+  called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value, and a
+  derived `calls` row by membership of `schema.DERIVED_EVIDENCE` (exported), the set of values a row `liftover`
+  derived takes, never by `ref_block` alone: D13's variant inferred from a plain VCF's silence (RM367) is one more
+  `EvidenceBasis` member added to it, written and read back as below, and `reference_support` (by frame),
+  `sex_chromosome_evidence` (`assay` only), `concordance` and `consensus` (by the set) need no change for it.
+  `write_vcf` writes the mark as INFO `JUST_VCF_EVIDENCE=<evidence_basis>` (`ref_block` today; `Number=1`,
+  `String`, declared in the header only where such a row is, and counted in a warning), so a reader that ignores
+  the key still reads a valid record, and `load` reads any value of `DERIVED_EVIDENCE` back into
+  `evidence_basis`; any other value of the key is none just-vcf writes and reads as `assay`, counted. Rejected: a FORMAT field, though the mark is about the one sample's
   evidence, since the record itself (its REF and ALT) is the derivation, as a split row's `JUST_VCF_SPLIT` is
   about the record; and a Flag, which leaves no room for another origin. `write_vcf_zarr` does not write it
   yet (RM355's residual);

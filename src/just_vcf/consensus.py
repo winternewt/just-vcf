@@ -74,6 +74,7 @@ from just_vcf.schema import (
     BLOCKS,
     CALLS,
     CONTIG_RANK,
+    DERIVED_EVIDENCE,
     FACETS,
     LINKS,
     SCHEMA_VERSION,
@@ -83,6 +84,7 @@ from just_vcf.schema import (
     EvidenceBasis,
     RefCheck,
     VariantClass,
+    derived_evidence,
     canonical_chrom_expr,
     enum_dtype,
     unstated_sequence_alt,
@@ -902,7 +904,7 @@ def _readings(
     hit = hit.join(graded, on="_site", how="left")
     # A row `liftover` derived from a reference call (RM355) states what the source's reference block or `0/0`
     # record stated, re-spelled against the target: it speaks as a block does (`derived`, the silence error).
-    derived = (pl.col("evidence_basis").cast(pl.String) == "ref_block").fill_null(False)
+    derived = derived_evidence()
     stated_reading = hit.select(
         "_site",
         pl.when(~pl.col("_pass")).then(pl.lit("filtered"))
@@ -969,7 +971,7 @@ def _readings(
         .when(pl.col("_rows") > 1).then(pl.lit("several_rows")).when(~one).then(pl.lit("other_span"))
         .when(unstated).then(pl.lit("ref_unstated"))
         .when(~pl.col("_pass")).then(pl.lit("filtered"))
-        .when(pl.col("_called") & (pl.col("_other_basis").cast(pl.String) == "ref_block").fill_null(False)).then(pl.lit("derived"))
+        .when(pl.col("_called") & pl.col("_other_basis").cast(pl.String).is_in(sorted(DERIVED_EVIDENCE)).fill_null(False)).then(pl.lit("derived"))
         .when(pl.col("_called")).then(pl.lit("site"))
         .otherwise(pl.lit("no_call")).alias("_reading"),
         pl.when(readable & pl.col("_pass") & pl.col("_called")).then(pl.col("_gt_ploidy")).alias("_ploidy"),

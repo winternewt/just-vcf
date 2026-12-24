@@ -49,7 +49,7 @@ it, AADR's present-day and ancient genotypes, is read here already from AADR's E
 PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
 
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
-**State:** after RM322, RM329, RM330 · **Owner:** lead
+**State:** building; on branch rm323-nway-reading · **Owner:** lead
 
 Severity: medium · Status: not started; item 3 of the facet grid
 

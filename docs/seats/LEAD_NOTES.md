@@ -701,3 +701,6 @@ RM336 (pyliftover gaps), RM340 (assembly words; public headers only: a brief nam
 by the classifier), RM341. Worktree removal is the person's (classifier refused the lead removing its own merge
 worktrees): merge-0.2.1, merge-rm331-rm333, merge-rm332-rm337 and the RM331/RM332/RM333/RM337/RM339 builder worktrees
 are unlocked for them.
+**Merge check (2026-12-24):** a fresh merge worktree's `uv run` syncs no extras, so the suite skips the `conversions` and
+ancestry tests and still exits 0 (3332 passed, 133 skipped against 3464/93). Run `uv sync --all-extras` in a new merge
+worktree before the suite, and compare the passed count with the last merge's.

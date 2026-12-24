@@ -9,6 +9,27 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM346 — Ancestry's PCA path projects a facet on its read panel sites only, not with the unread ones mean-filled
+**State:** building; built on branch rm346-restricted-projection (beba4cb), merges with RM327 and RM334 after the running batch · **Owner:** lead
+
+Severity: high for any facet that misses panel sites (arrays, low-pass, filtered VCFs) · Status: not started
+
+Reported as S11 by just-dna-lite (2026-12-23, public panels only): on `hgdp_1kg` with real HGDP and 1000 Genomes people
+held out in 5 folds, `infer_ancestry`'s projection (`_projection.project_samples`, an unread site set to the panel mean)
+gives exact-population accuracy 0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random; our own
+`pca.project_restricted` with the read sites as `keep` gives 0.79, 0.78 and 0.77 (broad group 0.61 against 0.993 at 60 %).
+At 20 %, well above `DEFAULT_COVERAGE_FLOOR` (0.2), a quarter of people change population. A synthetic panel here (6
+populations, 4,000 sites, seed 7) shows the same direction only past 40 %: 0.95 against 1.00 at 60 % missing, so it is too
+easily separated to stand as the test.
+
+The change: `infer_ancestry` projects with `project_restricted(model.pca, w, used)` (`used = dosage != DEFAULT_MISSING`),
+and `chromosome_jackknife` keeps `used & (chroms != chrom)` instead of every site off the chromosome. Results change, no
+shape does: a patch, said in the changelog. The `DEFAULT_COVERAGE_FLOOR` docstring then stops describing a pull toward the
+centre; whether the floor itself stays at 0.2 is read again on the measured curve. A test needs a control that fails: the
+same people with sites removed, placed as without, on a panel (opt-in, `JUST_VCF_ANCESTRY_DIR`) and on a synthetic one hard
+enough that mean-fill fails it. just-dna-lite offers its scripts (their lead's local 1d7447f, `project_restricted` in
+`scripts/ancestry/real_genotypes.py`) through our secretary; read, never run (`docs/TRUST.md`).
+
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
 **State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
 
@@ -66,7 +87,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** building; step 1, the measurement, on branch rm327-atlas-clustering · **Owner:** lead
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, 2026-12-23
 
@@ -76,7 +97,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM334 — method_atlas's keys
-**State:** after RM327 · **Owner:** lead
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
 
 Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
 
@@ -117,7 +138,7 @@ genomes; counts of each distinct tag only) and widen `_known_reference`'s words,
 names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
 
 ## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
-**State:** building; on branch rm341-multi-id-paths · **Owner:** lead
+**State:** building; merged with RM336 and RM340 on branch merge-rm336-rm341, full suite running · **Owner:** lead
 
 Severity: low · Status: not started; RM333's residuals
 
@@ -183,6 +204,36 @@ RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry 
 the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
 and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
 read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
+
+## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM327's and RM334's residuals
+
+1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
+   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
+   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
+   say in docs/METHOD_ATLAS.md which counts are the right ones.
+2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
+   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
+3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
+   /data's reformat): rerun the documented plan once the region files are back.
+
+## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM346's residuals
+
+1. RM346's curve on `hgdp_1kg` used people drawn from the panel's own factors, whose source samples the panel's SVD
+   still holds (baseline 0.62 fine population, against the consumer's 0.80 on held-out people). Rerun it on held-out
+   genotypes: just-dna-lite's script (their lead's 1d7447f, through the secretaries; read, never run) or the PGS
+   Catalog's HGDP+1kGP release, and put the table in docs/ANCESTRY_PANELS.md.
+2. A facet reading no more sites than the panel's online dimensions now goes through `project_restricted`, whose
+   eigendecomposition is rank-deficient there; reachable only on a panel of about 200 sites or fewer at the 0.2 floor.
+   Gate it with a stated reason, or show the answer stays meaningful.
+3. The opt-in panel test's thresholds were measured on `hgdp_1kg` and `1000g` only, and the test loops over every PCA
+   panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
+   smaller-side branch has no direct test of its own.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

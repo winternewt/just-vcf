@@ -30,6 +30,7 @@ from just_vcf.schema import CALLS  # noqa: E402
 
 import test_liftover as lift  # noqa: E402
 import test_liftover_bnd as bnd  # noqa: E402
+import test_liftover_gap_base as gap  # noqa: E402
 import test_liftover_repeats as rep  # noqa: E402
 import test_lift_positions as bare  # noqa: E402
 from test_liftover import setup  # noqa: E402,F401  (a fixture)
@@ -428,3 +429,19 @@ REPEAT_TESTS = [
 def test_the_core_repeat_suite_passes_with_pyliftover_positions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case, arguments: dict) -> None:
     monkeypatch.setattr(rep, "liftover", liftover_pyliftover)
     case(tmp_path, **arguments)
+
+
+def test_a_base_in_a_one_base_gap_is_liftovers_alone(tmp_path: Path) -> None:
+    """RM351: `liftover` reads a single-base row, and a block's base, in a one-base gap of one chain as aligned;
+    pyliftover gives that base no target, so `liftover_pyliftover` leaves them `no_chain_block`. Every other row
+    and block piece lifts alike."""
+    shipped, new = gap.lift_with(tmp_path / "core"), gap.lift_with(tmp_path / "pyliftover", liftover_pyliftover)
+    apart = disagreements(shipped, new)
+    assert set(apart) == gap.GAP_BASE_ROWS
+    assert {theirs[0] for _, theirs in apart.values()} == {"no_chain_block"}
+    assert_lifted_rows_agree(shipped, new, gap.GAP_BASE_ROWS)
+    ours, theirs = (set(lifted.loaded.blocks.select("chrom", "pos", "end_pos", "kind", "gq").collect().rows()) for lifted in (new, shipped))
+    assert ours < theirs
+    # block_same's base, which the target writes as the source does; block_differs' is left behind by both.
+    assert [pos == end_pos for _, pos, end_pos, _, _ in theirs - ours] == [True]
+    assert new.block_reasons["no_chain_block"] - shipped.block_reasons["no_chain_block"] == 2

@@ -9,6 +9,35 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
+**State:** unattended · **Owner:** lead
+
+Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
+
+Reported as S13 item 1 by just-dna-lite (2026-12-24): a VCF declaring contigs 1 to 38 and X, and a real cow VCF, load with
+contig 23's calls on X, 24's on Y, 25's on XY and 26's on MT, silently. Read against main: `schema.CONTIG_ALIASES` holds
+PLINK's array codes (`"23": "X"` to `"26": "MT"`) beside the spellings, and every reader that canonicalises a contig name
+applies the whole table (`canonical_chrom_expr`, `site_genotypes`, `breakends`, `coverage`), so the codes reach VCF, BAM and
+coverage reads too. The codes belong to the formats that use them (PLINK's text tables, the array exports); a VCF or BAM
+names its contigs in its own header. A file whose contigs then stay as written is no human file, and whatever S12's desk
+question ([#995](https://github.com/fogbank-isles/desk/issues/995)) decides, it must not be read as one silently. Ships as a
+patch; the changelog names S13. A test needs a VCF that declares contigs past 22 and a control that the codes still map in a
+PLINK text table.
+
+## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started
+
+Asked as S14 by just-dna-lite (2026-12-24). polars-bio reads a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) lazily, choosing
+samples, with `scan_pgen` / `read_pgen` (in the mirror at the lock's 0.37.0, `polars_bio/io.py`), so by the person's
+2026-09-28 rule ("if it is here for free, let it be") a loader belongs here: one sample or several, the facet a VCF gets, and
+what such a file cannot state (depth, quality, FILTER, reference blocks, often the build) said as unknown, never guessed. A
+new loader is additive: a minor release. Not in this item: PLINK 1 filesets (`.bed`, `.bim`, `.fam`), which polars-bio does
+not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts one losslessly, and the reporter's case for
+it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
+PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
+
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
 **State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
 

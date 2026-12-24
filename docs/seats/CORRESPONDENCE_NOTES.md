@@ -61,4 +61,8 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   carries it, tell the lead `loaders/vcf.py` can move off the private `SQL._register_variant` onto the public keywords.
 - Start check of 2026-12-24 20:35Z: every other report as on 2026-12-22; no polars-bio release after 0.38.0, gtars still
   0.12.1 on PyPI, polars 2.2.0. Desk: only #995 is this seat's, unanswered.
+- P30–P33 (2026-12-24, the lead's five VCF Zarr gaps from RM359): all datafusion-bio-formats, synthetic only, held
+  behind dbf #298 #300 #303 with P29 (desk #848's rule). The fifth (same-name stores) is P6(a)'s race, a note in P6.
+  Repro scripts were scratch only; the entries carry the steps. Asked the lead (zulip 654802411) for watchers on dbf,
+  dbfn and gtars issues and PR #557 in polars-bio's skip.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

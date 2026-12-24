@@ -28,6 +28,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   (`score.py` in the trial folder, once `runs/` holds 28 `.ok` files).
 - **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Phasing first, for NGP (D12). TRUST rows are in, public data only. Next: the chr22 trial, step 0 (HG002) first; files in `/data/just-dna-cache/pm-trials/imputation/`. The
   charter's sentence on imputation servers is theirs to change; wording proposed there.
+- **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
 - **D11, ancestry "fits no group":** accepted, RM363, the lead builds it after RM358. Still to pass to just-prs/lead: GenoPred's score scaling by PC position, and that RM346's fix needs
   a release plus their pin raised above 0.2.
 - **Asked 2026-12-24, no answer yet:** a 0.2.2 with RM346's fix alone, or wait for 0.3.0 (the pm's pick: 0.2.2).

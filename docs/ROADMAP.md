@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM346 — Ancestry's PCA path projects a facet on its read panel sites only, not with the unread ones mean-filled
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm346-restricted-projection · **Owner:** lead
 
 Severity: high for any facet that misses panel sites (arrays, low-pass, filtered VCFs) · Status: not started
 

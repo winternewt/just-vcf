@@ -1536,8 +1536,13 @@ holding that collection and the target.
    representation on the source assembly (the intervals are offsets a minus-strand block would
    reverse). A symbolic SV keeps them, mirrored on a minus strand ("Lifting symbolic SVs" below). `gt`
    indexes `[ref] + alts`. `gl`, `gp`, `ad` and the order of `source_alleles` are the parent's (Decision
-   2: never reordered). A swapped row's `dosage` is null, since it counted the other allele, and so
-   are its `alt_copy_numbers`, its `sv_claim` and its `svlen`: the swapped ALT's slot holds the old REF,
+   2: never reordered). A swapped row's `dosage` counted the other allele: on a row with one ALT and a
+   genotype that shows its ploidy (`gt` not null, its length, half-calls and `./.` included), it is that
+   ploidy less the source's dosage (`0/1` DS 0.3 is 1.7, haploid `1` DS 0.9 is 0.1; `LIFT_VERSION` 24,
+   RM353). Elsewhere it is null, counted: more than one ALT, no genotype (a GT of `.` loads as none), a
+   dosage outside 0 to the ploidy (it contradicts the genotype), or an array row, whose ALTs are derived
+   again. bcftools +liftover assumes a ploidy of 2 where none is stated; no ploidy is assumed here. So
+   are its `alt_copy_numbers`, its `sv_claim` and its `svlen` null: the swapped ALT's slot holds the old REF,
    whose copy number, claim and length the source did not state (`LIFT_VERSION` 16 for the claim, 18
    for the length). Its `imputation_r2` and `imputation_empirical_r2` carry: the r² of a dosage does
    not depend on which allele it counts. A row
@@ -4901,6 +4906,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-24, RM353: a swapped row's dosage): no column changes. `liftover` carries a
+  swapped row's `dosage` as its ploidy less the source's, where the row has one ALT and its genotype shows the
+  ploidy (`gt`'s length), and withholds it otherwise, counted ("Lifting", step 4; `LIFT_VERSION` 24), where it
+  withheld it on every swapped row. **Values change**: such rows have a dosage where they had none. Minor.
 
 - **Rule change, still 0.0.28** (2026-12-24, RM339: the grade of a tiled span): no column changes, so `SCHEMA_VERSION`
   stays. Where several `ref` blocks tile the REF span of an allele longer than a base, `consensus` grades the facet's

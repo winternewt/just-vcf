@@ -92,8 +92,9 @@ short:
 A lifted row's `source_ref`, `ref_check`, `source_gt` and VRS ids are null, and so are a sequence row's
 `cipos` and `ciend`: they described the source's representation on the source assembly (an SV's
 intervals are about its two ends, which step 5 places, so they carry). `gl`, `gp` and `ad` stay indexed over
-`source_alleles`, never reordered (SCHEMA.md Decision 2); a swapped row's `dosage` is withheld, since it
-counted the other allele, and so are its `alt_copy_numbers` (INFO CN, one per ALT), its `sv_claim`
+`source_alleles`, never reordered (SCHEMA.md Decision 2); a swapped row's `dosage` counted the other allele,
+so it is the ploidy its genotype shows less that count where the row has one ALT, and withheld otherwise (RM353:
+no ploidy is assumed). Withheld too are its `alt_copy_numbers` (INFO CN, one per ALT), its `sv_claim`
 (INFO SVCLAIM, one per ALT) and its `svlen` (INFO SVLEN, one per ALT): the swapped ALT's slot now holds
 the old REF, whose copy number, claim and length the source did not state. Re-mint ids on the target with `mint_vrs_ids`.
 
@@ -160,7 +161,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 23
+LIFT_VERSION = 24
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -189,7 +190,8 @@ carried across and stated the person's difference on top of the assemblies' own 
 block cut at each base the target writes otherwise than the source, that base left behind as
 `ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
 sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
-where it was `no_chain_block` (RM351).
+where it was `no_chain_block` (RM351); 24: a swapped row's dosage carried as the genotype's ploidy less it, for one
+ALT, where it was withheld on every swapped row (RM353).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -2560,7 +2562,15 @@ def _lifted_rows(
     counts["repeat_swapped"] += int(work.select((repeat & pl.col("_swap")).sum()).item())
     counts["swapped"] += int(work["_swap"].sum())
     counts["other_contig"] += int(work.select(moved_contig.sum()).item())
-    counts["dosage_withheld"] += int(work.select((pl.col("_swap") & pl.col("dosage").is_not_null()).sum()).item())
+    # A swapped row's dosage counted the old ALT, now REF: with one ALT and the ploidy its genotype shows, the new
+    # ALT's count is the ploidy less it (RM353). bcftools assumes a ploidy of 2 where none is shown; no ploidy is
+    # assumed here. A dosage past the ploidy contradicts the genotype, and an array row's ALTs are derived again.
+    ploidy = pl.col("gt").list.len().cast(pl.Float32)
+    swapped_dosage = pl.col("_swap") & pl.col("dosage").is_not_null()
+    flippable = (alts.list.len() == 1) & (ploidy > 0) & (pl.col("dosage") >= 0) & (pl.col("dosage") <= ploidy) & ~array
+    flipped = swapped_dosage & flippable.fill_null(False)
+    counts["dosage_flipped"] += int(work.select(flipped.sum()).item())
+    counts["dosage_withheld"] += int(work.select((swapped_dosage & ~flipped).sum()).item())
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
     counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
@@ -2588,7 +2598,7 @@ def _lifted_rows(
         # Offsets from the source's POS and END, which a minus-strand block reverses.
         pl.lit(None, dtype=CALLS["cipos"]).alias("cipos"),
         pl.lit(None, dtype=CALLS["ciend"]).alias("ciend"),
-        pl.when(pl.col("_swap")).then(None).otherwise(pl.col("dosage")).alias("dosage"),
+        pl.when(flipped).then(ploidy - pl.col("dosage")).when(pl.col("_swap")).then(None).otherwise(pl.col("dosage")).cast(CALLS["dosage"]).alias("dosage"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("alt_copy_numbers")).alias("alt_copy_numbers"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("sv_claim")).alias("sv_claim"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("svlen")).alias("svlen"),
@@ -2794,8 +2804,16 @@ def _warnings(
             f"{counts['gap_base_rows']} single-base row(s) and {counts['gap_base_block_bases']} block base(s) in a gap of exactly one base on "
             "both sides of one chain read as aligned, at the offset of the blocks either side; REF compared on the target as on any row"
         )
+    if counts["dosage_flipped"]:
+        lines.append(
+            f"{counts['dosage_flipped']} swapped row(s): dosage carried as ploidy minus dosage (it counted the old ALT, now REF; "
+            "the ploidy is the genotype's length)"
+        )
     if counts["dosage_withheld"]:
-        lines.append(f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele)")
+        lines.append(
+            f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele, and the row has more than one ALT, "
+            "no genotype to show its ploidy, a dosage past that ploidy, or ALTs derived again from an array genotype)"
+        )
     if counts["copy_numbers_withheld"]:
         lines.append(f"{counts['copy_numbers_withheld']} swapped row(s): alt_copy_numbers withheld (the swapped ALT's slot now holds the old REF)")
     if counts["sv_claims_withheld"]:

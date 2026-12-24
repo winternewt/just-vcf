@@ -398,9 +398,10 @@ def test_strand_and_swaps(tmp_path: Path, setup) -> None:
     assert swap["ref"] == SWAP_BASE and swap["alts"] == [s1(SWAP_POS)]
     assert swap["gt"] == [1, 0] and swap["gt_alleles"] == [s1(SWAP_POS), SWAP_BASE]
     assert report["swap"]["lift_swapped"] is True
-    # Vectors stay indexed over source_alleles, never reordered; the dosage counted the other allele.
+    # Vectors stay indexed over source_alleles, never reordered; the dosage counted the other allele, so on
+    # this diploid one-ALT row it is the ploidy less it (RM353).
     assert swap["gl"] == report["swap"]["gl"] and swap["source_alleles"] == report["swap"]["source_alleles"]
-    assert report["swap"]["dosage"] is not None and swap["dosage"] is None
+    assert swap["dosage"] == pytest.approx(2 - report["swap"]["dosage"], abs=1e-6)
 
     multi = calls["multi_swap"]
     assert multi["ref"] == MULTI_BASE and multi["alts"] == [MULTI_ALT_1, s1(MULTI_SWAP_POS)]

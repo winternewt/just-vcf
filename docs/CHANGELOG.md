@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` carries a swapped row's dosage as ploidy minus dosage** (RM353, D8). A row whose REF and ALT swap had
+  its `dosage` (FORMAT DS, the count of ALT copies) withheld, since it counted the allele that is now REF. Where the
+  row has one ALT and its genotype shows the ploidy (`gt`'s length: `0/1` is 2, haploid `1` is 1), the dosage is now
+  that ploidy less the source's: `0/1` DS 0.3 lifts as 1.7, `1` DS 0.9 as 0.1. It stays withheld, counted, on a row
+  with more than one ALT, with no genotype (GT `.`), with a dosage past its ploidy, or an array row. bcftools
+  +liftover does the same but assumes a ploidy of 2 where none is stated; we assume none (docs/PROVENANCE.md).
+  **Values change**: such rows have a dosage where they had none, and `LIFT_VERSION` is 24, so every lifted facet's
+  `facet_id` changes. Minor.
 - **`liftover` reads a base in a one-base chain gap as aligned** (RM351, D8). A single-base row (REF and every ALT one
   base, a site record with no ALT included) on a base the chain leaves out as a gap of exactly one base on both sides
   (a `size 1 1` line) was left behind as `no_chain_block`. It is now placed at the offset of the blocks either side and

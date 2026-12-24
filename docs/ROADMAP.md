@@ -163,7 +163,7 @@ and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines
 regenerated in the same commit.
 
 ## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
-**State:** building; on branch rm351-one-base-gap · **Owner:** lead
+**State:** building; built on branch rm351-one-base-gap (9dbff86), merges after RM350 · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
 

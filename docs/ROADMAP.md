@@ -86,19 +86,6 @@ Limit: `snps`'s samples are invented and their headers shortened, so they show l
 format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
-## RM334 — method_atlas's keys
-**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
-
-Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
-
-1. `scripts/method_atlas.py` reuses a pair's saved counts by its place in the plan, so a changed plan in the same folder
-   silently gets the old pair's counts (checked by the pm). Keep both facet ids and a digest of the regions beside the
-   counts, and count again when they differ.
-2. Two region sets of one name pool without a word (survey): a digest of the set and a version of the counting rules in
-   the key.
-3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
-   but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
-
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
 **State:** unattended · **Owner:** lead
 

@@ -2104,3 +2104,18 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
+
+## RM334 — method_atlas's keys
+**Ended:** 2026-12-24 · done in 25d09b4, residuals: RM347
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
+
+1. `scripts/method_atlas.py` reuses a pair's saved counts by its place in the plan, so a changed plan in the same folder
+   silently gets the old pair's counts (checked by the pm). Keep both facet ids and a digest of the regions beside the
+   counts, and count again when they differ.
+2. Two region sets of one name pool without a word (survey): a digest of the set and a version of the counting rules in
+   the key.
+3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
+   but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
+

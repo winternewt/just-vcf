@@ -117,7 +117,7 @@ genomes; counts of each distinct tag only) and widen `_known_reference`'s words,
 names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
 
 ## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm341-multi-id-paths · **Owner:** lead
 
 Severity: low · Status: not started; RM333's residuals
 

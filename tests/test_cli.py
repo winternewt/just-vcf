@@ -591,7 +591,7 @@ def test_a_store_polars_bio_cannot_read_has_its_own_exit_code_and_no_library_mes
     attrs = json.loads((store / ".zattrs").read_text())
     (store / ".zattrs").write_text(json.dumps({**attrs, "vcf_zarr_version": "0.3"}))
     result = run("load", store)
-    assert result.exit_code == ExitCode.VCF_ZARR_STORE
+    assert result.exit_code == ExitCode.VCF_ZARR_STORE == 14, "14: 13 is the PLINK 2 fileset's (RM358)"
     assert "refused:" in result.stderr and "0.3" in result.stderr
     assert_private(result, PERSON, str(tmp_path), f"{PERSON}.vcz")
     assert "polars-bio reads version" not in result.stderr, "the library's own message is never printed"

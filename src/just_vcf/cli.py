@@ -80,7 +80,7 @@ class ExitCode(IntEnum):
     """The file loads as several facets and `--facet` did not choose one for a one-facet step."""
     KEEP_FIELDS = 12
     """A `--keep-field` the file cannot give: a key it uses to mark split records (`KeepFieldsError`)."""
-    VCF_ZARR_STORE = 13
+    VCF_ZARR_STORE = 14
     """A VCF Zarr store polars-bio cannot read: another `vcf_zarr_version` than 0.4, or Zarr format 3
     (`VcfZarrStoreError`, RM359)."""
 

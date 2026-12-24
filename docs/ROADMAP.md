@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM359 — A loader for VCF Zarr, through polars-bio's `scan_vcf_zarr`
-**State:** building; built on branch rm359-vcf-zarr-loader (5d879fb), merges with RM357, RM358 and RM323 · **Owner:** lead
+**State:** building; built on branch rm359-vcf-zarr-loader (f133a3f), merges with RM357, RM358 and RM323 · **Owner:** lead
 
 Severity: medium · Status: not started
 

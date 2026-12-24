@@ -1430,9 +1430,15 @@ holding that collection and the target.
      when the gap has source-only bases, and is the same haplotype `normalize` reaches from either.
      bcftools +liftover (`liftover.c`, `LIFTOVER_VERSION` 2026-02-06, `liftover_indel`, read
      2026-11-03, not run) likewise places an indel across a gap by lifting its two anchors.
-   - A gap inside the change, or inside a repeat's room, leaves the row behind. Rejected: bcftools'
-     realignment through the gap (`clip_pad`, Needleman-Wunsch), which picks one of several haplotypes
-     the record does not choose between.
+   - A gap inside the change leaves the row behind. Rejected: bcftools' realignment through the gap
+     (`clip_pad`, Needleman-Wunsch), which picks one of several haplotypes the record does not choose
+     between. An indel whose change holds the gap, or whose room in a repeat does, is judged by its
+     haplotypes instead (2c), and since RM352 (`LIFT_VERSION` 24) lifts even where none of them is the
+     target's, with the target's sequence added as REF: an insertion at the gap itself, a deletion rolling
+     across it, a deletion of the gap's source-only bases. Its copies are then stated as the source spells
+     them, so the gap's own bases are read as the person's there, what the first decision above rejects for a
+     change outside the gap; the haplotypes pick no placement, and the genotype names only the person's
+     copies. An MNV whose change holds the gap has no haplotype reading and still stays behind.
    - `GAP_LIMIT` is 50, both sides of each gap. The gap's target bases go into every allele as context,
      so the limit bounds how much sequence a lifted record states that its source never covered; no
      tool or chain fixes that number, so this is the conservative reading at VCF practice's indel/SV
@@ -1449,7 +1455,8 @@ holding that collection and the target.
      meets a gap of the chain (2c). Until 0.2.0 (`LIFT_VERSION` 20) that held even where an insertion
      sat at the block's edge, next to a gap's target bases: `A` → `AT` on a block's last base was put
      before them, though the chain would allow after. Those two places are two haplotypes, so such a
-     row now goes by 2c, and stays behind unless one of them is the target's.
+     row now goes by 2c: kept or swapped where one of them is the target's, the target's sequence added as
+     REF where none is (RM352).
 
    **2c. An indel in a repeat the assemblies differ in** (2026-12-23, `LIFT_VERSION` 21, RM335). An
    indel's room is every place its change could equally sit against the source: the change at its
@@ -1488,7 +1495,8 @@ holding that collection and the target.
    - The haplotypes decide, so the person's alleles follow the target where one of them is its
      sequence; the survey counted 351 swaps of 378 such indels on HG002 and none kept.
    - Equal to none adds the target's sequence as REF (2026-12-24, `LIFT_VERSION` 24, RM352; the survey's 27
-     "additions" of 378 such indels on HG002). Until then such a row stayed behind, because writing the target's REF in
+     "additions" of 378 such indels on HG002; on GIAB HG002 v4.2.1's chr21 and chr22 through hg19ToHg38, 17 of the
+     358 judged by their haplotypes, 341 of them swapped, measured 2026-12-24, not compared with the GRCh38 benchmark). Until then such a row stayed behind, because writing the target's REF in
      as a further allele "states a genotype over an allele the caller never weighed". The pm's proposal answers it:
      the genotype does not name that allele (`0/1` becomes `1/2`, the person's two copies), and the vectors stay over
      `source_alleles`, which give it no value, so `write_vcf` writes its slots missing (step 4). What it costs: the

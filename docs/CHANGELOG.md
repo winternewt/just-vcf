@@ -16,8 +16,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   (AD `.,7,5`; GL and GP re-placed over one more allele), where it would have left them out. Per-ALT INFO lists gain a
   missing first slot, a kept `extra` list is shifted alike, and the dosage is withheld. Still left behind: a target
   REF holding an `N`, and a row with no ALT, a reference call (D9's). bcftools +liftover's `SWAP=-1` is the idea
-  (docs/PROVENANCE.md). **Values change**: such rows lift, `LIFT_VERSION` 24. Minor: rows lifted that were not, a
-  report column added.
+  (docs/PROVENANCE.md). Measured on public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38: 18 of 104,967
+  rows gain the target's REF (17 indels of the 358 judged by their haplotypes, which were `gap_in_change`, and 1 other
+  indel, which was `ref_mismatch_after_lift`; no SNV), so 104,840 lift where 104,822 did; the survey's 27 of 378 was
+  another run, and the added rows were not compared with GIAB's GRCh38 benchmark. **Values change**: such rows lift,
+  `LIFT_VERSION` 24. Minor: rows lifted that were not, a report column added.
 - **`liftover` carries a `*` allele beside a sequence ALT** (RM354, D8). A row such as `G>C,*` (the `*` an allele a
   deletion upstream spans) was left behind as `allele_not_sequence`. The `*` is now carried in its slot as it is,
   the genotype indexing it as before: never complemented, re-anchored or compared with the target, and the row's

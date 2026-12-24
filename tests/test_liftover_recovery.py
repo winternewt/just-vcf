@@ -55,6 +55,10 @@ HEADER = [
     '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depths">',
     '##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Phred likelihoods">',
     '##FORMAT=<ID=GP,Number=G,Type=Float,Description="Posteriors">',
+    '##INFO=<ID=XA,Number=A,Type=Integer,Description="Per-ALT, kept">',
+    '##INFO=<ID=XU,Number=.,Type=String,Description="Undeclared count, kept">',
+    '##FORMAT=<ID=XR,Number=R,Type=Integer,Description="Per-allele, kept">',
+    '##FORMAT=<ID=XG,Number=G,Type=Integer,Description="Per-genotype, kept">',
     "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1",
 ]
 
@@ -101,14 +105,14 @@ def assemblies(tmp_path: Path, edits: dict[tuple[str, int], str]) -> tuple[Refer
     return store, source, target, chain
 
 
-def lift(tmp_path: Path, records: list[str], edits: dict[tuple[str, int], str], extra=None) -> tuple[dict, Lifted]:
+def lift(tmp_path: Path, records: list[str], edits: dict[tuple[str, int], str], extra=None, keep_fields: list[str] | None = None) -> tuple[dict, Lifted]:
     """Lift `records` to the target `assemblies` builds with `edits`. `extra` may change the resolved calls before
     the lift. Returns the source rows by id and the lift."""
     store, source, target, chain = assemblies(tmp_path, edits)
     vcf = tmp_path / "s.vcf"
     ordered = sorted(records, key=lambda line: (line.split("\t")[0], int(line.split("\t")[1])))
     vcf.write_text("\n".join([*HEADER, *ordered]) + "\n")
-    resolved = resolve_ref(load(vcf), store, collection=source)
+    resolved = resolve_ref(load(vcf, keep_fields=keep_fields) if keep_fields else load(vcf), store, collection=source)
     if extra is not None:
         resolved = extra(resolved)
     return by_id(resolved.calls.collect()), liftover(resolved, chain, store, target=target)
@@ -128,6 +132,8 @@ DOSAGE_CASES = {
     "no_genotype": (50, ".", "0.5", False),
     "past_ploidy": (60, "0/1", "2.5", False),
     "haploid_past_ploidy": (70, "0", "1.5", False),
+    # `./.` writes two haplotypes: its ploidy is 2, though neither is called.
+    "no_call_diploid": (75, "./.", "0.4", True),
 }
 
 
@@ -179,7 +185,7 @@ def test_a_swapped_rows_dosage_is_ploidy_minus_dosage_where_one_alt_and_the_ploi
     assert calls["minus"]["dosage"] == pytest.approx(2 - source["minus"]["dosage"], abs=1e-6)
     assert calls["two_alts"]["dosage"] is None
     warnings = lifted.loaded.warnings
-    assert any(w.startswith("4 swapped row(s): dosage carried as ploidy minus dosage") for w in warnings), warnings
+    assert any(w.startswith("5 swapped row(s): dosage carried as ploidy minus dosage") for w in warnings), warnings
     assert any(w.startswith("4 swapped row(s): dosage withheld") for w in warnings), warnings
 
 
@@ -387,3 +393,24 @@ def test_an_array_rows_alts_are_derived_again_against_the_added_ref(tmp_path: Pa
         assert row["alts"] == sorted(set(row["gt_alleles"]) - {row["ref"]}), name
         assert [[row["ref"], *row["alts"]][g] for g in row["gt"]] == row["gt_alleles"], name
     assert calls[f"rs{hom}"]["alts"] == [hom_gt[0]] and calls[f"rs{hom}"]["gt"] == [1, 1]
+
+
+def test_kept_lists_on_an_added_row_gain_a_missing_slot_for_the_added_ref(tmp_path: Path) -> None:
+    """`keep_fields` lists follow the alleles as the vectors do, but are shifted in the frame (they are no
+    `source_alleles` vector): a Number R list has no value for the added REF, a Number A list none for the old REF
+    now ALT 1, and a FORMAT Number G list keeps a value only for genotypes of the row's own alleles, every genotype
+    holding the added REF missing. A list of no declared count is withheld, as on a swap; a scalar stands."""
+    ref, alt = s("1", 260), other(s("1", 260))
+    sample = "0/1:4,6:10,20,30"
+    records = [record("kept", "1", 260, ref, alt, sample, "GT:XR:XG", "XA=7;XU=a,b")]
+    keep = ["info.XA", "info.XU", "format.XR", "format.XG"]
+    source, lifted = lift(tmp_path, records, {("1", 260): third(ref, alt)}, keep_fields=keep)
+    (row,) = lifted.loaded.calls.collect().iter_rows(named=True)
+    before, after = source["kept"]["extra"], row["extra"]
+    assert row["alts"] == [ref, alt] and row["gt"] == [1, 2]
+    assert after["format.XR"] == [None, *before["format.XR"]]
+    assert after["info.XA"] == [None, *before["info.XA"]]
+    # Diploid over three alleles: 0/0, 0/1, 1/1, 0/2, 1/2, 2/2; the source's 0/0, 0/1, 1/1 are now 1/1, 1/2, 2/2.
+    assert after["format.XG"] == [None, None, before["format.XG"][0], None, before["format.XG"][1], before["format.XG"][2]]
+    assert after["info.XU"] is None and before["info.XU"] is not None
+    assert any("withheld" in w and "the target's REF was added" in w for w in lifted.loaded.warnings), lifted.loaded.warnings

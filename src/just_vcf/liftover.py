@@ -32,8 +32,9 @@ short:
    the person `G>GT`), carrying the change would add the person's extra `T` to the target's. Each
    allele's haplotype over a window holding both is compared with the target's bases there: equal to
    REF's keeps the row, equal to an ALT's swaps it (here: the person's five Ts are the target's REF),
-   equal to none leaves it behind as `gap_in_change`; the lifted alleles are those haplotypes on the
-   target, trimmed as `normalize` trims (`_place_repeat`).
+   equal to none adds the target's sequence as REF before every allele (RM352), and a window no one chain
+   maps, or holding an `N`, leaves it behind as `gap_in_change`; the lifted alleles are those haplotypes on
+   the target, trimmed as `normalize` trims (`_place_repeat`).
 3. **Alleles.** On a minus-strand block every allele is reverse-complemented. An indel whose alleles
    all start with one base (VCF's padding base) then has that base at their end instead, so it is
    re-anchored: the base is dropped from every allele and the target's base before the lifted span
@@ -274,7 +275,7 @@ REASON_TEXT: dict[str, str] = {
     "gap_in_change": (
         "its REF span crosses a gap of one chain inside the bases an allele changes, or where an indel in a repeat could equally be placed, "
         "so the change has no one place on the target; or an indel's repeat holds a gap of one chain where it could equally sit, "
-        "and the target's sequence over the repeat is no allele's haplotype (RM335)"
+        "and no one chain maps the window over the repeat, or the target's sequence there holds an N (RM335, RM352)"
     ),
     "gap_too_large": "its REF span crosses a gap of one chain of GAP_LIMIT bases or more on either side",
     "multiple_targets": "it lies in more than one chain block (overlapping chains), so its target is ambiguous",
@@ -2441,9 +2442,10 @@ def _place_repeat(
     Such a row is judged by sequences instead: over a window holding its rooms, the gaps' and its REF
     span, a mapped base either side, each allele's haplotype is the source there with that allele in
     place of REF, and the target's bases over the window's image through one chain are compared with
-    them. Equal to REF's keeps the row, equal to an ALT's swaps it; equal to none, or a window no one
-    chain maps, leaves it behind as `gap_in_change`, never writing the target's REF in as a further
-    allele. The alleles, the target's REF and the carried `gt_alleles` and `source_alleles` are the
+    them. Equal to REF's keeps the row, equal to an ALT's swaps it; equal to none adds the target's
+    sequence as REF before every allele of the row (RM352: the genotype names only the person's own copies);
+    a window no one chain maps, or one whose target bases hold an `N`, leaves it behind as `gap_in_change`.
+    The alleles, the target's REF and the carried `gt_alleles` and `source_alleles` are the
     window's sequences on the target's forward strand, their shared first and last bases trimmed as
     `normalize` trims."""
     columns = {"_reason2": pl.String, "_q_chrom": pl.String, "_q0": pl.Int64, "_minus": pl.Boolean, "_reanchor": pl.Boolean, "_t_ref": pl.String, "_swap": pl.Boolean, "_add": pl.Boolean, **_GAP_PLACED}

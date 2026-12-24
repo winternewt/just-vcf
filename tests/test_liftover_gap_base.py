@@ -6,8 +6,8 @@ offset), and the target writes there what the case needs. Contig 2's chain is on
 gap. Expected positions and bases are read off the construction, never off the code's own strings.
 
 Before RM351 every row and block base below sat in a gap and was left behind as `no_chain_block`. Now a single-base
-row there is placed at the blocks' offset and compared with the target's base as on any row (kept, swapped, or
-`ref_mismatch_after_lift`), and a block is cut so that base is a piece of its own, compared too. An indel meeting
+row there is placed at the blocks' offset and compared with the target's base as on any row (kept, swapped, or, since
+RM352, the target's base added as REF), and a block is cut so that base is a piece of its own, compared too. An indel meeting
 the gap, and a base in a longer equal gap, stay as they were: they are the pins and the control.
 """
 

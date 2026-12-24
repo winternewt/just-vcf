@@ -106,7 +106,7 @@ def _lift_positions(
 ) -> LiftedPositions:
     """`lift_positions`' body: `chain`'s name and contig sizes check the rows, and `place(rows, t_chrom)`
     gives each row on canonical source contig `t_chrom` its place or reason (`_PLACED`, as `_place_contig`
-    does by the chain's own blocks; `just_vcf.conversions` passes pyliftover's)."""
+    does by the chain's own blocks; the tests' `pyliftover_oracle` passes pyliftover's, D8)."""
     frame = positions.lazy().collect()
     _check_columns(frame, chrom, pos)
     asked = frame.select(pl.col(chrom).cast(pl.String).alias("_name"), pl.col(pos).cast(pl.Int64).alias("_pos")).with_row_index("_row")

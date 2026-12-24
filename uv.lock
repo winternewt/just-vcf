@@ -367,9 +367,6 @@ ancestry = [
     { name = "numpy" },
     { name = "threadpoolctl" },
 ]
-conversions = [
-    { name = "pyliftover" },
-]
 reference = [
     { name = "pysam", marker = "sys_platform != 'win32'" },
 ]
@@ -378,6 +375,7 @@ reference = [
 dev = [
     { name = "ga4gh-vrs" },
     { name = "httpx" },
+    { name = "pyliftover" },
     { name = "pytest" },
     { name = "pytest-xdist" },
 ]
@@ -389,19 +387,19 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.11" },
     { name = "polars-bio", specifier = ">=0.37.0" },
     { name = "pydantic", specifier = ">=2.13,<3" },
-    { name = "pyliftover", marker = "extra == 'conversions'", specifier = ">=0.4.1" },
     { name = "pysam", marker = "sys_platform != 'win32' and extra == 'reference'", specifier = ">=0.24.0" },
     { name = "python-dotenv", specifier = ">=1.2" },
     { name = "refget", specifier = ">=0.12.0" },
     { name = "threadpoolctl", marker = "extra == 'ancestry'", specifier = ">=3.8,<4" },
     { name = "typer", specifier = ">=0.27" },
 ]
-provides-extras = ["reference", "conversions", "ancestry"]
+provides-extras = ["reference", "ancestry"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "ga4gh-vrs", specifier = ">=2.3" },
     { name = "httpx", specifier = ">=0.28" },
+    { name = "pyliftover", specifier = ">=0.4.1" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-xdist", specifier = ">=3.9.0" },
 ]

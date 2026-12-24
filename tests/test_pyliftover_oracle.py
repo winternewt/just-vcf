@@ -1,5 +1,7 @@
-"""RM328: `just_vcf.conversions`, liftover whose positions come from pyliftover (the `conversions` extra).
+"""RM328, RM350: the core's `liftover` and `lift_positions` against pyliftover's reading of the same chain.
 
+The second reading is `pyliftover_oracle`, a test helper (D8: it was `just_vcf.conversions`, never released);
+pyliftover comes with the `dev` group, so this module runs wherever the suite runs and never skips for want of it.
 Its test is agreement with the core's `liftover` and `lift_positions`, row by row and reason by reason, on
 the synthetic assemblies and chains their own suites build (`test_liftover`, `test_liftover_bnd`,
 `test_liftover_repeats`, `test_lift_positions`), and, opt-in, on UCSC's public chains (`JUST_VCF_TEST_CHAIN_DIR`).
@@ -16,23 +18,16 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-pytest.importorskip("pyliftover")
+from just_vcf import Lifted, LiftedPositions, ReferenceStore, lift_positions, liftover, load, resolve_ref
+from just_vcf.liftover import UNLIFTED_REASONS, read_chain
+from just_vcf.schema import CALLS
 
-from just_vcf import Lifted, LiftedPositions, ReferenceStore, lift_positions, liftover, load, resolve_ref  # noqa: E402
-from just_vcf.conversions import (  # noqa: E402
-    PyliftoverChain,
-    lift_positions_pyliftover,
-    liftover_pyliftover,
-    read_pyliftover_chain,
-)
-from just_vcf.liftover import UNLIFTED_REASONS, read_chain  # noqa: E402
-from just_vcf.schema import CALLS  # noqa: E402
-
-import test_liftover as lift  # noqa: E402
-import test_liftover_bnd as bnd  # noqa: E402
-import test_liftover_repeats as rep  # noqa: E402
-import test_lift_positions as bare  # noqa: E402
-from test_liftover import setup  # noqa: E402,F401  (a fixture)
+import test_liftover as lift
+import test_liftover_bnd as bnd
+import test_liftover_repeats as rep
+import test_lift_positions as bare
+from pyliftover_oracle import PyliftoverChain, lift_positions_pyliftover, liftover_pyliftover, read_pyliftover_chain
+from test_liftover import setup  # noqa: F401  (a fixture)
 
 FATE = ["lift_reason", "lift_chrom", "lift_pos", "lift_strand", "lift_swapped"]
 GAP_ONLY = {"split_across_chains", "gap_in_change", "gap_too_large"}

@@ -40,11 +40,6 @@ just-vcf = "just_vcf.cli:app"
 reference = [
     "pysam>=0.24.0 ; sys_platform != 'win32'",
 ]
-# pyliftover for `just_vcf.conversions`, the liftover whose positions it gives (RM328, D4); it replaces
-# the unused `liftover` extra of 0.1.0. The core's own `liftover` and `lift_positions` need nothing.
-conversions = [
-    "pyliftover>=0.4.1",
-]
 # numpy for the ancestry PCA projection and KNN; threadpoolctl caps BLAS to one thread while the
 # jackknife's replicates run (RM307; 3.8 for its one controlling thread on a shared OpenBLAS pool).
 ancestry = [
@@ -67,9 +62,11 @@ only-include = ["src/just_vcf", "pyproject.toml", "README.md", "LICENSE"]
 
 [dependency-groups]
 # httpx is dev-only: the PGP-HMS sample leecher is a script in scripts/, not a library feature.
+# pyliftover is the tests' second reading of a chain (tests/pyliftover_oracle.py, D8); the library never imports it.
 dev = [
     "ga4gh-vrs>=2.3",
     "httpx>=0.28",
+    "pyliftover>=0.4.1",
     "pytest>=9.1.1",
     "pytest-xdist>=3.9.0",
 ]

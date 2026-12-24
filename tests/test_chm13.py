@@ -9,6 +9,7 @@ import random
 from pathlib import Path
 
 import polars as pl
+import pyliftover
 import pytest
 
 from just_vcf import ReferenceStore, liftover, load, resolve_ref
@@ -115,7 +116,6 @@ def grch38_vcf(store: ReferenceStore, tmp_path: Path, per_chrom: int = 40) -> Pa
 
 
 def test_grch38_to_t2t_and_back_agree_with_pyliftover(store: ReferenceStore, test_chain_dir: Path, tmp_path: Path) -> None:
-    pyliftover = pytest.importorskip("pyliftover")
     to_chm13, to_grch38 = test_chain_dir / TO_CHM13, test_chain_dir / TO_GRCH38
     if not (to_chm13.is_file() and to_grch38.is_file()):
         pytest.skip(f"{test_chain_dir} lacks {TO_CHM13} or {TO_GRCH38}")

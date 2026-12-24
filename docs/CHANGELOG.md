@@ -16,7 +16,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   fine population 0.62, 0.52, 0.27 and 0.08 at 0, 20, 40 and 60 % removed before, 0.62, 0.62, 0.62 and 0.62
   after; broad group 0.98, 0.98, 0.85 and 0.51 before, 0.98 throughout after. The jackknife's
   `too_few_sites_per_block` now counts the sites read a replicate keeps. `DEFAULT_COVERAGE_FLOOR` stays 0.2, read
-  again on the new curve (its docstring no longer describes a pull toward the centre). **Values change**:
+  again on the new curve (its docstring no longer describes a pull toward the centre);
+  `scripts/ancestry_missing_sites.py` re-derives the curve on a panel. **Values change**:
   `pc_coords`, the vote, `proportions` and the jackknife's fields of any facet that misses panel sites (arrays,
   low-pass, filtered VCFs); a facet reading every site moves only within the Procrustes fit's tolerance (under 1e-4 in
   the tests). No field or shape changes. Patch: a wrong value corrected.

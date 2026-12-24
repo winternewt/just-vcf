@@ -96,15 +96,16 @@ just-dna-lite measured the same on real HGDP and 1000 Genomes genotypes held out
 and 0.12 at 0 to 60 % with the mean, 0.79, 0.78 and 0.77 at 20 to 60 % on the sites read. Drawn people carry
 the structure of the panel's 40 stored factors and little else, which is why the fine-population baseline is
 lower here. The coverage floor (`DEFAULT_COVERAGE_FLOOR`, a fifth of the panel's sites read, 80 % removed) stays
-where the fine populations start to slip.
+where the fine populations start to slip. `scripts/ancestry_missing_sites.py` re-derives the table (its defaults
+are the run above), and prints beside it the share placed as with every site.
 
 `infer_ancestry` reports the neighbour vote and its margin, the centroid proportions and the projected
 PC coordinates, and by default their uncertainty from a leave-one-chromosome-out jackknife: the facet
 projected again with each shared autosome left out, giving a standard error per PC coordinate
 (`pc_errors`) and per proportion (`proportion_errors`), and the share of those replicates, one per
 shared autosome, whose vote agrees (`vote_stability`). A facet that reads sites on fewer than five autosomes gets none, with
-`jackknife_reason = too_few_blocks`, and a panel so small that leaving an autosome out keeps no more
-of its sites than `dim_online` gets none either (`too_few_sites_per_block`); `jackknife=False` skips it. The method, what each replicate
+`jackknife_reason = too_few_blocks`, and a facet so thin that leaving an autosome out keeps no more
+of the sites it read than `dim_online` gets none either (`too_few_sites_per_block`); `jackknife=False` skips it. The method, what each replicate
 recomputes and the minimum are in docs/SCHEMA.md, "The PCA path's uncertainty". Its tests use
 synthetic panels (`tests/test_ancestry.py`); on `aadr_ho` it is timed by the opt-in build test (below).
 

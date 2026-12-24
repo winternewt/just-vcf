@@ -2758,8 +2758,8 @@ the build hints, `##contig` lengths by RM4's inference, `facets.reference` by th
 headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a dependency; a warning says so) leave
 the build unknown, never a default.
 
-**Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), mapped in the loader
-itself (`loaders.pgen.PLINK_CODES`), not by the shared alias table, and only where the `.pvar` declares no
+**Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
+PLINK table (`schema.PLINK_CONTIG_CODES`, `plink_codes=True`, RM357) only where the `.pvar` declares no
 chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
 the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess). A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 

@@ -38,17 +38,12 @@ import polars_bio as pb
 
 from just_vcf.loaders.text import GT_INDEX_MAX, UNPLACED_CHROMS, ids_expr, single_position_end
 from just_vcf.loaders.vcf import MultiSampleError, NoSampleError, read_header
-from just_vcf.schema import CALLS, CONTIG_ALIASES, EvidenceBasis, RefCheck, conform, source_ref_read_at_load
+from just_vcf.schema import CALLS, EvidenceBasis, RefCheck, canonical_chrom_expr, conform, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
 FORMATS: frozenset[str] = frozenset({"pgen"})
 """Format ids this loader reads."""
-
-PLINK_CODES: dict[str, str] = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
-"""PLINK's numeric codes for the human sex chromosomes, the X pseudo-autosomal region and the
-mitochondrion (`--output-chr 26`). Kept here, not in the shared alias table, since a `23` means X only in
-a PLINK file of a human (RM357); a `##chrSet` line in the `.pvar` turns them off."""
 
 GENOTYPE_FIELDS = ("GT", "PHASED", "DS_STORED")
 """What `scan_pgen` is asked for: the hardcall, its phase, and the dosage the file stores (null where it
@@ -260,20 +255,6 @@ def dropped_fields(pvar: PvarHeader, psam: Psam) -> list[str]:
     return [f"pvar.{name}" for name in pvar.columns if name not in PVAR_FIXED] + [f"psam.{name}" for name in psam.columns if name != "IID"]
 
 
-def plink_chrom(name: str, human: bool) -> str:
-    """The canonical `chrom` of a `.pvar` contig name: PLINK's codes 23 to 26 first (`PLINK_CODES`) when
-    the `.pvar` declares no chromosome set, then the shared aliases. Under a `##chrSet` a code is its own contig."""
-    if not human and name in PLINK_CODES:
-        return name
-    named = PLINK_CODES.get(name, name) if human else name
-    return CONTIG_ALIASES.get(named, named)
-
-
-def _chrom_batch(names: pl.Series, human: bool) -> pl.Series:
-    mapping = {name: plink_chrom(name, human) for name in names.drop_nulls().unique().to_list()}
-    return names.cast(pl.String).replace(mapping)
-
-
 def scan(path: Path, sample: str) -> pl.LazyFrame:
     """The fileset's variants with `sample`'s genotype fields, 1-based."""
     return pb.scan_pgen(str(path), genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
@@ -313,7 +294,9 @@ def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> 
         )
         .filter(~pl.col("source_chrom").is_in(sorted(UNPLACED_CHROMS)))
         .with_columns(
-            pl.col("source_chrom").map_batches(lambda names: _chrom_batch(names, human), return_dtype=pl.String, is_elementwise=True).alias("chrom"),
+            # PLINK's codes 23 to 26 (`schema.PLINK_CONTIG_CODES`) only where the `.pvar` declares no chromosome
+            # set: under a `##chrSet` a code is a contig of its own, as written (RM357).
+            canonical_chrom_expr("source_chrom", plink_codes=human).alias("chrom"),
             ids_expr("id").alias("ids"),
             # Guarded: a `list.gather` over a batch of null genotypes makes a list of a Null inner type (CLAUDE.md §5).
             # A missing hardcall is a no-call of both alleles, as VCF's `./.` reads: `[null, null]`, not unreadable.

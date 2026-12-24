@@ -666,7 +666,14 @@ and `dosage` already say that. It is an enum:
   has `gl`. On a `calls` row it marks a row `liftover` derived from a reference call where the target
   assembly writes another base than the source (RM355, D9, "Lifting" step 3a): a `ref` block's base, or a
   single-base `0/0` record with no ALT. The row states the source's base as an ALT on the target; no caller
-  called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value;
+  called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value.
+  `write_vcf` writes the mark as INFO `JUST_VCF_EVIDENCE=ref_block` (`Number=1`, `String`, declared in the
+  header only where such a row is, and counted in a warning), so a reader that ignores the key still reads a
+  valid record, and `load` reads it back into `evidence_basis`; any other value of the key is none just-vcf
+  writes and reads as `assay`, counted. Rejected: a FORMAT field, though the mark is about the one sample's
+  evidence, since the record itself (its REF and ALT) is the derivation, as a split row's `JUST_VCF_SPLIT` is
+  about the record; and a Flag, which leaves no room for another origin. `write_vcf_zarr` does not write it
+  yet (RM355's residual);
 - `absence`: materialised from a whole-genome callset's silence (charter 11).
 
 A hard call is a row whose `gl`, `gp` and `dosage` are all null. It has no value of its own in the

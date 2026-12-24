@@ -1769,15 +1769,44 @@ UCSC's `hg19ToHg38` and `hg38ToHs1` and Ensembl's `GRCh38_to_GRCh37`, with no di
 and `lift_positions_pyliftover` return `liftover`'s `Lifted` and `lift_positions`' `LiftedPositions`, the same columns,
 reasons and warnings, with each position looked up by pyliftover's `convert_coordinate` over the same chain file: every
 base of a REF span, each end of an SV, each breakend and its mate. A span is placed where every base has one place and the
-places run on, one contig and strand; a base with two places is `multiple_targets`. The chain's size check, REF read on the
-target, the swap and every reason after the placement are `liftover`'s code. Two reasons are its own: `across_chain_gap`
-(a span whose first and last bases each have one place but which crosses a gap or block edge; `liftover` judges it by step
-2b) and `blocks_not_lifted` (each `blocks` row on a contig the chain covers, which `liftover` cuts at the chain). Since
-pyliftover gives no gaps, step 2c is not run: an indel in a repeat the assemblies differ in is carried across as any indel
-is, where `liftover` judges it by its haplotypes (RM336). The
-derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION` beside `LIFT_VERSION`, and its link's step is
-`liftover_pyliftover`, version `"<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>"`. pyliftover refuses a chain file that gives one
-contig name two sizes; the core reads it and leaves that contig's rows behind.
+places run on, one contig and strand; a base with two places is `multiple_targets`, and a span some of whose bases have a
+place, but not one running place for all, is `split_across_blocks`, as `liftover` places it. The chain's blocks are
+pyliftover's own parse of the file (each `LiftOverChain`'s `(source start, source end, target start)` blocks, framed as
+`read_chain` frames its own, row for row: tested on every synthetic chain and on UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1
+and hs1ToHg38). On them run `liftover`'s steps that read the chain's gaps and edges: a span across a gap of one chain
+(step 2b), an indel in a repeat the assemblies differ in (step 2c), and the cutting of `blocks` at the chain and at each
+base the assemblies differ at ("Lifting blocks"). The chain's size check, REF read on the target, the swap and every reason
+after the placement are `liftover`'s code too, so the extra has no reason of its own (RM336; until then it left a span
+across a gap behind as `across_chain_gap` and every block as `blocks_not_lifted`, and ran no step 2c). Checked against
+`liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and `test_liftover_repeats` run again with the extra
+as the lift), and opt-in on synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693
+rows, 7 carried across a gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419
+bases left out where the assemblies differ), all alike. The derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION`
+(2) beside `LIFT_VERSION`, and its link's step is `liftover_pyliftover`, version `"<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>"`.
+
+Two differences from the core stay, each for the person to accept or refuse before the core's lift leaves (RM336):
+
+- **pyliftover refuses a chain file that gives one contig name two sizes** (its own `Exception`, the whole file); the core
+  reads it and leaves the rows that contig touches behind, lifting the rest (`liftover`: `chain_contig_mismatch` for a
+  source contig other than 1-22, X and Y, which refuse the lift as any size mismatch does, and `target_contig_unmatched`
+  for a target contig; `lift_positions`: `chain_sizes_disagree` and `target_sizes_disagree`).
+  Reading past the refusal takes pyliftover's private `LiftOverChainFile._load_chains` and `_index_chains`, or a header
+  parser of our own, which is the chain reading the extra is there to hand over. None of the four UCSC chains above gives a
+  contig two sizes. Names that differ only in spelling (`chrM` beside `MT`) are two names to pyliftover, which reads them,
+  and are compared by canonical name here, as the core does.
+- **Positions are looked up one base at a time in Python.** Measured on hg19ToHg38 (2026-12-24, one process, `nice 18`):
+  `lift_positions_pyliftover` about 36 s per million positions past a fixed 3 s, against `lift_positions`' 4 s; a lift's
+  placement of call rows (80% SNVs, 20% deletions of 2 to 30 bases, four bases a row) about 270 s per million rows, 68 µs a
+  base, against the core's 5.5 s. Most of it is pyliftover's own interval tree (`convert_coordinate`), and each base is
+  looked up once already, so deduplicating gains nothing further. Looking up a span's two ends only would be wrong, not just
+  faster: 27,664 of hg19ToHg38's 52,672 gaps inside a chain have as many source as target bases, so the bases either side
+  sit at one offset while the bases between have no target, and a chain nested inside a span gives two targets between its
+  ends. A WGS VCF of five million rows, mostly SNVs, takes some six minutes so, against seconds. A gVCF's blocks are not
+  looked up base by base: they are cut on pyliftover's blocks as `liftover` cuts them, at its cost (base by base, the
+  2.9 billion bases of a whole genome's blocks would take some 55 hours). Placing call rows on pyliftover's blocks with
+  `liftover`'s as-of joins would bring the rows to the core's speed, at the cost of `convert_coordinate` no longer being
+  read by `liftover_pyliftover` at all: its agreement with `liftover` would then compare two parsers of the chain, no
+  longer two lookups.
 
 **`end_pos`.** It is named apart from polars-bio's `end` because that value is wrong for symbolic SV
 alleles (P3), so the two must not share a name. The rule follows VCF 4.5's computed END:

@@ -44,7 +44,21 @@ cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py --upstream --final polars
 # number, `(?:533|534|N)`, through the lead, and the seat's watchdog restarts to read it.
 [seat.correspondence.watch.polars-bio-issues]
 cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/polars-bio"
-skip = "^(?:info: )?#(?!(?:155|533|534|535|536|537)\\b)\\d+ "
+skip = "^(?:info: )?#(?!(?:155|533|534|535|536|537|557)\\b)\\d+ "
+
+# The same, for what this seat filed in the layers under polars-bio (the seat's request, 2026-12-24: replies
+# there sat unheard for hours, read only at the seat's start). noodles, tqdm and VRS stay read by hand.
+[seat.correspondence.watch.dbf-issues]
+cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/datafusion-bio-formats"
+skip = "^(?:info: )?#(?!(?:298|299|300|301|302|303|304)\\b)\\d+ "
+
+[seat.correspondence.watch.dbfn-issues]
+cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py biodatageeks/datafusion-bio-functions"
+skip = "^(?:info: )?#(?!(?:344|345|346)\\b)\\d+ "
+
+[seat.correspondence.watch.gtars-issues]
+cmd = "sh kit:bin/py.sh kit:drivers/github/watch-issues.py databio/gtars"
+skip = "^(?:info: )?#(?!(?:285)\\b)\\d+ "
 
 # This repository's issues, where its tool requests and consumers' reports arrive: each event a line. Moved from the
 # lead on the person's word, 2026-12-21; the lead reads them only while this seat is absent.

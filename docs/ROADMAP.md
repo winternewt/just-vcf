@@ -206,6 +206,47 @@ dependency group (one group, no `bench`), and the agreement tests (RM328, RM336)
 and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
 regenerated in the same commit.
 
+## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
+**State:** building; on branch rm351-one-base-gap · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
+
+A single-base row, or a gVCF block's base, in a gap of exactly one base on both sides of a chain is left behind today
+(`no_chain_block`); bcftools `+liftover` lifts it (`--max-snp-gap 1`). On HG002 chr21/22 through hg19ToHg38, 69 of 69 called
+sites and 58 of 58 reference sites there agree with GIAB's GRCh38 benchmark. Read such a base as aligned, looked up per
+base, and compare REF as on any row (a swap where the target's base is an ALT); never by merging the chain's blocks, which
+would change which indels meet a gap (SCHEMA steps 2b, 2c). Longer equal gaps stay unlifted (3 of 4 reference sites there
+disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The pyliftover agreement tests expect these
+bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
+HG002 count.
+
+## RM352 — liftover: the target's base added as REF where it matches no allele
+**State:** after RM351 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 3
+
+`G>C` 0/1 on a target `A` is left behind (`ref_mismatch_after_lift`); bcftools writes `A>G,C` 1/2, the same two bases.
+Rare (no SNV in the HG002 count, 27 of 378 indels in a repeat the assemblies differ in). `gl`, `gp` and `ad` stay over
+`source_alleles` and `write_vcf` writes the added allele's slots as missing, so nothing is invented for it. Revisits
+RM335's objection, which the proposal answers: the genotype names no allele the caller did not weigh. `LIFT_VERSION` bumps.
+Size: a few hours.
+
+## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
+**State:** after RM351 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 4
+
+`DS` on a swapped row is withheld today; carry it as ploidy minus `DS` for one ALT and a known ploidy (the genotype's
+length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
+
+## RM354 — liftover: a `*` allele carried beside a sequence ALT
+**State:** after RM351 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 5
+
+A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
+the target, as bcftools does. Size: an hour.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

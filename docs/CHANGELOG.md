@@ -4,6 +4,53 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The partial-`assembly=` warning no longer says a species-only line states none** (RM340). Where only some
+  `##contig` lines name a reference, the warning read "N of M ##contig lines state an assembly=", which a line
+  tagged `assembly=Homo sapiens` does. It now reads "N of M ##contig lines name a reference in assembly=; reference
+  left null". Such lines stay in the count: a species tag names no edition for its contig, so filling `reference`
+  from the other lines would guess that one's. **Values change**: the warning's text. Patch.
+- **A reference of names joined by `/` states the GRCh38 mask where one of them does** (RM340). `GRCh38/hs38DH`, now
+  kept whole as `facets.reference`, read as one word and so stated no masked edition. `masked.names_masked_edition`
+  now reads each joined name on its own, and one masked edition among them states the mask (`hg38` beside it says
+  nothing either way). No public header carries such a name. **Values change**: a facet with such a reference gets
+  the analysis sets' masked spans as `no_call` blocks, as RM332 describes. Patch.
+- **A `##contig` `assembly=` of names joined by `/` gives the build its names agree on** (RM340). `facets.reference`
+  now keeps `GRCh38/hg38` whole, but the build hint read only a single name, so such a header named no build. Each
+  `assembly=` hint now also reads names joined by `/`, one of them its build's and every other one a name some hint
+  reads (rCRS included, which names no build): `GRCh38/hg38` names GRCh38 and `GRCh37/Mito:rCRS` GRCh37, while
+  `GRCh38/hg19` names both and is the conflict any two builds are (build unknown, with the warning). A part no hint
+  reads (`GRCh38/plantedlab`) or a leading `/` names nothing, as before; a `chm13` or `t2t` name no longer runs on
+  past a `/`. FORMAT_REGISTRY.md regenerated. No public header (272 read) carries such a tag. **Values change**: the
+  build of such a header is named where it was unknown. Patch.
+- **`###reference=` and `###contig` lines fill `facets.reference`, as they fill the build** (RM340). Veritas's SV and
+  CNV uploads (F7, two public headers) put a third `#` on `##reference` and on every `##contig` line. The build hints
+  already read those two keys' text; the method chain did not, so `reference` came back null beside a build of
+  GRCh37. Now the chain reads the two keys as it reads `##reference=` and `##contig`'s `assembly=` (a third `#`
+  counted in the same lines, so a tag only some of them state is still partial). A `###contig` line still declares
+  no contig, and no other `###` key is read. **Values change**: such files' `reference` is `hg19.fasta` where it was
+  null. Minor: a field filled where it was null.
+- **A `##reference=` or `assembly=` naming only the species states no reference** (RM340). `Homo sapiens` (or
+  `Homo_sapiens`, `human`) says which organism, not which edition: Broad's hg38 dictionary carries it as `SP:` beside
+  `AS:38`. A bare value only: a path named for the species (`/refs/human`) still names a file, withheld. It was written `<file>`, which says a reference's name was withheld; now it states none, as an empty value
+  does, so the caller's reference or the other source fills `reference` where one names it, and otherwise it stays
+  null. Beside `##reference=GRCh38` it no longer draws the "written differently" warning; among `##contig` lines that
+  name an edition it counts as a line that states none. No public header read (272) carries it. **Values change**:
+  `facets.reference` of such a file is null (or the other source's name) where it was `<file>`. Patch.
+- **Plain reference names real headers write are kept, not withheld as `<file>`** (RM340, RM331's residual). Read
+  from the `##reference=` and `##contig` `assembly=` values of 272 public VCF headers (PGP-HMS, GIAB HG002 GRCh37, the
+  two Zenodo genomes the sibling suites use). Genes for Good writes `##reference=GRCh37/Mito:rCRS` (61 headers): the
+  path cut took `Mito:rCRS` and withheld it. Names joined by `/` where nothing marks a path (no leading separator or
+  URL, no file extension, every part a known name on its own) are now one value, `GRCh37/Mito:rCRS`, and `GRCh38/hg38`
+  likewise; any other `/` is still a path's and its base name is read (`plantedlab/hg38.fa` gives `hg38.fa`, as
+  before), and comparisons read the last of the joined names, as the cut did, so `GRCh38/hg38` beside a caller's
+  `-f GRCh38/hg38` or `/refs/GRCh38/hg38` is no dispute. `rCRS` is an assembly word and `mito` a descriptor, so
+  `Mito:rCRS` alone is kept too. Words glued without a separator are read piece by piece
+  (`GRCh37p13`, 23andMe's `intersection_dbSNP_23andme` header; `1000GenomesGRCh37`, Minimac3's), and `anchor`
+  joins the descriptors (`hs37d5-cnv-anchor.v7`, a reference directory 6 headers name, 2 beside a DRAGEN line). Every word must still
+  be known, so a name carrying any other word stays `<file>`; a bare number (`38`, `9`) names no assembly and stays
+  `<file>` too. **Values change**: `facets.reference` (and a step's reference option) of such files is the name where
+  it was `<file>`. No column added, `facet_id` unchanged, so a store holding the old rows refuses the new load with
+  `StoreConflictError`. Patch: a wrong value corrected.
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
   built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A

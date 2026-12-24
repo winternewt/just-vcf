@@ -571,10 +571,10 @@ def test_contig_lines_that_disagree_or_only_partly_state_an_assembly_leave_it_nu
     assert disagree.warnings == ["the 3 ##contig lines state 2 different assembly= values; reference left null"]
     partial = detect_source(_contigs(NO_ALT, None, NO_ALT))
     assert partial.reference is None
-    assert partial.warnings == ["2 of 3 ##contig lines state an assembly=; reference left null"]
+    assert partial.warnings == ["2 of 3 ##contig lines name a reference in assembly=; reference left null"]
     # An empty `assembly=` states nothing.
     empty = detect_source(_contigs(NO_ALT, "", NO_ALT))
-    assert (empty.reference, empty.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+    assert (empty.reference, empty.warnings) == (None, ["2 of 3 ##contig lines name a reference in assembly=; reference left null"])
 
 
 def test_reference_and_the_callers_reference_outrank_the_contig_assembly() -> None:
@@ -609,6 +609,127 @@ def test_a_contig_assembly_is_withheld_like_a_reference_file() -> None:
     assert detect_source(_contigs(f"/refs/{NO_ALT}", f"/refs/{NO_ALT}", f"/refs/{NO_ALT}")).reference == NO_ALT
 
 
+GENES_FOR_GOOD = "GRCh37/Mito:rCRS"
+"""Genes for Good's `##reference=`: GRCh37 for the nuclear genome, rCRS for the mitochondrion (61 of the 272
+public VCF headers read for RM340, 2026-12-24). Two names joined by `/`, not a path."""
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (GENES_FOR_GOOD, GENES_FOR_GOOD),
+        ("GRCh38/hg38", "GRCh38/hg38"),  # RM340's example: two names for one edition, no header seen with it
+        # A path keeps today's cut: a leading separator, a URL, a sequence file's name in any part, or
+        # any part not a known name makes it a path, and its base name is read.
+        ("/refs/GRCh38/hg38", "hg38"),
+        ("file:///refs/GRCh38/hg38", "hg38"),
+        ("plantedlab/hg38.fa", "hg38.fa"),
+        ("hg19/hg19.fa", "hg19.fa"),
+        ("hg19/hg19.fa.bz2", "hg19.fa.bz2"),
+        ("PLANTEDSMITH/hg38", "hg38"),
+        ("GRCh37/PlantedMito:rCRS", "<file>"),
+        ("GRCh38/", "GRCh38"),  # a directory: its name, as before
+        ("/staging/hg38-alt_masked.cnv.graph.hla.rna-8-r2.0-1/reference.bin", "hg38-alt_masked.cnv.graph.hla.rna-8-r2.0-1"),
+    ],
+)  # fmt: skip
+def test_names_joined_by_a_slash_are_one_reference_and_a_path_is_still_cut(value: str, expected: str) -> None:
+    """RM340: `##reference=` and every `##contig` line's `assembly=` read the same way."""
+    stated = detect_source([f"##reference={value}"])
+    assert (stated.reference, stated.warnings) == (expected, [])
+    tagged = detect_source(_contigs(value, value, value))
+    assert (tagged.reference, tagged.warnings) == (expected, [])
+    assert "lanted" not in str(stated.reference) + str(tagged.reference)
+
+
+def test_names_joined_by_a_slash_are_compared_by_their_last_name_as_before() -> None:
+    """Only what is kept changes: the comparisons read the last name, as the cut did before RM340. So
+    `GRCh38/hg38` agrees with a caller's `-f GRCh38/hg38` (a path to it, cut) and with `/refs/GRCh38/hg38`,
+    and is no dispute; beside `assembly=GRCh37`, `GRCh37/Mito:rCRS` is written differently, as `Mito:rCRS` was."""
+    twice = detect_source([f"##reference={GENES_FOR_GOOD}"] * 2)
+    assert (twice.reference, twice.warnings) == (GENES_FOR_GOOD, [])
+    called = detect_source(["##reference=GRCh38/hg38", '##commandline="/opt/bin/freebayes -f GRCh38/hg38 /work/x.bam"'])
+    assert (called.reference, called.reference_disputed, called.warnings) == ("GRCh38/hg38", False, [])
+    two = detect_source(["##reference=GRCh38/hg38", "##reference=/refs/GRCh38/hg38"])
+    assert (two.reference, two.warnings) == ("GRCh38/hg38", [])
+    beside = detect_source([f"##reference={GENES_FOR_GOOD}", *_contigs("GRCh37", "GRCh37", "GRCh37")])
+    assert (beside.reference, beside.warnings) == (
+        GENES_FOR_GOOD, ["##reference and the ##contig lines' assembly= are written differently; ##reference kept"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("GRCh37p13", "GRCh37p13"),  # `##source=intersection_dbSNP_23andme`'s header
+        ("1000GenomesGRCh37", "1000GenomesGRCh37"),  # Minimac3's imputed VCFs
+        ("hs37d5-cnv-anchor.v7", "hs37d5-cnv-anchor.v7"),  # 6 headers, 2 of them beside a DRAGEN line
+        ("Mito:rCRS", "Mito:rCRS"),
+        # Names that state no edition stay withheld (each seen in a public header but `38`).
+        ("genome.fa", "<file>"), ("ref.fa", "<file>"), ("1065.fa", "<file>"), ("9", "<file>"), ("38", "<file>"),
+        # A word glued to a known one is read piece by piece, and an unknown piece withholds the name.
+        ("PlantedGRCh37", "<file>"), ("GRCh37p13Planted", "<file>"), ("Planted:hg38", "<file>"),
+        ("hs37d5-cnv-planted.v7", "<file>"), ("PLANTED hg38", "<file>"),
+    ],
+)  # fmt: skip
+def test_plain_reference_names_real_headers_write_are_kept(name: str, expected: str) -> None:
+    """RM340: the public headers' plain names withheld before: a version glued to the assembly, two known
+    words written in camel case, `cnv-anchor`, a `:` between names."""
+    assert detect_source([f"##reference={name}"]).reference == expected
+    assert detect_source(_contigs(name, name, name)).reference == expected
+
+
+@pytest.mark.parametrize("species", ["Homo sapiens", '"Homo sapiens"', "Homo_sapiens", "human"])
+def test_a_tag_naming_the_species_states_no_edition(species: str) -> None:
+    """RM340: Broad's hg38 dictionary carries `SP:Homo sapiens` beside `AS:38`; a tag that names only the
+    species says which organism, not which reference, so it states none, as an empty tag does: never
+    `<file>`, which would say a name was withheld."""
+    tagged = detect_source(_contigs(species, species, species))
+    assert (tagged.reference, tagged.warnings) == (None, [])
+    stated = detect_source([f"##reference={species}"])
+    assert (stated.reference, stated.warnings) == (None, [])
+    # Beside a named reference it is no second name, so no "written differently".
+    beside = detect_source(["##reference=GRCh38", *_contigs(species, species, species)])
+    assert (beside.reference, beside.warnings) == ("GRCh38", [])
+    # Beside lines that name one, it is a line that states none.
+    mixed = detect_source(_contigs("GRCh38", species, "GRCh38"))
+    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines name a reference in assembly=; reference left null"])
+    # The caller's reference still fills it.
+    assert detect_source([f"##reference={species}", *CLAIR3]).reference == "hg38.fa"
+
+
+@pytest.mark.parametrize("value", ["file:///refs/human", "/staging/Homo_sapiens/reference.bin", "/refs/Homo sapiens"])
+def test_a_path_named_for_the_species_is_still_a_withheld_file(value: str) -> None:
+    """A path names a file, whatever the file is called: the species rule reads a bare value only."""
+    assert detect_source([f"##reference={value}"]).reference == "<file>"
+    assert detect_source(_contigs(value, value, value)).reference == "<file>"
+
+
+def test_a_species_beside_an_edition_or_another_word_is_not_only_the_species() -> None:
+    assert detect_source(_contigs("Homo sapiens GRCh38", "Homo sapiens GRCh38", "Homo sapiens GRCh38")).reference == "Homo sapiens GRCh38"
+    assert detect_source(["##reference=Homo sapiens planted"]).reference == "<file>"
+
+
+VERITAS = ["##fileformat=VCFv4.1", "###reference=hg19.fasta", "###contig=<ID=chrM,length=16571,assembly=hg19>",
+           "###contig=<ID=chr1,length=249250621,assembly=hg19>"]  # fmt: skip
+"""The shape of the two Veritas SV and CNV uploads among the public headers (F7): a third `#` on `##reference`
+and on all 93 `##contig` lines, no `##contig` line written right."""
+
+
+def test_triple_hash_reference_and_contig_lines_give_the_reference_as_they_give_the_build() -> None:
+    """RM340: the build hints read `###reference=` and `###contig` lines' text (`formats.vcf`), so the
+    method chain reads the same two keys: the reference, then the `assembly=` every contig line states.
+    Neither declares a contig (the loader's rule) and no other `###` key is read."""
+    source = detect_source(VERITAS)
+    assert (source.reference, source.warnings) == ("hg19.fasta", [])
+    contigs_only = detect_source([line for line in VERITAS if not line.startswith("###reference")])
+    assert (contigs_only.reference, contigs_only.warnings) == ("hg19", [])
+    # The two spellings are one set of contig lines: a tag only some of them state is still partial.
+    mixed = detect_source([*VERITAS[2:], "##contig=<ID=chr2,length=243199373>"])
+    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines name a reference in assembly=; reference left null"])
+    # Four `#` is not the hints' shape either.
+    assert detect_source(["####reference=hg19.fasta", "####contig=<ID=chr1,length=249250621,assembly=hg19>"]).reference is None
+
+
 def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> None:
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
     meta = ["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT), '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']
@@ -620,7 +741,7 @@ def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> No
     records = ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"]
     partial = load(write(tmp_path, vcf_text(records, extra_meta=("##contig=<ID=3,length=198022430,assembly=B37>",)), "partial.vcf"))
     assert partial.facets.collect()["reference"].to_list() == [None]
-    assert sum("1 of 3 ##contig lines state an assembly=" in w for w in partial.warnings) == 1
+    assert sum("1 of 3 ##contig lines name a reference in assembly=" in w for w in partial.warnings) == 1
 
 
 def test_clair3_is_a_caller_with_its_command_line_options() -> None:

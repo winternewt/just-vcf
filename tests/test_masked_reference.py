@@ -20,6 +20,7 @@ from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.callset import MIN_WGS_SITES
 from just_vcf.masked import DEFLINES_FILE, MASKS_FILE, masked_contigs, names_masked_edition
 from just_vcf.site_genotypes import SiteBasis, facet_of, panel_sites, read_site_genotypes
+from just_vcf.source import detect_source
 
 GRCH38 = {chrom: next(iter(lengths)) for chrom, lengths in ASSEMBLY_LENGTHS["GRCh38"].items()}
 GRCH37 = {chrom: next(iter(lengths)) for chrom, lengths in ASSEMBLY_LENGTHS["GRCh37"].items()}
@@ -128,7 +129,22 @@ def test_the_masked_editions_are_named_by_the_sets_they_were_built_from(name: st
 
 @pytest.mark.parametrize(
     "name",
-    [None, "<file>", "hg38.fa", "Homo_sapiens.GRCh38.dna.primary_assembly.fa", "chm13v2.0_maskedY_rCRS.fa.gz", "hs37d5.fa", "GRCh38.fa"],
+    ["GRCh38/hs38DH", "GRCh38/Homo_sapiens_assembly38", f"hg38/{NO_ALT.removesuffix('.fasta')}", "hs38/GRCh38"],
+)
+def test_names_joined_by_a_slash_state_a_masked_edition_where_one_of_them_does(name: str) -> None:
+    """RM340 keeps names joined by `/` whole (`source._joined_names`); each is read as a name of its own,
+    and one masked edition among them says the mask (`hg38` beside it says nothing either way)."""
+    assert names_masked_edition(name) is True
+    assert names_masked_edition(detect_source([f"##reference={name}"]).reference) is True
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        None, "<file>", "hg38.fa", "Homo_sapiens.GRCh38.dna.primary_assembly.fa", "chm13v2.0_maskedY_rCRS.fa.gz", "hs37d5.fa", "GRCh38.fa",
+        # Names RM340 keeps whole (`source._joined_names`): neither states the analysis sets.
+        "GRCh38/hg38", "GRCh37/Mito:rCRS",
+    ],
 )
 def test_a_name_that_does_not_state_a_masked_edition_is_not_one(name: str | None) -> None:
     """Ensembl's file names carry no release (100 to 109 masked chrY's PARs, 110 on did not), UCSC's hg38

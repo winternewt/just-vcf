@@ -730,6 +730,7 @@ def test_a_column_line_written_with_two_hashes_is_read(tmp_path: Path) -> None:
         ("1", 300, 300, ["G"], ["G", "G"]),
     ]
     assert facet["header_contigs"] == [], "a ###contig line is not a contig declaration"
+    assert facet["reference"] == "hg19", "its assembly= is read, as the build hints read it (RM340)"
     assert facet["sample"] == "S1"
     assert any(w.startswith("the column line is written ##CHROM") and "2 meta line(s) starting ###" in w for w in loaded.warnings)
     assert any("FORMAT/GT" in w for w in loaded.warnings), "GT is undeclared, so the loader declares it"

@@ -540,6 +540,10 @@ _SHAPEIT = re.compile(r"^shapeit(\d)\.(\S+)$")
 _HAPCUT2 = "##INFO=<ID=hapcut2,"
 """The INFO key HapCUT2 tags the records it phased with (HapCUT2 hapcut2-src/output_phasedvcf.c)."""
 _HEADER_VERSIONS = ("SnpEffVersion", "OriginalSnpEffVersion", "gvcftools_version", "eagleVersion")
+_HASHED_KEYS = frozenset({"#reference", "#contig"})
+"""`###reference=` and `###contig` (F7's Veritas uploads put a third `#` on them): the build hints read
+these two keys' text (`formats.vcf`), so `reference` reads them alike. The loader still declares no
+contig from a `###contig` line, and no other `###` key is read."""
 
 
 def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, int] | None = None) -> MethodChain:
@@ -557,7 +561,8 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
 
     `reference` is `##reference=`'s base name (DRAGEN's `reference.bin` gives its directory's); with
     none, the one reference the call steps name; with neither, the one `assembly=` every `##contig`
-    line states (`_assembly_reference`). Two of them leave it null with a warning; a `##reference=`
+    line states (`_assembly_reference`); `###reference=` and `###contig` lines count as these
+    (`_HASHED_KEYS`). Two of them leave it null with a warning; a `##reference=`
     that differs from the caller's with no `lift` step recorded is kept, with a warning. The names are
     compared as written and only then withheld (`<file>`), so two different unknown files never
     agree; the warnings name no file.
@@ -598,15 +603,17 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
             ]
             continue
         key, value = _meta_pair(line)
+        if key in _HASHED_KEYS:
+            key = key[1:]
         if key == "contig":
-            # Each line's `assembly=`, quotes trimmed, as a base name like `##reference=`'s; None when absent or empty.
-            assemblies.append(_reference_base(_attr(value, "assembly") or "") or None)
+            # Each line's `assembly=`, quotes trimmed, as a base name like `##reference=`'s; None when absent, empty or the species.
+            assemblies.append(_edition_name(_attr(value, "assembly") or "") or None)
         if not key or key.split(".")[0] in _STRUCTURAL:
             continue
         if key.startswith("bcftools") and key.endswith("Version"):
             versions[key.removesuffix("Version")] = value.strip()
         elif key == "reference":
-            stated.append(_reference_base(value))
+            stated.append(_edition_name(value))
         elif key.startswith("GATKCommandLine") or _gatk2(key, value):
             tool, version, text = _gatk_parts(key, value)
             gatk_named.add(tool)
@@ -718,15 +725,20 @@ def _reference(
     (`assemblies`, one entry per line). A null the first two leave by naming two references stays
     null: a third source does not settle their conflict. The names are compared before any is
     withheld: two different unknown files are both `<file>`, and comparing those would make them
-    agree. The warnings name no file, so they withhold nothing."""
-    distinct = list(dict.fromkeys(name for name in stated if name))
+    agree. Names joined by `/` are compared by their last name (`_compared`). The warnings name no file,
+    so they withhold nothing."""
+    firsts: dict[str, str] = {}
+    for name in stated:
+        if name:
+            firsts.setdefault(_compared(name), name)
+    distinct = list(firsts.values())
     if len(distinct) > 1:
         warnings.append(f"the header names {len(distinct)} different ##reference files; reference left null")
         return None, False
     disputed = False
     if distinct:
         chosen, by = distinct[0], "##reference"
-        if called and chosen not in called and not any(step.role == "lift" for step in steps):
+        if called and _compared(chosen) not in called and not any(step.role == "lift" for step in steps):
             disputed = True
             warnings.append(
                 f"##reference and the call step{'s' if len(called) > 1 else ''} name two different reference files, and no "
@@ -740,25 +752,38 @@ def _reference(
     else:
         return _assembly_reference(assemblies, warnings), False
     tags = set(assemblies)
-    if len(tags) == 1 and (tag := tags.pop()) is not None and tag != chosen and _is_sequence_file(tag) == _is_sequence_file(chosen):
+    if (
+        len(tags) == 1
+        and (tag := tags.pop()) is not None
+        and _compared(tag) != _compared(chosen)
+        and _is_sequence_file(tag) == _is_sequence_file(chosen)
+    ):
         warnings.append(f"{by} and the ##contig lines' assembly= are written differently; {by} kept")
     return _known_reference(chosen), disputed
 
 
 def _assembly_reference(assemblies: list[str | None], warnings: list[str]) -> str | None:
     """The `assembly=` every `##contig` line states (RM331), withheld unless known; None, with a counted
-    warning, when the lines state different values or only some state one. No tagged line, no warning."""
+    warning, when the lines state different values or only some name a reference (the rest have no tag,
+    an empty one, or only the species: `_edition_name`). No line naming one, no warning."""
     tagged = [tag for tag in assemblies if tag is not None]
     if not tagged:
         return None
     if len(tagged) < len(assemblies):
-        warnings.append(f"{len(tagged)} of {len(assemblies)} ##contig lines state an assembly=; reference left null")
+        warnings.append(f"{len(tagged)} of {len(assemblies)} ##contig lines name a reference in assembly=; reference left null")
         return None
-    distinct = set(tagged)
+    distinct = {_compared(tag) for tag in tagged}
     if len(distinct) > 1:
         warnings.append(f"the {len(assemblies)} ##contig lines state {len(distinct)} different assembly= values; reference left null")
         return None
     return _known_reference(tagged[0])
+
+
+def _compared(name: str) -> str:
+    """The name a comparison reads: the last of names joined by `/` (`_joined_names`), the name itself
+    otherwise. The cut read that one before RM340 kept the whole, and a caller's `-f GRCh38/hg38` is a
+    path to `hg38`, so `GRCh38/hg38` agrees with it, and with `/refs/GRCh38/hg38`, as it did."""
+    return name.rsplit("/", 1)[-1]
 
 
 _SEQUENCE_FILE = re.compile(r"\.(?:fa|fasta|fna|2bit)(?:\.(?:gz|bgz|bz2))?$", re.IGNORECASE)
@@ -775,12 +800,49 @@ def _is_sequence_file(name: str) -> bool:
 
 def _reference_base(value: str) -> str:
     """`##reference=`'s base name as written; DRAGEN names the `reference.bin` inside its reference
-    directory, so the directory's name is taken."""
+    directory, so the directory's name is taken. Names joined by `/` are kept whole (`_joined_names`)."""
     text = _strip_url(value)
+    if _joined_names(text):
+        return text
     parts = [part for part in re.split(r"[/\\]", text) if part]
     if len(parts) > 1 and parts[-1] == "reference.bin":
         return parts[-2]
     return parts[-1] if parts else ""
+
+
+def _joined_names(text: str) -> bool:
+    """Whether `text` is names joined by `/`, not a path: Genes for Good writes `##reference=GRCh37/Mito:rCRS`
+    (GRCh37 for the nuclear genome, rCRS for the mitochondrion), and `GRCh38/hg38` names one edition twice.
+
+    Only where nothing marks a path: no leading separator (a `file:` URL has one once `_strip_url` has
+    read it), no backslash, no empty part, no part with a file's extension (`hg19/hg19.fa` is a relative
+    path), and every part a known reference's name on its own (`_known_reference`), so a folder with any
+    other name (`plantedlab/hg38`) is a path and its base name is read, as before. A command line's
+    reference (`_basename`) is always cut: a program opened it, so its `/` is a separator."""
+    parts = text.split("/")
+    return (
+        len(parts) > 1
+        and "\\" not in text
+        and all(parts)
+        and not any(_PATHLIKE.search(part) or _SEQUENCE_FILE.search(part) for part in parts)
+        and all(_known_reference(part) != FILE_PLACEHOLDER for part in parts)
+    )
+
+
+_SPECIES_WORD = re.compile(r"homo|sapiens|human", re.IGNORECASE)
+
+
+def _edition_name(value: str) -> str:
+    """A `##reference=` or `assembly=` value's base name (`_reference_base`), or `""` where it names only the
+    species (`Homo sapiens`, `human`): that says which organism, not which reference, so it states none, as
+    an empty value does, rather than a name withheld as `<file>`. Broad's hg38 dictionary carries
+    `SP:Homo sapiens` beside `AS:38`, so a tool that wrote the wrong field into `assembly=` would write it.
+    Only a bare value: a path names a file (`/refs/human`), and its base name is withheld like any other."""
+    base = _reference_base(value)
+    if re.search(r"[/\\]", _strip_url(value)):
+        return base
+    words = [word for word in _NAME_SEPARATOR.split(base) if word]
+    return "" if words and all(_SPECIES_WORD.fullmatch(word) for word in words) else base
 
 
 FILE_PLACEHOLDER = "<file>"
@@ -788,34 +850,71 @@ FILE_PLACEHOLDER = "<file>"
 
 _ASSEMBLY_WORD = re.compile(
     r"hg(?:18|19|38)|grch3[678]|hs37d5|hs38(?:dh|a)?|hs1|b3[678]|build3[678]|ncbi3[678]|g1k|1kg|v37|assembly(?:19|38)"
-    r"|chm13(?:v\d+)?|t2t|gca|gcf|(?:hg\d+|grch3\d)to(?:hg\d+|grch3\d|chm13)",
+    r"|chm13(?:v\d+)?|t2t|gca|gcf|(?:hg\d+|grch3\d)to(?:hg\d+|grch3\d|chm13)|rcrs",
     re.IGNORECASE,
 )
 """A word that names an assembly in a reference or chain file's name: UCSC's, GRC's, the 1000 Genomes
 and GATK bundles', bwakit's (`hs38`, `hs38a`, `hs38DH`), NCBI's accessions (`GCA_000001405`, T2T's
-`GCA_009914755`) and UCSC's chains."""
+`GCA_009914755`), UCSC's chains, and the mitochondrion's rCRS (NC_012920.1, which GRCh37, GRCh38 and
+T2T's `_rCRS` set carry)."""
 _REFERENCE_WORD = re.compile(
     r"\d+|[prv]\d+|ucsc|human|homo|sapiens|assembly|primary|toplevel|dna|sm|rm|genome|genomic|nt|alt|aware|masked"
-    r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|rcrs|cnv|graph|rna|to|over|chain|ref|reference"
-    r"|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
+    r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|mito|cnv|graph|rna|to|over|chain|ref|reference"
+    r"|anchor|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
     re.IGNORECASE,
 )
 """The other words such a name is made of: versions, the bundles' descriptors (NCBI's decoy set
-`hs38d1`, UCSC's `analysisSet`), extensions."""
+`hs38d1`, UCSC's `analysisSet`; `cnv` and `anchor` from `hs37d5-cnv-anchor.v7`, a reference directory 6 public
+headers name, 2 of them beside a DRAGEN line), extensions."""
+
+_NAME_SEPARATOR = re.compile(r"[._+\-:/\s]+")
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_AFTER_DIGITS = re.compile(r"(?<=\d)(?=[A-Za-z])")
+"""Where two words are glued without a separator: camel case (`1000GenomesGRCh37`), then, inside a piece
+still not known, a letter after a digit (`GRCh37p13`). Read only where the whole word is not known, so
+`hs37d5` and `hg19ToHg38` stay whole."""
+
+
+def _is_word(word: str) -> bool:
+    return bool(_ASSEMBLY_WORD.fullmatch(word) or _REFERENCE_WORD.fullmatch(word))
+
+
+def _known_words(word: str) -> list[str] | None:
+    """`word` as known words: whole, else split at camel case, each piece whole or split after its digits;
+    None where any piece is not a known word."""
+    if _is_word(word):
+        return [word]
+    out: list[str] = []
+    for piece in _CAMEL.split(word):
+        if _is_word(piece):
+            out.append(piece)
+            continue
+        smaller = _AFTER_DIGITS.split(piece)
+        if len(smaller) == 1 or not all(_is_word(part) for part in smaller):
+            return None
+        out += smaller
+    return out
 
 
 def _known_reference(name: str) -> str:
     """`name` (a reference or chain file's base name) if it is a known reference's, else `<file>`.
 
-    Known: every word between `.`, `_`, `-` and `+` is an assembly word or a descriptor
-    (`_ASSEMBLY_WORD`, `_REFERENCE_WORD`), and one names an assembly: `hg38.fa`, `hs37d5.fa.gz`,
-    `Homo_sapiens.GRCh38.dna.primary_assembly.fa`, `GRCh38_to_GRCh37.chain.gz`. Any other base name
-    may carry a person's or a lab's name (`ALICESMITH-hg38.fa`); one made of known words cannot."""
-    words = [word for word in re.split(r"[._+\-]+", name) if word]
+    Known: every word between `.`, `_`, `-`, `+`, `:`, `/` and spaces is an assembly word or a descriptor
+    (`_ASSEMBLY_WORD`, `_REFERENCE_WORD`), read piece by piece where two are glued (`_CAMEL`,
+    `_AFTER_DIGITS`), and one names an assembly: `hg38.fa`, `hs37d5.fa.gz`,
+    `Homo_sapiens.GRCh38.dna.primary_assembly.fa`, `GRCh38_to_GRCh37.chain.gz`, `GRCh37p13`,
+    `GRCh37/Mito:rCRS`. Any other base name may carry a person's or a lab's name (`ALICESMITH-hg38.fa`,
+    `PlantedGRCh37`); one made of known words cannot. A bare number (`38`, a path ending in `9`) names no
+    assembly, so it is withheld too: Broad's hg38 dictionary writes `AS:38` for GRCh38, but Ensembl's
+    release 38 was on NCBI36."""
+    words = [word for word in _NAME_SEPARATOR.split(name) if word]
     if not words:
         return name
-    known = all(_ASSEMBLY_WORD.fullmatch(word) or _REFERENCE_WORD.fullmatch(word) for word in words)
-    return name if known and any(_ASSEMBLY_WORD.fullmatch(word) for word in words) else FILE_PLACEHOLDER
+    pieces = [_known_words(word) for word in words]
+    if any(piece is None for piece in pieces):
+        return FILE_PLACEHOLDER
+    flat = [word for piece in pieces if piece is not None for word in piece]
+    return name if any(_ASSEMBLY_WORD.fullmatch(word) for word in flat) else FILE_PLACEHOLDER
 
 
 def _strip_url(value: str) -> str:

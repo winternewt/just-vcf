@@ -39,9 +39,12 @@ from just_vcf.schema import (
     CallsetType,
     ContentFilter,
     ExtraDeclaration,
+    canonical_chrom,
     canonical_order,
     contig_map,
     empty,
+    numbered_past_autosomes,
+    past_autosomes_warning,
     stated_provenance,
 )
 from just_vcf.sniff import Sniffed, SniffOutcome, build_from_hints, open_payload, sniff
@@ -296,14 +299,14 @@ def _load_rsid_table(sniffed: Sniffed) -> Loaded:
     if spec.columns and rsid_table.column_line_ok(data, spec) is False:
         warnings.append("the column line does not read rsid, chromosome, position, genotype; columns taken by position")
     # The four fields of the layout are all carried: none dropped, which is `[]`, not null (Decision 5).
-    first = _array_facet(sniffed, calls, build=sniffed.build, options={}, extra={"dropped_fields": [], **_chip(sniffed.format, data, calls, warnings)})
+    first = _array_facet(sniffed, calls, warnings, build=sniffed.build, options={}, extra={"dropped_fields": [], **_chip(sniffed.format, data, calls, warnings)})
     if appended is None:
         return _array_loaded(sniffed, first, warnings)
     # F3: the second export is its own facet, read by its own layout's rules; the two are never merged.
     # Its chip is not inferred: the 23andMe rule reads the first layout's rows, and no rule reads this one.
     # Nor is its build stated: the preamble that states one belongs to the first export, so the label
     # stays unknown until `resolve_ref` scores this export's own rows (F9).
-    second = _array_facet(sniffed, appended.calls, build=None, options={"part": 1}, extra={"relation": APPENDED_EXPORT, "dropped_fields": []})
+    second = _array_facet(sniffed, appended.calls, appended.warnings, build=None, options={"part": 1}, extra={"relation": APPENDED_EXPORT, "dropped_fields": []})
     warnings.append(
         f"a second export in another layout (an allele per column) follows the first {appended.after_rows} data "
         f"row(s): its {appended.calls.height} row(s) are their own facet (relation {APPENDED_EXPORT})"
@@ -321,7 +324,7 @@ def _load_table(sniffed: Sniffed, sample: str | None) -> Loaded:
     build = read.build if read.rows_state_build else sniffed.build or _sibling_build(sniffed)
     options = {} if read.sample_index is None else {"sample_index": read.sample_index}
     extra = {"sample": read.sample, "dropped_fields": read.dropped_columns, **_chip(sniffed.format, data, read.calls, read.warnings)}
-    return _array_loaded(sniffed, _array_facet(sniffed, read.calls, build=build, options=options, extra=extra), read.warnings)
+    return _array_loaded(sniffed, _array_facet(sniffed, read.calls, read.warnings, build=build, options=options, extra=extra), read.warnings)
 
 
 def _load_site_table(sniffed: Sniffed) -> Loaded:
@@ -360,7 +363,7 @@ def _load_site_table(sniffed: Sniffed) -> Loaded:
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, read.blocks is not None).value,
         **classes,
-        "contig_map": contig_map(read.calls["source_chrom"].drop_nulls().unique().to_list()),
+        "contig_map": _contigs(read.calls["source_chrom"].drop_nulls().unique().to_list(), warnings),
         "dropped_fields": read.dropped_columns,
     }
     for warning in warnings:
@@ -406,7 +409,7 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, False).value,
         **classes,
-        "contig_map": contig_map(source_chroms),
+        "contig_map": _contigs(source_chroms, warnings),
         "dropped_fields": nirvana.dropped_fields(head),
     }
     for warning in warnings:
@@ -550,6 +553,7 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
         inference = callset.classify(spilled, ["DP"], None, _content_filter(classes))
         logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
         kind = inference.callset_type if inference else None
+        contig_warnings: list[str] = []
         facets.append(
             {
                 "facet_id": facet_id,
@@ -566,12 +570,12 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
                 "relation": CALLER_SPLIT,
                 "assembly_label": sniffed.build,
                 "assembly_label_basis": AssemblyLabelBasis.STATED.value if sniffed.build else None,
-                "contig_map": contig_map(counts["chroms"]),
+                "contig_map": _contigs(counts["chroms"], contig_warnings),
                 "dropped_fields": keyvalue.dropped_fields(head),
             }
         )
         calls_parts.append(spilled)
-        warnings += [f"{caller} facet: {w}" for w in [*keyvalue.warnings_for(counts, prefix), *class_warnings]]
+        warnings += [f"{caller} facet: {w}" for w in [*keyvalue.warnings_for(counts, prefix), *class_warnings, *contig_warnings]]
     links = kin_links([facet["facet_id"] for facet in facets], CALLER_SPLIT)
     return _multi_facet_loaded(facets, calls_parts, [empty(BLOCKS)] * len(facets), warnings, links)
 
@@ -663,7 +667,7 @@ def _load_cgi_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Origin, b
         # The files tile the genome in ref and no-call blocks, whatever the type (Decision 4).
         "absence_means": AbsenceMeans.BLOCKS.value,
         **classes,
-        "contig_map": contig_map(chromosomes["chromosome"].to_list()),
+        "contig_map": _contigs(chromosomes["chromosome"].to_list(), warnings),
         "dropped_fields": cgi.dropped_fields(sniffed.format, header),
     }
     for warning in warnings:
@@ -847,12 +851,14 @@ def _sibling_build(sniffed: Sniffed) -> str | None:
 def _array_facet(
     sniffed: Sniffed,
     calls: pl.DataFrame,
+    warnings: list[str],
     *,
     build: str | None,
     options: dict,
     extra: dict,
 ) -> tuple[dict, pl.LazyFrame]:
-    """One facet of a genotype table: an array-like facet row and its calls, in canonical order."""
+    """One facet of a genotype table: an array-like facet row and its calls, in canonical order; a warning
+    on its contigs goes to `warnings`."""
     source_sha256 = file_sha256(sniffed.path)
     facet_id = _facet_id(source_sha256, sniffed.member, sniffed.format, options=options)
     callset = (
@@ -875,7 +881,8 @@ def _array_facet(
         "assembly_label_basis": AssemblyLabelBasis.STATED.value if build else None,
         "callset_type": callset.value if callset else None,
         "absence_means": AbsenceMeans.UNKNOWN.value,
-        "contig_map": contig_map(calls["source_chrom"].unique().to_list()),
+        # An array export's 23 to 26 are PLINK's codes, as its rows were read (`text.chrom_columns`).
+        "contig_map": _contigs(calls["source_chrom"].unique().to_list(), warnings, plink_codes=True),
         **{name: value for name, value in extra.items() if value is not None},
     }
     return facet, canonical_order(rsid_table.to_calls_frame(calls, facet_id))
@@ -887,6 +894,17 @@ def _array_loaded(sniffed: Sniffed, facet: tuple[dict, pl.LazyFrame], warnings: 
     for warning in warnings:
         logger.warning("%s: %s", row["facet_id"], warning)
     return Loaded(facets=_facet_frame(row), calls=calls, blocks=empty(BLOCKS), warnings=tuple(warnings))
+
+
+def _contigs(source_names: list[str], warnings: list[str], *, plink_codes: bool = False, declared: Sequence[str] = ()) -> list[dict[str, str]]:
+    """The facet's `contig_map` (read with `plink_codes` as the rows were), and `past_autosomes_warning`
+    appended to `warnings` where a contig of the rows or of the header (`declared`) is numbered past 22:
+    such a file is no human genome, and is never read as one silently (RM357, S13)."""
+    mapping = contig_map(source_names, plink_codes=plink_codes)
+    warning = past_autosomes_warning([*(entry["chrom"] for entry in mapping), *(canonical_chrom(name) for name in declared)])
+    if warning is not None:
+        warnings.append(warning)
+    return mapping
 
 
 def _facet_frame(facet: dict) -> pl.LazyFrame:
@@ -1157,8 +1175,15 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             facet_id, spilled, stated_filters, named_filter, infer_filter=source.callset_type is not CallsetType.ARRAY
         )
         part_warnings += class_warnings
+        contigs = _contigs(stats["chroms"], part_warnings, declared=[contig["name"] for contig in header.contigs])
+        past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
         if source.callset_type:
             kind = source.callset_type
+        elif past_22:
+            # The inference counts a human genome's autosomes and spans: it does not describe a genome numbered
+            # past 22, so the type is withheld, and absence with it (RM357); `_contigs`' warning says so. A type the
+            # header states stands.
+            kind = None
         else:
             imputed_by = callset.imputation_marker(header.meta, list(header.info))
             inference = callset.classify(spilled, list(header.format), imputed_by, _content_filter(classes))
@@ -1203,7 +1228,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                     else callset.absence_means(kind, stats["any_block"], omitted_called_reference=omitted_called_reference)
                 ).value,
                 **classes,
-                "contig_map": contig_map(stats["chroms"]),
+                "contig_map": contigs,
                 "header_contigs": header.contigs,
                 "vcf_version": header.version,
                 "sample_meta": header.sample_meta,

@@ -53,7 +53,7 @@ def test_every_loadable_example_round_trips(tmp_path: Path, format_id: str) -> N
     assert calls.height == len(rows)
     assert sorted(calls["source_gt"].to_list()) == sorted(r[3] for r in rows)
     assert set(calls["ids"].list.first().to_list()) == {r[0] for r in rows}
-    assert sorted(zip(calls["chrom"], calls["pos"])) == sorted((canonical_chrom(r[1]), int(r[2])) for r in rows)
+    assert sorted(zip(calls["chrom"], calls["pos"])) == sorted((canonical_chrom(r[1], plink_codes=True), int(r[2])) for r in rows)
     no_calls = {r[0] for r in rows if r[3] in spec.no_call}
     all_null = calls.filter(pl.col("gt_alleles").list.eval(pl.element().is_null()).list.all())
     assert set(all_null["ids"].list.first().to_list()) == no_calls
@@ -172,7 +172,7 @@ def test_an_appended_export_in_another_layout_is_its_own_facet(tmp_path: Path) -
     assert sorted(zip(own["ids"].list.first(), own["pos"], own["source_gt"])) == sorted((r[0], int(r[2]), r[3]) for r in first)
     tail = by_relation["appended_export"]
     expected = sorted(
-        (r[0], canonical_chrom(r[1]), int(r[2]), r[3] + r[4], tuple(None if a == "0" else a for a in r[3:5])) for r in second
+        (r[0], canonical_chrom(r[1], plink_codes=True), int(r[2]), r[3] + r[4], tuple(None if a == "0" else a for a in r[3:5])) for r in second
     )
     assert sorted(
         zip(tail["ids"].list.first(), tail["chrom"], tail["pos"], tail["source_gt"], map(tuple, tail["gt_alleles"].to_list()))

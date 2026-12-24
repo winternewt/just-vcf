@@ -2088,13 +2088,27 @@ same rule as the package: a new nullable column is minor, and a rename or retype
 | Option | Cost |
 |---|---|
 | A. Verbatim per source (`chr1`, `1`, `23`) | Every cross-facet join has to know every spelling |
-| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. Array codes `23`→`X`, `24`→`Y`, `26`→`MT`. T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
+| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. PLINK's codes `23`→`X`, `24`→`Y`, `25`→`XY`, `26`→`MT` only where the format writes them (PLINK's text tables, the array exports, a panel's integer chromosome); a VCF, BAM, coverage file, site table or caller's rows keep a contig `23` as named (RM357). T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
 | C. The seqcol's own names | Needs the seqcol at load time, and it is not always known then |
 
 **Recommendation: B.** Array code `25` (the X pseudo-autosomal region) is kept as its own contig, `XY`
 (PLINK's name for it), and not mapped to `X`, because that would drop the PAR fact. `contig_map`
 records `25 → XY`. It ranks after `MT` (Decision 11). A PLINK 2 fileset maps the four codes in its own loader, and only where its `.pvar` declares no
 chromosome set ("PLINK 2 filesets").
+
+**PLINK's codes belong to the formats that use them** (RM357, S13). PLINK numbers X, Y, the PAR and the
+mitochondrion 23 to 26, and its `--recode 23` table and the array exports (23andMe's layout, AncestryDNA,
+FTDNA, Final Reports) write them so; `schema.PLINK_CONTIG_CODES` holds them apart from the spellings in
+`CONTIG_ALIASES`, and only those loaders read with them (`canonical_chrom(..., plink_codes=True)`), their
+`contig_map` too. A VCF, a BAM or a coverage file names its contigs in its own header, where `23` is a
+genome's 23rd: a cow's or a dog's, which have 29 and 38 numbered autosomes. Read as `X`, its calls would sit
+beside the file's own X. A load whose rows or header name a contig numbered past 22, bare or `chr`-prefixed (a dog's
+`chr23`, which the table never stripped), warns, once, with the count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
+genome's layout (the build from contig lengths, the karyotype, the callset type) does not describe it. A VCF so
+numbered gets no inferred `callset_type` (the rules count a human genome's autosomes and span), so `absence_means` is
+`unknown`; a type its header states stands. A human
+VCF written with PLINK's numbering gets the same warning, its `23` kept as `23`: which genome numbers a
+contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 
 ## Decision 8: PGP freeBayes + VarScan2 merges
 
@@ -5179,6 +5193,14 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.28** (2026-12-24, RM357, S13: PLINK's codes kept to the formats that use them): no column
+  changes, so `SCHEMA_VERSION` stays. A VCF's, a BAM's, a coverage file's, a site table's (CASAVA, SOAPsnp, Color,
+  GET-Evidence), a CGI, key=value or Nirvana file's, and `load_rows`' contig `23`, `24`, `25` or `26` keeps its name in
+  `chrom` and `contig_map`, where it read `X`, `Y`, `XY` and `MT` (Decision 7). PLINK's `--recode 23` table, the array
+  exports and a panel's sites read the codes as before. A load whose contigs are numbered past 22 (`23`, `chr23`) warns once, and a VCF's inferred `callset_type` is
+  withheld for it (`absence_means` `unknown`). **Values change** on such files only. `COVERAGE_VERSION` 3, since `alignment_coverage`'s spill is keyed by the header and held
+  the old names: every coverage facet's `facet_id` changes, and a cached alignment's windows are computed again.
 
 - **No version change** (2026-12-24, RM323: the N-way reading): no column changes. `readings` gives out what each
   facet says at every allele any of them states, one row per allele and facet, with a state, the genotype and its

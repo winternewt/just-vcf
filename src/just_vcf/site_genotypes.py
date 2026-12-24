@@ -65,7 +65,7 @@ import polars as pl
 
 from just_vcf.callset import CLASS_UNSAID, absence_is_reference, class_gate, reads_per_probe, row_class_expr
 from just_vcf.loading import Loaded
-from just_vcf.schema import CONTIG_ALIASES, AbsenceMeans, BlockKind, VariantClass, unstated_sequence_alt
+from just_vcf.schema import AbsenceMeans, BlockKind, VariantClass, canonical_chrom_expr, unstated_sequence_alt
 
 AUTOSOMES: frozenset[str] = frozenset(str(n) for n in range(1, 23))
 """Canonical `chrom` names on which an absence can be read as homozygous reference."""
@@ -152,10 +152,11 @@ def panel_sites(frame: pl.DataFrame) -> pl.DataFrame:
 
     `frame` has the columns of `PANEL_SITE_COLUMNS`. Contig names, numbers included (Privé writes
     `chr` as an integer), are mapped by the schema's alias table (Decision 7), never by stripping a
-    `chr` prefix.
+    `chr` prefix. A panel is a human one numbered as PLINK numbers it, so its 23 to 26 read as X, Y, XY
+    and MT (`schema.PLINK_CONTIG_CODES`, RM357).
     """
     return frame.select(
-        pl.col("chrom").cast(pl.String).replace(CONTIG_ALIASES),
+        canonical_chrom_expr("chrom", plink_codes=True),
         pl.col("pos").cast(pl.UInt32),
         pl.col("ref_allele").cast(pl.String),
         pl.col("effect_allele").cast(pl.String),

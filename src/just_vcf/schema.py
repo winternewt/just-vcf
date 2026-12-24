@@ -11,7 +11,7 @@ additively (`format_id`, `relation`, `vrs_errors`) stay `pl.String`, because add
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from enum import Enum
 
 import polars as pl
@@ -649,14 +649,17 @@ CONTIG_ALIASES: dict[str, str] = {
     **{name: name for name in _PRIMARY},
     **{f"{prefix}{name}": name for prefix in ("chr", "Chr", "CHR") for name in _PRIMARY},
     **{spelling: "MT" for spelling in ("MT", "M", "chrM", "chrMT", "ChrM", "CHRM")},
-    # PLINK array codes: 23 X, 24 Y, 25 the X pseudo-autosomal region, 26 mitochondrion.
-    "23": "X",
-    "24": "Y",
-    "25": "XY",
-    "26": "MT",
     "XY": "XY",
 }
-"""Source spelling → canonical `chrom`. A name not listed keeps its source spelling."""
+"""Source spelling → canonical `chrom`. A name not listed keeps its source spelling. PLINK's numeric codes
+are not spellings and are not here (`PLINK_CONTIG_CODES`)."""
+
+PLINK_CONTIG_CODES: dict[str, str] = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
+"""PLINK's chromosome codes past the autosomes: 23 X, 24 Y, 25 the X pseudo-autosomal region (`XY`, PLINK's
+name for it), 26 the mitochondrion. Only the formats that write them read them (`plink_codes=True`): PLINK's
+text tables and the array exports that follow its numbering, and a panel's integer chromosome. A VCF, a BAM
+or a coverage file names its contigs in its own header, where a contig 23 is a genome's 23rd (any genome
+with more than 22 numbered autosomes) and stays `23` (RM357, S13)."""
 
 CHM13_ACCESSIONS: dict[str, str] = {
     # GenBank, GCA_009914755.4: chr1 is CP068277.2 counting down to chr22 CP068256.2 and chrX CP068255.2.
@@ -674,17 +677,20 @@ name and are matched against a reference store by `contig_names.scaffold_names`.
 
 CONTIG_ALIASES.update(CHM13_ACCESSIONS)
 CONTIG_ALIASES.update(PRIMARY_ACCESSIONS)
+_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CONTIG_CODES}
+"""`CONTIG_ALIASES` with `PLINK_CONTIG_CODES` added: what `plink_codes=True` reads by."""
 
 CONTIG_RANK: dict[str, int] = {name: rank for rank, name in enumerate([*_PRIMARY, "MT", "XY"])}
 """Sort rank of the canonical names; any other contig sorts after them, by name."""
 
 
-def canonical_chrom(name: str) -> str:
-    """The canonical `chrom` for a source contig name."""
-    return CONTIG_ALIASES.get(name, name)
+def canonical_chrom(name: str, *, plink_codes: bool = False) -> str:
+    """The canonical `chrom` for a source contig name; with `plink_codes`, PLINK's codes 23 to 26 read as
+    the contigs they number (`PLINK_CONTIG_CODES`), for the formats that write them."""
+    return (_PLINK_ALIASES if plink_codes else CONTIG_ALIASES).get(name, name)
 
 
-def canonical_chrom_expr(column: str) -> pl.Expr:
+def canonical_chrom_expr(column: str, *, plink_codes: bool = False) -> pl.Expr:
     """`canonical_chrom` as a Polars expression over a string column, applied one batch at a time.
 
     polars 1.44's streaming engine runs `replace` with a mapping as a columnar function it cannot
@@ -692,16 +698,60 @@ def canonical_chrom_expr(column: str) -> pl.Expr:
     until that function has the whole column: `load`'s `calls` sink over a 9.65M-call gVCF held 8 GB
     for 2.6 GB of rows (F26). The mapping is elementwise, so each batch is mapped on its own and the
     plan streams; the values are the ones `replace` over the whole column gives."""
-    return pl.col(column).map_batches(_canonical_batch, return_dtype=pl.String, is_elementwise=True)
+    return pl.col(column).map_batches(_canonical_plink_batch if plink_codes else _canonical_batch, return_dtype=pl.String, is_elementwise=True)
 
 
 def _canonical_batch(names: pl.Series) -> pl.Series:
     return names.cast(pl.String).replace(CONTIG_ALIASES)
 
 
-def contig_map(source_names: list[str]) -> list[dict[str, str]]:
-    """The facet's `contig_map`: every source name seen, with its canonical name, sorted by source."""
-    return [{"source": name, "chrom": canonical_chrom(name)} for name in sorted(set(source_names))]
+def _canonical_plink_batch(names: pl.Series) -> pl.Series:
+    return names.cast(pl.String).replace(_PLINK_ALIASES)
+
+
+def contig_map(source_names: list[str], *, plink_codes: bool = False) -> list[dict[str, str]]:
+    """The facet's `contig_map`: every source name seen, with its canonical name (`canonical_chrom`, read
+    with `plink_codes` as the loader read the rows), sorted by source."""
+    return [{"source": name, "chrom": canonical_chrom(name, plink_codes=plink_codes)} for name in sorted(set(source_names))]
+
+
+_AUTOSOME_COUNT = 22
+"""How many numbered autosomes a human genome has; a contig numbered past it is no human one's."""
+
+
+def _contig_number(name: str) -> int | None:
+    """The number a contig name is, bare (`23`) or after a `chr`, `Chr` or `CHR` (`chr23`, a dog's VCF); None
+    for any other name, one with a leading zero included. Read for detection only: the name is kept as written."""
+    digits = name[3:] if name[:3] in _CHR_PREFIXES else name
+    return int(digits) if digits.isascii() and digits.isdigit() and not digits.startswith("0") else None
+
+
+_CHR_PREFIXES = frozenset({"chr", "Chr", "CHR"})
+
+
+def numbered_past_autosomes(chroms: Iterable[str]) -> list[str]:
+    """The canonical contig names that are a number past 22 (`23`, `chr38`), in numeric order. A human genome
+    numbers no contig so once PLINK's codes have been read (`PLINK_CONTIG_CODES`); a genome with more
+    autosomes does (S13), bare or `chr`-prefixed, which `CONTIG_ALIASES` leaves as written past `chr22`."""
+    numbered = {name: number for name in chroms if (number := _contig_number(name)) is not None}
+    return sorted((name for name, number in numbered.items() if number > _AUTOSOME_COUNT), key=lambda name: (numbered[name], name))
+
+
+def past_autosomes_warning(chroms: Iterable[str]) -> str | None:
+    """The one warning for a file whose contigs are numbered past 22 (`numbered_past_autosomes`), or None.
+    The contigs are kept as named; the file is not read as a human genome's, whose X, Y and mitochondrion
+    PLINK numbers 23 to 26 only in its own tables. A human file written with PLINK's numbering in a VCF gets
+    it too: its 23 is kept as 23, never guessed to be X."""
+    past = numbered_past_autosomes(chroms)
+    if not past:
+        return None
+    shown = ", ".join(past[:8]) + (", ..." if len(past) > 8 else "")
+    return (
+        f"{len(past)} contig(s) numbered past 22 ({shown}) kept as named: a human genome numbers 22 autosomes, so these "
+        "are not read as X, Y, XY or MT (PLINK's codes, read only in its text tables and the array exports), and "
+        "what just-vcf reads by a human genome's layout (the build from contig lengths, the karyotype, the callset type) "
+        "does not describe a genome with more autosomes; a VCF's callset type is not inferred"
+    )
 
 
 def canonical_order(frame: pl.LazyFrame) -> pl.LazyFrame:

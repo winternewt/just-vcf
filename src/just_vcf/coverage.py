@@ -60,15 +60,16 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf import cache
 from just_vcf.assembly import infer_assembly
 from just_vcf.cache import cache_dir
-from just_vcf.schema import CONTIG_RANK, AssemblyLabelBasis, canonical_chrom, canonical_chrom_expr
+from just_vcf.schema import CONTIG_RANK, AssemblyLabelBasis, canonical_chrom, canonical_chrom_expr, past_autosomes_warning
 
 logger = logging.getLogger(__name__)
 
-COVERAGE_VERSION = 2
+COVERAGE_VERSION = 3
 """Bumped when the same input would give different intervals; part of every `facet_id` and of the
 cache key of `alignment_coverage`'s spill. 2: rows of another width read as their leading fields or with
 nulls (RM289), an empty quantized label counted unbounded (RM291), quotes read as text (RM293), a BOM and
-a block of blank lines counted as the read sees them (audit 17)."""
+a block of blank lines counted as the read sees them (audit 17). 3: contigs 23 to 26 kept as named, not
+read as PLINK's X, Y, XY and MT (RM357): a spill keyed by the header alone holds the old names."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio whose `depth()` computed a spill: part of its cache key and its manifest, so a
@@ -312,6 +313,10 @@ def read_coverage(
         resolution = Resolution.BASE
 
     warnings += _width_warnings(widths, kind)
+    # A coverage file names its contigs as its alignments did: a contig 23 stays 23 (RM357).
+    named = [entry["chrom"] for entry in lengths] if lengths is not None else intervals.select(canonical_chrom_expr("chrom").unique())["chrom"].drop_nulls().to_list()
+    if (past := past_autosomes_warning(named)) is not None:
+        warnings.append(past)
 
     label, basis, label_warnings = _assembly(assembly_label, lengths)
     warnings += label_warnings
@@ -880,7 +885,9 @@ def alignment_coverage(
                 parts["quantized"] = [spill.stage / "quantized.parquet"]
                 runs.write_parquet(parts["quantized"][0])
             done = spill.commit(generation, parts, depth_warnings)
-    warnings = done.warnings
+    warnings = list(done.warnings)
+    if (past := past_autosomes_warning([entry["chrom"] for entry in lengths])) is not None:
+        warnings.append(past)
     label, basis, label_warnings = _assembly(assembly_label, lengths)
     warnings += label_warnings
     for line in warnings:

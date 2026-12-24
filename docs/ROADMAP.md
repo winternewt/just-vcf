@@ -152,7 +152,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
-**State:** building; on branch rm350-conversions-to-tests · **Owner:** lead
+**State:** building; merged on branch merge-rm350 (8c657c5), full suite running · **Owner:** lead
 
 Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
 
@@ -163,7 +163,7 @@ and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines
 regenerated in the same commit.
 
 ## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
-**State:** building; on branch rm351-one-base-gap · **Owner:** lead
+**State:** building; built on branch rm351-one-base-gap (9dbff86), merges after RM350 · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
 
@@ -191,6 +191,18 @@ first: `reference_support` (`evidence.py`, about line 698) takes any row marked 
 Test on a public HG002 gVCF, since the proposal's count read "reference" from confident regions, not real blocks, plus a
 control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
 day.
+
+## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM351's residuals
+
+RM351 reads a one-base chain gap's base as aligned for single-base rows and block bases only. Still left behind: (1) an
+indel anchored on the gap base (`A>AT`), which could lift with the anchor read as aligned and its other side judged as in
+step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_blocks`, `gap_in_change`), where a
+one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
+(`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
+branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** after RM351 · **Owner:** lead

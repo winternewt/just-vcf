@@ -2058,7 +2058,8 @@ same rule as the package: a new nullable column is minor, and a rename or retype
 
 **Recommendation: B.** Array code `25` (the X pseudo-autosomal region) is kept as its own contig, `XY`
 (PLINK's name for it), and not mapped to `X`, because that would drop the PAR fact. `contig_map`
-records `25 → XY`. It ranks after `MT` (Decision 11).
+records `25 → XY`. It ranks after `MT` (Decision 11). A PLINK 2 fileset maps the four codes in its own loader, and only where its `.pvar` declares no
+non-human chromosome set ("PLINK 2 filesets").
 
 ## Decision 8: PGP freeBayes + VarScan2 merges
 
@@ -2636,6 +2637,76 @@ polars 1.x and 2.x. Two facets with no `source_sha256` share no known source, so
 | `write_vcf`, `write_vcf_zarr`, `Store` | supported; a store needs `subject` | REF not read: a row is written with its `source_ref`, as a file's is; letters are refused, `ref_unresolved` |
 | `state_imputed_from` | supported, on either side | |
 | `chip_absence`, `learn_probe_sets` | not supported: every cause null with the reason, and passed over | no vendor export or chip is named |
+
+## PLINK 2 filesets (RM358)
+
+A PLINK 2 fileset is three files: the `.pgen` genotype matrix, the `.pvar` variants (VCF-shaped: `##` lines,
+then `#CHROM POS ID REF ALT` and optional `QUAL`, `FILTER`, `INFO`, `CM`) and the `.psam` samples. polars-bio reads
+it (`scan_pgen`), one row per `.pvar` variant with the chosen samples' genotypes, and `loaders.pgen` makes each
+sample a facet of the frames above, with no column and no term added. `load(path)` takes the `.pgen`, recognised
+by its magic bytes and a PLINK 2 storage mode; the companions are found beside it by its name, as polars-bio finds
+them, so a `.pgen` inside an archive or a compression layer, or not named `.pgen`, is refused
+(`PgenFilesetError`). One sample is loaded at a time, chosen by its IID (`load(path, sample=…)`, listed by
+`pgen_samples`), as Decision 10 has it; a `.psam` whose IIDs repeat is refused, since no IID then names one
+sample. PLINK 1 filesets (`.bed`, `.bim`, `.fam`) are not read: polars-bio does not read them, and
+`plink2 --make-pgen` converts one.
+
+**Whose REF.** A `.pvar` writes REF and ALT, but REF there is the reference's only where PLINK 2 knew it. Its
+`.pgen` header says so in the control byte's bits 6-7 (pgenlib: `00` not stored, `01` every REF is the
+reference's, `10` every REF is provisional, `11` one flag per variant), and a `.bed` read as mode 0x01 has every
+REF provisional: a PLINK 1 import makes A2, by PLINK 1's convention the major allele, the REF. The rule:
+
+- a row whose REF the header states as the reference's (`01`, or its flag clear under `11`) is a VCF row:
+  `source_ref` and `alts` from the `.pvar`, `gt` the hardcall's indices, `ref_check = not_run`,
+  `source_ref_read` true. `resolve_ref` compares that REF with the reference, `match` or `mismatch`, as for a
+  VCF;
+- every other row (`10`, `00`, mode 0x01, a flag set under `11`) is a row of observed letters, as an array's:
+  `gt_alleles` holds the hardcall's alleles and `source_ref`, `alts`, `gt` and `ref_check` are null,
+  `source_ref_read` false. `resolve_ref` reads REF from the reference and derives the ALTs from the letters, so
+  an A1/A2 guess is never compared and confirmed. `00` is such a row though PLINK reads it as known: the file
+  itself states nothing (charter 9). Letters are read only at a site whose every allele is one base. At an
+  indel, an MNV or a symbolic allele, which allele is REF decides the span (`AT`/`A` is a deletion from `AT` or
+  an insertion after `A`), and a lone `A` would read as one base at `pos`, a reference call where the person
+  may carry the deletion; so the genotype is left unread there (`gt_alleles` null, `end_pos` null, counted), and
+  `resolve_ref` reads nothing for it;
+- a `.pvar` without a `#CHROM` line is in BIM column order, whose allele columns are A1/A2, so every row of it is
+  a row of observed letters whatever the header says.
+
+`variant_classes` is counted at load only where every row states its REF; otherwise `resolve_ref` counts it once
+REF is read (RM301), so a facet whose rows are partly letters is not counted from the stated part alone.
+
+**Genotypes.** A PGEN hardcall is two alleles or missing. A missing one is a no-call of both, `[null, null]`, as
+VCF's `./.`. PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
+`SEX` says) as a homozygous pair, so `gt` has two entries wherever a call was made: the ploidy is not the file's
+statement, and `ploidy_statements` stays null. `phased` is read for a heterozygous call only, `[true, true]` or
+`[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a
+homozygous call says nothing about phase, and `phased` is null. A phase set (mode 0x11's) is not read: polars-bio
+does not emit it, so every phased het is in its chromosome's implicit set. `dosage` is the ALT dosage the file
+stores, on a biallelic row whose REF is stated; polars-bio derives a `DS` from the hardcall where none is stored,
+which is not the file's and is not read, and a stored dosage on a row of letters or a multi-allelic row is left
+out, counted (the ALT it counts is not known, or is one of several). A row with a stored dosage and no hardcall
+keeps the dosage beside its no-call.
+
+**What a fileset does not state** is unknown: `qual`, `filters`, `gq`, `dp`, `ad`, `gl` and `gp` are null on
+every row, there are no blocks, and `caller`, `method_steps`, `phasing_method`, `gl_source` and `vcf_version` are
+null. `callset_type` is `imputed` where the `.pvar` header names an imputation (an `R2` INFO declaration survives a
+`.pvar` written from an imputed VCF), else null: with no read evidence RM4 types nothing else, so `absence_means`
+is `unknown`. `vendor` is the format's, `PLINK 2`, as `plink_23`'s is `PLINK`. `sample` is the IID.
+`dropped_fields` names the `.pvar` columns polars-bio does not read (`pvar.QUAL`, `pvar.FILTER`, `pvar.INFO`,
+`pvar.CM`) and the `.psam` columns but IID (`psam.SEX`, `psam.PAT`, …); INFO keys are not listed one by one,
+since no INFO is read. `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
+alleles and the samples are in them.
+
+**The build** is read from the `.pvar` header by the VCF's rules: `##reference=` and `##contig` `assembly=` by
+the build hints, `##contig` lengths by RM4's inference, `facets.reference` by the source detector's rule, and
+`header_contigs` and `sorted_name_length_pairs_digest` from the `##contig` lines. A header with none of them, a
+headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a dependency; a warning says so) leave
+the build unknown, never a default.
+
+**Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), mapped in the loader
+itself (`loaders.pgen.PLINK_CODES`), not by the shared alias table, and only in a human fileset: a `##chrSet`
+line declaring another set (`##chrSet=<autosomePairCt=29,X,Y,MT>`, cattle) leaves them contigs of their own, with
+a warning. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)
 
@@ -4866,6 +4937,10 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **A loader, still 0.0.28** (2026-12-24, RM358: PLINK 2 filesets): no column changes, so `SCHEMA_VERSION` stays. A
+  `.pgen` loads as a facet of the frames as they are ("PLINK 2 filesets"); its REF is the `.pvar`'s only where the
+  `.pgen` header states it is the reference's, and every other row is a row of observed letters for `resolve_ref`.
 
 - **Rule change, still 0.0.28** (2026-12-24, RM339: the grade of a tiled span): no column changes, so `SCHEMA_VERSION`
   stays. Where several `ref` blocks tile the REF span of an allele longer than a base, `consensus` grades the facet's

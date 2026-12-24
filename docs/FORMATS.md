@@ -20,8 +20,9 @@ shapes met in real files, is [FORMAT_REGISTRY.md](FORMAT_REGISTRY.md), generated
 3. **Head.** At most `HEAD_BYTE_CAP` (1 MiB) of decompressed payload is read, stopping early after 50
    lines that do not start with `#`. Text is decoded BOM-aware (UTF-16, UTF-8), falling back to
    latin-1. A NUL in the first 8 KiB makes it binary.
-4. **Match.** Binary magic first (`BCF\2` is the only binary *format*; BAM, CRAM, indexes, PDF, images,
-   OLE2 and friends are `not_variant_data` with a `kind`). Then the registry, in order; the first spec
+4. **Match.** Binary magic first (`BCF\2` and a PLINK 2 `.pgen`'s `6c 1b` with a PLINK 2 storage mode are the
+   binary *formats*; BAM, CRAM, indexes, PDF, images, OLE2 and friends are `not_variant_data` with a `kind`; a
+   PLINK 1 `.bed`, `6c 1b 01`, is not declared and stays `unknown`). Then the registry, in order; the first spec
    whose detection matches wins, and later matches are listed in `also_matched`. Last, text kinds that
    hold no variant data (FASTA, FASTQ, SAM, HTML, XML, GEDCOM).
 5. **Build.** Only what the header states, through the winning spec's `build_hints`. No hint means
@@ -69,6 +70,7 @@ it is registered too late or detects too loosely.
 | `loaders.cgi` | `cgi_var`, `cgi_master_var`: Complete Genomics loci into calls and blocks |
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
 | `loaders.nirvana` | `nirvana_json`: the VCF records Illumina's Annotation Engine annotated, one facet per sample |
+| `loaders.pgen` | `pgen`: a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) through polars-bio, one facet per sample |
 
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,
@@ -139,6 +141,17 @@ no calls) through an NDJSON working copy, as VCF rows: `refAllele` and `altAllel
 allele). The trimmed `variants[]` and every annotation key are listed in `dropped_fields`. A schema-v4
 header names no assembly and no contig lengths, so the build stays unknown. A file of several samples
 loads one at a time (`load(path, sample=…)`).
+
+`loaders.pgen` reads a PLINK 2 fileset from its `.pgen`, with the `.pvar` (or `.pvar.zst`) and `.psam` found
+beside it by that name, as polars-bio finds them; a `.pgen` inside an archive or a compression layer is refused
+(`PgenFilesetError`), since the three files are read by their paths. One sample loads at a time
+(`load(path, sample=…)`, `just_vcf.pgen_samples(path)` listing the IIDs in `.psam` order). The `.pvar`'s REF is
+the row's `source_ref` only where the `.pgen` header states that REF is the reference's; a provisional REF (a
+PLINK 1 import's A2, every REF of a header that does not say) makes the row one of observed letters, read by
+`resolve_ref` as an array's. The build comes from the `.pvar` header (`##reference`, `##contig`), by the VCF's
+rules, else stays unknown; PLINK's codes 23 to 26 are X, Y, XY and MT unless a `##chrSet` line declares another
+set. docs/SCHEMA.md, "PLINK 2 filesets", has the rule in full. PLINK 1 filesets (`.bed`, `.bim`, `.fam`) are not
+read: polars-bio does not read them, and `plink2 --make-pgen` converts one.
 
 Not loadable yet, each for a reason the file gives:
 

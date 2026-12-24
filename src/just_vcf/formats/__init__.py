@@ -6,12 +6,12 @@ recognised by data shape alone, such as a headerless rsid table). The registry i
 beats a shape. Within a module, the more specific format comes first. `sniff` takes the first match.
 """
 
-from just_vcf.formats import cgi, other_tables, rsid_tables, vendor_csv, vcf
+from just_vcf.formats import cgi, other_tables, plink, rsid_tables, vendor_csv, vcf
 from just_vcf.formats.spec import FormatSpec
 
 # Signatures are specific enough that module order rarely matters; where two could match, the
 # stricter module comes first. Fallbacks follow the same order after every signature.
-_MODULES = (vcf, cgi, other_tables, vendor_csv, rsid_tables)
+_MODULES = (vcf, plink, cgi, other_tables, vendor_csv, rsid_tables)
 
 REGISTRY: tuple[FormatSpec, ...] = (
     *(spec for module in _MODULES for spec in module.SPECS),
@@ -22,13 +22,20 @@ FORMATS: frozenset[str] = frozenset(spec.id for spec in REGISTRY)
 """Every registered format id. Grows additively; validate with `validate_format`."""
 
 BCF_FORMAT = "bcf"
-"""The one format recognised by binary magic (`BCF\\2`) rather than by a text head."""
+"""A format recognised by binary magic (`BCF\\2`) rather than by a text head."""
+
+PGEN_FORMAT = "pgen"
+"""A format recognised by binary magic (`6c 1b` and a PLINK 2 storage mode) rather than by a text head."""
+
+BINARY_FORMATS: frozenset[str] = frozenset({BCF_FORMAT, PGEN_FORMAT})
+"""The formats `sniff` recognises by magic bytes. Their text detection never matches, and their specs have
+no text `example`."""
 
 _duplicates = sorted({s.id for s in REGISTRY if sum(t.id == s.id for t in REGISTRY) > 1})
 if _duplicates:
     raise RuntimeError(f"format ids registered twice: {', '.join(_duplicates)}")
-if BCF_FORMAT not in FORMATS:
-    raise RuntimeError(f"the registry must define {BCF_FORMAT!r}")
+if not BINARY_FORMATS <= FORMATS:
+    raise RuntimeError(f"the registry must define {', '.join(sorted(BINARY_FORMATS - FORMATS))}")
 
 
 def validate_format(format_id: str) -> str:

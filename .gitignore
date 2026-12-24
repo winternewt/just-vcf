@@ -37,6 +37,15 @@ dist/
 *.parquet
 *.db
 *.sqlite
+# PLINK 2 filesets; the synthetic example the facet guard loads is the one exception
+*.pgen
+*.pvar
+*.pvar.zst
+*.psam
+*.pgi
+!assets/pgen/example.pgen
+!assets/pgen/example.pvar
+!assets/pgen/example.psam
 
 # The leak gate's local lists (the seats kit): they name what the gate protects, so never tracked
 .leak_words

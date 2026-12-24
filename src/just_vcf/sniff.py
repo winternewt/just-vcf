@@ -22,7 +22,7 @@ from typing import BinaryIO
 
 from pydantic import BaseModel, ConfigDict
 
-from just_vcf.formats import BCF_FORMAT, REGISTRY
+from just_vcf.formats import BCF_FORMAT, PGEN_FORMAT, REGISTRY
 from just_vcf.formats.spec import Family, FormatSpec
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,14 @@ DATA_SHAPE_LINES = 5
 """A spec's `data_shape` is tried against this many leading data lines."""
 
 _CHUNK = 64 << 10
+
+PGEN_MAGIC = b"\x6c\x1b"
+"""The first two bytes of a PLINK `.pgen`, which a PLINK 1 `.bed` shares."""
+PGEN_MODES: frozenset[int] = frozenset({0x02, 0x03, 0x04, 0x10, 0x11, 0x20, 0x21})
+"""The third byte of a PLINK 2 `.pgen`, its storage mode: fixed-width hardcalls (0x02) or dosages (0x03,
+0x04), variable-width records (0x10, 0x11 with extensions), and the same with the index in a `.pgi`
+beside it (0x20, 0x21). Mode 0x01 is a PLINK 1 `.bed`, which polars-bio reads only under a `.pgen` name
+beside a `.pvar` and `.psam`, and which is not declared (RM358)."""
 
 # Payloads that are not variant data, recognised so they are reported as what they are rather than
 # as unknown. Checked on raw bytes of the innermost layer.
@@ -237,6 +245,10 @@ def _sniff_layer(path: Path, opener: Opener, layers: tuple[str, ...], member: st
     if magic[:4] == b"BCF\x02":
         spec = next(s for s in REGISTRY if s.id == BCF_FORMAT)
         return Sniffed(**base, outcome=SniffOutcome.DETECTED, format=spec.id, family=spec.family, evidence=("BCF\\2",))
+    if magic[:2] == PGEN_MAGIC and len(magic) >= 3 and magic[2] in PGEN_MODES:
+        spec = next(s for s in REGISTRY if s.id == PGEN_FORMAT)
+        evidence = (f"6c 1b {magic[2]:02x}",)
+        return Sniffed(**base, outcome=SniffOutcome.DETECTED, format=spec.id, family=spec.family, evidence=evidence)
     for prefix, kind in _BINARY_KINDS:
         if magic.startswith(prefix):
             return Sniffed(**base, outcome=SniffOutcome.NOT_VARIANT_DATA, kind=kind)

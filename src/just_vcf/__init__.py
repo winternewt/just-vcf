@@ -55,9 +55,11 @@ from just_vcf.loading import (
     NoSampleError,
     UnsupportedFormatError,
     load,
+    pgen_samples,
     table_samples,
     vcf_samples,
 )
+from just_vcf.loaders.pgen import PgenFilesetError
 from just_vcf.loaders.table import TableLayoutError
 from just_vcf.normalize import normalize
 from just_vcf.probes import AbsenceCause, ChipAbsence, ProbeSet, ProbeSetKind, chip_absence, learn_probe_sets, probe_set
@@ -174,6 +176,7 @@ __all__ = [
     "KaryotypicSex",
     "Pedigree",
     "PedigreeError",
+    "PgenFilesetError",
     "PedigreeAgreement",
     "PEDIGREE_CHECKS",
     "EXPECTED_KINSHIP",
@@ -271,6 +274,7 @@ __all__ = [
     "same_person",
     "state_imputed_from",
     "person_karyotype",
+    "pgen_samples",
     "person_sex_chromosome_evidence",
     "sex_chromosome_evidence",
     "sniff",

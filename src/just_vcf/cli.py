@@ -31,6 +31,7 @@ from dotenv import find_dotenv, load_dotenv
 from gtars.refget import RefgetStore
 
 from just_vcf.liftover import liftover
+from just_vcf.loaders.pgen import PgenFilesetError
 from just_vcf.loaders.table import TableLayoutError
 from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS
 from just_vcf.loaders.vcf import keep_names
@@ -65,7 +66,7 @@ class ExitCode(IntEnum):
     MULTI_SAMPLE = 4
     """Several samples and no `--sample`, or the `--sample` given is not in the file."""
     NO_SAMPLE = 5
-    """A sites-only VCF: no sample column to load."""
+    """No sample to load: a sites-only VCF, or a PLINK 2 fileset whose `.psam` lists none."""
     REFERENCE_MISMATCH = 6
     """The reference cannot serve the facet (`ReferenceMismatchError`), an empty store included."""
     DAMAGED_BGZF = 7
@@ -78,6 +79,9 @@ class ExitCode(IntEnum):
     """The file loads as several facets and `--facet` did not choose one for a one-facet step."""
     KEEP_FIELDS = 12
     """A `--keep-field` the file cannot give: a key it uses to mark split records (`KeepFieldsError`)."""
+    PGEN_FILESET = 13
+    """A PLINK 2 fileset that cannot be read as one: not a plain `.pgen`, a companion missing, or IIDs that
+    repeat (`PgenFilesetError`)."""
 
 
 REDACTED = "<redacted>"
@@ -635,7 +639,9 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
             _refuse(ExitCode.MULTI_SAMPLE, "refused: the file holds more than one sample; choose one with --sample")
         _refuse(ExitCode.MULTI_SAMPLE, "refused: the sample given with --sample is not in the file")
     except NoSampleError:
-        _refuse(ExitCode.NO_SAMPLE, "refused: a sites-only VCF, with no sample column to load")
+        _refuse(ExitCode.NO_SAMPLE, "refused: the file holds no sample to load (a sites-only VCF, or a .psam that lists none)")
+    except PgenFilesetError as err:
+        _refuse(ExitCode.PGEN_FILESET, f"refused: {redact(str(err))}")
     except KeepFieldsError:
         _refuse(ExitCode.KEEP_FIELDS, "refused: a --keep-field names a key this file uses to mark split records, which split_signal carries")
     except TableLayoutError as err:

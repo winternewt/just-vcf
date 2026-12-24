@@ -26,7 +26,7 @@ from just_vcf.cache import cache_dir, file_sha256
 from just_vcf.formats import get_spec
 from just_vcf.formats.spec import Family
 from just_vcf.links import APPENDED_EXPORT, CALLER_SPLIT, kin_links
-from just_vcf.loaders import cgi, keyvalue, nirvana, rsid_table, site_tables, table, vcf
+from just_vcf.loaders import cgi, keyvalue, nirvana, pgen, rsid_table, site_tables, table, vcf
 from just_vcf.loaders.vcf import KeepFieldsError, MultiSampleError, NoSampleError
 from just_vcf.schema import (
     BLOCKS,
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 LOADABLE_FORMATS: frozenset[str] = (
     rsid_table.FORMATS | table.FORMATS | vcf.FORMATS | keyvalue.FORMATS | cgi.FORMATS | site_tables.FORMATS
-    | nirvana.FORMATS
+    | nirvana.FORMATS | pgen.FORMATS
 )
 """Format ids `load` can read. Grows as loaders land."""
 
@@ -276,6 +276,8 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
             return _load_site_table(sniffed)
         if sniffed.format in nirvana.FORMATS:
             return _load_nirvana(sniffed, sample)
+        if sniffed.format in pgen.FORMATS:
+            return _load_pgen(sniffed, sample)
         return _load_rsid_table(sniffed)
 
 
@@ -408,6 +410,107 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
         blocks=empty(BLOCKS),
         warnings=tuple(warnings),
     )
+
+
+def _pgen_fileset(sniffed: Sniffed) -> tuple[Path, Path, Path | None]:
+    """The companions of a `.pgen` that `sniff` read as a plain file; refused inside an archive or a
+    compression layer, since polars-bio reads the three files of a fileset by their paths."""
+    if sniffed.layers or sniffed.member is not None:
+        raise pgen.PgenFilesetError("a PLINK 2 fileset is read from a plain .pgen beside its .pvar and .psam, not from inside an archive or a compression layer")
+    return pgen.fileset(sniffed.path)
+
+
+def pgen_samples(source: Path | str | Sniffed) -> list[str]:
+    """The sample ids (IIDs) of a PLINK 2 fileset, in `.psam` order, given its `.pgen`. They can be real
+    names: treat them as identifying."""
+    sniffed = source if isinstance(source, Sniffed) else sniff(Path(source))
+    if not sniffed or sniffed.format not in pgen.FORMATS:
+        raise UnsupportedFormatError(sniffed)
+    _, psam, _ = _pgen_fileset(sniffed)
+    return pgen.read_psam(psam).iids
+
+
+def _load_pgen(sniffed: Sniffed, sample: str | None) -> Loaded:
+    """A PLINK 2 fileset: one facet for the chosen sample, its REF as the `.pvar` writes it only where the
+    `.pgen` header states it is the reference's (`loaders.pgen`)."""
+    pvar_path, psam_path, pgi_path = _pgen_fileset(sniffed)
+    psam = pgen.read_psam(psam_path)
+    index = pgen.sample_index(psam, sample)
+    header = pgen.read_pgen_header(sniffed.path, pgi_path)
+    pvar = pgen.read_pvar_header(pvar_path)
+    source_sha256 = file_sha256(sniffed.path)
+    # The `.pgen` alone does not identify the data: its alleles and samples are in the companions.
+    options: dict = {"pvar_sha256": file_sha256(pvar_path), "psam_sha256": file_sha256(psam_path)}
+    if pgi_path is not None:
+        options["pgi_sha256"] = file_sha256(pgi_path)
+    if len(psam.iids) > 1:
+        options["sample_index"] = index
+    facet_id = _facet_id(source_sha256, sniffed.member, sniffed.format, options=options)
+    origin = _origin(sniffed, source_sha256)
+    with _work_copy(origin, "pgen") as work:
+        return _load_pgen_rows(sniffed, facet_id, source_sha256, origin, work / "rows.parquet", psam, index, header, pvar)
+
+
+def _load_pgen_rows(
+    sniffed: Sniffed,
+    facet_id: str,
+    source_sha256: str,
+    origin: cache.Origin,
+    rows_path: Path,
+    psam: "pgen.Psam",
+    index: int,
+    header: "pgen.PgenHeader",
+    pvar: "pgen.PvarHeader",
+) -> Loaded:
+    """Read the sample's rows once into a working parquet (with what the counts need), count them, and
+    spill the `calls` frame from it."""
+    variants = pgen.scan(sniffed.path, psam.iids[index])
+    pgen.calls_rows(variants, header, pvar).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    rows = pl.scan_parquet(rows_path)
+    counts = pgen.stats(variants.select("chrom"), rows)
+    warnings = pgen.warnings_for(counts, header, pvar)
+    spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
+    stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
+    warnings += list(hint_warnings)
+    contigs = pvar.contigs or []
+    label, basis, label_warnings = _assembly_label(stated, contigs)
+    warnings += label_warnings
+    # Classes are counted at load only where every row states its REF; otherwise `resolve_ref` counts
+    # them once it has read REF and derived the ALTs, over every row (RM301).
+    if counts["provisional"]:
+        classes: dict = {}
+    else:
+        classes, class_warnings = _variant_classes(facet_id, spilled, callset.stated_content_filters(pvar.meta), callset.named_content_filter(sniffed.path.name))
+        warnings += class_warnings
+    imputed_by = callset.imputation_marker(pvar.meta, list(pvar.info))
+    # No read evidence: a fileset states no depth, quality or likelihood, so RM4 types it only where the
+    # header names an imputation (a `.pvar` written from an imputed VCF keeps its INFO declarations).
+    kind = CallsetType.IMPUTED if imputed_by else None
+    logger.info("%s: callset type %s (%s)", facet_id, kind.value if kind else "unknown", imputed_by or "a PLINK 2 fileset states no read evidence")
+    human = pvar.chr_set is None
+    facet = {
+        "facet_id": facet_id,
+        "source_sha256": source_sha256,
+        "source_path": str(sniffed.path),
+        "member": sniffed.member,
+        "format_id": sniffed.format,
+        "family": sniffed.family.value if sniffed.family else None,
+        "vendor": get_spec(sniffed.format).vendor,
+        "sample": psam.iids[index],
+        "assembly_label": label,
+        "assembly_label_basis": basis.value if basis else None,
+        "sorted_name_length_pairs_digest": sorted_name_length_pairs_digest(contigs) if contigs else None,
+        "reference": detect_source(pvar.meta).reference if pvar.meta else None,
+        "callset_type": kind.value if kind else None,
+        "absence_means": callset.absence_means(kind, False).value,
+        **classes,
+        "contig_map": [{"source": name, "chrom": pgen.plink_chrom(name, human)} for name in counts["source_chroms"]],
+        "header_contigs": pvar.contigs,
+        "dropped_fields": pgen.dropped_fields(pvar, psam),
+    }
+    for warning in warnings:
+        logger.warning("%s: %s", facet_id, warning)
+    return Loaded(facets=_facet_frame(facet), calls=spilled, blocks=empty(BLOCKS), warnings=tuple(warnings))
 
 
 def _load_keyvalue(sniffed: Sniffed) -> Loaded:

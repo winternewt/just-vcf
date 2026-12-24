@@ -1,0 +1,7 @@
+##contig=<ID=1,length=249250621>
+##contig=<ID=2,length=243199373>
+##contig=<ID=3,length=198022430>
+#CHROM	POS	ID	REF	ALT
+1	752566	rs3094315	G	A
+1	752721	rs3131972	A	G
+1	776546	.	A	G

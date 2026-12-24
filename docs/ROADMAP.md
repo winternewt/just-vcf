@@ -278,7 +278,7 @@ Severity: medium · Status: not started; RM357's residuals
    other items are desk #995's scope question).
 
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
-**State:** waits until 2026-12-28: the pm's HG002 phasing trial (gate C1: wrong joins gather at low rank and a scrambled panel fails); looked at again then · **Owner:** lead
+**State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
 
 Severity: medium · Status: not started; D10, D12; the pm's plan on the private overlay (branch `pm/surveys`,
 `imputation-branch-2026-12-24/PROPOSAL.md`, sections 4 and 7), not public yet

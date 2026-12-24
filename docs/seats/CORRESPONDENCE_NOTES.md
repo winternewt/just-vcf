@@ -51,4 +51,6 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   and #735 at each start. #690 targets vrs-python's `v3` branch, not `main` (checked 2026-12-23, the pm's roster), so a
   2.x release from `main` may come without the VRS 2.1 change; the release that carries `v3` is the one to wait for.
 - Desk #355 (who runs a weekly dependency bump) closed on its default 2026-12-18: the seat bumps nothing.
+- P29 (2026-12-24, the lead's ask from RM358/RM360): a `.pvar` REF or ALT of `.` refuses a PLINK 2 fileset; real bug at
+  datafusion-bio-formats, synthetic only, so held behind dbf #298 #300 #303 (desk #848's rule) unless a real fileset shows it.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

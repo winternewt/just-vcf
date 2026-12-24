@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM346 — Ancestry's PCA path projects a facet on its read panel sites only, not with the unread ones mean-filled
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm346-restricted-projection (beba4cb), merges with RM327 and RM334 after the running batch · **Owner:** lead
 
 Severity: high for any facet that misses panel sites (arrays, low-pass, filtered VCFs) · Status: not started
 
@@ -87,7 +87,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** building; step 1 measured (errors cluster by chromosome, intervals 2 to 6.6 times too narrow), step 2 on branch rm327-atlas-clustering · **Owner:** lead
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, 2026-12-23
 
@@ -97,7 +97,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM334 — method_atlas's keys
-**State:** building; with RM327 step 2 on branch rm327-atlas-clustering · **Owner:** lead
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
 
 Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
 
@@ -204,6 +204,36 @@ RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry 
 the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
 and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
 read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
+
+## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM327's and RM334's residuals
+
+1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
+   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
+   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
+   say in docs/METHOD_ATLAS.md which counts are the right ones.
+2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
+   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
+3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
+   /data's reformat): rerun the documented plan once the region files are back.
+
+## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM346's residuals
+
+1. RM346's curve on `hgdp_1kg` used people drawn from the panel's own factors, whose source samples the panel's SVD
+   still holds (baseline 0.62 fine population, against the consumer's 0.80 on held-out people). Rerun it on held-out
+   genotypes: just-dna-lite's script (their lead's 1d7447f, through the secretaries; read, never run) or the PGS
+   Catalog's HGDP+1kGP release, and put the table in docs/ANCESTRY_PANELS.md.
+2. A facet reading no more sites than the panel's online dimensions now goes through `project_restricted`, whose
+   eigendecomposition is rank-deficient there; reachable only on a panel of about 200 sites or fewer at the 0.2 floor.
+   Gate it with a stated reason, or show the answer stays meaningful.
+3. The opt-in panel test's thresholds were measured on `hgdp_1kg` and `1000g` only, and the test loops over every PCA
+   panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
+   smaller-side branch has no direct test of its own.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

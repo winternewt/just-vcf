@@ -104,19 +104,6 @@ fixes, the haplotype comparison of step 2c and the cut of a `ref` block at a bas
 agreement tests on those cases are xfail "RM336"). Each is closed or stated as a difference
 the person accepts before the core's lift can leave.
 
-## RM339 — span_blocks: the grade, query, the cost
-**State:** building; on branch rm339-span-grade · **Owner:** lead
-
-Severity: low · Status: not started; RM329's residuals
-
-1. Where several blocks tile a deletion's REF span, `concordance` and `consensus` read every base's kind (RM329) but still
-   take the grade (GQ, GL) from the block over the first base. The weakest block over the span should grade it, or the
-   difference be stated in docs/SCHEMA.md.
-2. `query` reads a REF span with its own code; `intervals.span_blocks` now does the same for the other two. One rule,
-   one place: rewire `query` onto it, with its tests unchanged.
-3. `span_blocks`'s cost on a real whole-genome gVCF is unmeasured: time and memory of a `concordance` run before and
-   after RM329 on a public HG002 pair.
-
 ## RM340 — `assembly=` tags the known-reference words miss
 **State:** unattended · **Owner:** lead
 

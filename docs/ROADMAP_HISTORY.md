@@ -2012,3 +2012,18 @@ RM335 fixed elsewhere. To do: count such rows on the pm's HG002 chr21/chr22 lift
 haplotypes over the room up to the edge, or leave the row behind with a reason where the target's side cannot be read.
 The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
 
+
+## RM339 — span_blocks: the grade, query, the cost
+**Ended:** 2026-12-24 · done in df93e57, residuals: RM344
+**State:** building; on branch rm339-span-grade · **Owner:** lead
+
+Severity: low · Status: not started; RM329's residuals
+
+1. Where several blocks tile a deletion's REF span, `concordance` and `consensus` read every base's kind (RM329) but still
+   take the grade (GQ, GL) from the block over the first base. The weakest block over the span should grade it, or the
+   difference be stated in docs/SCHEMA.md.
+2. `query` reads a REF span with its own code; `intervals.span_blocks` now does the same for the other two. One rule,
+   one place: rewire `query` onto it, with its tests unchanged.
+3. `span_blocks`'s cost on a real whole-genome gVCF is unmeasured: time and memory of a `concordance` run before and
+   after RM329 on a public HG002 pair.
+

@@ -227,7 +227,7 @@ RM335's objection, which the proposal answers: the genotype names no allele the 
 Size: a few hours.
 
 ## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 4
 

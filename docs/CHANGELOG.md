@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A row of several ids is tested through the chip overlap and `resolve_ref`'s rsid lookups** (RM341, RM333's residual).
+  A table joining several ids of one site with `;` gives a row of several `ids` since RM333. Two tests now load such
+  rows and compare them with the same ids written one to a row: the marker overlap counts every id of a row, a marker
+  written twice once (`tests/test_chip.py`), and `resolve_ref` matches an `I`/`D` code row and a mixed-strand row
+  withheld for its probe's allele pair by any of its ids, on its own contig, leaving a row whose ids name two indel
+  sites or two pairs as loaded, counted (`tests/test_probes.py`). The code already did so; each test fails when its
+  lookup reads only a row's first id, or (the overlap) keeps a repeat. No behaviour changed.
+
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
   built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A

@@ -38,6 +38,7 @@ from just_vcf.chip import (
     is_chip_version,
     marker_overlap,
     overlap_chip,
+    sampled_rsids,
     stated_chip,
 )
 from just_vcf.formats import get_spec
@@ -517,6 +518,42 @@ def test_a_loaded_ftdna_x_export_gets_its_family_by_overlap(tmp_path: Path) -> N
         w.startswith("chip inferred from the rows as illumina_omniexpress: ") and "recall over X, the chromosomes the export carries" in w
         for w in loaded.warnings
     )
+
+
+def test_every_id_of_a_row_is_compared_with_the_manifests(tmp_path: Path) -> None:
+    """RM341: a table that joins several ids of one site with `;` gives a row of several `ids` (RM333), and
+    each of them is a marker of the export, not the first alone, and a marker written twice is one marker.
+    OmniExpress's placed markers written two to a row, or beside an id outside the sample, with each
+    chromosome's first marker written again twice in a row of its own, read as the same markers written
+    once each, one to a row. No row matches FTDNA's own row shape (one rsid per field), so the file is read
+    as the vendor-neutral `RSID,CHROMOSOME,POSITION,RESULT` table, whose chip is inferred the same way."""
+    markers = [n for n in _markers("illumina_omniexpress") if n in _placed()]
+    by_chrom: dict[str, list[int]] = {}
+    for number in markers:
+        by_chrom.setdefault(_placed()[number], []).append(number)
+    fields: list[tuple[str, str]] = []
+    for chrom, numbers in by_chrom.items():
+        for at in range(0, len(numbers), 3):
+            first, *rest = numbers[at : at + 3]
+            fields.append((f"rs{first * MARKER_MODULUS + 1};rs{first}", chrom))  # the marker after an unsampled rsid
+            if len(rest) == 2:
+                fields.append((";".join(f"rs{n}" for n in rest), chrom))  # two markers in one row
+            elif rest:
+                fields.append((f"rs{rest[0]};rs{rest[0] * MARKER_MODULUS + 1}", chrom))  # the marker first
+        fields.append((f"rs{numbers[0]};rs{numbers[0]}", chrom))  # a marker already written, twice more
+    body = "RSID,CHROMOSOME,POSITION,RESULT\n" + "".join(f'"{ids}","{chrom}","{1000 + i}","AG"\n' for i, (ids, chrom) in enumerate(fields))
+    paired = load(_write(tmp_path, body, "ftdna_paired.csv"))
+    single = load(_write(tmp_path, _ftdna_body(markers), "ftdna.csv"))
+    calls, alone = paired.calls.collect(), single.calls.collect()
+    assert calls.height == len(fields) < alone.height == len(markers)
+    assert set(calls["ids"].list.len()) == {2}, "every row carries two ids"
+    assert sampled_rsids(calls).to_list() == sorted(markers) == sampled_rsids(alone).to_list()
+    assert carried_chroms(calls) == carried_chroms(alone)
+    assert marker_overlap(calls) == marker_overlap(alone)
+    facet = paired.facets.collect().row(0, named=True)
+    assert facet["format_id"] in OVERLAP_FORMATS, "read as a table whose chip is inferred by overlap"
+    assert (facet["chip"], facet["chip_basis"]) == ("illumina_omniexpress", "inferred")
+    assert any(w.startswith(f"chip inferred from the rows as illumina_omniexpress: {len(markers)} sampled rsids") for w in paired.warnings)
 
 
 def test_a_small_ftdna_export_says_why_its_chip_is_unknown(tmp_path: Path) -> None:

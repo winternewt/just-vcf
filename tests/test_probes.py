@@ -3,6 +3,7 @@
 import io
 import json
 import random
+import re
 import zipfile
 from collections import Counter
 from importlib import resources
@@ -287,6 +288,38 @@ def test_id_codes_are_resolved_against_the_manifests_indel_probes(tmp_path: Path
     assert "6 of 9 array row(s) with an I/D indel code resolved against the indel probes of TEST-1-0_A1" in warnings
     assert "2 array row(s) with an I/D indel code left unread: no indel probe of the manifests carries one of their rsids" in warnings
     assert "1 array row(s) with an I/D indel code left unread: their probe's flanks are not found" in warnings
+
+
+SLOTS = ("ref", "alts", "gt", "end_pos", "gt_alleles")
+
+
+def test_a_code_row_of_several_ids_is_read_through_every_one(tmp_path: Path, grch37_store: ReferenceStore, manifests: Path) -> None:
+    """RM341: a table joining several ids of one site with `;` gives a row of several `ids` (RM333). The row
+    is matched with a probe by any of them: it reads as the one id with a probe would read alone, and a
+    row whose ids name two located sites is left as loaded, counted."""
+    rows = [
+        ("rs400;rs100", "1", 501, "DI"),  # the first id names no probe
+        ("rs300;rs200", "1", 1001, "ID"),  # rs300's probe is not located, rs200's is
+        ("rs100;rs100", "1", 501, "II"),  # one id written twice
+        ("rs100;rs200", "1", 501, "DD"),  # two located sites
+    ]
+    loaded = load(coded_export(tmp_path, rows))
+    written = loaded.calls.collect().select("pos", "source_gt", "ids").iter_rows()
+    assert {(pos, gt): ids for pos, gt, ids in written} == {(pos, gt): field.split(";") for field, _, pos, gt in rows}
+    resolved = resolve_ref(loaded, grch37_store)
+    calls = {(row["pos"], row["source_gt"]): row for row in resolved.calls.collect().iter_rows(named=True)}
+    alone_rows = [("rs100", "1", 501, "DI"), ("rs200", "1", 1001, "ID"), ("rs100", "1", 501, "II")]
+    (tmp_path / "alone").mkdir()
+    alone = {(row["pos"], row["source_gt"]): row for row in resolve_ref(load(coded_export(tmp_path / "alone", alone_rows)), grch37_store).calls.collect().iter_rows(named=True)}
+    for key, row in alone.items():
+        assert row["ref"] is not None, f"{key} resolves alone"
+        assert [calls[key][s] for s in SLOTS] == [row[s] for s in SLOTS], key
+    two_sites = calls[(501, "DD")]
+    assert (two_sites["ref"], two_sites["gt"], two_sites["gt_alleles"]) == (None, None, ["D", "D"])
+    assert_gt_indexes_ref(resolved.calls.collect())
+    warnings = "\n".join(resolved.warnings)
+    assert f"{len(alone)} of {len(rows)} array row(s) with an I/D indel code resolved against the indel probes of TEST-1-0_A1" in warnings
+    assert "1 array row(s) with an I/D indel code left unread: their rsids name more than one indel site" in warnings
 
 
 def test_resolved_codes_normalize_to_the_site_they_name(tmp_path: Path, grch37_store: ReferenceStore, manifests: Path) -> None:
@@ -868,15 +901,20 @@ def complemented_every(rows: list[tuple[str, str, int, str]], every: int = 6) ->
     return [(r, c, p, "".join(STRAND_COMPLEMENT[b] for b in gt) if n % every == 0 else gt) for n, (r, c, p, gt) in enumerate(rows)]
 
 
+def pair_manifest(directory: Path, truth: list[tuple[str, str, int, str]], pairs: dict[str, list[str]]) -> None:
+    """A manifest of an SNV probe per row of `truth`, half of them designed on the minus strand: the
+    manifest writes their pair complemented."""
+    manifest_rows = []
+    for n, (rsid, chrom, pos, _) in enumerate(truth):
+        design = pairs[rsid] if n % 2 else [STRAND_COMPLEMENT[b] for b in pairs[rsid]]
+        manifest_rows.append(probe_row(rsid, f"[{design[0]}/{design[1]}]", chrom, pos, "TOP", "ACGT[A/G]TTGA", ref_strand="+" if n % 2 else "-"))
+    write_manifest(directory, manifest_rows)
+
+
 def test_a_mixed_strand_export_is_read_by_its_probes_allele_pairs(tmp_path: Path, grch37_store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
     truth, pairs = probed_rows()
     rows = complemented_every(truth)
-    manifest_rows = []
-    for n, (rsid, chrom, pos, _) in enumerate(truth):
-        # Half the probes are designed on the minus strand: the manifest writes their pair complemented.
-        design = pairs[rsid] if n % 2 else [STRAND_COMPLEMENT[b] for b in pairs[rsid]]
-        manifest_rows.append(probe_row(rsid, f"[{design[0]}/{design[1]}]", chrom, pos, "TOP", "ACGT[A/G]TTGA", ref_strand="+" if n % 2 else "-"))
-    write_manifest(tmp_path / "manifests", manifest_rows)
+    pair_manifest(tmp_path / "manifests", truth, pairs)
     monkeypatch.setenv("JUST_VCF_MANIFESTS_DIR", str(tmp_path / "manifests"))
 
     resolved = resolve_ref(load(export(tmp_path, rows)), grch37_store)
@@ -900,6 +938,61 @@ def test_a_mixed_strand_export_is_read_by_its_probes_allele_pairs(tmp_path: Path
     assert_gt_indexes_ref(calls)
     line = next(w for w in resolved.warnings if "read by their probe's two alleles on the plus strand" in w)
     assert "still withheld: " in line and " on A/T or C/G probes" in line
+
+
+def test_a_withheld_row_of_several_ids_is_read_by_any_of_them(tmp_path: Path, grch37_store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM341: a row of several `ids` (a table joining them with `;`, RM333) is matched with a probe by any of
+    them on its own contig. With an internal id before its rsid, its rsid written twice, or another contig's
+    probe's rsid beside it, it reads as it reads alone; beside an rsid of its own contig whose probe has
+    another pair, it names two pairs and stays withheld."""
+    truth, pairs = probed_rows()
+    rows = complemented_every(truth)
+    pair_manifest(tmp_path / "manifests", truth, pairs)
+    monkeypatch.setenv("JUST_VCF_MANIFESTS_DIR", str(tmp_path / "manifests"))
+    (tmp_path / "alone").mkdir()
+    single = resolve_ref(load(export(tmp_path / "alone", rows)), grch37_store)
+    alone = {(row["chrom"], row["pos"]): row for row in single.calls.collect().iter_rows(named=True)}
+
+    # Homozygous rows on a probe that is not A/T or C/G: withheld for the mixed strand, read by the pair alone.
+    by_pair = [r for r in truth if len(set(r[3])) == 1 and pairs[r[0]] not in _PALINDROMIC_PAIRS]
+    other = {chrom: [r[0] for r in truth if r[1] == chrom] for chrom in ("1", "2")}
+    ids: dict[tuple[str, int], str] = {}
+    two_pairs: set[tuple[str, int]] = set()
+    for n, (rsid, chrom, pos, _) in enumerate(by_pair[:40]):
+        kind = n % 4
+        if kind == 0:
+            ids[(chrom, pos)] = f"i{pos};{rsid}"
+        elif kind == 1:
+            ids[(chrom, pos)] = f"{rsid};{rsid}"
+        elif kind == 2:
+            ids[(chrom, pos)] = f"{other['2' if chrom == '1' else '1'][n]};{rsid}"
+        else:
+            partner = next(o for o in other[chrom] if pairs[o] != pairs[rsid])
+            ids[(chrom, pos)] = f"{partner};{rsid}"
+            two_pairs.add((chrom, pos))
+    joined = [(ids.get((c, p), r), c, p, gt) for r, c, p, gt in rows]
+    (tmp_path / "joined").mkdir()
+    resolved = resolve_ref(load(export(tmp_path / "joined", joined)), grch37_store)
+    calls = {(row["chrom"], row["pos"]): row for row in resolved.calls.collect().iter_rows(named=True)}
+    assert {key: calls[key]["ids"] for key in ids} == {key: field.split(";") for key, field in ids.items()}
+    for key in ids:
+        assert alone[key]["alts"] is not None, f"{key} is read alone, by its probe's pair"
+    for key, row in alone.items():
+        if key in two_pairs:
+            assert (calls[key]["alts"], calls[key]["gt"]) == (None, None), f"{key} names two pairs"
+        else:
+            assert [calls[key][s] for s in SLOTS] == [row[s] for s in SLOTS], key
+    assert_gt_indexes_ref(resolved.calls.collect())
+    assert _pairs_unread(resolved.warnings) - _pairs_unread(single.warnings) == len(two_pairs)
+
+
+_PALINDROMIC_PAIRS = (["A", "T"], ["C", "G"])
+
+
+def _pairs_unread(warnings: list[str]) -> int:
+    """The withheld rows the pair step counts as having no probe, or an rsid with two pairs."""
+    line = next(w for w in warnings if "read by their probe's two alleles on the plus strand" in w)
+    return int(re.search(r"(\d+) with no probe \(or an rsid with two pairs\)", line).group(1))
 
 
 def test_a_mixed_strand_export_without_manifests_withholds_as_before(tmp_path: Path, grch37_store: ReferenceStore) -> None:

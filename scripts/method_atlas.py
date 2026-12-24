@@ -20,14 +20,19 @@ for counts an earlier build of this script wrote without saying).
 Each facet is loaded, its REF read and its ids minted once, however many pairs name it. A pair is
 compared only when `same_person` answers True: a pair it calls unrelated, or cannot tell, is skipped
 and the verdict written down, so the atlas never pools two people's differences as a method's error.
-Each compared pair's counts are written to `<out>.pairs/<n>.parquet` as soon as they are done, and a
-rerun reuses them. The output holds aggregates only: `<out>.parquet` and `<out>.tsv` (the pooled
+Each compared pair's counts are written to `<out>.pairs/<n>.parquet` as soon as they are done, with a
+sidecar `<n>.json` naming what they were counted from: both facet ids (as `load` gives them), the
+assembly and the digest of its region set, the counting rules (`atlas.COUNTING_RULES`), the contigs
+and whether ids were minted. A rerun reuses a pair's counts only where all of these are still the same,
+and counts it again otherwise (RM334): a plan whose pair at one place changed, a new region set or
+counting rules, counts from before the sidecar named them. The output holds aggregates only: `<out>.parquet` and `<out>.tsv` (the pooled
 atlas) and `<out>.pairs.tsv` (per pair: group, the two methods, the verdict, how it was compared,
 alleles compared). No path, sample name or position is written.
 """
 
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -35,7 +40,7 @@ import polars as pl
 import typer
 
 from just_vcf import Loaded, ReferenceMismatchError, ReferenceStore, load, mint_vrs_ids, resolve_ref, same_person
-from just_vcf.atlas import ALL, ALL_BANDS, giab_stratifications, pair_counts, pool_counts
+from just_vcf.atlas import ALL, ALL_BANDS, COUNTING_RULES, RegionSet, giab_stratifications, pair_counts, pool_counts
 
 logger = logging.getLogger("method_atlas")
 app = typer.Typer(add_completion=False)
@@ -94,17 +99,33 @@ def main(
         logger.warning("pair %s: REF not read on both facets; compared by assembly label, unminted", entry["group"])
         return facet(*keys[0]), facet(*keys[1]), "label", "position"
 
+    def region_set(label: str) -> RegionSet:
+        if label not in regions:
+            regions[label] = giab_stratifications(Path(spec["giab"]), label)
+        return regions[label]
+
+    def identity(entry: dict) -> dict:
+        """What a pair's counts are counted from, but the region set, which needs its assembly."""
+        ids = [_facet_id(facet(entry[side], entry.get(f"{side}_caller"))) for side in ("a", "b")]
+        return {"a_facet_id": ids[0], "b_facet_id": ids[1], "counting_rules": COUNTING_RULES, "contigs": sorted(contigs) if contigs else None, "mint": mint}
+
     ledger = []
+    kept: list[Path] = []
     for index, entry in enumerate(spec["pairs"]):
         done = per_pair / f"{index:03d}.parquet"
+        sidecar = done.with_suffix(".json")
         row = {"pair": index, "group": entry["group"]}
+        wanted = identity(entry)
         if done.exists():
-            counts = pl.read_parquet(done)
-            sidecar = done.with_suffix(".json")
-            how = json.loads(sidecar.read_text()) if sidecar.exists() else {}
-            check, pairing = how.get("assembly_check"), how.get("pairing")
-            ledger.append(row | {"verdict": "same_person", "assembly_check": check, "pairing": pairing, "alleles": _alleles(counts)} | _methods(counts))
-            continue
+            saved = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+            stale = stale_fields(saved, wanted, lambda label: region_set(label).digest)
+            if not stale:
+                counts = pl.read_parquet(done)
+                kept.append(done)
+                check, pairing = saved.get("assembly_check"), saved.get("pairing")
+                ledger.append(row | {"verdict": "same_person", "assembly_check": check, "pairing": pairing, "alleles": _alleles(counts)} | _methods(counts))
+                continue
+            logger.warning("pair %d (%s): the saved counts differ in %s; counted again", index, entry["group"], ", ".join(stale))
         a, b, check, pairing = pair(entry)
         row["assembly_check"] = check
         row["pairing"] = pairing
@@ -114,20 +135,38 @@ def main(
             ledger.append(row | {"verdict": "not_same_person" if verdict is False else "unknown", "alleles": None})
             continue
         label = a.facets.collect()["assembly_label"].item()
-        if label not in regions:
-            regions[label] = giab_stratifications(Path(spec["giab"]), label)
-        counts = pair_counts(a, b, regions[label], reference=store, by_contig=True)
+        counts = pair_counts(a, b, region_set(label), reference=store, by_contig=True)
         counts.write_parquet(done)
-        done.with_suffix(".json").write_text(json.dumps({"assembly_check": check, "pairing": pairing}))
+        made = wanted | {"assembly_check": check, "pairing": pairing, "assembly_label": label, "regions_digest": region_set(label).digest}
+        sidecar.write_text(json.dumps(made))
+        kept.append(done)
         logger.info("pair %d (%s): %d alleles", index, entry["group"], _alleles(counts))
         ledger.append(row | {"verdict": "same_person", "alleles": _alleles(counts)} | _methods(counts))
 
-    frames = [pl.read_parquet(path) for path in sorted(per_pair.glob("*.parquet"))]
+    # Only this plan's pairs: a file a longer plan left, or a pair now skipped, is not pooled.
+    frames = [pl.read_parquet(path) for path in kept]
     atlas = pool_counts(frames)
     atlas.write_parquet(out.with_suffix(".parquet"))
     atlas.with_columns(pl.col("variant_class").cast(pl.String)).write_csv(out.with_suffix(".tsv"), separator="\t")
     pl.DataFrame(ledger, infer_schema_length=None).write_csv(out.with_name(out.name + ".pairs.tsv"), separator="\t")
     logger.info("atlas: %d rows from %d pairs", atlas.height, len(frames))
+
+
+IDENTITY = ("a_facet_id", "b_facet_id", "regions_digest", "counting_rules", "contigs", "mint")
+"""What a pair's saved counts must match to be reused."""
+
+
+def stale_fields(saved: dict, wanted: dict, regions_digest: Callable[[str], str]) -> list[str]:
+    """The `IDENTITY` fields where saved counts (their sidecar, `saved`) differ from what this run would
+    count (`wanted`, all but the region set's digest, which `regions_digest` gives for the assembly the
+    counts were made on), a field the sidecar does not name included (counts written before it did)."""
+    label = saved.get("assembly_label")
+    current = wanted | {"regions_digest": regions_digest(label) if label else None}
+    return [name for name in IDENTITY if name not in saved or saved[name] != current[name]]
+
+
+def _facet_id(loaded: Loaded) -> str:
+    return loaded.facets.select("facet_id").collect()["facet_id"].item()
 
 
 def _by_caller(loaded: Loaded, caller: str) -> Loaded:

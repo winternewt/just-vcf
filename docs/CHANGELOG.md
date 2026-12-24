@@ -74,6 +74,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   withheld for its probe's allele pair by any of its ids, on its own contig, leaving a row whose ids name two indel
   sites or two pairs as loaded, counted (`tests/test_probes.py`). The code already did so; each test fails when its
   lookup reads only a row's first id, or (the overlap) keeps a repeat. No behaviour changed.
+- **`method_atlas` gives each rate a block interval, X and Y rows of their own, and keys that keep unlike counts apart**
+  (RM327, RM334). Discordance clusters by chromosome: on two public CGI/freeBayes pairs the chromosomes' rates spread 4 to
+  43 times as far as a binomial (docs/METHOD_ATLAS.md), so the plain Wilson intervals were 2 to 6.6 times too narrow there.
+  Each atlas row now carries, beside the plain interval (unchanged), `discordance_block_n`, `discordance_block_ci_low`,
+  `discordance_block_ci_high` and `discordance_block_withheld`, and the same four for the one-sided rate: the Wilson
+  interval at the effective number of alleles the delete-one-autosome jackknife gives (`weighted_block_jackknife`),
+  withheld with its reason off the autosomes, at 30 events or fewer, and on fewer than ten autosomes. The key gains
+  `contigs` (`autosomes`, `X`, `Y`, `MT`, `other`), `region_set_digest` (a `RegionSet`'s content digest, so two sets of one
+  name never pool; `pool_counts` warns) and `counting_rules` (`atlas.COUNTING_RULES`). A new count,
+  `filtered_reference_miss`, beside `carried_pass`: alleles a side missed at a filtered `0/0` row, which `carried_pass`
+  leaves out by its rule, unchanged. `COUNTS` (what `pair_counts` returns) is now one row per contig, with a `chrom`
+  column. **Rows change**: a region class's `all`-contigs row is now split into one row per contig group, so a consumer
+  reading one row per (methods, class, variant class, scope, bands) sums over `contigs`; `method_error_rates`, and so
+  `consensus`, already sum and give the same rates. Counts written before pool with the new keys null. `scripts/method_atlas.py`
+  reuses a pair's saved counts only where both facet ids, the region set's digest, the counting rules, the contigs and
+  minting match the sidecar it now writes, and pools only the plan's own pairs; saved counts from before count again once.
+  Columns added and rows split by a new key: a break for a reader that takes one row per old key (pre-1.0, said here).
 
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all

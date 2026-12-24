@@ -24,11 +24,22 @@ docs/SCHEMA.md ("A method-error atlas"); in short:
    split by both sides' own confidence in the allele (`genotype_evidence`'s `confidence` of the row
    stating it, in `CONFIDENCE_BANDS`), one row per cell of the two bands where alleles fall: how
    often two methods disagree where each was sure, and where it was not.
+6. **Counted per contig, reported per contig group** (RM327). The autosomes, X, Y, MT and the other
+   contigs are rows of their own (`contigs`). Beside each plain Wilson interval, a block interval: the
+   Wilson interval at the effective number of alleles the delete-one-autosome jackknife gives, since
+   errors cluster (docs/METHOD_ATLAS.md measured 4 to 43 times the binomial spread between
+   chromosomes). Withheld, with its reason, off the autosomes, at 30 events or fewer, and on fewer than
+   ten autosomes.
+7. **Keys that never pool unlike counts** (RM334): the region set's content digest and the version of
+   the counting rules. A filtered `0/0` row's miss, which `carried_pass` leaves out by its rule, is
+   counted beside it (`filtered_reference_miss`).
 """
 
+import hashlib
 import logging
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from functools import cached_property
 from pathlib import Path
 
 import polars as pl
@@ -37,6 +48,7 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf.concordance import SITES, AbsenceReading, Agreement, ComparisonBasis, _covered, _merged_intervals, concordance
 from just_vcf.coverage import _RAGGED
 from just_vcf.evidence import _calls_evidence
+from just_vcf.jackknife import weighted_block_jackknife
 from just_vcf.loading import Loaded
 from just_vcf.reference import ReferenceStore
 from just_vcf.schema import VariantClass, enum_dtype
@@ -102,6 +114,39 @@ def confidence_band(confidence: pl.Expr) -> pl.Expr:
 
 _GIAB_ASSEMBLIES = ("GRCh37", "GRCh38")
 
+AUTOSOMES = "autosomes"
+"""The contig group of chromosomes 1 to 22, the blocks of the jackknife (`BLOCK_WITHHELD`)."""
+
+CONTIG_GROUPS: frozenset[str] = frozenset({AUTOSOMES, "X", "Y", "MT", "other"})
+"""What the `contigs` column holds: the autosomes, X, Y and MT apart (a haploid call or another kind
+of copy number makes their rates a difference of kind, RM327), and every other contig (unplaced,
+decoys) as `other`."""
+
+COUNTING_RULES = 1
+"""The version of the rules a count follows, in the key (`counting_rules`), so counts made under
+other rules never pool into one row. Raise it with any change to `concordance` or to this module that
+changes what an allele counts as; counts written before the column carry null."""
+
+MIN_BLOCK_EVENTS = 30
+"""At this many events or fewer (or this many non-events or fewer), no block interval is given: a
+simulation (docs/METHOD_ATLAS.md, RM327) found no interval reaching 95% coverage at about 30 clustered
+errors or fewer."""
+
+MIN_BLOCKS = 10
+"""The fewest autosomes holding trials a block interval rests on; fewer leave the jackknife's
+standard error too uncertain to state."""
+
+BLOCK_WITHHELD: frozenset[str] = frozenset({"no_contigs", "not_autosomal", "too_few_events", "too_few_blocks"})
+"""Why a row has no block interval: counts written before per-contig counts (`no_contigs`); a row of
+X, Y, MT or other contigs, which are not blocks (`not_autosomal`); `MIN_BLOCK_EVENTS` events or fewer
+(`too_few_events`); fewer than `MIN_BLOCKS` autosomes holding trials (`too_few_blocks`)."""
+
+
+def contig_group(chrom: pl.Expr) -> pl.Expr:
+    """The `CONTIG_GROUPS` label of a canonical contig name."""
+    autosome = chrom.is_in([str(n) for n in range(1, 23)])
+    return pl.when(autosome).then(pl.lit(AUTOSOMES)).when(chrom.is_in(["X", "Y", "MT"])).then(chrom).otherwise(pl.lit("other"))
+
 
 class RegionSet(BaseModel):
     """Named classes of intervals on one assembly, merged once (`from_frames`) and reused per pair."""
@@ -127,6 +172,17 @@ class RegionSet(BaseModel):
     def classes(self) -> tuple[str, ...]:
         """`all`, then the set's classes in name order."""
         return (ALL, *sorted(self.intervals))
+
+    @cached_property
+    def digest(self) -> str:
+        """SHA-256 of the set's content: each class's name and merged intervals, in name order. Two sets
+        of one name and other intervals differ here, so their counts never pool (`region_set_digest`)."""
+        sha = hashlib.sha256()
+        for label in sorted(self.intervals):
+            frame = self.intervals[label].select("chrom", pl.col("_start").cast(pl.Int64), pl.col("_end").cast(pl.Int64))
+            sha.update(f"{label}\n".encode())
+            sha.update(frame.write_csv(include_header=False).encode())
+        return sha.hexdigest()
 
 
 def read_bed(path: Path | str) -> pl.LazyFrame:
@@ -190,7 +246,9 @@ def giab_stratifications(directory: Path | str, assembly_label: str, classes: It
 COUNTS = pl.Schema(
     {
         "region_set": pl.String,
+        "region_set_digest": pl.String,
         "assembly_label": pl.String,
+        "counting_rules": pl.UInt16,
         "a_caller": pl.String,
         "a_caller_version": pl.String,
         "b_caller": pl.String,
@@ -198,8 +256,10 @@ COUNTS = pl.Schema(
         "region_class": pl.String,
         "variant_class": enum_dtype(VariantClass),
         "scope": pl.String,
+        "contigs": pl.String,
         "a_band": pl.String,
         "b_band": pl.String,
+        "chrom": pl.String,
         "pairs": pl.UInt32,
         "alleles": pl.UInt64,
         "match": pl.UInt64,
@@ -210,16 +270,23 @@ COUNTS = pl.Schema(
         "only_a": pl.UInt64,
         "only_b": pl.UInt64,
         "one_sided_reference": pl.UInt64,
+        "filtered_reference_miss": pl.UInt64,
         "graded_gl": pl.UInt64,
         "p_same_gl_sum": pl.Float64,
         "graded_gp": pl.UInt64,
         "p_same_gp_sum": pl.Float64,
     }
 )
-"""Per pair (`pair_counts`) or pooled (`pool_counts`), the counts the atlas's rates come from."""
+"""Per pair (`pair_counts`) or pooled (`pool_counts`), the counts the atlas's rates come from, one row
+per contig (`chrom`) so the rates' block intervals can be taken over the autosomes."""
 
-_KEYS = ["region_set", "assembly_label", "a_caller", "a_caller_version", "b_caller", "b_caller_version", "region_class", "variant_class", "scope", "a_band", "b_band"]
-_SUMMED = [name for name in COUNTS.names() if name not in _KEYS]
+_KEYS = [
+    "region_set", "region_set_digest", "assembly_label", "counting_rules", "a_caller", "a_caller_version", "b_caller",
+    "b_caller_version", "region_class", "variant_class", "scope", "contigs", "a_band", "b_band",
+]  # fmt: skip
+_SUMMED = [name for name in COUNTS.names() if name not in (*_KEYS, "chrom")]
+_UNKNOWN_IF_ANY_UNKNOWN = ("filtered_reference_miss",)
+"""Counts that older counts did not make: one null among the pooled frames makes the sum null."""
 
 ATLAS = pl.Schema(
     {
@@ -234,12 +301,21 @@ ATLAS = pl.Schema(
         "discordance_rate": pl.Float64,
         "discordance_ci_low": pl.Float64,
         "discordance_ci_high": pl.Float64,
+        "discordance_block_n": pl.Float64,
+        "discordance_block_ci_low": pl.Float64,
+        "discordance_block_ci_high": pl.Float64,
+        "discordance_block_withheld": pl.String,
         "only_a": pl.UInt64,
         "only_b": pl.UInt64,
         "one_sided_rate": pl.Float64,
         "one_sided_ci_low": pl.Float64,
         "one_sided_ci_high": pl.Float64,
+        "one_sided_block_n": pl.Float64,
+        "one_sided_block_ci_low": pl.Float64,
+        "one_sided_block_ci_high": pl.Float64,
+        "one_sided_block_withheld": pl.String,
         "one_sided_reference": pl.UInt64,
+        "filtered_reference_miss": pl.UInt64,
         "uncalled": pl.UInt64,
         "unreadable": pl.UInt64,
         "graded_gl": pl.UInt64,
@@ -248,8 +324,9 @@ ATLAS = pl.Schema(
         "p_same_gp_mean": pl.Float64,
     }
 )
-"""One row per (region set, assembly, each side's caller and version, region class, variant class,
-scope). docs/SCHEMA.md ("A method-error atlas") defines every column."""
+"""One row per (region set and its digest, assembly, counting rules, each side's caller and version,
+region class, variant class, scope, contig group, each side's band). docs/SCHEMA.md ("A method-error
+atlas") defines every column."""
 
 
 def method_atlas(
@@ -272,12 +349,13 @@ def pair_counts(
     by_contig: bool = False,
 ) -> pl.DataFrame:
     """`COUNTS` for one pair: `concordance(a, b)` once, each allele placed in every class of `regions`
-    holding its `pos`. The two sides are put in method order (caller, then version), `only_a` and
-    `only_b` swapped with them, so a pair counts the same whichever facet is given first.
+    holding its `pos`, counted per contig. The two sides are put in method order (caller, then version),
+    `only_a` and `only_b` swapped with them, so a pair counts the same whichever facet is given first.
+    A pair with no carried allele has no rows.
 
-    `by_contig` runs `concordance` once per contig either facet has rows on and sums the counts: the
-    same counts (concordance pairs alleles within a position), with one contig's sites in memory at a
-    time instead of a whole genome's."""
+    `by_contig` runs `concordance` once per contig either facet has rows on: the same counts
+    (concordance pairs alleles within a position), with one contig's sites in memory at a time instead
+    of a whole genome's."""
     fa = _facet(a)
     fb = _facet(b)
     for facet in (fa, fb):
@@ -285,9 +363,7 @@ def pair_counts(
             raise ValueError(f"facet {facet['facet_id']} is on {facet['assembly_label']}, the regions on {regions.assembly_label}; lift one first")
     if by_contig:
         contigs = sorted(set(_contigs(a)) | set(_contigs(b)))
-        chunks = [_pair_chunk(_on(a, chrom), _on(b, chrom), regions, reference) for chrom in contigs]
-        keys = ["region_class", "variant_class", "scope", "a_band", "b_band"]
-        counts = pl.concat(chunks).group_by(keys).agg(pl.exclude(keys).sum()) if chunks else _counts(_NO_SITES, regions)
+        counts = pl.concat([_counts(_NO_SITES, regions), *[_pair_chunk(_on(a, chrom), _on(b, chrom), regions, reference) for chrom in contigs]], how="vertical")
     else:
         counts = _pair_chunk(a, b, regions, reference)
     swap = _method(fb) < _method(fa)
@@ -295,12 +371,15 @@ def pair_counts(
         fa, fb = fb, fa
     counts = counts.with_columns(
         pl.lit(regions.name).alias("region_set"),
+        pl.lit(regions.digest).alias("region_set_digest"),
         pl.lit(regions.assembly_label).alias("assembly_label"),
+        pl.lit(COUNTING_RULES, dtype=pl.UInt16).alias("counting_rules"),
         pl.lit(fa["caller"], dtype=pl.String).alias("a_caller"),
         pl.lit(fa["caller_version"], dtype=pl.String).alias("a_caller_version"),
         pl.lit(fb["caller"], dtype=pl.String).alias("b_caller"),
         pl.lit(fb["caller_version"], dtype=pl.String).alias("b_caller_version"),
         pl.lit(1, dtype=pl.UInt32).alias("pairs"),
+        contig_group(pl.col("chrom")).alias("contigs"),
     )
     if swap:
         counts = counts.rename({"only_a": "only_b", "only_b": "only_a", "a_band": "b_band", "b_band": "a_band"})
@@ -322,14 +401,27 @@ def _confidence_at(loaded: Loaded) -> pl.DataFrame:
 
 def pool_counts(counts: Iterable[pl.DataFrame]) -> pl.DataFrame:
     """The `ATLAS` from `COUNTS` frames (one per pair, or already pooled ones): counts summed per key,
-    rates and their Wilson intervals computed from the sums. A rate whose denominator is zero is null,
-    never zero."""
+    rates and their Wilson intervals computed from the sums, and beside each the Wilson interval at the
+    effective number of alleles the delete-one-autosome jackknife gives (`_block_interval`). A rate
+    whose denominator is zero is null, never zero.
+
+    Counts written before a column pool with it null: before the bands as the pooled rows, before the
+    region set's digest, the counting rules or the contigs as rows of their own (null in that key),
+    before `filtered_reference_miss` as an unknown count. One region set name with two digests is
+    warned about, and its rows stay apart."""
     frames = list(counts)
     if not frames:
         return pl.DataFrame(schema=ATLAS)
-    # Counts written before the bands carry no band columns: they are the pooled rows.
-    frames = [frame.with_columns(*[pl.lit(ALL_BANDS).alias(name) for name in ("a_band", "b_band") if name not in frame.columns]) for frame in frames]
-    pooled = pl.concat([frame.select(COUNTS.names()).cast(dict(COUNTS)) for frame in frames]).group_by(_KEYS).agg(pl.col(_SUMMED).sum())
+    frames = [_complete(frame) for frame in frames]
+    summed = [pl.col(name).sum() for name in _SUMMED if name not in (*_UNKNOWN_IF_ANY_UNKNOWN, "pairs")]
+    summed += [pl.when(pl.col(name).is_null().any()).then(None).otherwise(pl.col(name).sum()).alias(name) for name in _UNKNOWN_IF_ANY_UNKNOWN]
+    per_contig = pl.concat(frames).group_by([*_KEYS, "chrom"]).agg(summed)
+    # A pair counts once per key, however many contigs it has rows on: the most any contig of a frame holds.
+    pairs = pl.concat([frame.group_by(_KEYS).agg(pl.col("pairs").max()) for frame in frames]).group_by(_KEYS).agg(pl.col("pairs").sum())
+    pooled = per_contig.group_by(_KEYS).agg(summed).join(pairs, on=_KEYS, how="left", nulls_equal=True)
+    digests = pooled.filter(pl.col("region_set_digest").is_not_null()).group_by("region_set").agg(pl.col("region_set_digest").n_unique())
+    for name, count in digests.filter(pl.col("region_set_digest") > 1).iter_rows():
+        logger.warning("region set %r has %d different contents (digests) among the counts: their rows are kept apart", name, count)
     called = pl.col("match") + pl.col("mismatch")
     discordant = pl.col("mismatch")
     one_sided = pl.col("only_a") + pl.col("only_b")
@@ -341,7 +433,60 @@ def pool_counts(counts: Iterable[pl.DataFrame]) -> pl.DataFrame:
         pl.when(pl.col("graded_gl") > 0).then(pl.col("p_same_gl_sum") / pl.col("graded_gl")).alias("p_same_gl_mean"),
         pl.when(pl.col("graded_gp") > 0).then(pl.col("p_same_gp_sum") / pl.col("graded_gp")).alias("p_same_gp_mean"),
     )
+    blocks = _block_columns(per_contig, called, discordant, "discordance").join(
+        _block_columns(per_contig, pl.col("alleles"), one_sided, "one_sided"), on=_KEYS, how="left", nulls_equal=True
+    )
+    atlas = atlas.join(blocks, on=_KEYS, how="left", nulls_equal=True)
     return _sorted(atlas.select(ATLAS.names()).cast(dict(ATLAS)))
+
+
+def _complete(frame: pl.DataFrame) -> pl.DataFrame:
+    """A `COUNTS` frame with every column, those an older build did not write added: the bands as
+    `all`, the rest null."""
+    missing = [name for name in COUNTS.names() if name not in frame.columns]
+    added = [(pl.lit(ALL_BANDS) if name in ("a_band", "b_band") else pl.lit(None)).alias(name) for name in missing]
+    return frame.with_columns(added).select(COUNTS.names()).cast(dict(COUNTS))
+
+
+def _block_columns(per_contig: pl.DataFrame, trials: pl.Expr, events: pl.Expr, name: str) -> pl.DataFrame:
+    """Per key, `{name}_block_n`, its interval and why it is withheld, from the per-contig counts."""
+    # Blocks in contig order, so the jackknife sums them in one order and its result is the same to the bit.
+    lists = per_contig.with_columns(trials.alias("_n"), events.alias("_x")).sort("chrom", nulls_last=True).group_by(_KEYS, maintain_order=True).agg(
+        pl.col("chrom"), pl.col("_n"), pl.col("_x")
+    )  # fmt: skip
+    rows = []
+    for row in lists.iter_rows(named=True):
+        size, low, high, withheld = _block_interval(row["contigs"], row["chrom"], row["_x"], row["_n"])
+        rows.append({**{key: row[key] for key in _KEYS}, f"{name}_block_n": size, f"{name}_block_ci_low": low, f"{name}_block_ci_high": high, f"{name}_block_withheld": withheld})
+    schema = {**{key: COUNTS[key] for key in _KEYS}, f"{name}_block_n": pl.Float64, f"{name}_block_ci_low": pl.Float64, f"{name}_block_ci_high": pl.Float64, f"{name}_block_withheld": pl.String}
+    return pl.DataFrame(rows, schema=schema)
+
+
+def _block_interval(contigs: str | None, chroms: Sequence[str | None], events: Sequence[int], trials: Sequence[int]) -> tuple[float | None, float | None, float | None, str | None]:
+    """The effective number of alleles behind a rate and the Wilson interval at it, or why there is none.
+
+    Each autosome is a block weighted by its trials (`weighted_block_jackknife`, delete one autosome).
+    The effective number is `p (1 - p)` over the jackknife's squared standard error: the number of
+    independent alleles whose binomial variance equals the variance the blocks show. It is capped at the
+    trials, so the interval is never narrower than the plain one. Withheld (`BLOCK_WITHHELD`) for a row
+    of other contigs, at `MIN_BLOCK_EVENTS` events or non-events or fewer, and on fewer than
+    `MIN_BLOCKS` autosomes holding trials."""
+    if contigs is None or any(chrom is None for chrom in chroms):
+        return None, None, None, "no_contigs"
+    if contigs != AUTOSOMES:
+        return None, None, None, "not_autosomal"
+    x, n = sum(events), sum(trials)
+    if min(x, n - x) <= MIN_BLOCK_EVENTS:
+        return None, None, None, "too_few_events"
+    held = [(xi, ni) for xi, ni in zip(events, trials) if ni > 0]
+    if len(held) < MIN_BLOCKS:
+        return None, None, None, "too_few_blocks"
+    p = x / n
+    replicates = [(x - xi) / (n - ni) for xi, ni in held]
+    _, error = weighted_block_jackknife(p, replicates, [ni for _, ni in held])
+    size = float(n) if error == 0 else min(float(n), p * (1 - p) / (error * error))
+    low, high = wilson_bounds(p * size, size)
+    return size, low, high, None
 
 
 def _wilson(successes: pl.Expr, trials: pl.Expr, name: str) -> list[pl.Expr]:
@@ -363,6 +508,12 @@ def wilson_interval(successes: int, trials: int) -> tuple[float, float] | None:
     """The 95% Wilson score interval of `successes` out of `trials`; None when `trials` is zero."""
     if trials == 0:
         return None
+    return wilson_bounds(successes, trials)
+
+
+def wilson_bounds(successes: float, trials: float) -> tuple[float, float]:
+    """The 95% Wilson score interval at counts that may be fractional (an effective number of alleles);
+    `trials` must be above zero."""
     p = successes / trials
     z2 = CI_Z * CI_Z
     centre = (p + z2 / (2 * trials)) / (1 + z2 / trials)
@@ -400,14 +551,30 @@ def _passes(side: str) -> pl.Expr:
     return filters.is_null() | filters.list.eval(~pl.element().is_in(["PASS", ""])).list.any().not_()
 
 
+def _carries(side: str) -> pl.Expr:
+    """Whether `side`'s genotype holds a copy of the allele: spelled, or held under another ALT of its row."""
+    return pl.col(f"{side}_gt_alleles").list.contains(pl.col("alt")).fill_null(False) | (pl.col(f"{side}_copies") > 0).fill_null(False)
+
+
+def _filtered_reference_miss() -> pl.Expr:
+    """An allele one side carries on rows that pass, where the other side wrote a row that failed its
+    filters and whose called genotype holds no copy of it (a filtered `0/0`): `carried_pass` leaves it
+    out, though the other side's caller said the allele was not there."""
+    def missed(silent: str, carrier: str) -> pl.Expr:
+        return pl.col(f"{silent}_filters").is_not_null() & ~_passes(silent) & (pl.col(f"{silent}_copies") == 0).fill_null(False) & _carries(carrier) & _passes(carrier)
+
+    return missed("a", "b") | missed("b", "a")
+
+
 def _counts(sites: pl.DataFrame, regions: RegionSet, confidence: tuple[pl.DataFrame, pl.DataFrame] | None = None) -> pl.DataFrame:
-    """Counts per (region class, variant class, scope), pooled (`a_band = b_band = all`) and, where both
-    sides' confidence at their rows is given (`_confidence_at`), per cell of the two sides' bands."""
+    """Counts per (contig, region class, variant class, scope), pooled (`a_band = b_band = all`) and,
+    where both sides' confidence at their rows is given (`_confidence_at`), per cell of the two sides'
+    bands."""
     # A genotype carries the allele where it spells it, or where it holds it under another ALT of its
     # row (a complex row met by VRS id, whose copies `concordance` read from the change).
-    spelled = pl.col("a_gt_alleles").list.contains(pl.col("alt")).fill_null(False) | pl.col("b_gt_alleles").list.contains(pl.col("alt")).fill_null(False)
-    carries = spelled | (pl.col("a_copies") > 0).fill_null(False) | (pl.col("b_copies") > 0).fill_null(False)
-    probe = sites.filter(carries).with_columns(pl.col("pos").cast(pl.Int64).alias("_at"), (_passes("a") & _passes("b")).alias("_pass"))
+    probe = sites.filter(_carries("a") | _carries("b")).with_columns(
+        pl.col("pos").cast(pl.Int64).alias("_at"), (_passes("a") & _passes("b")).alias("_pass"), _filtered_reference_miss().alias("_frm")
+    )
     if confidence is not None:
         for side, frame in zip("ab", confidence):
             at = frame.select("chrom", pl.col("pos").cast(pl.UInt32).alias(f"{side}_pos"), pl.col("confidence").alias(f"_{side}_confidence"))
@@ -415,6 +582,7 @@ def _counts(sites: pl.DataFrame, regions: RegionSet, confidence: tuple[pl.DataFr
                 confidence_band(pl.col(f"_{side}_confidence")).alias(f"{side}_band")
             )
     probe = probe.sort("chrom", "_at")
+    chroms = sorted(set(probe["chrom"].to_list()))
     members = {ALL: pl.Series("_covered", [True] * probe.height, dtype=pl.Boolean)}
     for label, merged in regions.intervals.items():
         members[label] = _covered(probe, merged)
@@ -423,21 +591,25 @@ def _counts(sites: pl.DataFrame, regions: RegionSet, confidence: tuple[pl.DataFr
         inside = probe.filter(members[label])
         for scope, kept in (("carried", inside), ("carried_pass", inside.filter(pl.col("_pass")))):
             tags = [pl.lit(label).alias("region_class"), pl.lit(scope).alias("scope")]
-            pieces.append(_tally(kept).with_columns(*tags, pl.lit(ALL_BANDS).alias("a_band"), pl.lit(ALL_BANDS).alias("b_band")))
+            # A filtered 0/0's miss is counted in both scopes: inside `carried`'s counts, outside `carried_pass`'s.
+            missed = inside.filter(pl.col("_frm"))
+            pieces.append(_tally(kept, chroms, missed=missed).with_columns(*tags, pl.lit(ALL_BANDS).alias("a_band"), pl.lit(ALL_BANDS).alias("b_band")))
             if confidence is not None:
-                pieces.append(_tally(kept, by=["a_band", "b_band"]).with_columns(*tags))
+                pieces.append(_tally(kept, chroms, by=["a_band", "b_band"], missed=missed).with_columns(*tags))
     columns = pieces[0].columns
     return pl.concat([piece.select(columns) for piece in pieces], how="vertical")
 
 
-def _tally(sites: pl.DataFrame, by: list[str] | None = None) -> pl.DataFrame:
-    """Counts per variant class, one row for every class even where it has no allele; with `by`, per
-    variant class and value of those columns, only where alleles fall."""
+def _tally(sites: pl.DataFrame, chroms: list[str], by: list[str] | None = None, *, missed: pl.DataFrame) -> pl.DataFrame:
+    """Counts per contig and variant class, one row for every class on every contig in `chroms` even
+    where it has no allele; with `by`, per contig, variant class and value of those columns, only where
+    alleles (or `missed` alleles) fall. `missed` are the class's filtered-`0/0` misses."""
     agreement = pl.col("agreement").cast(pl.String)
     gl = (pl.col("basis").cast(pl.String) == ComparisonBasis.GL_FLAT_PRIOR.value) & pl.col("p_same").is_not_null()
     gp = (pl.col("basis").cast(pl.String) == ComparisonBasis.GP.value) & pl.col("p_same").is_not_null()
     one_sided_reference = pl.col("absence").cast(pl.String).is_in([AbsenceReading.REFERENCE.value, AbsenceReading.REF_BLOCK.value])
-    tallied = sites.group_by(["variant_class", *(by or [])]).agg(
+    keys = ["chrom", "variant_class", *(by or [])]
+    tallied = sites.group_by(keys).agg(
         pl.len().cast(pl.UInt64).alias("alleles"),
         *[_count(agreement == value.value).alias(value.value) for value in Agreement],
         _count(pl.col("ploidy_differs") & agreement.is_in([Agreement.MATCH.value, Agreement.MISMATCH.value])).alias("ploidy_differs"),
@@ -447,11 +619,18 @@ def _tally(sites: pl.DataFrame, by: list[str] | None = None) -> pl.DataFrame:
         _count(gp).alias("graded_gp"),
         pl.col("p_same").filter(gp).sum().cast(pl.Float64).alias("p_same_gp_sum"),
     )
+    misses = missed.group_by(keys).agg(pl.len().cast(pl.UInt64).alias("filtered_reference_miss"))
+    cls = enum_dtype(VariantClass)
+    tallied = tallied.with_columns(pl.col("variant_class").cast(cls))
+    misses = misses.with_columns(pl.col("variant_class").cast(cls))
     if by is not None:
-        small = tallied.filter(pl.col("variant_class").cast(pl.String) != VariantClass.SV.value)
-        return small.with_columns(pl.col("variant_class").cast(enum_dtype(VariantClass)))
-    every = pl.DataFrame({"variant_class": [cls.value for cls in VariantClass if cls is not VariantClass.SV]}, schema={"variant_class": enum_dtype(VariantClass)})
-    return every.join(tallied.with_columns(pl.col("variant_class").cast(enum_dtype(VariantClass))), on="variant_class", how="left").fill_null(0)
+        cells = pl.concat([tallied.select(keys), misses.select(keys)]).unique(maintain_order=True)
+        joined = cells.join(tallied, on=keys, how="left", nulls_equal=True).join(misses, on=keys, how="left", nulls_equal=True)
+        return joined.filter(pl.col("variant_class").cast(pl.String) != VariantClass.SV.value).with_columns(pl.exclude(keys).fill_null(0))
+    every = pl.DataFrame({"chrom": chroms}, schema={"chrom": pl.String}).join(
+        pl.DataFrame({"variant_class": [c.value for c in VariantClass if c is not VariantClass.SV]}, schema={"variant_class": cls}), how="cross"
+    )
+    return every.join(tallied, on=keys, how="left").join(misses, on=keys, how="left").fill_null(0)
 
 
 def _count(condition: pl.Expr) -> pl.Expr:
@@ -463,7 +642,11 @@ def _sorted(frame: pl.DataFrame) -> pl.DataFrame:
     rank = pl.col("region_class").replace_strict(order, default=len(order), return_dtype=pl.UInt16)
     bands = {label: rank for rank, label in enumerate([ALL_BANDS, *CONFIDENCE_BANDS])}
     band = [pl.col(name).replace_strict(bands, default=len(bands), return_dtype=pl.UInt16) for name in ("a_band", "b_band")]
+    groups = {label: rank for rank, label in enumerate([AUTOSOMES, "X", "Y", "MT", "other"])}
+    group = pl.col("contigs").replace_strict(groups, default=len(groups), return_dtype=pl.UInt16)
+    method = ["region_set", "region_set_digest", "assembly_label", "counting_rules", "a_caller", "a_caller_version", "b_caller", "b_caller_version"]
+    within = [pl.col("chrom")] if "chrom" in frame.columns else []
     return frame.sort(
-        [pl.col(name) for name in _KEYS[:6]] + [rank, pl.col("region_class"), pl.col("variant_class"), pl.col("scope"), *band],
+        [pl.col(name) for name in method] + [rank, pl.col("region_class"), pl.col("variant_class"), pl.col("scope"), group, *band, *within],
         nulls_last=True,
     )

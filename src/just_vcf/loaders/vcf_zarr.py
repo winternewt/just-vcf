@@ -84,7 +84,16 @@ _INT_SENTINELS = (-1, -2)
 
 class VcfZarrStoreError(ValueError):
     """A directory recognised as a VCF Zarr store that polars-bio cannot read: another Zarr format than
-    2, another `vcf_zarr_version` than 0.4, or a root whose metadata does not parse."""
+    2, another `vcf_zarr_version` than 0.4, or a root whose metadata does not parse.
+
+    `reason` says which (`no_attributes`, `zarr_format_3`, `version`) and `version` is the store's
+    `vcf_zarr_version` as written, so a caller can say why without printing the message, which names the
+    directory."""
+
+    def __init__(self, message: str, reason: str, version: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.version = version
 
 
 @dataclass
@@ -115,13 +124,14 @@ def open_store(path: Path) -> Store:
     """The store at `path`, refused with `VcfZarrStoreError` where polars-bio cannot read it."""
     attrs = vcf_zarr_attributes(path)
     if attrs is None:
-        raise VcfZarrStoreError(f"{path.name}: no VCF Zarr root attributes (`vcf_zarr_version`)")
+        raise VcfZarrStoreError(f"{path.name}: no VCF Zarr root attributes (`vcf_zarr_version`)", "no_attributes")
+    version = attrs["vcf_zarr_version"]
     if not (path / ".zgroup").is_file():
-        raise VcfZarrStoreError(f"{path.name}: a Zarr format 3 store (no `.zgroup`); polars-bio reads Zarr format 2 stores only")
-    if attrs["vcf_zarr_version"] != SUPPORTED_VERSION:
         raise VcfZarrStoreError(
-            f"{path.name}: vcf_zarr_version {attrs['vcf_zarr_version']!r}; polars-bio reads version {SUPPORTED_VERSION} only"
+            f"{path.name}: a Zarr format 3 store (no `.zgroup`); polars-bio reads Zarr format 2 stores only", "zarr_format_3", version
         )
+    if version != SUPPORTED_VERSION:
+        raise VcfZarrStoreError(f"{path.name}: vcf_zarr_version {version!r}; polars-bio reads version {SUPPORTED_VERSION} only", "version", version)
     store = Store(path=path, attrs=attrs, signature=_signature(path))
     for child in sorted(path.iterdir()):
         meta = child / ".zarray"

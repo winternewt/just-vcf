@@ -19,7 +19,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   the store's files. Contig lengths are read where the codec is none, gzip or zlib; a Blosc store's (bio2zarr's)
   are unknown. Another version or Zarr format 3 is refused with the new `VcfZarrStoreError`; `keep_fields` is
   refused for a store for now, its other arrays listed in `dropped_fields`. `vcf_samples` lists a store's
-  samples. `loaders.vcf.shape_records` is `read_records`' shaping, split out for the store's records. The
+  samples. The command line takes a store's directory as its input (any other directory is a usage error
+  naming no path), and refuses one polars-bio cannot read with the new exit code 13
+  (`ExitCode.VCF_ZARR_STORE`), in its own words; `VcfZarrStoreError` carries `reason` and `version` for it.
+  `loaders.vcf.shape_records` is `read_records`' shaping, split out for the store's records. The
   example store is `assets/vcf_zarr/example.vcz`; FORMAT_REGISTRY.md regenerated. Additive: minor.
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's
   `liftover` extra named pyliftover, which no code imported; it is removed, and no extra takes its place, so

@@ -30,10 +30,12 @@ import typer
 from dotenv import find_dotenv, load_dotenv
 from gtars.refget import RefgetStore
 
+from just_vcf.formats import VCF_ZARR_FORMAT
 from just_vcf.liftover import liftover
 from just_vcf.loaders.table import TableLayoutError
 from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS
 from just_vcf.loaders.vcf import keep_names
+from just_vcf.loaders.vcf_zarr import SUPPORTED_VERSION as VCF_ZARR_SUPPORTED, VcfZarrStoreError
 from just_vcf.loading import (
     LOADABLE_FORMATS,
     DamagedBgzfError,
@@ -78,6 +80,9 @@ class ExitCode(IntEnum):
     """The file loads as several facets and `--facet` did not choose one for a one-facet step."""
     KEEP_FIELDS = 12
     """A `--keep-field` the file cannot give: a key it uses to mark split records (`KeepFieldsError`)."""
+    VCF_ZARR_STORE = 13
+    """A VCF Zarr store polars-bio cannot read: another `vcf_zarr_version` than 0.4, or Zarr format 3
+    (`VcfZarrStoreError`, RM359)."""
 
 
 REDACTED = "<redacted>"
@@ -91,7 +96,17 @@ app = typer.Typer(
 )
 
 _JSON = Annotated[bool, typer.Option("--json", help="Print the report as JSON.")]
-_FILE = Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="The genotype file.")]
+def _input_path(path: Path) -> Path:
+    """The input argument: a file, or a directory only where `sniff` names it a VCF Zarr store (RM359). Any
+    other directory is a usage error in the CLI's words, naming no path (Typer's own names it)."""
+    if path.is_dir() and sniff(path).format != VCF_ZARR_FORMAT:
+        raise typer.BadParameter("a directory, and not a VCF Zarr store: give a genotype file, or a VCF Zarr store's directory")
+    return path
+
+
+_FILE = Annotated[
+    Path, typer.Argument(exists=True, callback=_input_path, help="The genotype file, or a VCF Zarr store's directory.")
+]
 _SAMPLE = Annotated[
     str | None,
     typer.Option(help="The sample to load from a multi-sample VCF or table. Never echoed in the output."),
@@ -650,6 +665,17 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
         _refuse(ExitCode.UNWRITABLE_ROWS, f"refused: {sum(err.counts.values())} row(s) cannot be written as VCF ({counts}); --resolved-only writes the rest")
     except UnsortedRowsError:
         _refuse(ExitCode.UNSORTED_ROWS, "refused: the rows are not in the order load emits them")
+    except VcfZarrStoreError as err:
+        # The CLI's own words: the library's message names the directory. A version is echoed only when it
+        # is a version number; anything else written there could be any text.
+        written = err.version if err.version and re.fullmatch(r"\d+(\.\d+)*", err.version) else None
+        if err.reason == "zarr_format_3":
+            why = "a Zarr format 3 store"
+        elif err.reason == "version":
+            why = f"VCF Zarr version {written}" if written else "another VCF Zarr version"
+        else:
+            why = "no VCF Zarr root attributes"
+        _refuse(ExitCode.VCF_ZARR_STORE, f"refused: {why}; polars-bio reads VCF Zarr {VCF_ZARR_SUPPORTED} in Zarr format 2 only")
     except Exception as err:
         if ctx.obj and ctx.obj.get("traceback"):
             raise

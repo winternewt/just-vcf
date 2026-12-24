@@ -119,12 +119,14 @@ just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF]
 ```
 
 `--keep-field` (repeatable, VCF and gVCF only) passes `keep_fields` through: `load` counts the rows
-holding each kept key, never a value, and `convert` writes them back out.
+holding each kept key, never a value, and `convert` writes them back out. `FILE` may be a VCF Zarr
+store's directory; any other directory is a usage error.
 
 Every command takes `--json`. Exit codes: 0 done, 1 crash, 2 usage, 3 unsupported format, 4 several
 samples (or `--sample` not in the file), 5 no sample, 6 reference mismatch, 7 damaged BGZF, 8 table
 layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `--facet`, 12 a
-`--keep-field` naming a key the file uses to mark split records.
+`--keep-field` naming a key the file uses to mark split records, 13 a VCF Zarr store polars-bio cannot
+read (another version, or Zarr format 3).
 
 ## Configuration
 

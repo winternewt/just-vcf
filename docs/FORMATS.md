@@ -152,7 +152,15 @@ PLINK 1 import's A2, every REF of a header that does not say) makes the row one 
 rules, else stays unknown; PLINK's codes 23 to 26 are X, Y, XY and MT unless the `.pvar` has a `##chrSet`
 line. A `.pvar` with an ALT of `.` (PLINK 2's missing allele) is refused whole by polars-bio 0.37.0, an upstream
 gap. docs/SCHEMA.md, "PLINK 2 filesets", has the rule in full. PLINK 1 filesets (`.bed`, `.bim`, `.fam`) are not
-read: polars-bio does not read them, and `plink2 --make-pgen` converts one.
+read, since polars-bio does not read them; convert one losslessly first:
+
+```bash
+plink2 --bfile <prefix> --make-pgen --out <prefix>
+```
+
+A PLINK 1 fileset's alleles are A1/A2, so the converted REF is provisional unless plink2 is given the reference
+(`--ref-from-fa`), and the loader then reads those rows as observed letters, whose REF `resolve_ref` reads from
+the reference.
 
 Not loadable yet, each for a reason the file gives:
 

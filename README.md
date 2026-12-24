@@ -18,9 +18,10 @@ break is recorded in the changelog.
   magic bytes, never by extension). Array and table exports: 23andMe (every chip version, and a copy
   re-saved as CSV), AncestryDNA, FamilyTreeDNA (Family Finder and Big Y), Living DNA, Genes for Good,
   deCODEme, SelfDecode, Genos, Color, Illumina GenomeStudio final reports, PLINK `--recode 23`, PLINK 2
-  filesets (`.pgen`, `.pvar`, `.psam`) and bare rsid tables. Sequencing outputs: VCF, BCF and gVCF, Complete
-  Genomics `var` and `masterVar`, Illumina CASAVA SNP and indel tables, Nirvana JSON, SOAPsnp and GET-Evidence
-  GFF. `LOADABLE_FORMATS` lists them all.
+  filesets (`.pgen`, `.pvar`, `.psam`; a PLINK 1 `.bed`/`.bim`/`.fam` set converts with
+  `plink2 --bfile <prefix> --make-pgen --out <prefix>`, docs/FORMATS.md) and bare rsid tables. Sequencing
+  outputs: VCF, BCF and gVCF, Complete Genomics `var` and `masterVar`, Illumina CASAVA SNP and indel tables,
+  Nirvana JSON, SOAPsnp and GET-Evidence GFF. `LOADABLE_FORMATS` lists them all.
 - **Takes rows you already hold** (`load_rows`): a frame of positions and genotypes becomes a facet like a
   loaded file's. You state the assembly, what an absent site means and which variant classes were kept; what you leave out is unknown.
 - **Describes each facet** it loads: the genome build (stated by the file or inferred from it, and

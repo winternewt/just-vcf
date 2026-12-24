@@ -15,7 +15,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   stated, so they stay null; a stored dosage is read, polars-bio's derived one is not. A `.pgen` inside an archive or
   compression layer, a missing companion, or repeated IIDs are refused with `PgenFilesetError`, CLI exit 13 (new).
   The CLI's no-sample refusal now reads for a `.psam` too. A `.pvar` ALT of `.` (PLINK 2's missing allele) is
-  refused whole by polars-bio 0.37.0, an upstream gap left as it is. PLINK 1 filesets stay unread. New: format `pgen`,
+  refused whole by polars-bio 0.37.0, an upstream gap left as it is. PLINK 1 filesets stay unread; FORMATS.md, the
+  README and the refusal of a file not named `.pgen` give the lossless conversion, `plink2 --bfile <prefix>
+  --make-pgen --out <prefix>` (its REF provisional, so read as letters, unless plink2 gets `--ref-from-fa`). New: format `pgen`,
   `pgen_samples`, `PgenFilesetError`, `ExitCode.PGEN_FILESET`; docs/SCHEMA.md "PLINK 2 filesets", FORMAT_REGISTRY.md
   regenerated. Additive: minor.
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's

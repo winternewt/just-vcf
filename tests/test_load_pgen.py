@@ -359,7 +359,7 @@ def test_a_fileset_is_read_only_as_three_plain_files(tmp_path: Path) -> None:
         load(archive, sample="IND_A")
     renamed = tmp_path / "set.bin"
     shutil.copy(path, renamed)
-    with pytest.raises(PgenFilesetError, match="not named .pgen"):
+    with pytest.raises(PgenFilesetError, match=r"not named \.pgen .*plink2 --bfile <prefix> --make-pgen"):
         load(renamed, sample="IND_A")
     (tmp_path / "set.psam").unlink()
     with pytest.raises(PgenFilesetError, match="no .psam"):

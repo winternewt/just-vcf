@@ -137,7 +137,10 @@ def fileset(path: Path) -> tuple[Path, Path, Path | None]:
     polars-bio finds them: by the `.pgen`'s own name. Refused with `PgenFilesetError` where the name does
     not end `.pgen` or a companion is missing."""
     if path.suffix.lower() != ".pgen":
-        raise PgenFilesetError("a PLINK 2 fileset is read from its .pgen, by that name: the file is not named .pgen")
+        raise PgenFilesetError(
+            "a PLINK 2 fileset is read from its .pgen, by that name: the file is not named .pgen (a PLINK 1 "
+            ".bed/.bim/.fam set converts with `plink2 --bfile <prefix> --make-pgen --out <prefix>`, docs/FORMATS.md)"
+        )
     stem = path.with_suffix("")
     pvar = next((candidate for candidate in (Path(f"{stem}.pvar"), Path(f"{stem}.pvar.zst")) if candidate.is_file()), None)
     psam = Path(f"{stem}.psam")

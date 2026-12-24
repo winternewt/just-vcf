@@ -212,6 +212,17 @@ lift), and the deprecation path the person's answer implies. Also, from RM336:
 3. Ensembl's GRCh38_to_GRCh37 chain is unchecked, both for parser equality and for contigs given two sizes.
 4. Optional: trim the per-base Python around `convert_coordinate` (at most about 2× on rows).
 
+## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
+**State:** building; on branch rm350-conversions-to-tests · **Owner:** lead
+
+Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
+
+D8 keeps `liftover` and `lift_positions` in the core. The `conversions` extra and `just_vcf.conversions`, never released,
+leave the package: their code moves beside the tests as the second opinion on our positions, pyliftover goes to the `dev`
+dependency group (one group, no `bench`), and the agreement tests (RM328, RM336) stay in the ordinary suite. CLAUDE.md §4
+and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
+regenerated in the same commit.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

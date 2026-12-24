@@ -672,6 +672,30 @@ def test_plain_reference_names_real_headers_write_are_kept(name: str, expected: 
     assert detect_source(_contigs(name, name, name)).reference == expected
 
 
+@pytest.mark.parametrize("species", ["Homo sapiens", '"Homo sapiens"', "Homo_sapiens", "human"])
+def test_a_tag_naming_the_species_states_no_edition(species: str) -> None:
+    """RM340: Broad's hg38 dictionary carries `SP:Homo sapiens` beside `AS:38`; a tag that names only the
+    species says which organism, not which reference, so it states none, as an empty tag does: never
+    `<file>`, which would say a name was withheld."""
+    tagged = detect_source(_contigs(species, species, species))
+    assert (tagged.reference, tagged.warnings) == (None, [])
+    stated = detect_source([f"##reference={species}"])
+    assert (stated.reference, stated.warnings) == (None, [])
+    # Beside a named reference it is no second name, so no "written differently".
+    beside = detect_source(["##reference=GRCh38", *_contigs(species, species, species)])
+    assert (beside.reference, beside.warnings) == ("GRCh38", [])
+    # Beside lines that name one, it is a line that states none.
+    mixed = detect_source(_contigs("GRCh38", species, "GRCh38"))
+    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+    # The caller's reference still fills it.
+    assert detect_source([f"##reference={species}", *CLAIR3]).reference == "hg38.fa"
+
+
+def test_a_species_beside_an_edition_or_another_word_is_not_only_the_species() -> None:
+    assert detect_source(_contigs("Homo sapiens GRCh38", "Homo sapiens GRCh38", "Homo sapiens GRCh38")).reference == "Homo sapiens GRCh38"
+    assert detect_source(["##reference=Homo sapiens planted"]).reference == "<file>"
+
+
 def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> None:
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
     meta = ["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT), '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']

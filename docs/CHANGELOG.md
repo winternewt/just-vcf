@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A `##reference=` or `assembly=` naming only the species states no reference** (RM340). `Homo sapiens` (or
+  `Homo_sapiens`, `human`) says which organism, not which edition: Broad's hg38 dictionary carries it as `SP:` beside
+  `AS:38`. It was written `<file>`, which says a reference's name was withheld; now it states none, as an empty value
+  does, so the caller's reference or the other source fills `reference` where one names it, and otherwise it stays
+  null. Beside `##reference=GRCh38` it no longer draws the "written differently" warning; among `##contig` lines that
+  name an edition it counts as a line that states none. No public header read (272) carries it. **Values change**:
+  `facets.reference` of such a file is null (or the other source's name) where it was `<file>`. Patch.
 - **Plain reference names real headers write are kept, not withheld as `<file>`** (RM340, RM331's residual). Read
   from the `##reference=` and `##contig` `assembly=` values of 272 public VCF headers (PGP-HMS, GIAB HG002 GRCh37, the
   two Zenodo genomes the sibling suites use). Genes for Good writes `##reference=GRCh37/Mito:rCRS` (61 headers): the

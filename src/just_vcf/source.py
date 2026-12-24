@@ -599,14 +599,14 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
             continue
         key, value = _meta_pair(line)
         if key == "contig":
-            # Each line's `assembly=`, quotes trimmed, as a base name like `##reference=`'s; None when absent or empty.
-            assemblies.append(_reference_base(_attr(value, "assembly") or "") or None)
+            # Each line's `assembly=`, quotes trimmed, as a base name like `##reference=`'s; None when absent, empty or the species.
+            assemblies.append(_edition_name(_attr(value, "assembly") or "") or None)
         if not key or key.split(".")[0] in _STRUCTURAL:
             continue
         if key.startswith("bcftools") and key.endswith("Version"):
             versions[key.removesuffix("Version")] = value.strip()
         elif key == "reference":
-            stated.append(_reference_base(value))
+            stated.append(_edition_name(value))
         elif key.startswith("GATKCommandLine") or _gatk2(key, value):
             tool, version, text = _gatk_parts(key, value)
             gatk_named.add(tool)
@@ -802,6 +802,19 @@ def _joined_names(text: str) -> bool:
         and not any(_PATHLIKE.search(part) for part in parts)
         and all(_known_reference(part) != FILE_PLACEHOLDER for part in parts)
     )
+
+
+_SPECIES_WORD = re.compile(r"homo|sapiens|human|hsapiens", re.IGNORECASE)
+
+
+def _edition_name(value: str) -> str:
+    """A `##reference=` or `assembly=` value's base name (`_reference_base`), or `""` where it names only the
+    species (`Homo sapiens`, `human`): that says which organism, not which reference, so it states none, as
+    an empty value does, rather than a name withheld as `<file>`. Broad's hg38 dictionary carries
+    `SP:Homo sapiens` beside `AS:38`, so a tool that wrote the wrong field into `assembly=` would write it."""
+    base = _reference_base(value)
+    words = [word for word in _NAME_SEPARATOR.split(base) if word]
+    return "" if words and all(_SPECIES_WORD.fullmatch(word) for word in words) else base
 
 
 FILE_PLACEHOLDER = "<file>"

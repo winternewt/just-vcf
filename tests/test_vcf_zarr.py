@@ -181,6 +181,21 @@ def test_split_rows_carry_the_split_flag(tmp_path: Path) -> None:
     assert back["JUST_VCF_SPLIT"].to_list() == flagged and any(flagged) and not all(flagged)
 
 
+def test_a_row_derived_from_a_reference_call_carries_its_mark(tmp_path: Path) -> None:
+    """RM355: a row `liftover` derived from a reference call is written with `variant_JUST_VCF_EVIDENCE`, its
+    `evidence_basis`, as `write_vcf` writes INFO `JUST_VCF_EVIDENCE`; a caller's own record holds none, and a store
+    with no derived row has no such array."""
+    records = ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1", "1\t150\t.\tC\tT\t.\t.\t.\tGT\t1/1", "1\t300\t.\tG\tA\t50\tPASS\t.\tGT\t1/1"]
+    plain = loaded_from(tmp_path, records)
+    basis = plain.calls.collect_schema()["evidence_basis"]
+    derived = pl.when(pl.col("pos") == 150).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis)
+    marked = Loaded(facets=plain.facets, calls=plain.calls.with_columns(derived.alias("evidence_basis")), blocks=plain.blocks)
+    written = write_vcf_zarr(marked, tmp_path / "marked.vcz")
+    back = pb.scan_vcf_zarr(str(written.path), use_zero_based=False, info_fields=["JUST_VCF_EVIDENCE"]).collect()
+    assert back["JUST_VCF_EVIDENCE"].to_list() == [".", "ref_block", "."], "missing is the spec's string missing"
+    assert not (write_vcf_zarr(plain, tmp_path / "plain.vcz").path / "variant_JUST_VCF_EVIDENCE").exists()
+
+
 def test_an_existing_path_is_never_written_over_and_unsorted_rows_leave_nothing(tmp_path: Path) -> None:
     loaded = loaded_from(tmp_path, RICH, fmt=RICH_FORMAT)
     (tmp_path / "taken.vcz").mkdir()

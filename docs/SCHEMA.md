@@ -676,8 +676,8 @@ and `dosage` already say that. It is an enum:
   the key still reads a valid record, and `load` reads any value of `DERIVED_EVIDENCE` back into
   `evidence_basis`; any other value of the key is none just-vcf writes and reads as `assay`, counted. Rejected: a FORMAT field, though the mark is about the one sample's
   evidence, since the record itself (its REF and ALT) is the derivation, as a split row's `JUST_VCF_SPLIT` is
-  about the record; and a Flag, which leaves no room for another origin. `write_vcf_zarr` does not write it
-  yet (RM355's residual);
+  about the record; and a Flag, which leaves no room for another origin. `write_vcf_zarr` writes it as
+  `variant_JUST_VCF_EVIDENCE` (`|O`, the value, missing on a caller's own record);
 - `absence`: materialised from a whole-genome callset's silence (charter 11).
 
 A hard call is a row whose `gl`, `gp` and `dosage` are all null. It has no value of its own in the

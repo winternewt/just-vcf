@@ -38,8 +38,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   is, and counted in a warning; a reader that ignores the key still reads a valid record. `load` reads the key into
   `evidence_basis` (`ref_block`, else `assay`; any other value is counted in a warning and read as `assay`), and
   `keep_fields` refuses it as carried. Readers test `DERIVED_EVIDENCE` (exported), the set of values a derived row
-  takes, so D13's inferred-from-silence kind (RM367) slots in as one more member. The loader's stats cache moves to `STATS_VERSION` 6. `write_vcf_zarr` does not
-  write the mark yet. Minor: an INFO key written and read.
+  takes, so D13's inferred-from-silence kind (RM367) slots in as one more member. The loader's stats cache moves to `STATS_VERSION` 6. `write_vcf_zarr` writes
+  the mark as `variant_JUST_VCF_EVIDENCE`. Minor: an INFO key written and read.
 - **Karyotype evidence leaves out rows derived from reference calls** (RM355, D9). `sex_chromosome_evidence` already
   read `assay` rows only; a test now pins that a lifted gVCF's derived rows (`evidence_basis = ref_block`, hom-ALT at
   the block's ploidy, the block's MIN_DP as depth) change no line, and that the same rows marked `assay` would. No

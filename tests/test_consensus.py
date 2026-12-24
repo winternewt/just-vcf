@@ -1087,3 +1087,69 @@ def test_a_block_speaks_for_a_deletion_or_an_mnv_only_over_its_whole_ref_span(tm
     reasons = silent_reasons(result, y)
     assert "no_call_block 2" in reasons and "unknown 2" in reasons
     assert any(line.startswith(f"facet {y.facets.collect()['facet_id'][0]}: 4 ") and "part of their REF span only" in line for line in result.warnings)
+
+
+def test_the_weakest_block_over_a_ref_span_grades_it(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM339. Several `ref` blocks tile a deletion's REF span (a gVCF cuts its blocks where the GQ band
+    changes); every base reads `ref`, so Y votes zero copies (RM329), and the vote is graded by the block
+    over the span that states the least confidence in hom-ref, under each block rule, where it was graded
+    by the block over the first base alone. A span whose bases one block covers, or whose first block is
+    the weakest, grades as before. A tiling block lacking what the rule reads withholds the number: zero
+    copies, unquantified, as a lone block lacking it does."""
+    strong, weak, no_gq, no_pl = (60, [0, 60, 600]), (10, [0, 10, 100]), (None, [0, 30, 300]), (30, None)
+    # X's deletion of 5 bases at `pos`; Y's blocks over it, as (start, end, (gq, pls)).
+    cases = {
+        100: [(90, 101, strong), (102, 120, weak)],  # strong over the first base, weak over the rest
+        200: [(190, 202, weak), (203, 220, strong)],  # the weak block first: as before
+        300: [(290, 320, strong)],  # one block over all of it: as before
+        400: [(390, 401, strong), (402, 402, weak), (403, 420, strong)],  # weak over one inner base
+        500: [(490, 501, strong), (502, 520, no_gq)],  # a tiling block without GQ
+        600: [(590, 601, strong), (602, 620, no_pl)],  # a tiling block without likelihoods
+    }
+    records, x_rows = [], []
+    for pos, spans in cases.items():
+        x_rows.append(span_allele(pos, 5, "deletion"))
+        for start, end, (gq, pls) in spans:
+            extra = {"END": str(end)} | ({"GQ": str(gq)} if gq is not None else {}) | ({"PL": ",".join(map(str, pls))} if pls else {})
+            records.append(("1", start, base("1", start), "<*>", "0/0", ".", extra))
+    x = facet(tmp_path, "x", "X", "1", x_rows, store)
+    y = facet(tmp_path, "y", "Y", "1", records, store)
+    rates = {r["caller"]: r for r in method_error_rates(TRIANGLE).filter(pl.col("variant_class") == "indel").iter_rows(named=True)}
+    e_x, s_y = rates["X"]["genotype_error"], rates["Y"]["silence_error"]
+
+    def by_gq(gq: int) -> list[float]:
+        error = 10 ** (-gq / 10)
+        return [1 - error, error / 2, error / 2]
+
+    def phred_ref(pls: list[int]) -> float:
+        return -10 * math.log10(1 - flat(pls)[0])
+
+    def phred(rule: BlockGrade, gq: int | None, pls: list[int] | None) -> float | None:
+        """The hom-ref phred `rule` grades a block by; None where the block lacks what it reads."""
+        if rule is BlockGrade.LIKELIHOODS:
+            return phred_ref(pls) if pls else None
+        if rule is BlockGrade.GQ:
+            return gq
+        return None if gq is None or pls is None else min(gq, phred_ref(pls))
+
+    def speaks(rule: BlockGrade, gq: int | None, pls: list[int] | None) -> list[float]:
+        if phred(rule, gq, pls) is None:
+            return hard(0, s_y)
+        if rule is BlockGrade.LIKELIHOODS or (rule is BlockGrade.LOWER_OF_GQ_AND_LIKELIHOODS and gq >= phred_ref(pls)):
+            return tempered(flat(pls), s_y)
+        return tempered(by_gq(gq), s_y)
+
+    def weakest(rule: BlockGrade, spans: list) -> tuple:
+        graded = [grade for *_, grade in spans]
+        withheld = [grade for grade in graded if phred(rule, *grade) is None]
+        return withheld[0] if withheld else min(graded, key=lambda grade: phred(rule, *grade))
+
+    for rule in BlockGrade:
+        at = {row["pos"]: row for row in rows_of(consensus([x, y], atlas=TRIANGLE, block_grade=rule))}
+        for pos, spans in cases.items():
+            assert (at[pos]["s_supported"], at[pos]["s_contradicted"], at[pos]["s_silent"]) == (1, 1, 0), (rule, pos)
+            expected = posterior([hard(1, e_x), speaks(rule, *weakest(rule, spans))])
+            assert at[pos]["gp"] == pytest.approx(expected, rel=1e-5), (rule, pos)
+        # The control: graded by the first base's block, 100 and 400 would read the strong block.
+        first = posterior([hard(1, e_x), speaks(rule, *strong)])
+        assert at[100]["gp"] != pytest.approx(first, rel=1e-3) and at[400]["gp"] != pytest.approx(first, rel=1e-3), rule

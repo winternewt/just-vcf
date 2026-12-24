@@ -19,7 +19,7 @@ from typing import BinaryIO
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
 
-from just_vcf import bgzf, cache, callset
+from just_vcf import bgzf, cache, callset, masked
 from just_vcf.assembly import infer_assembly, sorted_name_length_pairs_digest
 from just_vcf.chip import ChipOutcome, detect_chip, header_lines
 from just_vcf.cache import cache_dir, file_sha256
@@ -975,6 +975,12 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         warnings += list(hint_warnings)
     label, basis, label_warnings = _assembly_label(stated, header.contigs)
     warnings += label_warnings
+    # RM332: a caller run on a hard-masked GRCh38 edition saw `N` over its masked spans, so its silence
+    # there is no call, not reference. Only what the header states decides it (`masked.masking`).
+    masks = masked.masking(
+        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+    )
+    warnings += masks.warnings
     stated_filters = callset.stated_content_filters(header.meta)
     # The member's own name inside an archive; the name is read for its words and never logged.
     named_filter = callset.named_content_filter(sniffed.member or sniffed.path.name)
@@ -1008,6 +1014,12 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                 declared.setdefault(declaration.name, declaration)
 
             calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
+            # Where the facet's silence may read as reference (no blocks of its own, or a producer that
+            # omits what it called reference), its masked spans become no-call blocks, spilled and sorted
+            # with the rest. A gVCF's silence outside its blocks is unknown already: nothing is added.
+            masked_here = bool(masks.contigs) and (not stats["any_block"] or omitted_called_reference) and source.callset_type in (None, CallsetType.WGS)
+            if masked_here:
+                blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
             # Spilled in canonical order a part at a time, never with a global sort (`_spill_files`).
             calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
         if stats.get("unsourced"):
@@ -1017,6 +1029,13 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                 "##sourceFiles index) left out: they belong to no caller's facet"
             )
         spilled = pl.scan_parquet(calls_paths)
+        if masked_here:
+            inside = masked.rows_inside(spilled, masks.contigs)
+            part_warnings.append(
+                f"{masks.spans} hard-masked span(s) of the {masked.EDITION} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
+                "where the caller saw N, read as no_call blocks"
+                + (f"; {inside} call row(s) reach into them and stand, since a row answers before a block" if inside else "")
+            )
         flagged, marker_rows = vcf.split_groups(spilled, stats["ploidy_max"] or 1)
         part_warnings += vcf.split_warnings(flagged, marker_rows, header)
         # The filter comes first: a facet cut to its indels has a whole genome's floor of its own (RM4).

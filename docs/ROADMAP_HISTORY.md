@@ -1984,3 +1984,46 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
 3. A Final Report with one plus-strand allele per column is refused, and the message says the alleles would have to come
    from the manifest, though they are in the file (survey). The pm's reading: one changed condition in `_single_site`.
 
+
+## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
+**Ended:** 2026-12-24 · done in df93e57, residuals: RM342, RM343
+**State:** building; on branch rm332-masked-spans · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.1 and 2.2 (survey, on made-up files)
+
+A plain whole-genome VCF called on a hard-masked reference (the no-alt analysis set, hs38DH, Ensembl 100 to 109's chrY
+PARs) reads as `reference` inside the mask, where its caller saw `N`: it should read unknown. Once a facet's reference is
+known to be masked (RM331, or the store's collection), its masked spans are `no_call`, from NCBI's own list of the 49
+spans, shipped as a small table with its source in docs/PROVENANCE.md. Also: the store records which edition (and Ensembl
+release) a collection came from, and RM322's trial notes say to read a grid against an unmasked edition (Ensembl 110 or
+later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
+
+
+## RM337 — liftover: an indel whose room ends at a chain's edge
+**Ended:** 2026-12-24 · done in df93e57 (measured: 0 of 585,850 HG002 GRCh37 indels past a chain edge, chr1-22; an opt-in test keeps the count), residuals: none
+**State:** building; measured genome-wide, none found, branch rm337-chain-edge merges with RM339 · **Owner:** lead
+
+Severity: medium · Status: not started; RM335's residual (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed" bullet)
+
+RM335 compares each allele's haplotype with the target's sequence only where a gap of one chain shares the row's room.
+An indel whose room ends at a chain's edge (unaligned bases after it, or another chain) meets no gap of one chain, so it
+still lifts by step 2: a repeat whose length differs between the assemblies across that edge can give the genotype
+RM335 fixed elsewhere. To do: count such rows on the pm's HG002 chr21/chr22 lift (GRCh37 to GRCh38) first; then compare
+haplotypes over the room up to the edge, or leave the row behind with a reason where the target's side cannot be read.
+The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
+
+
+## RM339 — span_blocks: the grade, query, the cost
+**Ended:** 2026-12-24 · done in df93e57, residuals: RM344
+**State:** building; on branch rm339-span-grade · **Owner:** lead
+
+Severity: low · Status: not started; RM329's residuals
+
+1. Where several blocks tile a deletion's REF span, `concordance` and `consensus` read every base's kind (RM329) but still
+   take the grade (GQ, GL) from the block over the first base. The weakest block over the span should grade it, or the
+   difference be stated in docs/SCHEMA.md.
+2. `query` reads a REF span with its own code; `intervals.span_blocks` now does the same for the other two. One rule,
+   one place: rewire `query` onto it, with its tests unchanged.
+3. `span_blocks`'s cost on a real whole-genome gVCF is unmeasured: time and memory of a `concordance` run before and
+   after RM329 on a public HG002 pair.
+

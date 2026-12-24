@@ -63,7 +63,7 @@ from just_vcf.callset import (
     variant_class_expr,
 )
 from just_vcf.concordance import _covered, _declared_contigs
-from just_vcf.evidence import BlockGrade, GradeBasis, _calls_evidence, _ref_block_grade
+from just_vcf.evidence import BlockGrade, GradeBasis, _calls_evidence, _ref_block_grade, _ref_block_phred
 from just_vcf.intervals import SPAN, SpanReading, covering, nearest_block, span_blocks
 from just_vcf.links import CONSENSUS, LINEAGE_RELATIONS, canonical_links, links_frame
 from just_vcf.loading import Loaded
@@ -105,7 +105,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 11
+CONSENSUS_VERSION = 12
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -118,13 +118,19 @@ whatever classes the chip carries, RM303; 9: a one-base `ref` block of a facet w
 probe-shaped, a GET-Evidence GFF's listed site, votes for an SNV at its base only, RM303; 10: parents
 read against several collections are compared contig by contig, as in `concordance`, and only the
 contigs that share one sequence are read, where they were refused, RM330; 11: a `ref` block votes for an allele
-whose REF is longer than a base only where every base of the REF span reads `ref`, RM329)."""
+whose REF is longer than a base only where every base of the REF span reads `ref`, RM329; 12: where
+several `ref` blocks tile that span, the weakest of them by the block rule grades the vote, where the
+block over the first base did, RM339)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
 
 _SMALL = (VariantClass.SNV.value, VariantClass.MNV.value, VariantClass.INDEL.value)
 _LN10 = math.log(10.0)
+_BLOCK_TIES = (pl.col("_gq"), pl.col("_gl").list.eval(pl.element().cast(pl.String)).list.join(","))
+"""What breaks the last ties between blocks over one base (`intervals.nearest_block`'s `then`): the lower
+GQ, then the likelihoods as text, so the block that grades a reading never depends on the order a join
+emits rows."""
 
 
 class RateBasis(str, Enum):
@@ -975,8 +981,7 @@ def _readings(
         pl.col("gl").cast(pl.List(pl.Float64)).alias("_gl"), pl.col("gq").cast(pl.Float64).alias("_gq"),
     )  # fmt: skip
     hits = covering(probe.select("_site", "_at").with_columns(pl.lit(chrom).alias("chrom")).lazy(), blocks, [chrom], at="_at", start="_bstart", end="_bend")
-    hits = hits.with_columns(pl.col("_gl").list.eval(pl.element().cast(pl.String)).list.join(",").alias("_gl_text"))
-    chosen = nearest_block(hits, "_site", start="_bstart", end="_bend", kind="_kind", then=("_gq", "_gl_text")).select(
+    chosen = nearest_block(hits, "_site", start="_bstart", end="_bend", kind="_kind", then=_BLOCK_TIES).select(
         "_site", "_kind", "_gl", "_gq", (pl.col("_bstart") == pl.col("_bend")).alias("_one_base")
     )
     probe = probe.join(chosen, on="_site", how="left", maintain_order="left")
@@ -1000,13 +1005,22 @@ def _readings(
     # nothing of the bases after it, so the block speaks only where every base of the span reads `ref`
     # (`span_blocks`, the position rule at each base). A no-call block over a base of it leaves the facet
     # silent as `no_call_block`, a base nothing covers as `unknown`. An insertion's REF is its anchor
-    # base, read as before: a caller that called that base looked for an insertion there.
+    # base, read as before: a caller that called that base looked for an insertion there. Where every
+    # base reads `ref`, the weakest block over the span grades it (RM339): the one stating the least
+    # confidence in hom-ref by the block rule, or one lacking what the rule reads, which withholds the
+    # number for the whole span; its GQ and likelihoods take the place of the first base's block's.
     longer = probe.filter((is_ref & ~pl.col("_covered") & (pl.col("_ref_key").str.len_chars() > 1)).fill_null(False))
     span_reads = span_blocks(
         longer.select("_site", pl.lit(chrom).alias("chrom"), "_at", (pl.col("_at") + pl.col("_ref_key").str.len_chars().cast(pl.Int64) - 1).alias("_last")),
         blocks, key="_site", at="_at", last="_last", start="_bstart", end="_bend", kind="_kind", one_base_ref_silent=blocks_per_probe(facet),
+        then=_BLOCK_TIES, weakest=_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade),
+        carry={"_gl": "_span_gl", "_gq": "_span_gq"},
     )  # fmt: skip
-    probe = probe.join(span_reads, on="_site", how="left", maintain_order="left")
+    whole = (pl.col(SPAN) == SpanReading.REF.value).fill_null(False)
+    probe = probe.join(span_reads, on="_site", how="left", maintain_order="left").with_columns(
+        pl.when(whole).then(pl.col("_span_gl")).otherwise(pl.col("_gl")).alias("_gl"),
+        pl.when(whole).then(pl.col("_span_gq")).otherwise(pl.col("_gq")).alias("_gq"),
+    )
     part = (pl.col(SPAN).is_not_null() & (pl.col(SPAN) != SpanReading.REF.value)).fill_null(False)
     part_spans[facet["facet_id"]] += probe.filter(part).height
     is_ref = is_ref & ~part

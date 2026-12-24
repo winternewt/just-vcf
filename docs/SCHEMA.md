@@ -745,7 +745,7 @@ calls, blocks): a gVCF cannot fit in one calls frame. Every format lands in the 
 a format that has blocks also fills `blocks`.
 
 **Absence is a facet property, not rows.** The facet carries `absence_means`: `unknown` (arrays,
-imputed content, VCFs of array data), `weak_reference` (whole-genome callsets without blocks),
+imputed content, VCFs of array data), `weak_reference` (whole-genome callsets without blocks of their own; a masked reference's no-call blocks, below, are not theirs),
 `blocks` (gVCF, CGI's native files: only positions inside a `ref` block are reference), or `reference`
 (CGI's VCF, above: every position the file omits was called reference by its producer). A position a
 block covers is not omitted; its block says what it is. `reference` is just-vcf's own term (charter
@@ -753,6 +753,37 @@ block covers is not omitted; its block says what it is. `reference` is just-vcf'
 there. Nothing is materialised
 until a consumer asks for a position. When it does, the answer comes out as a `calls`-shaped row with
 `evidence_basis = absence` or `ref_block`.
+
+**A caller on a hard-masked reference saw no base inside the mask (RM332).** NCBI's GRCh38 analysis sets
+(GCA_000001405.15, the no-alt and the full set, with or without the hs38d1 decoys) replace with `N` the
+chrY PARs and the duplicate centromeric arrays and WGS contigs on chromosomes 5, 14, 19, 21 and 22, at
+unchanged coordinates: 49 spans, 14,245,431 bases, NCBI's own list (`just_vcf/grch38_analysis_set_masks.txt`,
+docs/PROVENANCE.md). A caller run on one wrote nothing there, and a plain whole genome's silence would
+read as reference. So a VCF facet whose header states such an edition gets one `no_call` block per masked
+span at load (`facet_id`, `chrom`, `pos`, `end_pos`, `kind = no_call`; no `gq`, `dp_min` or `gl`), and
+every reader of blocks (`reference_support`, `genotype_evidence_at`, `query`, `concordance`, `consensus`,
+the panel reads) answers there as at any no-call block, before any absence rule; `absence_means` does not
+change (`weak_reference` stays, the blocks being no evidence of the caller's own), and outside the spans
+the silence reads as before. A `calls` row inside a span is the caller's own statement and answers there,
+as a row always does before a block; the load's warning counts such rows. Stated means: the facet's
+`reference` (from `##reference=`, the caller's command line or every `##contig`'s `assembly=`) names an
+edition built from those sets (`masked.names_masked_edition`: NCBI's set names, UCSC's `hg38.analysisSet`,
+GIAB's and ENCODE's renamings, the 1000 Genomes' `GRCh38_full_analysis_set_plus_decoy_hla`, bwakit's
+`hs38`/`hs38a`/`hs38DH`, the GATK bundle's `Homo_sapiens_assembly38`), or a `##contig` md5 equals the
+masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name says. Never assumed: a
+reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
+nothing (Ensembl 100 to 109 masked chrY's PARs; a stated md5 is the only way such a file is told). Where
+the header declares contigs, only the declared masked ones are read. A contig whose `##contig` line states
+another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
+warning, where the header records a liftover (the rows were moved from another reference), where
+`##reference=` and the caller name two references, or where the facet's assembly is not GRCh38. The
+blocks are added to a facet with no blocks of its own, or whose producer omits what it called reference,
+and whose header states no type other than `wgs`. That is decided before the rows are typed (RM4), so a
+facet later read as an exome or of unknown type gets them too, where they say no more than its silence
+already did. A gVCF's silence outside its blocks is unknown already, and its own blocks are left as they
+are. The store's collection
+is not a source for this: `ref_seqcol_digest` is matched to the facet by length unless the header states
+md5s, and where it does those md5s answer.
 
 **Absence is per variant class.** `weak_reference` and `reference` hold only for the classes in the facet's
 `variant_classes`; for any other class, absence is unknown. A small-variant caller that wrote no
@@ -1429,8 +1460,20 @@ holding that collection and the target.
      A chain nested in another chain's gap (an inversion, a transposed stretch) lifts its rows through
      its own blocks, as before: the outer gap's room spans them, but it is no gap of theirs.
    - Not changed: an indel whose room ends at a chain's edge (unaligned bases, another chain) lifts by
-     step 2 as before; such a room meets no gap of one chain. A substitution between the assemblies in
-     the room is not a meeting either: the row's change still has one place, and the base is the
+     step 2 as before; such a room meets no gap of one chain. Measured first (RM337, 2026-12-24) on GIAB
+     HG002 v4.2.1, its whole GRCh37 benchmark (autosomes 1 to 22, 585,850 records with an indel), through
+     UCSC hg19ToHg38 (sha256 `5c0598e5…`, 962 chains on those autosomes of its 1,153 on the primary
+     contigs; X and Y, which the benchmark leaves out, hold the rest), against UCSC's hg19 sequence:
+     584,403 indels lie in one chain, and none has a room, its flank bases included, past the first or
+     last block of every chain holding its REF span. The count's control, an insertion duplicating a
+     chain's first or last base where that chain alone holds it, away from the contig's ends, is past the
+     edge 1,922 times of 1,922; on chr21 and chr22, the first measurement, step 2 lifts 25 of those 44 as
+     written (18 are `target_contig_unmatched`, their chains going to contigs the measured target lacked,
+     one is `ref_mismatch_after_lift`): the case can arise, and these data hold none. What such a row
+     should get, haplotypes compared up to the edge or the row left behind, stays undecided: nothing
+     measured asks for either. The opt-in `tests/test_liftover_chain_edge.py` repeats the count over
+     whatever contigs its inputs share and fails where it finds one. A substitution between the assemblies
+     in the room is not a meeting either: the row's change still has one place, and the base is the
      target's reference, as anywhere a row does not cover.
 3. **Alleles.** On a minus-strand block every allele (`alts`, `gt_alleles`, `source_alleles`) is
    reverse-complemented, in place, so the vectors stay indexed. `ref` is read from the target over the
@@ -3883,8 +3926,50 @@ anchor base reference looked for an insertion there. An insertion written with a
 trimmed) has its whole REF read like any other span. Measured by the pm on made-up gVCFs (facet `a`
 `ACGTA>A`, facet `b` a `ref` block over the first two bases and `./.` or nothing over the rest):
 before, `b`'s silence read `ref_block`, which the atlas counts as a one-sided reference, while `query`
-already answered unknown. `query` is unchanged: it labels a span that blocks reach only in part
-`ref_block` with carried unknown, and answers carried unknown for every allele but an SNV anyway.
+already answered unknown. `query`'s `carries` reads the span through `span_blocks` too (RM339), and
+its answers are what they were: it labels a span that blocks reach only in part `ref_block` with
+carried unknown, and answers carried unknown for every allele but an SNV anyway. Two of its readings
+are its own, asked of `span_blocks` as facts beside the span's reading and mapped onto answers in
+`query._presence`: a `no_call` block reaching any base of the span answers `no_call_block` even where
+the position rule picks a `ref` block over that base (blocks that overlap, a lifted facet's), where
+`concordance` and `consensus` read that base `ref`; and its `gq` is a block's only where one `ref`
+block covers the whole span by itself, null over a span several blocks tile, where `consensus` grades
+by the weakest of them. Where no block reaches the span, or every block reaching it covers all of it
+(always so over one base, and over a span one block covers alone), every base has the same blocks
+over it, so `carries` reads the three facts off the blocks it already holds and asks `span_blocks`
+only of a span blocks reach in part or tile: its polars pipeline made each call about five times
+dearer. On 298 synthetic deletions each inside one block, run back to back with the code before the
+rewire on a loaded machine (2026-12-24), a call took 45 and 49 ms against 53 and 52 ms before; the
+same deletions moved to straddle two blocks, which still take `span_blocks`, took 232 and 238 ms
+against 49 and 42 ms.
+
+What the span reading costs (RM339, measured 2026-12-24): `concordance` of two public HG002 whole-genome
+DeepVariant gVCFs on GRCh38 (pangenome-aware DeepVariant 1.11 with HPRC v2.1, 8.0M calls and 37.7M blocks,
+against Complete Genomics DNBSEQ-T7, 6.5M calls and 39.1M blocks; their rows as RM322's load spilled them, under a facet
+row read from each file's head) asked `span_blocks` of 232,774 alleles, 2.61M bases in all, in two calls
+taking 64 s and 81 s in two runs, against 1,016 s and 1,067 s for the whole `concordance`: about 7%. The
+same run with `span_blocks` stubbed to read every span `ref` took 798 s, but the 16-core machine ran at a
+load average of 230 to 340 throughout (the runs at `nice 18`, polars getting 3 to 5 CPU-minutes per
+14 to 21 wall minutes), so the wall-clock difference between runs is mostly noise, and the call's own time
+is the figure. Peak memory showed no cost: 13.2 and 13.4 GB with the span reading, 15.3 GB without; the
+peak is set elsewhere in `concordance`. The call in the shape `consensus` makes, carrying each block's likelihoods and
+GQ to pick the weakest, took 175 s over the same alleles and blocks in the first run, and 119 and 106 s in a later one
+whose plain call took 91 s: the grade adds about a quarter, not the doubling the first run suggested. Joining the
+likelihoods onto the found blocks after `covering` instead of carrying them through its sort was built and measured in
+that later run (133 and 109 s, the same answer) and dropped: the sort of every block was not where the time went.
+
+**The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
+that states the least confidence in hom-ref grades the whole span, where the block over the first base
+did: a span is as sure as its least sure base, and a gVCF cuts a block exactly where the GQ band drops.
+"Least confidence" is read by the block rule (`block_grade`, "The block rule"): the GQ where the rule
+grades by GQ, `-10·log10(1 − p_0)` of the likelihoods where it grades by them (the reading
+`lower_of_gq_and_likelihoods` compares), so under the default the block whose likelihoods give hom-ref
+the lowest phred is taken, its vector whole (never an elementwise least of several blocks' vectors,
+which no block stated). A block lacking what the rule reads withholds the number over its bases, so the
+span withholds it too and reads as a block lacking it does (reference asserted, unquantified), never
+graded by the other blocks' numbers; ties go to the block over the earliest base. Only `consensus`
+grades a block for an allele; `concordance`'s `ref_block` carries no grade, so it reads as before.
+One block over the whole span, and an SNV's or an insertion's one base, grade as before.
 
 **A probe-shaped block speaks for an SNV at its base only** (RM303). A GET-Evidence genome GFF lists
 the hom-ref sites it reports one base each (`REF` rows, loaded as one-base `ref` blocks beside its
@@ -4400,7 +4485,7 @@ each with the other parent silent or reading `other_span`. `normalize` both, or 
 |---|---|---|
 | `stated` | a row states the allele | its vector (`genotype_evidence`'s `gl`, under a flat prior, or `gq`) summed by copies; else its genotype, a point mass. A `gp` row is read as its genotype unless `gp_as = likelihood`; an `hq` row (CGI's allele scores, a VCF's FORMAT HQ) has no vector and is read as its genotype, its confidence placing it in a band (`CONSENSUS_VERSION` 3; 4 for a VCF's HQ) |
 | `site` | one row at the position over the same REF span, without the allele (a hom-ref record, another ALT), in a facet that carries the allele's class | zero copies, a point mass: its vector indexes other alleles |
-| `ref_block` | a `ref` block covers the position, unless it is a one-base block of a facet whose blocks are probe-shaped and the allele is not an SNV (`class_not_carried`, silent, `CONSENSUS_VERSION` 9, RM303; concordance's rule above); of an allele whose REF is longer than a base, every base of the REF span reads `ref`, else the facet is silent, `no_call_block` where a `no_call` block is over a base of it, `unknown` where a base has no block (`CONSENSUS_VERSION` 11, RM329; concordance's rule above, "A block speaks for an allele over its whole REF span") | by `block_grade` (above, "The block rule"): under the default, the block's likelihoods over `[REF, <*>]`, `<*>` read as this ALT; graded by its GQ, zero copies at `1 − 10^(−GQ/10)` and the rest spread evenly over the other copies, at the ploidy its likelihoods give, else the site's; lacking what the rule reads, zero copies |
+| `ref_block` | a `ref` block covers the position, unless it is a one-base block of a facet whose blocks are probe-shaped and the allele is not an SNV (`class_not_carried`, silent, `CONSENSUS_VERSION` 9, RM303; concordance's rule above); of an allele whose REF is longer than a base, every base of the REF span reads `ref`, else the facet is silent, `no_call_block` where a `no_call` block is over a base of it, `unknown` where a base has no block (`CONSENSUS_VERSION` 11, RM329; concordance's rule above, "A block speaks for an allele over its whole REF span") | by `block_grade` (above, "The block rule"), of the block over the position, or of the weakest block over the REF span where several tile it (`CONSENSUS_VERSION` 12, RM339; "The weakest block over the span grades it", above): under the default, the block's likelihoods over `[REF, <*>]`, `<*>` read as this ALT; graded by its GQ, zero copies at `1 − 10^(−GQ/10)` and the rest spread evenly over the other copies, at the ploidy its likelihoods give, else the site's; lacking what the rule reads, zero copies |
 | `absence` | nothing covers it and `absence_is_reference(facet, class, force=force)` is True on a contig the facet declared or wrote | zero copies |
 
 `gq_on_reference` reaches a row stating the allele, as `genotype_evidence` grades it; it does not
@@ -4702,6 +4787,13 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.28** (2026-12-24, RM339: the grade of a tiled span): no column changes, so `SCHEMA_VERSION`
+  stays. Where several `ref` blocks tile the REF span of an allele longer than a base, `consensus` grades the facet's
+  vote of zero copies by the weakest of them under the block rule, where it took the block over the first base ("The
+  weakest block over the span grades it"); a block lacking what the rule reads withholds the number for the span. Values
+  change in `consensus`'s posteriors; `CONSENSUS_VERSION` 12, so a consensus cached under 11 is not reused.
+  `concordance` carries no grade and is unchanged.
 
 - **Rule change, still 0.0.28** (2026-12-23, RM329: a block over part of a deletion): no column changes, so
   `SCHEMA_VERSION` stays. A `ref` block over the position of an allele whose REF is longer than a base (a deletion,

@@ -4,6 +4,28 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
+  NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
+  built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A
+  plain whole-genome VCF called on one is silent there because its caller saw no base, and that silence read as
+  reference (`weak_reference`). Now a VCF facet whose header states such an edition, by its reference's name
+  (`##reference=`, the caller's command line or the `##contig` lines' `assembly=`) or by a `##contig` md5 equal to the
+  masked chromosome's, gets a `no_call` block over each of NCBI's 49 masked spans (14,245,431 bases, carried as NCBI's own
+  file, `just_vcf/grch38_analysis_set_masks.txt`, with the six chromosomes' definition lines; docs/PROVENANCE.md). Every
+  reader of blocks answers there as at any no-call block; `absence_means` is unchanged. A call row inside a span stands
+  and is counted in the load's one warning. Nothing is assumed: a reference not named, `<file>`, `hg38.fa` or Ensembl's
+  release-less name changes nothing, and a liftover recorded, two references named, another assembly, or a contig whose
+  `##contig` states another length or md5 leaves the spans (or that contig) unmasked with a warning. A gVCF keeps its own
+  blocks only. The panel reads (`site_genotypes`, so ancestry and relatedness) now read a `weak_reference` facet's
+  silence as reference only outside every block, as they already did for `reference`. **Values change**: the `blocks`
+  frame of such facets gains the spans, and `reference_support`, `query` and the panel reads answer unknown inside them
+  where they answered reference (tested); `concordance` and `consensus` read a no-call block before the absence rule, so
+  they do too (by that rule, not run on a masked facet here). `write_vcf_zarr` counts the spans among the blocks it
+  cannot write. `facets.reference` also keeps names it used to withhold as
+  `<file>`: `hs38a`, NCBI's decoy set `hs38d1` (`GCA_000001405.15_GRCh38_no_alt_plus_hs38d1_analysis_set.fna.gz`) and
+  UCSC's `hg38.analysisSet` are now known words. No column added, `facet_id` unchanged, so a store holding the old rows
+  of such a facet refuses the new load with `StoreConflictError`. Patch: a wrong value corrected.
+
 - **A header's `##contig` `assembly=` fills `facets.reference`** (RM331, the pm's survey finding). GIAB's HG002 benchmark
   names the no-alt analysis set on every `##contig` line (`assembly=human_GRCh38_no_alt_analysis_set.fasta`) and has no
   `##reference=`, so `reference` came back null. Where neither `##reference=` nor a call step names a reference and every
@@ -37,6 +59,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   **Rows change** for every 23andMe-layout file holding such rows (fewer `calls` rows, no `0` in `contig_map`, a chip
   row count over the placed rows); the `facet_id` does not, so a store holding the old rows refuses the new load with
   `StoreConflictError`. Patch: a wrong value corrected.
+- **`liftover` unchanged for an indel whose room runs past a chain's edge: measured, none in HG002's benchmark** (RM337).
+  Step 2c judges an indel by its haplotypes only where its room meets a gap of one chain, so one whose room runs past
+  the chain's first or last block still lifts as written. On public GIAB HG002 v4.2.1, its whole GRCh37 benchmark
+  (autosomes 1 to 22) lifted to GRCh38 through UCSC hg19ToHg38, none of 584,403 indels held by one chain has such a
+  room; a synthetic insertion at each of 1,922 chain ends does. docs/SCHEMA.md "Lifting", step 2c, records the count.
+  New opt-in `JUST_VCF_GIAB_DIR` for `tests/test_liftover_chain_edge.py`, which counts over whatever contigs its
+  inputs share. No value changes.
+
+- **The weakest block over a deletion's REF span grades `consensus`'s vote** (RM339, RM329's residual). Where several
+  `ref` blocks tile the REF span of a deletion or an MNV (a gVCF cuts its blocks where the GQ band changes), the facet's
+  vote of zero copies was graded by the block over the first base alone, though a later block may state far less. It is
+  now graded by the block that states the least confidence in hom-ref by the block rule: the lowest GQ under `gq`, the
+  lowest `-10·log10(1 − p_0)` of the likelihoods under the default (that block's vector whole), the lower of the two
+  under `lower_of_gq_and_likelihoods`. A tiling block lacking what the rule reads withholds the number for the span:
+  zero copies, unquantified, as a lone block lacking it. `intervals.span_blocks` picks the block for every caller.
+  `concordance` carries no block grade and is unchanged. **Values change** in `consensus`'s posteriors for such alleles;
+  `CONSENSUS_VERSION` 12, so a consensus cached earlier is recomputed. Patch: no shape changes, but values do.
 
 - **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
   read from different collections were refused for their digests alone; they are now read on the contigs whose refget

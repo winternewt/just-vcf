@@ -247,6 +247,16 @@ def _ref_block_grade(gl: pl.Expr, gq: pl.Expr, gl_ok: pl.Expr, *, gq_on_referenc
     return pl.when(gl_ok & has_gq).then(lower)
 
 
+def _ref_block_phred(gl: pl.Expr, gq: pl.Expr, gl_ok: pl.Expr, *, gq_on_reference: bool, block_grade: BlockGrade) -> pl.Expr:
+    """The confidence in hom-ref, as a phred, that `_ref_block_grade` grades a `ref` block by: its GQ
+    where the rule takes the GQ, `-10·log10(1 - p_0)` of its likelihoods where it takes those (the
+    reading `lower_of_gq_and_likelihoods` compares), null where the block lacks what the rule needs.
+    The consensus ranks the blocks over an allele's REF span by it, and the weakest grades the span
+    (RM339, `intervals.span_blocks`)."""
+    rule = _ref_block_grade(gl, gq, gl_ok, gq_on_reference=gq_on_reference, block_grade=block_grade)
+    return pl.when(rule == GradeBasis.GL.value).then(_phred_of_first(gl)).when(rule == GradeBasis.GQ.value).then(gq.cast(pl.Float64))
+
+
 def _called_index(gt: pl.Expr) -> pl.Expr:
     """The VCF genotype index of a fully called haploid or diploid `gt`; null otherwise."""
     first = gt.list.get(0, null_on_oob=True).cast(pl.Int64)

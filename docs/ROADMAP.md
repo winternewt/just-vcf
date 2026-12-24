@@ -7,18 +7,6 @@ Active items only, newest decisions first. Shipped items move to
 ## Items
 
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
-- 🔷 **reserved** **RM336** — The pyliftover lift's gaps: gVCF blocks, REF spans across a chain gap, base-by-base lookups in Python. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM336`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM335** — liftover states a wrong genotype for an indel whose repeat length differs between assemblies; a lifted ref block says reference over a base the assemblies differ at. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM335`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM334** — method_atlas keys: counts reused by plan place, region sets pooled by name, carried_pass's filtered 0/0 misses. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM334`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM333** — Consumer-table faults: chromosome 0 kept, ;-joined ids, a one-allele-per-column Final Report refused. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM333`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM332** — A facet called on a masked GRCh38 edition: its masked spans read as no_call. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM332`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM331** — A header's assembly= tag fills reference where ##reference is absent. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM331`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM330** — consensus compares contigs, as concordance does, not collection digests. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM330`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM329** — A deletion read against another facet's block at its first base only (consensus, concordance). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM329`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM328** — Liftover in a conversions extra, starting from pyliftover (D4). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM328`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM327** — method_atlas intervals widened by the spread between chromosomes (genokeeper's method, no code). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM327`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM326** — concordance's hint for two GRCh38 editions says lift, where reading both against one collection is the way out. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM326`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
-- 🔷 **reserved** **RM325** — Consumer layouts snps reads and sniff refuses (pm's list from snps e5f50eb7). Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM325`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
@@ -87,18 +75,6 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
-## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
-**State:** building; on branch rm332-masked-spans · **Owner:** lead
-
-Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.1 and 2.2 (survey, on made-up files)
-
-A plain whole-genome VCF called on a hard-masked reference (the no-alt analysis set, hs38DH, Ensembl 100 to 109's chrY
-PARs) reads as `reference` inside the mask, where its caller saw `N`: it should read unknown. Once a facet's reference is
-known to be masked (RM331, or the store's collection), its masked spans are `no_call`, from NCBI's own list of the 49
-spans, shipped as a small table with its source in docs/PROVENANCE.md. Also: the store records which edition (and Ensembl
-release) a collection came from, and RM322's trial notes say to read a grid against an unmasked edition (Ensembl 110 or
-later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
-
 ## RM334 — method_atlas's keys
 **State:** after RM327 · **Owner:** lead
 
@@ -113,7 +89,7 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
    but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
 ## RM336 — The pyliftover lift's gaps
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm336-pyliftover-gaps (1, 2, 5 closed), merges with RM340 and RM341; the speed difference is desk #994 · **Owner:** lead
 
 Severity: medium · Status: not started; RM328's residuals (D4: the shipped `liftover` and `lift_positions` leave the core
 only once the extra gives the same answers on the same tests)
@@ -128,33 +104,8 @@ fixes, the haplotype comparison of step 2c and the cut of a `ref` block at a bas
 agreement tests on those cases are xfail "RM336"). Each is closed or stated as a difference
 the person accepts before the core's lift can leave.
 
-## RM337 — liftover: an indel whose room ends at a chain's edge
-**State:** building; measured genome-wide, none found, branch rm337-chain-edge merges with RM339 · **Owner:** lead
-
-Severity: medium · Status: not started; RM335's residual (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed" bullet)
-
-RM335 compares each allele's haplotype with the target's sequence only where a gap of one chain shares the row's room.
-An indel whose room ends at a chain's edge (unaligned bases after it, or another chain) meets no gap of one chain, so it
-still lifts by step 2: a repeat whose length differs between the assemblies across that edge can give the genotype
-RM335 fixed elsewhere. To do: count such rows on the pm's HG002 chr21/chr22 lift (GRCh37 to GRCh38) first; then compare
-haplotypes over the room up to the edge, or leave the row behind with a reason where the target's side cannot be read.
-The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
-
-## RM339 — span_blocks: the grade, query, the cost
-**State:** building; on branch rm339-span-grade · **Owner:** lead
-
-Severity: low · Status: not started; RM329's residuals
-
-1. Where several blocks tile a deletion's REF span, `concordance` and `consensus` read every base's kind (RM329) but still
-   take the grade (GQ, GL) from the block over the first base. The weakest block over the span should grade it, or the
-   difference be stated in docs/SCHEMA.md.
-2. `query` reads a REF span with its own code; `intervals.span_blocks` now does the same for the other two. One rule,
-   one place: rewire `query` onto it, with its tests unchanged.
-3. `span_blocks`'s cost on a real whole-genome gVCF is unmeasured: time and memory of a `concordance` run before and
-   after RM329 on a public HG002 pair.
-
 ## RM340 — `assembly=` tags the known-reference words miss
-**State:** unattended · **Owner:** lead
+**State:** building; built at 9b02ec2 on branch rm340-assembly-words, merges with RM341 · **Owner:** lead
 
 Severity: low · Status: not started; RM331's residual
 
@@ -166,7 +117,7 @@ genomes; counts of each distinct tag only) and widen `_known_reference`'s words,
 names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
 
 ## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
-**State:** unattended · **Owner:** lead
+**State:** building; merged with RM336 and RM340 on branch merge-rm336-rm341, full suite running · **Owner:** lead
 
 Severity: low · Status: not started; RM333's residuals
 
@@ -176,6 +127,62 @@ Severity: low · Status: not started; RM333's residuals
    no real file with it has been seen. The opt-in real-upload test (`tests/test_load_tables.py`, `upload_formats`) picks
    only `Alleles - Plus` reports: look for a PGP-HMS upload with the pair and add it there.
 3. An id holding `;` inside one name (a bracketed HGVS probe name, say) would now be split; none seen in any format here.
+
+## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM332's residual 1
+
+`write_vcf` writes no `##reference` line, so a facet loaded from a masked GRCh38 edition (RM332) comes back from its own
+VCF with the edition's name gone, and with it the masked spans, unless the `##contig` md5s were stated. With
+`blocks=True` the spans go out as `./.` blocks and the reload reads `absence_means = blocks`, which is a different
+reading of the same evidence. Write the facet's `reference` into the header (and keep `##contig` md5s where known), then
+run the round trip RM332 could not: load, write, reload on a full-length GRCh38 collection in `resolve_ref`, and compare
+`reference_support` and `query` answers inside the spans before and after.
+
+## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM332's residuals 2–5, 7–9
+
+1. The store records no edition: a gtars alias maps to one collection, an edition (Ensembl primary_assembly against
+   toplevel) can be several. A read-only "masked contigs by md5" on `ReferenceStore` would be additive; the Ensembl
+   release needs a place of its own.
+2. Ensembl 100–109's chrY is caught by md5 alone, and that its md5 equals NCBI's masked chrY (`ce3e3110…`) is unchecked.
+3. Editions masked further (GIAB's `maskedGRC` sets, DRAGEN-GATK's `Homo_sapiens_assembly38_masked`, DRAGEN's own hg38)
+   are not recognised by name, though they hold the same 49 spans and more.
+4. somalier's `--unknown` path (`somalier.py`) reads `weak_reference` silence through and never sees the spans; 0 of the
+   15,289 packaged GRCh38 sites fall inside them today, so a test pins that rather than a fix.
+5. The md5s derived from UCSC's 2bit copies of chr21 and chr22 differ from NCBI's `M5:`; the cause is unstated. Only
+   NCBI's values ship.
+6. `concordance` and `consensus` were not run on a masked facet; they read a no-call block before the absence rule, so
+   they should answer unknown there. A test each.
+7. `write_vcf_zarr` counts the spans among the blocks it cannot write, so its warning count grows for a masked facet:
+   say so in its warning, or name the spans apart.
+What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
+
+## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM339's residuals
+
+1. `query.carries` runs a small polars pipeline per facet for a REF span several blocks tile: about 5× the common case
+   (45–49 ms), measured on a synthetic gVCF. A batch `carries`, or a shortcut where no block reaches the span, would cut it.
+2. The weakest-block grade carries GL lists through the join over every block, about 25% on top of the call. Carrying a
+   block row id and joining the grade after the pick should be cheaper; measure on the HG002 pair RM339 used.
+3. `query` keeps its own reading where blocks overlap (a no-call block over any base answers `no_call_block`; `gq` only
+   where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
+   aligning them changes `query`'s answers. Look again if a consumer meets the difference.
+
+## RM345 — `###` header keys other than `reference` and `contig` go unread
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM340's residual 3
+
+RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry only those) into `facets.reference`, as
+the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
+and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
+read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

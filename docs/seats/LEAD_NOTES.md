@@ -690,3 +690,14 @@ c8fe7af, full suite both majors 3432 each; taken out, residuals RM340, RM341. RM
 RM339's batch, then out as done with no fix. Building: RM339 (span grade, query onto span_blocks, cost), RM332 (masked
 spans as no_call), RM322 rerun, RM327 step 1. RM334 after RM327 (same script). Unlocked for the person: merge-rm331-rm333
 and the RM331/RM333/RM337 builder worktrees once merged.
+**2026-12-24 ~07:50 UTC:** RM332 (masked GRCh38 spans as no_call), RM337 (measured, none past a chain's edge on chr1–22;
+doc and opt-in test) and RM339 (weakest block grades a tiled span, CONSENSUS_VERSION 12; query on span_blocks) on main,
+df93e57, full suite both majors 3464 each (the polars 1.x run was cut by a restart at 92% and rerun). Taken out
+(c9fb014, 28027c1, d98ec95); residuals RM342 (write_vcf writes no ##reference), RM343 (masked editions unchecked),
+RM344 (tiled-span carries, grade join) filed in 6517ca1 with twelve stale reservation lines dropped. Restarts killed
+RM327's builder (2026-12-23 17:49, unnoticed 12 h: a "still running" notice is not proof; check the subagent jsonl's
+last timestamp) and RM322's (05:39); both resumed by SendMessage. Kit pin v0.1.411. Building: RM322, RM327 step 1,
+RM336 (pyliftover gaps), RM340 (assembly words; public headers only: a brief naming /data/genomes headers was refused
+by the classifier), RM341. Worktree removal is the person's (classifier refused the lead removing its own merge
+worktrees): merge-0.2.1, merge-rm331-rm333, merge-rm332-rm337 and the RM331/RM332/RM333/RM337/RM339 builder worktrees
+are unlocked for them.

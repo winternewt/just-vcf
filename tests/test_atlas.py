@@ -430,7 +430,7 @@ def counts_frame(per_chrom: dict[str, tuple[int, int]], *, region_set: str = "te
             "a_caller": "A", "a_caller_version": "1", "b_caller": "B", "b_caller_version": "1", "region_class": ALL,
             "variant_class": "snv", "scope": "carried", "contigs": group, "a_band": ALL_BANDS, "b_band": ALL_BANDS, "chrom": chrom,
             "pairs": 1, "alleles": n + one_sided, "match": n - x, "mismatch": x, "ploidy_differs": 0, "uncalled": 0, "unreadable": 0,
-            "only_a": one_sided, "only_b": 0, "one_sided_reference": 0, "filtered_reference_miss": 0, "graded_gl": 0,
+            "only_a": one_sided, "only_b": 0, "one_sided_reference": 0, "filtered_reference_miss": 0, "derived_left_out": 0, "graded_gl": 0,
             "p_same_gl_sum": 0.0, "graded_gp": 0, "p_same_gp_sum": 0.0,
         })  # fmt: skip
     return pl.DataFrame(rows).select(COUNTS.names()).cast(dict(COUNTS))

@@ -25,8 +25,8 @@ placement does; those read the chain's gaps from pyliftover's blocks (RM336). py
 no gaps, so its blocks are the one way to them short of a chain reader of our own; that the two parsers agree
 block for block is tested.
 
-Positions are looked up one base at a time in Python, about 68 µs a base on UCSC's hg19ToHg38, mostly in
-pyliftover's own interval tree (RM336, docs/SCHEMA.md): a lift places call rows some fifty times slower than
+Positions are looked up one base at a time in Python, about 68 µs a base on UCSC's hg19ToHg38, half of it in
+pyliftover's `convert_coordinate` (RM336, docs/SCHEMA.md): a lift places call rows some fifty times slower than
 `liftover`. A gVCF's blocks are not looked up base by base: they are cut on the axis of pyliftover's blocks,
 as `liftover` cuts them.
 

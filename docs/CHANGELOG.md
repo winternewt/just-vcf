@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover_pyliftover` reads the chain's gaps from pyliftover's blocks** (RM336, `CONVERSIONS_LIFT_VERSION` 2). The
+  chain's blocks are now pyliftover's own parse of the file (each `LiftOverChain`'s blocks), equal row for row to
+  `read_chain`'s on every synthetic chain and on UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1 and hs1ToHg38. On them run
+  `liftover`'s steps that read gaps: a REF span across a gap of one chain (step 2b), an indel in a repeat the assemblies differ in judged by its
+  haplotypes (step 2c, so 0.2.1's first fix), and a gVCF's blocks cut at the chain and at each base the assemblies differ
+  at (0.2.1's second). So the RM328 extra below, unreleased, loses its two reasons of its own, `across_chain_gap` and
+  `blocks_not_lifted`, and `CONVERSION_REASONS` goes. Rows and blocks lift as `liftover` lifts them on its own suites,
+  `test_liftover_repeats` run again with the extra as the lift among them, and opt-in on synthetic rows and blocks over
+  GRCh37's chr21 and chr22. Two differences stay, stated in docs/SCHEMA.md with their figures: pyliftover still refuses
+  a chain giving one contig name two sizes, and its lookups, one base at a time, place call rows about fifty times slower
+  than `liftover` (some 270 s per million rows on hg19ToHg38). The core's `_Positions` seam loses `across_gaps`,
+  `blocks_reason` and `reason_text`, which nothing sets any more. No release step of its own: it changes the RM328 extra
+  below (Minor) before that ships.
 - **A header's `##contig` `assembly=` fills `facets.reference`** (RM331, the pm's survey finding). GIAB's HG002 benchmark
   names the no-alt analysis set on every `##contig` line (`assembly=human_GRCh38_no_alt_analysis_set.fasta`) and has no
   `##reference=`, so `reference` came back null. Where neither `##reference=` nor a call step names a reference and every
@@ -91,18 +104,6 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   assemblies, and opt-in against `lift_positions` on 20,000 random positions through each of UCSC's hg19ToHg38,
   hg38ToHg19, hg38ToHs1 and hs1ToHg38 chains, all alike. `just_vcf` itself never imports the module. `liftover` and
   `lift_positions` keep their names and answers. Minor.
-- **`liftover_pyliftover` reads the chain's gaps from pyliftover's blocks** (RM336, `CONVERSIONS_LIFT_VERSION` 2). The
-  chain's blocks are now pyliftover's own parse of the file (each `LiftOverChain`'s blocks), equal row for row to
-  `read_chain`'s on every synthetic chain and on the four UCSC chains above. On them run `liftover`'s steps that read
-  gaps: a REF span across a gap of one chain (step 2b), an indel in a repeat the assemblies differ in judged by its
-  haplotypes (step 2c, so 0.2.1's first fix), and a gVCF's blocks cut at the chain and at each base the assemblies differ
-  at (0.2.1's second). So the RM328 extra above, unreleased, loses its two reasons of its own, `across_chain_gap` and
-  `blocks_not_lifted`, and `CONVERSION_REASONS` goes. Rows and blocks lift as `liftover` lifts them on its own suites,
-  `test_liftover_repeats` run again with the extra as the lift among them, and opt-in on synthetic rows and blocks over
-  GRCh37's chr21 and chr22. Two differences stay, stated in docs/SCHEMA.md with their figures: pyliftover still refuses
-  a chain giving one contig name two sizes, and its lookups, one base at a time, place call rows about fifty times slower
-  than `liftover` (some 270 s per million rows on hg19ToHg38). The core's `_Positions` seam loses `across_gaps`,
-  `blocks_reason` and `reason_text`, which nothing sets any more.
 
 ## 0.2.1 — 2026-12-23
 

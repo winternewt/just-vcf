@@ -1787,23 +1787,27 @@ bases left out where the assemblies differ), all alike. The derived facet's `fac
 Two differences from the core stay, each for the person to accept or refuse before the core's lift leaves (RM336):
 
 - **pyliftover refuses a chain file that gives one contig name two sizes** (its own `Exception`, the whole file); the core
-  reads it and leaves the rows that contig touches behind, lifting the rest (`liftover`: `chain_contig_mismatch` for a
-  source contig other than 1-22, X and Y, which refuse the lift as any size mismatch does, and `target_contig_unmatched`
-  for a target contig; `lift_positions`: `chain_sizes_disagree` and `target_sizes_disagree`).
+  reads it, and where that contig is one of 1-22, X and Y `liftover` refuses the lift as for any primary contig whose
+  size differs (step 1); any other contig's rows stay behind and the rest lift (`chain_contig_mismatch` on the source
+  side, `target_contig_unmatched` on the target side; `lift_positions`: `chain_sizes_disagree` and `target_sizes_disagree`,
+  for every contig). So the difference is a refusal of the whole file where the core lifts every row but those.
   Reading past the refusal takes pyliftover's private `LiftOverChainFile._load_chains` and `_index_chains`, or a header
   parser of our own, which is the chain reading the extra is there to hand over. None of the four UCSC chains above gives a
   contig two sizes. Names that differ only in spelling (`chrM` beside `MT`) are two names to pyliftover, which reads them,
   and are compared by canonical name here, as the core does.
 - **Positions are looked up one base at a time in Python.** Measured on hg19ToHg38 (2026-12-24, one process, `nice 18`):
-  `lift_positions_pyliftover` about 36 s per million positions past a fixed 3 s, against `lift_positions`' 4 s; a lift's
-  placement of call rows (80% SNVs, 20% deletions of 2 to 30 bases, four bases a row) about 270 s per million rows, 68 µs a
-  base, against the core's 5.5 s. Most of it is pyliftover's own interval tree (`convert_coordinate`), and each base is
-  looked up once already, so deduplicating gains nothing further. Looking up a span's two ends only would be wrong, not just
+  `lift_positions_pyliftover` about 36 s per million positions, against `lift_positions`' 4 s (the chain read apart:
+  3.4 s by pyliftover, 0.7 s by `read_chain`, and 13 s against 3 s for hs1ToHg38's 857,000 blocks); a lift's placement of
+  call rows (80% SNVs, 20% deletions of 2 to 30 bases, four bases a row) about 270 s per million rows, 68 µs a base,
+  against the core's 5.5 s. About half of it is inside `convert_coordinate` (its interval tree), the rest this module's
+  per-base Python around it; each base is looked up once already, so deduplicating gains nothing further, and trimming
+  the Python could at best halve it. Looking up a span's two ends only would be wrong, not just
   faster: 27,664 of hg19ToHg38's 52,672 gaps inside a chain have as many source as target bases, so the bases either side
   sit at one offset while the bases between have no target, and a chain nested inside a span gives two targets between its
   ends. A WGS VCF of five million rows, mostly SNVs, takes some six minutes so, against seconds. A gVCF's blocks are not
-  looked up base by base: they are cut on pyliftover's blocks as `liftover` cuts them, at its cost (base by base, the
-  2.9 billion bases of a whole genome's blocks would take some 55 hours). Placing call rows on pyliftover's blocks with
+  looked up base by base: they are cut on pyliftover's blocks as `liftover` cuts them, at its cost: 1,147,887 synthetic
+  blocks tiling GRCh37's chr21 and chr22 (99 million bases) lifted in 32 s, against `liftover`'s 33 s, the same 1,151,084
+  pieces (base by base, the 2.9 billion bases of a whole genome's blocks would take some 55 hours). Placing call rows on pyliftover's blocks with
   `liftover`'s as-of joins would bring the rows to the core's speed, at the cost of `convert_coordinate` no longer being
   read by `liftover_pyliftover` at all: its agreement with `liftover` would then compare two parsers of the chain, no
   longer two lookups.

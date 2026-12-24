@@ -51,6 +51,30 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `<file>` too. **Values change**: `facets.reference` (and a step's reference option) of such files is the name where
   it was `<file>`. No column added, `facet_id` unchanged, so a store holding the old rows refuses the new load with
   `StoreConflictError`. Patch: a wrong value corrected.
+- **Promethease's spec says a loader must take the genotype out of `Name` before `ids_expr`** (RM341). `Name` holds
+  the site with its genotype (`rs1333049(C;G)`), and `ids_expr` splits on every `;`. A note in the spec, so in
+  docs/FORMAT_REGISTRY.md; Promethease still has no loader. No behaviour changed.
+
+- **A 23andMe chip guess counts a row as internal when any of its ids is** (RM341). `chip.id_profile` read only each
+  row's first id, so a re-saved 23andMe table joining ids with `;` (`rs…;i…`) lost the internal id from the generation
+  profile, and the guess could move to another generation or none. A row now counts once, by its lowest internal id,
+  wherever it stands; a row of one id reads as before. Patch: a wrong value corrected.
+
+- **SCHEMA.md says a `;` in a table's id field splits wherever it stands** (RM341, RM333's residual). Measured: of
+  the 692 PGP-HMS uploads of the table formats `load` reads (514 million ids), 189 SelfDecode rows and 3 PLINK
+  `--recode 23` rows join ids with `;`, and no id is left with an unbalanced bracket or quote, which a `;` inside
+  a bracketed or quoted name would leave (2 ids hold brackets, SelfDecode indel probe names with the gene in
+  parentheses, whole); no loadable format's example has one either. Promethease's `Name`
+  (`rs1333049(C;G)`) holds one in its 2 uploads and its example, and has no loader. No behaviour changed.
+
+- **A row of several ids is tested through the chip overlap and `resolve_ref`'s rsid lookups** (RM341, RM333's residual).
+  A table joining several ids of one site with `;` gives a row of several `ids` since RM333. Two tests now load such
+  rows and compare them with the same ids written one to a row: the marker overlap counts every id of a row, a marker
+  written twice once (`tests/test_chip.py`), and `resolve_ref` matches an `I`/`D` code row and a mixed-strand row
+  withheld for its probe's allele pair by any of its ids, on its own contig, leaving a row whose ids name two indel
+  sites or two pairs as loaded, counted (`tests/test_probes.py`). The code already did so; each test fails when its
+  lookup reads only a row's first id, or (the overlap) keeps a repeat. No behaviour changed.
+
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
   built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A

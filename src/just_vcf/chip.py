@@ -165,10 +165,12 @@ LOW_ID_FLOOR = 1_000_000
 
 
 def id_profile(calls: pl.DataFrame) -> dict[str, float | int]:
-    """The internal-id features of an export's rows: their count, their share of rows, and the share of
-    them numbered below `LOW_ID_FLOOR`. Reads the first id of each row."""
-    first = calls.select(pl.col("ids").list.first().alias("id"))["id"]
-    internal = first.filter(first.str.contains(r"^i\d+$").fill_null(False)).str.slice(1).cast(pl.Int64)
+    """The internal-id features of an export's rows: the rows holding an internal id, their share of rows,
+    and the share of them numbered below `LOW_ID_FLOOR`. A row counts once, by its lowest internal id,
+    wherever that stands among its `ids` (a table can join several ids of one site with `;`, RM341)."""
+    numbers = pl.col("ids").list.eval(pl.element().filter(pl.element().str.contains(r"^i\d+$")).str.slice(1).cast(pl.Int64))
+    lowest = calls.select(numbers.list.min().alias("id"))["id"]
+    internal = lowest.drop_nulls()
     count = internal.len()
     low = int((internal < LOW_ID_FLOOR).sum()) if count else 0
     return {"rows": calls.height, "internal": count, "internal_share": count / calls.height if calls.height else 0.0, "low_share": low / count if count else 0.0}

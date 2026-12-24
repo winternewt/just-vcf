@@ -33,29 +33,35 @@ GRCh37 are carried as sequence and compared with GIAB's GRCh38 benchmark, a sepa
 | equal gap of 2 to 5 bases | called variant | 16 | 16 |
 | equal gap of 2 to 5 bases | reference | 4 | **1** |
 
-The last row shows that the check can fail, and where to stop. The chain has 11,242 one-base gaps in all.
+The last row shows that the check can fail. The chain has 11,242 one-base gaps in all; hg38ToHg19 has 44,511.
+
+Of the called variants, 221 inside blocks and 37 in one-base gaps keep a variant on GRCh38 (a swap), matched to a benchmark record. The
+other 906 and 32 are homozygous for GRCh38's own base, so agreeing means only that the benchmark has no record there, a weaker check. At no
+site is the target's base absent from the person's called genotype.
 
 ## Proposed, in order
 
-1. **A reference call where the references differ becomes a variant on the target.** The largest gain, and beyond both tools: 342
+1. **A reference call where the references differ becomes a variant on the target.** **Waits on the person**: it goes beyond bcftools and
+   reverses RM335's choice. The largest gain: 342
    homozygous variants on two small chromosomes (284 + 58), all in GIAB's GRCh38 benchmark, all lost today. A gVCF block says the person
    has the source's base; where the target's differs, they are homozygous for a variant there. Write it as a row: REF from the target
-   (charter 10), ALT the source's base, the genotype at the block's own ploidy, `evidence_basis = ref_block` (already in the
-   schema for this), `gq` and `dp` the block's. RM335 rejected this because it "states a call no caller wrote". The caller did
-   state the base; the mark says how; and the count above is the evidence RM335 did not have. The same holds for a
+   (charter 10), ALT the source's base, the genotype at the block's own ploidy, `evidence_basis = ref_block`, `gq` and `dp` the block's. The mark needs work first:
+   `reference_support` (`evidence.py:698`) takes any row so marked for a block, and `karyotype.measure` counts `assay` rows only. RM335 rejected this because it "states a call no caller wrote". For it: the caller did
+   state the base, the mark says how, and RM335 did not have the count above. Against it: a consumer who ignores the mark takes the row for a call. The same holds for a
    single-site `0/0` row with no ALT, which keeps `assay`. A `no_call` block, and absence without a block, still give nothing.
-2. **Read a gap of exactly one base on both sides as an aligned base.** REF is then compared as on any row, so nothing is assumed. For
-   rows and blocks. Not for equal gaps of 2 bases or more: see the last table row. `lift_positions` keeps `chain_gap`, since it reads no
+2. **Read a gap of exactly one base on both sides as an aligned base.** REF is then compared as on any row. For
+   single-base rows and for blocks, looked up per base; not by merging the chain's blocks as bcftools does, which would change which indels
+   meet a gap (steps 2b, 2c). Not for longer equal gaps: 3 of the 4 reference sites there disagree, few but enough not to go past bcftools' own default of 1. `lift_positions` keeps `chain_gap`, since it reads no
    sequence that could check the base. The comparison with pyliftover then has to expect these bases as ours alone.
 3. **Add the target's base as REF where it matches no allele.** `G>C` 0/1 on a target `A` becomes `A>G,C` 1/2: the same two bases.
-   Rare: 1 record of 104,967 in the survey's run, and 27 of the 378 indels in a repeat the assemblies differ in. `gl`, `gp` and `ad` stay over
+   Rare: no SNV in the count above, 1 record of 104,967 in the survey's run, and 27 of the 378 indels in a repeat the assemblies differ in. `gl`, `gp` and `ad` stay over
    `source_alleles`, so nothing is invented for the added allele; `write_vcf` must write its slots as missing. RM335's objection was a
    genotype "over an allele the caller never weighed"; the genotype does not name that allele, and the missing slots say it was not weighed.
 4. **Carry a swapped row's dosage** as ploidy minus dosage, for one ALT and a known ploidy; withheld otherwise. Ploidy is the genotype's
    length; bcftools assumes 2 where it is not stated, and we should not.
 5. **Carry `*`** through a lift unchanged beside a sequence ALT, and never compare it with the target.
 
-1 and 2 are worth 0.3.0; 3 to 5 can follow. Each changes values, so each bumps `LIFT_VERSION` and is named in the changelog.
+2 is worth 0.3.0, and 1 with it if the person says yes; 3 to 5 can follow. Each changes values, so each bumps `LIFT_VERSION` and is named in the changelog.
 
 **Tests.** The table above as an opt-in count over HG002, with the equal gaps of 2 to 5 as the control that must stay unlifted; for 1, also a
 public HG002 gVCF, since the count here read "reference" from the benchmark's confident regions, not from real blocks.

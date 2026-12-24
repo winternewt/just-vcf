@@ -7,7 +7,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D8 (amends D4):** ours stays in the core, pyliftover is a dev-only comparison, RM349 is dropped. The lead moves the
-  code. The pm surveys Picard's and bcftools' swap handling and proposes what to bring over.
+  code. What to take from bcftools: `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`; its item 1
+  (a reference block becomes a variant where the assemblies differ) was asked in chat 2026-12-24.
 - **Strategy interview:** D5 settled the order (siblings, developers, people with files), D7 the stable interface (1.0 only after
   RM316; asked again 2027-01-15 if VRS 2.1 has not shipped). The rest: `docs/STRATEGY.md`, "Open".
 - **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.

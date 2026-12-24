@@ -6,7 +6,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's
   `liftover` extra named pyliftover, which no code imported; it is removed, and no extra takes its place, so
-  `pip install "just-vcf[liftover]"` now warns that the extra does not exist and installs the core. `liftover` and
+  `pip install "just-vcf[liftover]"` now installs the core alone with a warning that the extra does not exist (uv's checked on the built wheel). `liftover` and
   `lift_positions` stay in the core, with their names and answers. pyliftover is a `dev` dependency: the test suite's
   second reading of a chain (`tests/pyliftover_oracle.py`) runs the core's lift with each position looked up by
   pyliftover's `convert_coordinate` and the chain's blocks taken from pyliftover's own parse of the file, everything

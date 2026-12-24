@@ -2,9 +2,11 @@
 
 Its test is agreement with the core's `liftover` and `lift_positions`, row by row and reason by reason, on
 the synthetic assemblies and chains their own suites build (`test_liftover`, `test_liftover_bnd`,
-`test_lift_positions`), and, opt-in, on UCSC's public chains (`JUST_VCF_TEST_CHAIN_DIR`). Where the two
-differ by design (a span across a chain gap, the `blocks` frame, a chain giving a contig two sizes), the
-test names the rows and says which way each goes, so a disagreement nobody chose fails it.
+`test_liftover_repeats`, `test_lift_positions`), and, opt-in, on UCSC's public chains (`JUST_VCF_TEST_CHAIN_DIR`).
+The chain's blocks, which steps 2b and 2c and the cutting of `blocks` read, are pyliftover's own reading of
+the file (RM336); that they equal `read_chain`'s is tested here too, two parsers of one file. Where the two
+lifts differ by design (a chain giving a contig two sizes, which pyliftover refuses), the test names the rows
+and says which way each goes, so a disagreement nobody chose fails it.
 """
 
 import gzip
@@ -18,17 +20,17 @@ pytest.importorskip("pyliftover")
 
 from just_vcf import Lifted, LiftedPositions, ReferenceStore, lift_positions, liftover, load, resolve_ref  # noqa: E402
 from just_vcf.conversions import (  # noqa: E402
-    CONVERSION_REASONS,
     PyliftoverChain,
     lift_positions_pyliftover,
     liftover_pyliftover,
     read_pyliftover_chain,
 )
-from just_vcf.liftover import UNLIFTED_REASONS  # noqa: E402
+from just_vcf.liftover import UNLIFTED_REASONS, read_chain  # noqa: E402
 from just_vcf.schema import CALLS  # noqa: E402
 
 import test_liftover as lift  # noqa: E402
 import test_liftover_bnd as bnd  # noqa: E402
+import test_liftover_repeats as rep  # noqa: E402
 import test_lift_positions as bare  # noqa: E402
 from test_liftover import setup  # noqa: E402,F401  (a fixture)
 
@@ -119,44 +121,49 @@ def test_breakends_and_their_mates_lift_alike(tmp_path: Path, direction: str) ->
     assert new.loaded.facets.collect()["contig_map"].to_list() == shipped.loaded.facets.collect()["contig_map"].to_list()
 
 
-EXPECTED_ACROSS_GAP = {
-    "anchor", "swap", "mismatch", "insert", "roll", "dt_change", "dt_flank", "both", "too_large", "under",
-    "other_chain", "strand_switch", "minus_anchor", "minus_mnv",
-}  # fmt: skip
-"""The gap cases (`test_liftover.GAP_CASES`) whose REF span has both ends in blocks and crosses a gap or
-block edge between them: `liftover` judges them by its step 2b, which reads the chain's blocks."""
-
-
-def test_a_span_across_a_chain_gap_stays_behind_where_liftover_carries_it_across(tmp_path: Path, setup) -> None:
+def test_rows_across_a_chain_gap_lift_alike(tmp_path: Path, setup) -> None:
+    """Every gap case of the core's suite, step 2b's reasons among them, lifts as `liftover` lifts it: the chain's
+    blocks come from pyliftover's reading of the file, so its gaps are read."""
     store, _, _, chain = setup
     resolved, shipped = lift.gap_lifted(tmp_path, store, chain)
     new = liftover_pyliftover(resolved, chain, store)
-    differ = disagreements(shipped, new)
-    assert set(differ) == EXPECTED_ACROSS_GAP
-    for case, (theirs, ours) in differ.items():
-        assert ours == ("across_chain_gap", None, None, None, None), case
-        assert theirs[0] in GAP_ONLY | {None, "ref_mismatch_after_lift"}, case
-        assert theirs[0] == lift.GAP_CASES[case][1], case
-    # Every case 2b decides is among them, and the rest (one block, an end off a block, two targets) agree.
-    assert {case for case, (_, reason) in lift.GAP_CASES.items() if reason in GAP_ONLY} <= set(differ)
-    assert new.reasons["across_chain_gap"] == len(EXPECTED_ACROSS_GAP)
-    assert set(new.reasons) <= UNLIFTED_REASONS | set(CONVERSION_REASONS)
-    assert any("[across_chain_gap]" in warning for warning in new.loaded.warnings)
-    assert_lifted_rows_agree(shipped, new, apart=EXPECTED_ACROSS_GAP)
+    assert disagreements(shipped, new) == {}
+    assert new.reasons == shipped.reasons
+    assert set(new.reasons) <= UNLIFTED_REASONS
+    # Step 2b ran: it lifted some rows across a gap and gave each of its own reasons to others.
+    assert GAP_ONLY <= set(new.reasons)
+    report = new.report.collect()
+    across = {case for case, (_, reason) in lift.GAP_CASES.items() if reason is None and case != "inside"}
+    assert across and report.filter(pl.col("ids").list.first().is_in(list(across)))["lift_reason"].null_count() == len(across)
+    assert_lifted_rows_agree(shipped, new)
 
 
-def test_blocks_stay_behind_where_liftover_cuts_them_at_the_chain(tmp_path: Path, setup) -> None:
+def test_blocks_are_cut_at_the_chain_as_liftover_cuts_them(tmp_path: Path, setup) -> None:
     store, _, _, chain = setup
     resolved, shipped = lift.gvcf_lifted(tmp_path, store, chain)
     new = liftover_pyliftover(resolved, chain, store)
     assert disagreements(shipped, new) == {}
     assert_lifted_rows_agree(shipped, new, some=False)  # its one call's `<NON_REF>` is no allele the lift reads
-    assert new.loaded.blocks.collect().is_empty() and not shipped.loaded.blocks.collect().is_empty()
-    source = resolved.blocks.collect().with_columns((pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64) + 1).alias("bases"))
-    on_contig_1 = int(source.filter(pl.col("chrom") == "1")["bases"].sum())
-    # Contig 2 has no chain: both say so alike. Every base of contig 1's blocks is held back here.
-    assert new.block_reasons == {"blocks_not_lifted": on_contig_1, "contig_not_in_chain": shipped.block_reasons["contig_not_in_chain"]}
-    assert any("[blocks_not_lifted]" in warning for warning in new.loaded.warnings)
+    ours, theirs = (lifted.loaded.blocks.drop("facet_id").collect() for lifted in (new, shipped))
+    assert theirs.height > 0
+    assert ours.equals(theirs)
+    assert new.block_reasons == shipped.block_reasons
+    assert {"no_chain_block", "contig_not_in_chain"} <= set(new.block_reasons)
+
+
+def test_pyliftover_reads_the_blocks_read_chain_reads(tmp_path: Path) -> None:
+    """Two parsers of one file: pyliftover's chains, as `read_pyliftover_chain` frames them, are `read_chain`'s
+    blocks row for row, on every synthetic chain the agreement tests lift through."""
+    (tmp_path / "lift.chain").write_text(lift.chain_text())
+    (tmp_path / "bnd.chain").write_text(bnd.chain_text())
+    (tmp_path / "bnd_back.chain").write_text(bnd.chain_text(inverse=True))
+    (tmp_path / "repeat.chain").write_text(rep.gap_chain(len(rep.SHORT), len(rep.LONG), rep.RUN0 + 2, 0, 1, True))
+    bare.write_chain(tmp_path / "bare.chain")
+    for path in sorted(tmp_path.glob("*.chain")):
+        ours, theirs = read_pyliftover_chain(path).chain, read_chain(path)
+        assert ours.blocks.height > 0, path.name
+        assert ours.blocks.equals(theirs.blocks), path.name
+        assert (ours.source_sizes, ours.target_sizes) == (theirs.source_sizes, theirs.target_sizes), path.name
 
 
 def test_a_chain_read_by_magic_bytes_and_without_its_bom_lifts_alike(tmp_path: Path, setup) -> None:
@@ -238,19 +245,18 @@ def test_public_chains_lift_random_positions_alike(test_chain_dir: Path, name: s
     contigs = sorted(SIZES)
     rows = [(contig, draw.randint(1, SIZES[contig] - 5_000_000)) for contig in (draw.choice(contigs) for _ in range(20_000))]
     asked = pl.DataFrame(rows, schema={"chrom": pl.String, "pos": pl.Int64}, orient="row")
-    shipped, new = lift_positions(asked, path), lift_positions_pyliftover(asked, path)
+    read = read_pyliftover_chain(path)
+    shipped, new = lift_positions(asked, path), lift_positions_pyliftover(asked, read)
     assert_positions_agree(shipped, new)
     assert new.positions["lift_reason"].null_count() > 0
+    assert read.chain.blocks.equals(read_chain(path).blocks)
 
 
-# Opt-in: a store holding GRCh37 and GRCh38 (`JUST_VCF_TEST_REFERENCE_DIR`) and UCSC's hg19ToHg38 chain. The
-# rows are synthetic, drawn at seeded positions on the real GRCh37 autosomes with REF read from the store; no
-# genome is read.
-ACROSS_GAP_SHIPPED = GAP_ONLY | {None, "ref_mismatch_after_lift", "indel_minus_strand", "target_contig_unmatched"}
-"""What `liftover`'s step 2b may answer for a span `liftover_pyliftover` leaves behind as `across_chain_gap`."""
-
-
-def test_synthetic_rows_on_grch37_lift_alike_through_hg19_to_hg38(test_reference_dir: Path, test_chain_dir: Path, tmp_path: Path) -> None:
+# Opt-in: a store holding GRCh37 and GRCh38 (`JUST_VCF_TEST_REFERENCE_DIR`; the autosomes it holds once, so a
+# store of a few contigs serves) and UCSC's hg19ToHg38 chain. The rows are synthetic, drawn at seeded positions on
+# the real GRCh37 autosomes with REF read from the store; no genome is read. Besides rows anywhere, indels at the
+# chain's own gaps (step 2b and 2c) and a gVCF's blocks (cut at the chain and at each base the assemblies differ).
+def _grch37_store(test_reference_dir: Path, test_chain_dir: Path) -> tuple[Path, ReferenceStore, str, str, dict]:
     chain = test_chain_dir / "hg19ToHg38.over.chain.gz"
     if not chain.is_file():
         pytest.skip(f"{chain} is absent")
@@ -258,52 +264,99 @@ def test_synthetic_rows_on_grch37_lift_alike_through_hg19_to_hg38(test_reference
     by_label = {store.assembly_label(digest): digest for digest in store.collections()}
     if not {"GRCh37", "GRCh38"} <= set(by_label):
         pytest.skip(f"{test_reference_dir} holds no GRCh37 and GRCh38 collections")
-    source = by_label["GRCh37"]
-    contigs = {chrom: found[0] for chrom, found in store.contigs_by_chrom(source).items() if len(found) == 1}
+    held = {chrom: found[0] for chrom, found in store.contigs_by_chrom(by_label["GRCh37"]).items() if len(found) == 1}
+    contigs = {chrom: held[chrom] for chrom in [str(n) for n in range(1, 23)] if chrom in held}
+    if not contigs:
+        pytest.skip(f"{test_reference_dir} holds no GRCh37 autosome")
+    return chain, store, by_label["GRCh37"], by_label["GRCh38"], contigs
+
+
+def _vcf_lines(contigs: dict, sample: str, gvcf: bool = False) -> list[str]:
+    return [
+        "##fileformat=VCFv4.2",
+        *[f"##contig=<ID={chrom},length={contig.length}>" for chrom, contig in contigs.items()],
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
+        '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">',
+        *(['##ALT=<ID=NON_REF,Description="Any other allele">', '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="GQ">'] if gvcf else []),
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        f"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t{sample}",
+    ]
+
+
+def test_synthetic_rows_on_grch37_lift_alike_through_hg19_to_hg38(test_reference_dir: Path, test_chain_dir: Path, tmp_path: Path) -> None:
+    chain, store, source, target, contigs = _grch37_store(test_reference_dir, test_chain_dir)
+    blocks = read_chain(chain).blocks
     draw = random.Random(3280)
     wanted: list[tuple[str, int, int, str]] = []  # contig, 1-based POS, REF length, kind
-    for chrom in [str(n) for n in range(1, 23)]:
+    for chrom in contigs:
         for kind, n in (("snv", 200), ("deletion", 60), ("insertion", 40), ("sv", 20)):
             for _ in range(n):
                 wanted.append((chrom, draw.randrange(1_000_000, contigs[chrom].length - 1_000_000), draw.randrange(2, 30) if kind == "deletion" else 1, kind))
-    wanted.sort(key=lambda one: (int(one[0]), one[1]))
-    lines = [
-        "##fileformat=VCFv4.2",
-        *[f"##contig=<ID={chrom},length={contigs[chrom].length}>" for chrom in [str(n) for n in range(1, 23)]],
-        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
-        '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">',
-        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
-        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSYNTHETIC",
-    ]
+        # At gaps of one chain: the last base of a block before a gap, an insertion of its own base there (a
+        # repeat the gap may sit in, step 2c) and a deletion running from it into the gap (step 2b).
+        ends = blocks.filter((pl.col("t_chrom") == chrom) & (pl.col("t_end") == pl.col("t_end").max().over("chain")).not_())["t_end"].to_list()
+        for at in sorted(draw.sample(ends, min(len(ends), 60))):
+            wanted.append((chrom, at, 1, "gap_insertion"))
+            wanted.append((chrom, at, draw.randrange(2, 6), "gap_deletion"))
+    wanted.sort(key=lambda one: (int(one[0]), one[1], one[3]))
+    lines = _vcf_lines(contigs, "SYNTHETIC")
     for index, (chrom, pos, length, kind) in enumerate(wanted):
         ref = store.fetch(contigs[chrom], [(pos - 1, pos - 1 + length)])[0].upper()
+        if "N" in ref:
+            continue
         alt, info = {
             "snv": (next(b for b in "ACGT" if b != ref[0]), "."),
             "deletion": (ref[0], "."),
+            "gap_deletion": (ref[0], "."),
             "insertion": (ref + "".join(draw.choice("ACGT") for _ in range(draw.randrange(1, 12))), "."),
+            "gap_insertion": (ref + ref, "."),
             "sv": ("<DEL>", f"SVTYPE=DEL;END={pos + draw.randrange(100, 50_000)}"),
         }[kind]
-        lines.append(f"{chrom}\t{pos}\tr{index}\t{ref}\t{alt}\t50\tPASS\t{info}\tGT\t0/1")
+        lines.append(f"{chrom}\t{pos}\tr{index}\t{ref}\t{alt}\t50\tPASS\t{info}\tGT\t{draw.choice(['0/1', '1/1'])}")
     vcf = tmp_path / "synthetic.vcf"
     vcf.write_text("\n".join(lines) + "\n")
     resolved = resolve_ref(load(vcf), store, collection=source)
-    target = by_label["GRCh38"]
     shipped = liftover(resolved, chain, store, target=target)
     new = liftover_pyliftover(resolved, chain, store, target=target)
-    differ = disagreements(shipped, new)
-    for case, (theirs, ours) in differ.items():
-        assert ours == ("across_chain_gap", None, None, None, None) and theirs[0] in ACROSS_GAP_SHIPPED, (case, theirs, ours)
-    assert new.reasons.get("across_chain_gap", 0) == len(differ)
-    assert_lifted_rows_agree(shipped, new, apart=set(differ))
+    assert disagreements(shipped, new) == {}
+    assert new.reasons == shipped.reasons
+    assert_lifted_rows_agree(shipped, new)
+    # Steps 2b and 2c ran on real gaps: rows crossed a gap, and some repeat row was judged by its haplotypes.
+    assert any("crossed a gap of one chain" in warning for warning in new.loaded.warnings)
+    assert any("repeat" in warning for warning in new.loaded.warnings)
+
+
+def test_synthetic_blocks_on_grch37_lift_alike_through_hg19_to_hg38(test_reference_dir: Path, test_chain_dir: Path, tmp_path: Path) -> None:
+    chain, store, source, target, contigs = _grch37_store(test_reference_dir, test_chain_dir)
+    draw = random.Random(336)
+    lines = _vcf_lines(contigs, "SYNTHETIC", gvcf=True)
+    for chrom, contig in contigs.items():
+        at = 1_000_000
+        while at < contig.length - 1_000_000 and len(lines) < 400 * len(contigs):
+            end = at + draw.randrange(100, 20_000)
+            ref = store.fetch(contig, [(at - 1, at)])[0].upper()
+            if ref != "N":
+                gt = "0/0:30" if draw.random() < 0.9 else "./.:."
+                lines.append(f"{chrom}\t{at}\tb{len(lines)}\t{ref}\t<NON_REF>\t.\t.\tEND={end}\tGT:GQ\t{gt}")
+            at = end + draw.randrange(1, 100_000)
+    vcf = tmp_path / "synthetic.g.vcf"
+    vcf.write_text("\n".join(lines) + "\n")
+    resolved = resolve_ref(load(vcf), store, collection=source)
+    shipped = liftover(resolved, chain, store, target=target)
+    new = liftover_pyliftover(resolved, chain, store, target=target)
+    ours, theirs = (lifted.loaded.blocks.drop("facet_id").collect() for lifted in (new, shipped))
+    assert theirs.height > 0
+    assert ours.equals(theirs)
+    assert new.block_reasons == shipped.block_reasons
+    # The chain's gaps cut some block, and some base the assemblies differ at left a `ref` block.
+    assert {"no_chain_block", "ref_mismatch_after_lift"} <= set(new.block_reasons)
 
 
 # RM335: two faults the pm found in the core's liftover, which the new lift shared (or, for blocks, did not
 # reach). Each test states the right outcome. 0.2.1 fixed both in `liftover`, from the chain's gaps and blocks;
-# pyliftover's point lookups give neither, so `liftover_pyliftover` still carries the indel across and lifts no
-# block, and is expected to fail both until RM336 closes or states that difference.
-RM336 = pytest.mark.xfail(reason="RM336", strict=False)
+# `liftover_pyliftover` reads both from pyliftover's blocks since RM336.
 LIFTS = {"liftover": liftover, "liftover_pyliftover": liftover_pyliftover}
-RM335_LIFTS = [pytest.param("liftover"), pytest.param("liftover_pyliftover", marks=RM336)]
+RM335_LIFTS = sorted(LIFTS)
 
 
 def lift_one_contig(tmp_path: Path, lifter, source_seq: str, target_seq: str, chain: str, header: list[str], records: list[str]) -> Lifted:
@@ -344,7 +397,7 @@ def test_an_insertion_the_target_already_holds_is_not_lifted_as_one_more_base(tm
 def test_a_lifted_reference_block_leaves_out_a_base_the_assemblies_differ_at(tmp_path: Path, name: str) -> None:
     """Source and target differ at one base inside a reference block: the person's base there is the source's,
     so on the target it is not reference. Right: that base is in no lifted block, and the block's other bases
-    are. (The pyliftover lift lifts no block yet, `blocks_not_lifted`, so it fails the second half too.)"""
+    are."""
     source_seq = "ACGATCCAGA" * 10
     differ = 40  # 0-based
     target_seq = source_seq[:differ] + next(b for b in "ACGT" if b != source_seq[differ]) + source_seq[differ + 1 :]
@@ -355,3 +408,23 @@ def test_a_lifted_reference_block_leaves_out_a_base_the_assemblies_differ_at(tmp
     covered = {pos for _, pos0, end in lifted.loaded.blocks.collect().select("chrom", "pos", "end_pos").iter_rows() for pos in range(pos0, end + 1)}
     assert differ + 1 not in covered
     assert covered == set(range(first, last + 1)) - {differ + 1}
+
+
+# RM336: the core's own suite for step 2c and the cut of `ref` blocks (`test_liftover_repeats`), run again with
+# `liftover_pyliftover` as the lift. Each of its tests states the right outcome from the person's haplotypes, not
+# from either lift's output.
+REPEAT_TESTS = [
+    *[(rep.test_an_insertion_in_a_run_the_target_has_longer_spells_the_persons_run, {"where": w, "gt": g, "minus": m}) for w in rep.GAP_AT for g in ("1/1", "0/1") for m in (False, True)],
+    *[(rep.test_a_deletion_in_a_run_the_target_has_shorter_spells_the_persons_run, {"where": w, "minus": m}) for w in rep.GAP_AT for m in (False, True)],
+    *[(rep.test_an_allele_the_target_matches_by_no_haplotype_stays_behind, {"where": w}) for w in rep.GAP_AT],
+    (rep.test_indels_away_from_the_runs_difference_lift_as_before, {}),
+    (rep.test_a_lifted_repeat_row_normalizes_to_the_targets_spelling, {}),
+    *[(rep.test_indels_in_a_chain_nested_in_another_chains_gap_lift_as_before, {"outer": o}) for o in ("two_sided", "large")],
+    *[(rep.test_a_reference_block_leaves_the_base_the_assemblies_differ_at, {"minus": m}) for m in (False, True)],
+]
+
+
+@pytest.mark.parametrize(("case", "arguments"), REPEAT_TESTS, ids=[f"{case.__name__.removeprefix('test_')}{list(arguments.values())}" for case, arguments in REPEAT_TESTS])
+def test_the_core_repeat_suite_passes_with_pyliftover_positions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case, arguments: dict) -> None:
+    monkeypatch.setattr(rep, "liftover", liftover_pyliftover)
+    case(tmp_path, **arguments)

@@ -39,9 +39,10 @@ Per panel site, in this order:
    read as zero copies of the panel's ALT. A row whose class cannot be told (an export read before
    `resolve_ref`, its letters without REF) is read as written.
 2. **No row.** What that means is the facet's `absence_means`: `weak_reference` (a whole-genome callset
-   without blocks) reads it as homozygous for the panel's reference allele, count 0; `blocks` (a
-   gVCF) does so only inside a `ref` block; `reference` (CGI's VCF, whose producer called what it
-   omits reference) does so outside every block, a no-call block being no omission; `unknown`, or
+   without blocks of its own) reads it as homozygous for the panel's reference allele, count 0, outside
+   every block (the no-call blocks over a masked reference's spans, RM332); `blocks` (a gVCF) does so
+   only inside a `ref` block; `reference` (CGI's VCF, whose producer called what it omits reference)
+   does so outside every block, a no-call block being no omission; `unknown`, or
    null, leaves it unknown. Absence is read as reference only on the autosomes, where homozygous
    means two copies. `weak_reference` and `reference` hold only where the facet's silence speaks for
    SNVs, a panel's sites (`callset.absence_is_reference(facet, "snv", force=True)`): a facet that wrote
@@ -247,13 +248,13 @@ def _absent_as_reference(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> p
     if facet.absence_means in silence and not facet.silent_snv_is_reference:
         # No SNV written, or the SNVs cut away (an indel-only genome half): the silence says nothing here.
         return frame.select("_site", _reference=pl.lit(False))
-    if facet.absence_means == AbsenceMeans.WEAK_REFERENCE.value:
-        return frame.select("_site", _reference=autosomal)
     if facet.absence_means == AbsenceMeans.BLOCKS.value:
         covered = _inside_block(loaded, facet, sites, BlockKind.REF)
         return frame.join(covered, on="_site", how="left").select("_site", _reference=autosomal & pl.col("_covered").fill_null(False))
-    if facet.absence_means == AbsenceMeans.REFERENCE.value:
-        # What the file omits was called reference; a site a block covers was not omitted (a no-call).
+    if facet.absence_means in silence:
+        # A site a block covers was not omitted: its block says what it is. Under `reference` that is a
+        # no-call the producer wrote; under `weak_reference` the no-call blocks over a masked reference's
+        # spans, where the caller saw `N` (RM332).
         covered = _inside_block(loaded, facet, sites, None)
         return frame.join(covered, on="_site", how="left").select("_site", _reference=autosomal & ~pl.col("_covered").fill_null(False))
     return frame.select("_site", _reference=pl.lit(False))

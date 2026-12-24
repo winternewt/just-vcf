@@ -745,7 +745,7 @@ calls, blocks): a gVCF cannot fit in one calls frame. Every format lands in the 
 a format that has blocks also fills `blocks`.
 
 **Absence is a facet property, not rows.** The facet carries `absence_means`: `unknown` (arrays,
-imputed content, VCFs of array data), `weak_reference` (whole-genome callsets without blocks),
+imputed content, VCFs of array data), `weak_reference` (whole-genome callsets without blocks of their own; a masked reference's no-call blocks, below, are not theirs),
 `blocks` (gVCF, CGI's native files: only positions inside a `ref` block are reference), or `reference`
 (CGI's VCF, above: every position the file omits was called reference by its producer). A position a
 block covers is not omitted; its block says what it is. `reference` is just-vcf's own term (charter
@@ -753,6 +753,35 @@ block covers is not omitted; its block says what it is. `reference` is just-vcf'
 there. Nothing is materialised
 until a consumer asks for a position. When it does, the answer comes out as a `calls`-shaped row with
 `evidence_basis = absence` or `ref_block`.
+
+**A caller on a hard-masked reference saw no base inside the mask (RM332).** NCBI's GRCh38 analysis sets
+(GCA_000001405.15, the no-alt and the full set, with or without the hs38d1 decoys) replace with `N` the
+chrY PARs and the duplicate centromeric arrays and WGS contigs on chromosomes 5, 14, 19, 21 and 22, at
+unchanged coordinates: 49 spans, 14,245,431 bases, NCBI's own list (`just_vcf/grch38_analysis_set_masks.txt`,
+docs/PROVENANCE.md). A caller run on one wrote nothing there, and a plain whole genome's silence would
+read as reference. So a VCF facet whose header states such an edition gets one `no_call` block per masked
+span at load (`facet_id`, `chrom`, `pos`, `end_pos`, `kind = no_call`; no `gq`, `dp_min` or `gl`), and
+every reader of blocks (`reference_support`, `genotype_evidence_at`, `query`, `concordance`, `consensus`,
+the panel reads) answers there as at any no-call block, before any absence rule; `absence_means` does not
+change (`weak_reference` stays, the blocks being no evidence of the caller's own), and outside the spans
+the silence reads as before. A `calls` row inside a span is the caller's own statement and answers there,
+as a row always does before a block; the load's warning counts such rows. Stated means: the facet's
+`reference` (from `##reference=`, the caller's command line or every `##contig`'s `assembly=`) names an
+edition built from those sets (`masked.names_masked_edition`: NCBI's set names, UCSC's `hg38.analysisSet`,
+GIAB's and ENCODE's renamings, the 1000 Genomes' `GRCh38_full_analysis_set_plus_decoy_hla`, bwakit's
+`hs38`/`hs38a`/`hs38DH`, the GATK bundle's `Homo_sapiens_assembly38`), or a `##contig` md5 equals the
+masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name says. Never assumed: a
+reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
+nothing (Ensembl 100 to 109 masked chrY's PARs; a stated md5 is the only way such a file is told). Where
+the header declares contigs, only the declared masked ones are read. A contig whose `##contig` line states
+another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
+warning, where the header records a liftover (the rows were moved from another reference), where
+`##reference=` and the caller name two references, or where the facet's assembly is not GRCh38. The
+blocks are added only where the facet's silence can read as reference: a facet with no blocks of its own
+or a producer that omits what it called reference, and no stated type other than `wgs`. A gVCF's silence
+outside its blocks is unknown already, and its own blocks are left as they are. The store's collection
+is not a source for this: `ref_seqcol_digest` is matched to the facet by length unless the header states
+md5s, and where it does those md5s answer.
 
 **Absence is per variant class.** `weak_reference` and `reference` hold only for the classes in the facet's
 `variant_classes`; for any other class, absence is unknown. A small-variant caller that wrote no

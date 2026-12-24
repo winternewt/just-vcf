@@ -150,7 +150,7 @@ agreement tests on those cases are xfail "RM336"). Each is closed or stated as a
 the person accepts before the core's lift can leave.
 
 ## RM337 — liftover: an indel whose room ends at a chain's edge
-**State:** building; on branch rm337-chain-edge · **Owner:** lead
+**State:** building; measured genome-wide, none found, branch rm337-chain-edge merges with RM339 · **Owner:** lead
 
 Severity: medium · Status: not started; RM335's residual (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed" bullet)
 

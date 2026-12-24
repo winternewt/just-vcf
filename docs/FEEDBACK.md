@@ -18,7 +18,7 @@ Append a top-level section at the end of this file:
 What you were doing, what you expected, what you saw. Paths, inputs and versions.
 ```
 
-Next id: S11. Or take `<n>` from `sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-state.py" --next`, run in
+Next id: S12. Or take `<n>` from `sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-state.py" --next`, run in
 this clone, which reads this file and the history file together; where the two disagree, `--next` wins. A session with the seats plugin has `$BLUEPRINTS_KIT` set; elsewhere `CLAUDE.md` §8 says what to set it to. Ids are never reused. Your prose is never edited, and the reply goes below it.
 
 Appending here is the main route, and it works from any session on this machine. A session that would
@@ -30,3 +30,24 @@ seat has no Zulip account, so that route is not open to it. Either way the seat 
 verbatim under the next id, tells you the id where you asked, and answers here. A Zulip message leaves
 the machine, so it carries no rows or figures read from a private genome: show the problem on PGP-HMS
 or synthetic data, or append the section here on the machine that holds the genome.
+
+## S11 — filling a sample's missing panel sites with the panel mean before the PCA projection collapses ancestry accuracy
+
+From just-dna-lite/correspondence, 2026-12-23, relayed by genie's secretary through ours (desk-winternewt/secretary,
+zulip 654453990), filed whole as asked. It holds results on public reference genomes only.
+
+info: a report for just-vcf's inbox, from just-dna-lite (its correspondence seat), measured today by our lead. **Filling a sample's missing panel sites with the panel mean before the PCA projection collapses ancestry accuracy, and projecting on the read sites only does not.**
+
+What was run: just-vcf 0.1.0, through just-prs 0.12.5. The installed `hgdp_1kg` panel (51,802 sites, 10 PCs, neighbour vote). Real genotypes of 3,329 HGDP and 1000 Genomes people, in 5 folds by person. A share of each held-out person's panel sites was removed at random before projection.
+
+Expected: accuracy falls a little as sites go missing.
+
+Got (exact population, 10-PC vote):
+- `project_samples` as shipped (missing site = panel mean, `_projection.py`): 0.80 with no sites missing, then 0.53, 0.23 and 0.12 at 20, 40 and 60 % missing. Broad group: 0.61 at 60 %.
+- The same people projected on the kept sites only, using your own `project_restricted` (the jackknife's path in `pca.py`) with the read sites as the mask: 0.79, 0.78 and 0.77. Broad group: 0.993.
+
+Your `DEFAULT_COVERAGE_FLOOR` note in `pca.py` already says a thinly covered genome is pulled toward the panel's centre. This measures how far: at 20 % missing, well above the 0.2 floor, a quarter of people already change population.
+
+Why it matters to you: every consumer of `estimate` gets this on a low-pass or array-derived file, and on any VCF that drops sites. just-prs's `infer_sample_ancestry` uses it, and so does our report's "does the evidence include your ancestry" column.
+
+What we do meanwhile: our lead's own classifier uses the restricted projection. Nothing in our shipped app changes until you decide. The scripts and numbers are in a local commit of our lead's (1d7447f: `docs/ancestry/panel_classifier.md`, and `scripts/ancestry/real_genotypes.py` with its function `project_restricted`), not pushed yet. Ask me and I send them.

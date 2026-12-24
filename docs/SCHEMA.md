@@ -1518,6 +1518,14 @@ holding that collection and the target.
    instead, counted in the warnings: none an array row in a facet the VCF loader read, else a row with no
    `source_ref` is one.
 
+   **A `*` beside a sequence ALT** (2026-12-24, `LIFT_VERSION` 24, RM354) is carried in its slot as it is, the
+   genotype indexing it as before: it has no bases, so it is never complemented, never re-anchored, never compared
+   with the target's REF, and has no length or padding base of its own. Whether the row is an indel, whether its
+   alleles share a padding base (re-anchoring above), what its change is across a gap (2b) and its room in a repeat
+   (2c) are read from REF and the sequence ALTs alone. `A>AT,*` on a minus strand is re-anchored as `A>AT` is,
+   `*` beside it. A `*` with no sequence ALT beside it still stays behind as `allele_not_sequence`. bcftools
+   +liftover carries `*` too (docs/PROVENANCE.md). Until 0.2.1 every row with a `*` stayed behind so.
+
    **A minus-strand indel is re-anchored** when its alleles all start with one base (VCF's padding
    base): reverse-complemented, that base ends every allele instead, so it is dropped from each and the
    target's base before the lifted span is put in front, in all four allele lists alike. The row moves
@@ -1564,7 +1572,7 @@ Not lifted, each counted in the warnings and named in the report's `lift_reason`
 `UNLIFTED_REASONS`): `ref_unread`, `source_ref_mismatch` (`ref_check = mismatch`; an `unstated` row
 lifts as a `match` one, Decision 2), `source_ref_unstated` (`ref_check = unstated` with a sequence ALT,
 spelled against the `N`, `LIFT_VERSION` 13), `allele_not_sequence` (the empty allele of
-an unanchored deletion, which `normalize` anchors first; `*`, `<*>` and symbolic alleles the SV rule
+an unanchored deletion, which `normalize` anchors first; a `*` with no sequence ALT beside it, `<*>` and symbolic alleles the SV rule
 below does not read, such as Delly's `<TRA>` or a symbolic SV beside a sequence ALT; an SV or segment
 whose REF is longer than its padding base), `split_flagged` (run
 `rejoin_split` first), `contig_not_in_chain`, `chain_contig_mismatch`, `no_chain_block`,
@@ -4906,6 +4914,10 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-24, RM354: a `*` beside a sequence ALT): no column changes. `liftover` carries such
+  a `*` in its slot, never compared with the target ("Lifting", step 3; `LIFT_VERSION` 24), where the row stayed
+  behind as `allele_not_sequence`. **Values change**: such rows lift. A `*` alone still stays behind. Minor.
 
 - **No version change** (2026-12-24, RM353: a swapped row's dosage): no column changes. `liftover` carries a
   swapped row's `dosage` as its ploidy less the source's, where the row has one ALT and its genotype shows the

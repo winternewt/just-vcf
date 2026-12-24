@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` carries a `*` allele beside a sequence ALT** (RM354, D8). A row such as `G>C,*` (the `*` an allele a
+  deletion upstream spans) was left behind as `allele_not_sequence`. The `*` is now carried in its slot as it is,
+  the genotype indexing it as before: never complemented, re-anchored or compared with the target, and the row's
+  indel shape, padding base, change across a gap and room in a repeat are read from its sequence alleles alone, so
+  `A>AT,*` on a minus strand is re-anchored as `A>AT` is. A `*` with no sequence ALT beside it, and `<*>`, still stay
+  behind. bcftools +liftover carries `*` too (docs/PROVENANCE.md). **Values change**: such rows lift where they were
+  left behind; `LIFT_VERSION` stays 24 on this branch. Minor.
 - **`liftover` carries a swapped row's dosage as ploidy minus dosage** (RM353, D8). A row whose REF and ALT swap had
   its `dosage` (FORMAT DS, the count of ALT copies) withheld, since it counted the allele that is now REF. Where the
   row has one ALT and its genotype shows the ploidy (`gt`'s length: `0/1` is 2, haploid `1` is 1), the dosage is now

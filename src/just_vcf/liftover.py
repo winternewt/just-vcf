@@ -86,8 +86,10 @@ short:
    form turns by POS's strand alone (`breakends.turned` with the mate on a plus strand), `ciend` as it was.
 7. **Withheld in this slice**, each counted: a minus-strand indel or SV whose new anchor would be
    before the target contig's first base, breakend ALTs that are none of the forms or sit beside
-   another kind of allele, other symbolic alleles and `*`, and rows flagged as one record of a
-   pre-split site.
+   another kind of allele, other symbolic alleles, a `*` with no sequence ALT beside it, and rows
+   flagged as one record of a pre-split site. A `*` beside a sequence ALT is carried in its slot as it
+   is: never complemented, re-anchored or compared with the target, and no length or padding base of
+   its own (RM354).
 
 A lifted row's `source_ref`, `ref_check`, `source_gt` and VRS ids are null, and so are a sequence row's
 `cipos` and `ciend`: they described the source's representation on the source assembly (an SV's
@@ -191,7 +193,8 @@ block cut at each base the target writes otherwise than the source, that base le
 `ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
 sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
 where it was `no_chain_block` (RM351); 24: a swapped row's dosage carried as the genotype's ploidy less it, for one
-ALT, where it was withheld on every swapped row (RM353).
+ALT, where it was withheld on every swapped row (RM353); a `*` beside a sequence ALT carried as it is, where the row was
+`allele_not_sequence` (RM354).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -248,7 +251,8 @@ REASON_TEXT: dict[str, str] = {
     "source_ref_mismatch": "the source REF disagrees with the source assembly (ref_check mismatch)",
     "source_ref_unstated": "the source REF states no base (ref_check unstated) and an ALT is a base sequence, spelled against that N",
     "allele_not_sequence": (
-        "an allele that is not a base sequence and no symbolic SV the lift reads (`*`, `<*>`, `<TRA>`, a symbolic SV beside a sequence ALT), "
+        "an allele that is not a base sequence and no symbolic SV the lift reads (`*` with no sequence ALT beside it, `<*>`, `<TRA>`, "
+        "a symbolic SV beside a sequence ALT), "
         "or an SV or segment whose REF is longer than its one padding base"
     ),
     "split_flagged": "flagged as one record of a pre-split site (RM270); run rejoin_split first",
@@ -330,6 +334,9 @@ BLOCK_REPORT = pl.Schema({"lift_reason": pl.String, "pieces": pl.UInt64, "bases"
 """What a lift left behind of the `blocks` frame: per reason, the pieces and the bases in them."""
 
 _SEQUENCE = r"^[ACGTN]+$"
+_STAR = "*"
+"""VCF's allele missing because of an overlapping deletion (VCF 4.3 §1.6.1). It has no bases: beside a sequence
+ALT it is carried in its slot as it is, never complemented, re-anchored or compared with the target (RM354)."""
 _SV_ALLELE = rf"^<({'|'.join((*_SV_LENGTH_TYPES, 'INS'))})(:[^>]*)?>$"
 """A symbolic SV allele the lift reads: the loader's length types (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`,
 `<CNn>`, subtypes included), whose extent is `end_pos`, and `<INS>`, a point at its anchor."""
@@ -1273,7 +1280,10 @@ def _lift_contig(
     contig_ok = source_ok.get(chrom)
     counts["rows"] += rows.height
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
-    not_sequence = alts.list.eval(~pl.element().str.to_uppercase().str.contains(_SEQUENCE)).list.any()
+    # A `*` is no sequence, but beside a sequence ALT it is carried as it is (RM354); alone it says nothing to lift.
+    star = alts.list.contains(_STAR)
+    sequence_alt = alts.list.eval(pl.element().str.to_uppercase().str.contains(_SEQUENCE)).list.any()
+    not_sequence = alts.list.eval(~pl.element().str.to_uppercase().str.contains(_SEQUENCE) & (pl.element() != _STAR)).list.any() | (star & ~sequence_alt)
     breakend = alts.list.eval(pl.element().str.to_uppercase().str.contains(_BREAKEND)).list.any()
     ref_length = pl.col("ref").str.len_chars().cast(pl.Int64)
     liftable_breakend = ((alts.list.len() > 0) & alts.list.eval(pl.element().str.to_uppercase().str.contains(_LIFTABLE_BREAKEND)).list.all() & (ref_length == 1)).fill_null(False)
@@ -1825,10 +1835,12 @@ def _read_target(rows: pl.DataFrame, store: ReferenceStore, targets: dict[str, C
     moves one base left on the target, so the base read first is the new padding base.
     """
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
-    lengths = alts.list.eval(pl.element().str.len_chars())
+    # A `*` has no length or padding base of its own (RM354): the row is an indel, and padded, by its sequence alleles.
+    sequences = _sequence_alts(alts)
+    lengths = sequences.list.eval(pl.element().str.len_chars())
     ref_length = pl.col("ref").str.len_chars()
     indel = ((lengths.list.min() != ref_length) | (lengths.list.max() != ref_length)).fill_null(False)
-    first_bases = pl.concat_list(pl.col("ref"), alts).list.eval(pl.element().str.to_uppercase().str.slice(0, 1))
+    first_bases = pl.concat_list(pl.col("ref"), sequences).list.eval(pl.element().str.to_uppercase().str.slice(0, 1))
     padded = first_bases.list.n_unique() == 1
     reanchor = pl.col("_reason2").is_null() & pl.col("_minus") & indel & padded
     rows = rows.with_columns(
@@ -1868,6 +1880,11 @@ def _read_target(rows: pl.DataFrame, store: ReferenceStore, targets: dict[str, C
         .otherwise(pl.col("_reason2"))
     )
     return rows.with_columns(reason.alias("_reason2"), pl.when(open_ & pl.col("_t_ref").is_not_null()).then(~keep).alias("_swap"))
+
+
+def _sequence_alts(alts: pl.Expr) -> pl.Expr:
+    """A row's ALTs less any `*` (`_STAR`), which has no bases to measure (RM354)."""
+    return alts.list.eval(pl.element().filter(pl.element() != _STAR))
 
 
 def _drop_last(allele: pl.Expr) -> pl.Expr:
@@ -2102,7 +2119,7 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
 
     plans: dict[int, _GapPlan | str] = {}
     for row, s0, e0, ref, alts in rows.select("_row", "_s0", "_e0", pl.col("ref").str.to_uppercase(), "alts").iter_rows():
-        alleles = sorted({allele.upper() for allele in alts or []} - {ref})
+        alleles = sorted({allele.upper() for allele in alts or []} - {ref, _STAR})
         plans[row] = _gap_plan(s0, e0, spans[row], info, same, ref, alleles, targets)
     reads: dict[int, str] = {}
     for chrom in sorted({plan.chrom for plan in plans.values() if isinstance(plan, _GapPlan)}):
@@ -2119,7 +2136,11 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
                 out[name].append(plan if name == "_reason2" else None)
             continue
         target = reads[row][:-1] if plan.reanchor else reads[row]
-        lifted = _gap_alleles(plan, s0, ref, reads[row])
+        carried = _gap_alleles(plan, s0, ref, reads[row])
+
+        def lifted(allele: str) -> str:
+            return allele if allele == _STAR else carried(allele)
+
         old_ref = lifted(ref)
         new_alts = [lifted(allele.upper()) for allele in alts or []]
         gt_lifted, source_lifted = (
@@ -2399,7 +2420,7 @@ def _place_repeat(
     if source is None or rows.is_empty():
         return pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
-    lengths = alts.list.eval(pl.element().str.len_chars())
+    lengths = _sequence_alts(alts).list.eval(pl.element().str.len_chars())
     ref_length = pl.col("ref").str.len_chars()
     indel = ((lengths.list.min() != ref_length) | (lengths.list.max() != ref_length)).fill_null(False)
     open_ = pl.col("_reason2").is_null() | (pl.col("_reason2") == "split_across_blocks")
@@ -2419,7 +2440,7 @@ def _place_repeat(
         again = []
         for item, (w0, _), seq in zip(pending, ranges, store.fetch(source, ranges)):
             row, s0, e0, ref, row_alts, gt_alleles, source_alleles = item
-            rooms = _rooms(seq, w0, length, s0, ref, row_alts)
+            rooms = _rooms(seq, w0, length, s0, ref, [allele for allele in row_alts if allele != _STAR])
             if rooms is None:
                 again.append(item)
                 continue
@@ -2461,7 +2482,8 @@ def _repeat_lift(
     window = store.fetch(source, [(h0, h1)])[0]
 
     def haplotype(allele: str) -> str:
-        return window[: s0 - h0] + allele + window[e0 - h0 :]
+        # A `*` has no bases to put in: it stays as it is, compared with nothing (RM354).
+        return allele if allele == _STAR else window[: s0 - h0] + allele + window[e0 - h0 :]
 
     old_ref, new_alts = haplotype(ref), [haplotype(allele) for allele in alts]
     if target != old_ref and target not in new_alts:
@@ -2474,9 +2496,11 @@ def _repeat_lift(
         return allele is not None and re.fullmatch(_SEQUENCE, allele.upper()) is not None
 
     carried = [forward(haplotype(allele.upper())) for alleles in (gt_alleles, source_alleles) for allele in alleles or [] if sequence(allele)]
-    first_cut, last_cut = _trimmed([forward(target), forward(old_ref), *map(forward, new_alts), *carried])
+    first_cut, last_cut = _trimmed([forward(target), forward(old_ref), *(forward(allele) for allele in new_alts if allele != _STAR), *carried])
 
     def cut(text: str) -> str:
+        if text == _STAR:
+            return text
         text = forward(text)
         return text[first_cut : len(text) - last_cut]
 
@@ -2506,7 +2530,7 @@ def _reanchored(rows: pl.DataFrame) -> pl.DataFrame:
     target), then each complemented allele less its old padding base. Few rows, so plain Python."""
 
     def moved(anchor: str, allele: str | None) -> str | None:
-        return None if allele is None else anchor + allele[:-1]
+        return allele if allele is None or allele == _STAR else anchor + allele[:-1]
 
     columns: dict[str, list] = {name: [] for name in ("_lifted_ref", "alts", "gt_alleles", "source_alleles")}
     for ref, lifted_ref, alts, gt_alleles, source_alleles in rows.select("ref", "_lifted_ref", "alts", "gt_alleles", "source_alleles").iter_rows():

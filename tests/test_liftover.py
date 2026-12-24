@@ -323,7 +323,7 @@ EXPECTED_REASON = {
     "minus_edge": None,
     "source_mismatch": "source_ref_mismatch",
     "breakend": "breakend_mate_not_lifted",  # its mate, 2:20, is on a contig the chain does not cover
-    "star": "allele_not_sequence",
+    "star": None,  # carried beside its sequence ALT (RM354)
     "unknown_target": "target_contig_unmatched",
     "contig_2": "contig_not_in_chain",
 }
@@ -801,9 +801,12 @@ def test_lifted_rows_mint_on_the_target(tmp_path: Path, setup) -> None:
     store, _, _, chain = setup
     _, lifted = lifted_from_cases(tmp_path, store, chain)
     reasons = vrs_withheld(lifted.loaded.calls).collect()["vrs_withheld"].explode(empty_as_null=False).drop_nulls().unique().to_list()
-    assert reasons == ["not_run"]
+    # The star row's `*` (carried since RM354) is withheld as VRS withholds it on any facet.
+    assert set(reasons) == {"not_run", "spanning_deletion"}
     minted = mint_vrs_ids(lifted.loaded, store).calls.collect()
-    assert minted["vrs_allele_ids"].list.drop_nulls().list.len().to_list() == (minted["alts"].list.len() + 1).to_list()
+    # Every allele but a `*` (the star row, carried since RM354), which has no sequence to mint.
+    sequences = minted["alts"].list.eval((pl.element() != "*").cast(pl.UInt32)).list.sum()
+    assert minted["vrs_allele_ids"].list.drop_nulls().list.len().to_list() == (sequences + 1).to_list()
 
 
 @pytest.mark.parametrize("compressed", [False, True], ids=["plain", "gzip"])

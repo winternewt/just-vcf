@@ -13,8 +13,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   flag as PASS), `absence_means` unknown where the store's root counts blocks it left out, `ref` back in
   `source_ref`, no VRS ids, PSO, PSQ, imputation quality or SVCLAIM, and a row the writer wrote unphased for a
   hapLink or PSL set back unphased (a false negative the store does not record). A stated callset type is not
-  carried: it is inferred again from the rows, as after a `write_vcf` round trip. `sample_meta` is
-  null (the spec has no place for `##SAMPLE` lines); `vcf_version` is the store's. `source_sha256` is a digest of
+  carried: it is inferred again from the rows, as after a `write_vcf` round trip. `sample_meta`,
+  `ploidy_statements` and `method_steps` are null unless the store's `vcf_meta_information` states them
+  (`write_vcf_zarr` writes `fileformat` alone); `vcf_version` is the store's. `source_sha256` is a digest of
   the store's files. Contig lengths are read where the codec is none, gzip or zlib; a Blosc store's (bio2zarr's)
   are unknown. Another version or Zarr format 3 is refused with the new `VcfZarrStoreError`; `keep_fields` is
   refused for a store for now, its other arrays listed in `dropped_fields`. `vcf_samples` lists a store's

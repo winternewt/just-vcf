@@ -3743,9 +3743,14 @@ arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
 - **The header is the store's**: `vcf_meta_information` as written (`write_vcf_zarr` writes only
   `fileformat`, so `vcf_version` is the version it states, 4.3 or 4.5, not the source's), a contig per
   `contig_id` with its `contig_length`, a FILTER per `filter_id`, and an INFO or FORMAT key per array,
-  Number from its last dimension. `sample_meta` is null: the spec has no place for `##SAMPLE` or
-  `##PEDIGREE` lines, so whether the source had any is unknown. A vendor, caller, reference or method
-  is read only from what `vcf_meta_information` states; from `write_vcf_zarr`'s stores, none is.
+  Number from its last dimension. A store keeps only the header lines its `vcf_meta_information` holds,
+  so `sample_meta`, `ploidy_statements` and `method_steps` are filled from what it states and are
+  otherwise null, unknown, never the `[]` a VCF header read whole gives; a vendor, caller, reference or
+  aligner likewise. `write_vcf_zarr` writes `fileformat` alone, so from its stores all of these are
+  null. `dropped_fields` names the INFO and FORMAT arrays the frames do not carry; unlike a VCF's, it
+  leaves out no carried key for a declaration polars-bio's text reader refuses, since a store's arrays
+  are typed (a VCF 4.3 store's float `call_CN` is carried). A store of VCF 4.4 or later has `phased[0]`
+  withheld on every row, with a warning: its phase flag says nothing of a leading phase indicator.
 - **Contigs** are read by the standard library from `contig_id` and `contig_length`, since polars-bio
   does not return them; it reads a store with no compressor, gzip or zlib (what `write_vcf_zarr`
   writes). A store compressed otherwise (bio2zarr's Blosc) has `header_contigs` null, the lengths'
@@ -3782,7 +3787,10 @@ arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
 - **Values the spec writes as sentinels** are read as nulls: an integer -1 or -2, a float NaN (its
   missing and padding NaNs read alike through polars-bio, so a list is cut to its row's count by its
   Number: alleles, ALTs, or genotypes of a haploid or diploid GT), a string `.` or `""`. A list of
-  nothing but missing values is null, as the writer writes a null list.
+  nothing but missing values is null, as the writer writes a null list. Where no count is known (a G
+  list in a store without `call_genotype`, or on a ploidy above 2), the list is not cut: one the writer
+  padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted), or, above
+  diploid, keeps its trailing padding as nulls.
 - **Registration.** polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, so two
   stores named alike would read each other's rows; the loader registers each under a name of its own,
   keyed on the store's files (path, size, modification time, inode) so a store rewritten in place is read

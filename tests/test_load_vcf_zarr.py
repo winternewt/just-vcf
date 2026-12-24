@@ -25,6 +25,7 @@ import pytest
 from just_vcf import ContigNames, KeepFieldsError, MultiSampleError, NoSampleError, VcfZarrStoreError, load, sniff, vcf_samples, write_vcf_zarr
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.formats import get_spec
+from just_vcf.loaders import vcf_zarr as vcf_zarr_loader
 from just_vcf.loaders.vcf_zarr import contigs, filter_flag_counts, open_store, store_sha256
 from just_vcf.loading import Loaded
 from just_vcf.schema import CALLS
@@ -51,8 +52,8 @@ CARRIED_FACET = (
 """Facet columns a store written from a VCF carries, so its load must give them back as they were."""
 
 
-def round_trip(loaded: Loaded, tmp_path: Path, name: str = "out.vcz") -> tuple[pl.DataFrame, Loaded]:
-    written = write_vcf_zarr(loaded, tmp_path / name)
+def round_trip(loaded: Loaded, tmp_path: Path, name: str = "out.vcz", chunk: int | None = None) -> tuple[pl.DataFrame, Loaded]:
+    written = write_vcf_zarr(loaded, tmp_path / name, **({"variants_chunk_size": chunk} if chunk else {}))
     return loaded.calls.collect(), load(written.path)
 
 
@@ -115,7 +116,7 @@ def test_a_vcf_round_trips_through_a_store_losing_only_what_the_store_cannot_hol
     assert again["vcf_version"] == json.loads((tmp_path / "out.vcz" / ".zattrs").read_text())["vcf_meta_information"][0][1] == "VCFv4.3"
     assert facet["vcf_version"] == "VCFv4.2"
     assert again["gl_source"] == "gl" and facet["gl_source"] == "gl_over_pl"
-    # A store has no place for ##SAMPLE lines: unknown, where the VCF said none.
+    # The store holds no ##SAMPLE pair (write_vcf_zarr writes fileformat alone): unknown, where the VCF said none.
     assert again["sample_meta"] is None and facet["sample_meta"] == []
     assert again["derived_from"] is None and back.links.collect().height == 0
 
@@ -302,12 +303,19 @@ SVTYPED = ["1\t1000\tcnv\tN\t<DEL>\t.\tPASS\tSVTYPE=CNV;END=1500\tGT\t0/1", "1\t
 """DRAGEN's way: SVTYPE stating a type the ALT does not (`CNV` on a `<DEL>`), which `sv_type` keeps."""
 
 
+@pytest.mark.parametrize("chunk", [None, 2], ids=["one_chunk", "chunks_of_2"])
 @pytest.mark.parametrize("name", list(ROUND_TRIPS))
-def test_each_round_trip_comes_back(tmp_path: Path, name: str) -> None:
-    original, back = round_trip(ROUND_TRIPS[name](tmp_path), tmp_path)
+def test_each_round_trip_comes_back(tmp_path: Path, name: str, chunk: int | None) -> None:
+    """Each fixture, in one chunk and in chunks of two variants (polars-bio then reads several partitions,
+    and the filter flags are counted chunk by chunk); the store's `dropped_fields` are the source's."""
+    loaded = ROUND_TRIPS[name](tmp_path)
+    original, back = round_trip(loaded, tmp_path, chunk=chunk)
+    if chunk:
+        assert len(list((tmp_path / "out.vcz" / "variant_position").glob("[0-9]*"))) > 1 or original.height <= chunk
     filters = original["filters"].to_list()
     mixed = ["PASS"] in filters and None in filters
     assert differing_columns(expected_back(original, pass_withheld=mixed), back.calls.collect()) == []
+    assert back.facets.collect()["dropped_fields"].to_list() == loaded.facets.collect()["dropped_fields"].to_list()
 
 NOT_IN_STORE = {
     "ref": (
@@ -445,3 +453,101 @@ def test_a_store_another_tool_wrote_is_recognised_and_refused_as_sites_only() ->
     assert vcf_samples(OUTSIDE_STORE) == []
     with pytest.raises(NoSampleError):
         load(OUTSIDE_STORE)
+
+
+def _vlen(items: list[str]) -> bytes:
+    """numcodecs' `vlen-utf8`, as `write_vcf_zarr` encodes a string chunk."""
+    parts = [struct.pack("<I", len(items))]
+    for item in items:
+        parts += [struct.pack("<I", len(item.encode())), item.encode()]
+    return b"".join(parts)
+
+
+def _two_samples(store: Path, second: str, swap: dict[int, int]) -> None:
+    """Widen a one-sample, GT-only store by hand to two samples: the second's genotype is the first's with
+    each allele index mapped through `swap`, and every call of it unphased."""
+    def widen(name: str, per_sample: int, code: str, value) -> None:
+        meta = json.loads((store / name / ".zarray").read_text())
+        meta["shape"][1], meta["chunks"][1] = 2, 2
+        (store / name / ".zarray").write_text(json.dumps(meta))
+        for chunk in sorted(p for p in (store / name).iterdir() if not p.name.startswith(".")):
+            raw = gzip.decompress(chunk.read_bytes())
+            values = list(struct.unpack(f"<{len(raw) // struct.calcsize(code)}{code}", raw))
+            rows = [values[i : i + per_sample] for i in range(0, len(values), per_sample)]
+            out = [v for row in rows for v in (*row, *value(row))]
+            chunk.write_bytes(gzip.compress(struct.pack(f"<{len(out)}{code}", *out), mtime=0))
+
+    meta = json.loads((store / "sample_id" / ".zarray").read_text())
+    meta["shape"], meta["chunks"] = [2], [2]
+    (store / "sample_id" / ".zarray").write_text(json.dumps(meta))
+    first = _vlen_items(gzip.decompress((store / "sample_id" / "0").read_bytes()))
+    (store / "sample_id" / "0").write_bytes(gzip.compress(_vlen([*first, second]), mtime=0))
+    ploidy = json.loads((store / "call_genotype" / ".zarray").read_text())["shape"][2]
+    widen("call_genotype", ploidy, "b", lambda row: [swap.get(v, v) for v in row])
+    widen("call_genotype_phased", 1, "?", lambda row: [False])
+
+
+def _vlen_items(raw: bytes) -> list[str]:
+    (count,), offset, items = struct.unpack_from("<I", raw), 4, []
+    for _ in range(count):
+        (size,) = struct.unpack_from("<I", raw, offset)
+        items.append(raw[offset + 4 : offset + 4 + size].decode())
+        offset += 4 + size
+    return items
+
+
+def test_a_store_of_two_samples_loads_each_and_refuses_no_choice(tmp_path: Path) -> None:
+    """A store of two samples (widened by hand: `write_vcf_zarr` writes one) loads the sample asked for,
+    each with its own genotypes and facet, and refuses a load that names none."""
+    records = ["1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t0|1", "1\t200\t.\tC\tT,G\t.\tPASS\t.\tGT\t1/2", "1\t300\t.\tG\tC\t.\tPASS\t.\tGT\t0/0"]
+    loaded = loaded_from(tmp_path, records, name="two.vcf", sample="FIRST")
+    store = write_vcf_zarr(loaded, tmp_path / "two.vcz", variants_chunk_size=2).path
+    _two_samples(store, "SECOND", swap={0: 1, 1: 0})
+    assert vcf_samples(store) == ["FIRST", "SECOND"]
+    with pytest.raises(MultiSampleError):
+        load(store)
+    first, second = load(store, sample="FIRST"), load(store, sample="SECOND")
+    want = loaded.calls.collect()
+    assert first.calls.collect()["gt"].to_list() == want["gt"].to_list() == [[0, 1], [1, 2], [0, 0]]
+    assert second.calls.collect()["gt"].to_list() == [[1, 0], [0, 2], [1, 1]]
+    assert second.calls.collect()["phased"].to_list() == [[False, False]] * 3
+    facets = pl.concat([first.facets.collect(), second.facets.collect()])
+    assert facets["sample"].to_list() == ["FIRST", "SECOND"] and facets["facet_id"].n_unique() == 2
+
+
+def test_a_store_without_genotypes_withholds_what_needs_a_ploidy(tmp_path: Path) -> None:
+    """No `call_genotype`: `gt` is null on every row, said so, and a GL or GP list, whose count needs the
+    row's ploidy, is cut to nothing it cannot check: one the writer padded past its own genotypes is
+    withheld, counted, never cut to a guessed ploidy; the per-allele AD keeps its count."""
+    loaded = loaded_from(tmp_path, RICH, fmt=RICH_FORMAT)
+    original = loaded.calls.collect()
+    store = write_vcf_zarr(loaded, tmp_path / "out.vcz").path
+    shutil.rmtree(store / "call_genotype")
+    shutil.rmtree(store / "call_genotype_phased")
+    back = load(store)
+    got = back.calls.collect()
+    assert got["gt"].null_count() == got.height and any(warning.startswith("no GT:") for warning in back.warnings)
+    assert any("GL value(s) not one per genotype set to null" in warning for warning in back.warnings)
+    assert got["ad"].to_list() == original["ad"].to_list()
+    kept = [index for index, value in enumerate(got["gl"].to_list()) if value is not None]
+    assert kept and all(got["gl"][index].to_list() == original["gl"][index].to_list() for index in kept)
+
+
+def test_a_store_whose_small_arrays_cannot_be_read_keeps_its_rows_and_withholds_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store in a codec the standard library does not read (bio2zarr's Blosc), shown by refusing every
+    array to the stdlib reader: polars-bio still reads the rows, unchanged, while the contigs (and the
+    build and digest they give) are unknown and every PASS is withheld, each with its warning."""
+    contigs = tuple(f"##contig=<ID={chrom},length={min(ASSEMBLY_LENGTHS['GRCh37'][chrom])}>" for chrom in ("1", "2", "3"))
+    loaded = loaded_from(tmp_path, [line for line in RICH if not line.startswith("MT")], fmt=RICH_FORMAT, contigs=contigs)
+    original = loaded.calls.collect()
+    store = write_vcf_zarr(loaded, tmp_path / "out.vcz").path
+    assert loaded.facets.collect()["assembly_label"].to_list() == ["GRCh37"]
+    monkeypatch.setattr(vcf_zarr_loader, "_readable", lambda meta: False)
+    back = load(store)
+    assert differing_columns(expected_back(original, pass_withheld=True), back.calls.collect()) == []
+    facet = back.facets.collect().row(0, named=True)
+    assert facet["header_contigs"] is None and facet["assembly_label"] is None and facet["sorted_name_length_pairs_digest"] is None
+    assert any(warning.startswith("contigs: the store's contig_id") for warning in back.warnings)
+    assert any("filter flags are in a codec just-vcf does not read" in warning for warning in back.warnings)

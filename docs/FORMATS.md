@@ -154,7 +154,8 @@ reads) through polars-bio, then turns its records into the ones the VCF loader r
 from the store's arrays and `vcf_meta_information`, the spec's missing and padding sentinels read as
 nulls, ALTs and filters joined as the VCF reader joins them, `variant_length` read as INFO END where it
 is not REF's own extent. From there `calls`, `blocks` and the facet are a VCF's. What a store cannot
-say is unknown: `source_gt` (the genotypes are integers), `sample_meta`, and, where `write_vcf_zarr`
+say is unknown: `source_gt` (the genotypes are integers), the header lines `vcf_meta_information` does
+not hold (`sample_meta`, `ploidy_statements`, `method_steps` null), and, where `write_vcf_zarr`
 left blocks out, what absence means. FILTER `PASS` is read only where the store's flags settle it,
 since polars-bio renders a row with no flag as `PASS` too. Contig lengths are read by the standard
 library where the codec allows (none, gzip, zlib); a Blosc store's contigs are unknown. SCHEMA.md,

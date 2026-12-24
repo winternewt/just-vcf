@@ -9,8 +9,9 @@ polars-bio reads the store (`scan_vcf_zarr`'s provider, registered under a name 
   pairs as written, a `##contig` per `contig_id` (with `contig_length` where the store has one), a
   `##FILTER` per `filter_id`, and an `##INFO` or `##FORMAT` per `variant_<KEY>` or `call_<KEY>` array,
   its Number read from the array's last dimension (`alt_alleles` A, `alleles` R, `genotypes` G, a
-  scalar 1, anything else `.`) and its Type from its dtype. A store holds no other header line: no
-  `##SAMPLE`, `##PEDIGREE`, `##ALT` or command line, so what those would say is unknown.
+  scalar 1, anything else `.`) and its Type from its dtype. Any other header line (`##SAMPLE`, `##ALT`,
+  a command line) is there only if `vcf_meta_information` holds it (`write_vcf_zarr` writes `fileformat`
+  alone), so what an absent one would say is unknown, and the loader fills those facet columns as null.
 - **The spec's sentinels become nulls**: an integer -1 (missing) or -2 (padding), a float NaN, a
   string `.` or `""`. A list is cut to the row's own count where its Number gives one (R, A, and G
   for a haploid or diploid GT; a float's missing and padding NaNs read alike through polars-bio), and
@@ -346,6 +347,16 @@ def header(store: Store, sample_ids: list[str], store_contigs: list[dict] | None
     return _parse_header(meta, columns)
 
 
+def dropped_fields(parsed: Header) -> list[str]:
+    """The store's INFO and FORMAT arrays the frames do not carry, namespaced as a VCF's are (`INFO/DB`,
+    `FORMAT/JDP`), INFO first, each sorted. Unlike a VCF's (`loaders.vcf.dropped_fields`), no carried key
+    is left out for a declaration polars-bio's text reader refuses: a store's arrays are typed, and read as
+    they are (a VCF 4.3 store's float `call_CN` is carried, where a 4.3 file declaring CN Float is not)."""
+    info = [f"INFO/{key}" for key in parsed.info if key not in INFO_KEYS and key not in parsed.split_markers]
+    fmt = [f"FORMAT/{key}" for key in parsed.format if key not in FORMAT_KEYS]
+    return sorted(info) + sorted(fmt)
+
+
 def meta_information(store: Store) -> list[tuple[str, str]]:
     """`vcf_meta_information`'s key and value pairs, as written; a malformed entry is left out."""
     value = store.attrs.get("vcf_meta_information")
@@ -388,20 +399,22 @@ def _n_alleles() -> pl.Expr:
     return pl.when(pl.col("alt") == "").then(1).otherwise(pl.col("alt").str.count_matches("|", literal=True) + 2)
 
 
-def _count(number: str) -> pl.Expr | None:
-    """A list's own count on its row by its Number, or None where the Number gives none."""
+def _count(number: str, has_gt: bool) -> pl.Expr | None:
+    """A list's own count on its row by its Number, or None where the Number gives none: G needs the
+    row's ploidy, so a store without `call_genotype` gives no count for it (`to_rows` then withholds a
+    G list it cannot check, counted)."""
     alleles = _n_alleles()
     if number == "R":
         return alleles
     if number == "A":
         return alleles - 1
-    if number == "G":
+    if number == "G" and has_gt:
         ploidy = pl.col("fmt_GT").str.count_matches(r"[/|]") + 1
         return pl.when(ploidy == 1).then(alleles).when(ploidy == 2).then(alleles * (alleles + 1) // 2)
     return None
 
 
-def _cleared(value: pl.Expr, dtype: pl.DataType, number: str) -> pl.Expr:
+def _cleared(value: pl.Expr, dtype: pl.DataType, number: str, has_gt: bool) -> pl.Expr:
     """`value` with the spec's sentinels as nulls: a scalar, or a list cut to its row's count and
     null where nothing in it is a value."""
     listed = isinstance(dtype, pl.List)
@@ -421,7 +434,7 @@ def _cleared(value: pl.Expr, dtype: pl.DataType, number: str) -> pl.Expr:
     if not listed:
         return kept
     cleared = value.list.eval(element.filter(~padding.fill_null(False))).list.eval(kept)
-    count = _count(number)
+    count = _count(number, has_gt)
     if count is not None:
         cleared = pl.when(count.is_not_null()).then(cleared.list.head(count.cast(pl.Int64))).otherwise(cleared)
     return pl.when(cleared.list.eval(pl.element().is_not_null()).list.any()).then(cleared)
@@ -466,14 +479,14 @@ def records(store: Store, parsed: Header, sample: str) -> Records:
             continue
         inner = fields[key].inner
         value = pl.col("genotypes").struct.field(key).list.get(0, null_on_oob=True)
-        columns.append(_cleared(value, inner, parsed.format[key]).alias(f"fmt_{key}"))
+        columns.append(_cleared(value, inner, parsed.format[key], "GT" in fields).alias(f"fmt_{key}"))
     for key in info:
         if key not in schema.names():
             continue
         if key in parsed.split_markers and schema[key] == pl.Boolean:
             columns.append(pl.when(pl.col(key)).then(pl.lit("true")).alias(f"info_{key}"))
         else:
-            columns.append(_cleared(pl.col(key), schema[key], parsed.info.get(key, ".")).alias(f"info_{key}"))
+            columns.append(_cleared(pl.col(key), schema[key], parsed.info.get(key, "."), "GT" in fields).alias(f"info_{key}"))
     if not end_array:
         # No INFO END in a store: the extent is `variant_length`, read as END wherever it is not REF's own.
         ref_end = pl.col("start").cast(pl.Int64) + pl.col("ref").str.len_chars().cast(pl.Int64) - 1

@@ -258,10 +258,11 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The store states no build: the `vcf` example's `##reference` is not written into it, and its one contig has "
         "no `contig_length`."
     )),
-    ("vcf_zarr", "sample_meta"): (
-        "VCF Zarr 0.4 has no place for `##SAMPLE` or `##PEDIGREE` lines, so whether the source had any is unknown "
-        "(null, not `[]`)."
-    ),
+    **_each(("vcf_zarr",), ("sample_meta", "ploidy_statements", "method_steps"), (
+        "The store keeps only the header lines its `vcf_meta_information` holds, and `write_vcf_zarr` writes `fileformat` "
+        "alone: whether the source had `##SAMPLE` lines, a ploidy statement or a method chain is unknown (null, not the "
+        "`[]` of a VCF header read whole)."
+    )),
     ("vcf_zarr", "gl_source"): "The store has no `call_GL` or `call_PL` array, so `gl` is null on every row.",
 }
 """(key, column) → why null is right for the facets the key covers."""

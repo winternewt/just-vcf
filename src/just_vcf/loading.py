@@ -1141,7 +1141,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
 def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     """A VCF Zarr store (RM359), read by polars-bio and turned into `calls` and `blocks` by the VCF
     loader's rules (`loaders.vcf_zarr`). The facet is a VCF's, from what the store says; what a store
-    cannot say (the header lines it has no place for, the blocks `write_vcf_zarr` leaves out, the GT text)
+    cannot say (the header lines it does not hold, the blocks `write_vcf_zarr` leaves out, the GT text)
     is unknown, never filled from the store's `just_vcf` attributes, which describe another facet."""
     store = vcf_zarr.open_store(sniffed.path)
     sample_ids = vcf_zarr.samples(store)
@@ -1162,6 +1162,11 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         )
     if "GT" not in header.format:
         warnings.append("no GT: the store has no call_genotype array, so no row's genotype is read (gt is null, unknown, on every row)")
+    elif (header.version_tuple or (0, 0)) >= (4, 4):
+        warnings.append(
+            f"{header.version} store: call_genotype_phased is one flag per call and says nothing of VCF 4.4's leading phase "
+            "indicator, so phased[0] is withheld (null) on every row"
+        )
     blocks_left_out = store.just_vcf.get("blocks_not_written")
     if isinstance(blocks_left_out, int) and blocks_left_out > 0:
         warnings.append(
@@ -1226,13 +1231,15 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         "vendor": source.vendor,
         "caller": source.caller,
         "caller_version": source.caller_version,
-        "ploidy_statements": source.ploidy_statements,
+        # A store keeps only the header lines its `vcf_meta_information` holds (`write_vcf_zarr` writes `fileformat`
+        # alone): what no pair states is unknown, null, never the `[]` a VCF header read whole would give.
+        "ploidy_statements": source.ploidy_statements or None,
         "callset_type": kind.value if kind else None,
         "phasing_method": source.phasing_method,
         "reference": source.reference,
         "aligner": source.aligner,
         "aligner_version": source.aligner_version,
-        "method_steps": [step.as_row() for step in source.steps],
+        "method_steps": [step.as_row() for step in source.steps] or None,
         "relation": None,
         "sample": chosen,
         "assembly_label": label,
@@ -1243,9 +1250,8 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         "contig_map": contig_map(stats["chroms"]),
         "header_contigs": header.contigs if store_contigs is not None else None,
         "vcf_version": vcf_zarr.stated_version(store),
-        # VCF Zarr 0.4 has no place for `##SAMPLE` or `##PEDIGREE` lines: whether the source had any is unknown.
-        "sample_meta": None,
-        "dropped_fields": vcf.dropped_fields(header),
+        "sample_meta": header.sample_meta or None,
+        "dropped_fields": vcf_zarr.dropped_fields(header),
         "split_marker": ",".join(sorted(header.split_markers)) if marker_rows else None,
         "gl_source": likelihoods.value if likelihoods else None,
     }

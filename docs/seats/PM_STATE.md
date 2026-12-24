@@ -11,6 +11,6 @@ just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF i
 
 **Next**
 1. 🚧 0.3.0, one genome as many callsets: lead. On `main`: a caller can state library, aligner and route, and the many-way comparison warns when two callsets share a library, so are not independent. It also reads a deletion over its whole length and checks references contig by contig. Next: the trial on public genomes, running (RM322), then the comparison given out as rows (RM323).
-2. 🚧 Liftover in an optional `conversions` part, from pyliftover (decision D4): the first version is on `main`; its gaps (RM336) come before the old one can leave.
+2. 🚧 Liftover: our own stays in the main library, and pyliftover becomes a test-only comparison (decision D8). Picard and bcftools are compared: Picard has nothing to add, bcftools four things, proposed to the lead. Beyond both, variants will be recovered from reference calls where the assemblies differ, marked as derived (decision D9).
 3. ⏳ A build for older processors: waits on polars-bio's answer, looked at 2026-12-29.
-4. ⏳ Version 1.0, a stable interface: after the new variant-identifier standard and the new liftover are in (decision D7); looked at again 2027-01-15.
+4. ⏳ Version 1.0, a stable interface: after the new variant-identifier standard is in (decisions D7, D8); looked at again 2027-01-15.

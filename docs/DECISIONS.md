@@ -96,3 +96,43 @@ within months is worth less than a later one. The cost it named: the date hangs 
 developers wait longer or choose something else.
 
 Rejected: 1.0 right after 0.3.0. If VRS 2.1 has shipped nothing by 2027-01-15, the pm asks again with what is known then.
+
+## D8 — Our own liftover stays in the core; pyliftover is for comparison only (2026-12-24)
+
+The person, to the pm seat on 2026-12-24, first asking "I kinda missed the moment when we got our own liftover in core. Is it
+better than pyliftover? Maybe keep the pyliftover extra as a comparison only item (bench)?", then: "keep our own, in core.
+It's actually good for adoption. Extra code moves to dev group or bench group if you see fit separating dev and bench. And
+look up picard/bcftools alt swaps/recovery. If we carefully bring bcftools logic over we will be better."
+
+So `liftover` and `lift_positions` stay in the core and RM349, their removal, is dropped. The `conversions` extra and
+`just_vcf.conversions`, never released, leave the package: their code goes beside the tests as the second opinion on our positions, and
+pyliftover goes to the `dev` group. One group, not a `bench` beside it (the pm's choice, left to it): the agreement tests run
+in the ordinary suite, so they need pyliftover wherever the suite runs. A separate group waits for a tool only a timing run needs.
+
+Amends D4, which moved liftover into the extra, and D7's second condition: 1.0 no longer waits on a new liftover, only on VRS 2.1
+(RM316). D7's reason, that no known break comes after the promise, still holds. The pm had not told the person plainly, when D4 was made, that a working liftover
+had shipped in 0.1.0. Desk #994, the extra's speed, falls with it.
+
+What it costs: the chain lookup and everything after it stay ours to maintain.
+
+Rejected: D4's plan as built, about 50 times slower at placing rows for the same answers; and both side by side for users.
+
+The survey of Picard's and bcftools' swap handling is the pm's; what is worth bringing over is proposed from it, with provenance.
+
+## D9 — A lift turns a reference call into a variant where the assemblies differ, marked as derived (2026-12-24)
+
+The person, to the pm seat on 2026-12-24, asked whether just-vcf should go beyond bcftools and recover variants from gVCF
+reference blocks, with "Yes, marked as derived" as the pm's pick: "Yes".
+
+So where a `ref` block, or a single `0/0` row with no ALT, covers a base the target assembly has otherwise, `liftover` writes a
+row there: REF from the target (charter 10), ALT the source's base, the genotype the reference call implies. A row from a block is marked as
+derived from it. A `no_call` block, and absence without a block, still give nothing.
+
+Why: the lift lost true variants. On public GIAB HG002, chr21 and chr22, GRCh37 to GRCh38, 342 such sites are confident in both
+benchmarks, and all 342 are variants in the GRCh38 one.
+
+Amends RM335's choice, shipped in 0.2.1, to leave such a base behind because a row there "states a call no caller wrote".
+
+The cost, named in the question: the output holds rows no caller wrote, and a tool that ignores the mark takes them for calls.
+
+Rejected: leaving them behind, where every row traces to a caller's own row.

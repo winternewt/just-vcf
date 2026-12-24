@@ -2027,3 +2027,68 @@ Severity: low · Status: not started; RM329's residuals
 3. `span_blocks`'s cost on a real whole-genome gVCF is unmeasured: time and memory of a `concordance` run before and
    after RM329 on a public HG002 pair.
 
+
+## RM336 — The pyliftover lift's gaps
+**Ended:** 2026-12-24 · done in f7c8ccc, residuals: RM349
+**State:** building; built on branch rm336-pyliftover-gaps (1, 2, 5 closed), merges with RM340 and RM341; the speed difference is desk #994 · **Owner:** lead
+
+Severity: medium · Status: not started; RM328's residuals (D4: the shipped `liftover` and `lift_positions` leave the core
+only once the extra gives the same answers on the same tests)
+
+`liftover_pyliftover` agrees with `liftover` row by row on SNVs, indels, swaps, SVs and breakends, and `lift_positions_pyliftover`
+on 20,000 random positions through four UCSC chains, but: (1) it lifts no gVCF blocks (`blocks_not_lifted`), where `liftover`
+cuts them at the chain; (2) a REF span crossing a gap between chain blocks stays behind (`across_chain_gap`), where `liftover`
+carries some across (6 of 14 synthetic cases; 1 of 7,040 rows on GRCh37 through hg19ToHg38); (3) pyliftover refuses a chain
+file that gives one contig two sizes, where the core leaves that contig's rows behind; (4) positions are looked up base by
+base in Python, the cost RM6 rejected: a real gVCF's blocks would be too slow so; (5) it has neither of RM335's
+fixes, the haplotype comparison of step 2c and the cut of a `ref` block at a base where the assemblies differ (its two
+agreement tests on those cases are xfail "RM336"). Each is closed or stated as a difference
+the person accepts before the core's lift can leave.
+
+
+## RM340 — `assembly=` tags the known-reference words miss
+**Ended:** 2026-12-24 · done in f7c8ccc, residuals: RM345
+**State:** building; built at 9b02ec2 on branch rm340-assembly-words, merges with RM341 · **Owner:** lead
+
+Severity: low · Status: not started; RM331's residual
+
+RM331 runs a `##contig` line's `assembly=` through the rule `##reference=` already uses (a path cut to its base name,
+withheld as `<file>` unless every word is a known reference's). Some plain tags come out badly: `assembly=38` (written,
+we believe, from the Broad hg38 dictionary; unchecked on a real header) and `Homo sapiens` become `<file>`, and
+`GRCh38/hg38` becomes `hg38`, cut at the `/`. Read the tags real headers carry (PGP-HMS, GIAB, the sibling suites' public
+genomes; counts of each distinct tag only) and widen `_known_reference`'s words, or the path cut, where they are plain
+names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
+
+
+## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
+**Ended:** 2026-12-24 · done in f7c8ccc, residuals: none
+**State:** building; merged with RM336 and RM340 on branch merge-rm336-rm341, full suite running · **Owner:** lead
+
+Severity: low · Status: not started; RM333's residuals
+
+1. Rows now carry several ids where a table joined them with `;`. `chip.py`'s marker-overlap count and `resolve_ref`'s
+   rsid lookups explode or deduplicate the list, checked only by reading the code: a test for each with a multi-id row.
+2. The Final Report's `Allele1 - Plus` / `Allele2 - Plus` spelling follows the Forward/Design columns and the spec's text;
+   no real file with it has been seen. The opt-in real-upload test (`tests/test_load_tables.py`, `upload_formats`) picks
+   only `Alleles - Plus` reports: look for a PGP-HMS upload with the pair and add it there.
+3. An id holding `;` inside one name (a bracketed HGVS probe name, say) would now be split; none seen in any format here.
+
+
+## RM349 — The core's liftover leaves the core
+**Ended:** 2026-12-24 · canceled: D8 (305e648) keeps our liftover in the core; the extra leaves the package as RM350
+**State:** blocked: desk #994 · **Owner:** lead
+
+Severity: medium · Status: not started; RM336's follow-up and residuals (D4)
+
+RM336 made `just_vcf.conversions`' pyliftover lift give the core's answers on every liftover test; the one difference
+left, speed (row placement about 270 s per million rows against 5.5 s), is desk #994: keep pyliftover's lookup, or only
+its chain parser. On the answer: move the core's `liftover` and `lift_positions` out (D4), with what the answer keeps
+(`read_chain`, `_place`, `_ChainPositions`, `positions._place_contig`, about 140 lines, go if the lookup stays; the gap,
+repeat and block logic travels to the extra either way), a changelog line for consumers (just-prs imports the core's
+lift), and the deprecation path the person's answer implies. Also, from RM336:
+1. The full-autosome opt-in agreement run (RM336's 7,040-row GRCh37 figure) needs a whole GRCh37+GRCh38 reference store;
+   only chr21/22 ran.
+2. `tests/test_liftover_chain.py` raises `KeyError` on a partial reference store instead of skipping.
+3. Ensembl's GRCh38_to_GRCh37 chain is unchecked, both for parser equality and for contigs given two sizes.
+4. Optional: trim the per-base Python around `convert_coordinate` (at most about 2× on rows).
+

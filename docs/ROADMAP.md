@@ -109,46 +109,6 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
 3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
    but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
-## RM336 — The pyliftover lift's gaps
-**State:** building; built on branch rm336-pyliftover-gaps (1, 2, 5 closed), merges with RM340 and RM341; the speed difference is desk #994 · **Owner:** lead
-
-Severity: medium · Status: not started; RM328's residuals (D4: the shipped `liftover` and `lift_positions` leave the core
-only once the extra gives the same answers on the same tests)
-
-`liftover_pyliftover` agrees with `liftover` row by row on SNVs, indels, swaps, SVs and breakends, and `lift_positions_pyliftover`
-on 20,000 random positions through four UCSC chains, but: (1) it lifts no gVCF blocks (`blocks_not_lifted`), where `liftover`
-cuts them at the chain; (2) a REF span crossing a gap between chain blocks stays behind (`across_chain_gap`), where `liftover`
-carries some across (6 of 14 synthetic cases; 1 of 7,040 rows on GRCh37 through hg19ToHg38); (3) pyliftover refuses a chain
-file that gives one contig two sizes, where the core leaves that contig's rows behind; (4) positions are looked up base by
-base in Python, the cost RM6 rejected: a real gVCF's blocks would be too slow so; (5) it has neither of RM335's
-fixes, the haplotype comparison of step 2c and the cut of a `ref` block at a base where the assemblies differ (its two
-agreement tests on those cases are xfail "RM336"). Each is closed or stated as a difference
-the person accepts before the core's lift can leave.
-
-## RM340 — `assembly=` tags the known-reference words miss
-**State:** building; built at 9b02ec2 on branch rm340-assembly-words, merges with RM341 · **Owner:** lead
-
-Severity: low · Status: not started; RM331's residual
-
-RM331 runs a `##contig` line's `assembly=` through the rule `##reference=` already uses (a path cut to its base name,
-withheld as `<file>` unless every word is a known reference's). Some plain tags come out badly: `assembly=38` (written,
-we believe, from the Broad hg38 dictionary; unchecked on a real header) and `Homo sapiens` become `<file>`, and
-`GRCh38/hg38` becomes `hg38`, cut at the `/`. Read the tags real headers carry (PGP-HMS, GIAB, the sibling suites' public
-genomes; counts of each distinct tag only) and widen `_known_reference`'s words, or the path cut, where they are plain
-names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
-
-## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
-**State:** building; merged with RM336 and RM340 on branch merge-rm336-rm341, full suite running · **Owner:** lead
-
-Severity: low · Status: not started; RM333's residuals
-
-1. Rows now carry several ids where a table joined them with `;`. `chip.py`'s marker-overlap count and `resolve_ref`'s
-   rsid lookups explode or deduplicate the list, checked only by reading the code: a test for each with a multi-id row.
-2. The Final Report's `Allele1 - Plus` / `Allele2 - Plus` spelling follows the Forward/Design columns and the spec's text;
-   no real file with it has been seen. The opt-in real-upload test (`tests/test_load_tables.py`, `upload_formats`) picks
-   only `Alleles - Plus` reports: look for a PGP-HMS upload with the pair and add it there.
-3. An id holding `;` inside one name (a bracketed HGVS probe name, say) would now be split; none seen in any format here.
-
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
 **State:** unattended · **Owner:** lead
 
@@ -234,6 +194,74 @@ Severity: low · Status: not started; RM346's residuals
 3. The opt-in panel test's thresholds were measured on `hgdp_1kg` and `1000g` only, and the test loops over every PCA
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
+
+## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
+**State:** building; on branch rm350-conversions-to-tests · **Owner:** lead
+
+Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
+
+D8 keeps `liftover` and `lift_positions` in the core. The `conversions` extra and `just_vcf.conversions`, never released,
+leave the package: their code moves beside the tests as the second opinion on our positions, pyliftover goes to the `dev`
+dependency group (one group, no `bench`), and the agreement tests (RM328, RM336) stay in the ordinary suite. CLAUDE.md §4
+and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
+regenerated in the same commit.
+
+## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
+**State:** building; on branch rm351-one-base-gap · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
+
+A single-base row, or a gVCF block's base, in a gap of exactly one base on both sides of a chain is left behind today
+(`no_chain_block`); bcftools `+liftover` lifts it (`--max-snp-gap 1`). On HG002 chr21/22 through hg19ToHg38, 69 of 69 called
+sites and 58 of 58 reference sites there agree with GIAB's GRCh38 benchmark. Read such a base as aligned, looked up per
+base, and compare REF as on any row (a swap where the target's base is an ALT); never by merging the chain's blocks, which
+would change which indels meet a gap (SCHEMA steps 2b, 2c). Longer equal gaps stay unlifted (3 of 4 reference sites there
+disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The pyliftover agreement tests expect these
+bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
+HG002 count.
+
+## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
+**State:** after RM351 · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
+
+Where a `ref` block, or a single `0/0` row with no ALT, covers a base the target assembly has otherwise, `liftover` writes a
+row there: REF from the target (charter 10), ALT the source's base, the genotype the reference call implies at the block's
+own ploidy, `gq` and `dp` the block's, marked as derived from it (`evidence_basis = ref_block`). A `no_call` block and
+absence without a block still give nothing. On HG002 chr21/22, GRCh37 to GRCh38, 342 such sites (confident in both
+benchmarks) are all variants in GIAB's GRCh38 benchmark; all are lost today. Amends RM335 (0.2.1). Three readers to fix
+first: `reference_support` (`evidence.py`, about line 698) takes any row marked `ref_block` for a block;
+`karyotype.measure` counts `assay` rows only; the mark must survive `write_vcf` and a reload. Uses RM351's per-base read.
+Test on a public HG002 gVCF, since the proposal's count read "reference" from confident regions, not real blocks, plus a
+control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
+day.
+
+## RM352 — liftover: the target's base added as REF where it matches no allele
+**State:** after RM351 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 3
+
+`G>C` 0/1 on a target `A` is left behind (`ref_mismatch_after_lift`); bcftools writes `A>G,C` 1/2, the same two bases.
+Rare (no SNV in the HG002 count, 27 of 378 indels in a repeat the assemblies differ in). `gl`, `gp` and `ad` stay over
+`source_alleles` and `write_vcf` writes the added allele's slots as missing, so nothing is invented for it. Revisits
+RM335's objection, which the proposal answers: the genotype names no allele the caller did not weigh. `LIFT_VERSION` bumps.
+Size: a few hours.
+
+## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
+**State:** after RM351 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 4
+
+`DS` on a swapped row is withheld today; carry it as ploidy minus `DS` for one ALT and a known ploidy (the genotype's
+length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
+
+## RM354 — liftover: a `*` allele carried beside a sequence ALT
+**State:** after RM351 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 5
+
+A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
+the target, as bcftools does. Size: an hour.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

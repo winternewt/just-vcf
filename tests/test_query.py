@@ -29,7 +29,7 @@ from just_vcf.query import (
     query,
     redact_paths,
 )
-from just_vcf.schema import AbsenceMeans, BlockKind, VariantClass
+from just_vcf.schema import AbsenceMeans, BlockKind, EvidenceBasis, VariantClass
 from test_load_vcf import vcf_text
 from test_reference import SEQ, base, contig_lines, other, store, vcf  # noqa: F401  (store is a fixture)
 
@@ -461,3 +461,48 @@ def test_a_callers_ref_block_answers_for_an_snv_whatever_the_cut(tmp_path: Path)
     assert (snv.carried, snv.basis, snv.gq) == (False, PresenceBasis.REF_BLOCK, 30)
     (indel,) = query(loaded).carries(chrom="1", pos=1050, ref="A", alt="AT")
     assert (indel.carried, indel.basis) == (None, PresenceBasis.REF_BLOCK)
+
+
+def test_blocks_over_an_asked_span_answer_as_they_did_before_span_blocks(tmp_path: Path) -> None:
+    """RM339 pins `carries`' block answers where blocks overlap (a lifted facet keeps such blocks), tile
+    the asked REF span, or reach only part of it. These were written against the code that read the span
+    by its own rule, before `carries` moved onto `intervals.span_blocks`. A `no_call` block that reaches the
+    span answers `no_call_block` even where a `ref` block inside it is the one the position rule picks.
+    The block's GQ is given only where exactly one `ref` block covers the whole span by itself."""
+
+    def block(start: int, end: int, gq: int, gt: str = "0/0") -> str:
+        return f"1\t{start}\t.\tA\t<*>\t.\t.\tEND={end}\tGT:GQ\t{gt}:{gq}"
+
+    records = [
+        block(100, 200, 0, "./."), block(150, 150, 30),  # A: a ref base inside a no-call block
+        block(290, 310, 40), block(295, 305, 20),  # B: two ref blocks each over the whole span
+        block(390, 401, 40), block(402, 420, 20),  # C: two ref blocks tiling the span
+        block(490, 510, 35),  # D: one ref block over the whole span
+        block(590, 610, 50), block(600, 600, 10),  # E: two ref blocks over an SNV's base
+        block(690, 701, 25),  # F: a ref block over the span's first two bases, nothing after
+        block(890, 920, 45), block(902, 902, 5),  # H: one block over the whole span, a shorter one inside
+        block(990, 1010, 45), block(1001, 1001, 0, "./."),  # I: a no-call base inside one ref block
+    ]  # fmt: skip
+    path = tmp_path / "blocks.g.vcf"
+    path.write_text(vcf_text(records, fmt=("GT", "GQ"), info=("END",)))
+    q = query(load(path))
+
+    def answer(pos: int, ref: str, alt: str) -> tuple:
+        (presence,) = q.carries(chrom="1", pos=pos, ref=ref, alt=alt)
+        return presence.carried, presence.basis, presence.evidence_basis, presence.gq
+
+    ref_block, no_call = PresenceBasis.REF_BLOCK, PresenceBasis.NO_CALL_BLOCK
+    from_block = EvidenceBasis.REF_BLOCK
+    assert answer(150, "A", "G") == (None, no_call, None, None)
+    assert answer(300, "ACG", "A") == (None, ref_block, from_block, None)
+    assert answer(400, "ACG", "A") == (None, ref_block, from_block, None)
+    assert answer(500, "ACG", "A") == (None, ref_block, from_block, 35)
+    assert answer(600, "A", "G") == (False, ref_block, from_block, None)
+    assert answer(700, "ACG", "A") == (None, ref_block, from_block, None)
+    assert answer(900, "ACGTA", "A") == (None, ref_block, from_block, 45)
+    assert answer(1000, "ACG", "A") == (None, no_call, None, None)
+    # The SNV-only reading of D's block, and an MNV over F's gap: an SNV is read as not carried; any longer
+    # allele stays unknown however its span is covered.
+    assert answer(500, "A", "G") == (False, ref_block, from_block, 35)
+    assert answer(700, "ACG", "TTT") == (None, ref_block, from_block, None)
+    assert answer(1500, "A", "G")[1] is PresenceBasis.ABSENCE

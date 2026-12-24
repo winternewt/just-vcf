@@ -7,7 +7,7 @@ import random
 
 import polars as pl
 
-from just_vcf.intervals import contig_join, covering
+from just_vcf.intervals import SPAN, contig_join, covering, span_blocks
 
 SHAPES = {
     # (start, end) per contig, in no particular order: each shape the as-of join and the range join split.
@@ -122,3 +122,31 @@ def test_contig_join_gives_what_the_equality_join_gave() -> None:
     expected = a.join_where(b, pl.col("a_chrom") == pl.col("b_chrom"), *cases[0])
     got = contig_join(a, b, "a_chrom", "b_chrom", *cases[0])
     assert got.is_empty() and got.schema == expected.schema
+
+
+def test_span_blocks_carries_the_weakest_ref_block_over_a_span() -> None:
+    """RM339: the `carry` columns of the `ref` block over the span with the lowest `weakest`, a block that
+    withholds the number (null) before any number, ties to the block over the earliest base; the span's
+    reading is as before. Blocks tile contig 1, each named by its id."""
+    blocks = pl.DataFrame(
+        [("1", 1, 10, "ref", 50.0), ("1", 11, 12, "ref", 20.0), ("1", 13, 30, "ref", 40.0), ("1", 31, 40, "ref", None),
+         ("1", 41, 50, "ref", 20.0), ("1", 51, 60, "no_call", 0.0)],
+        schema={"chrom": pl.String, "start": pl.Int64, "end": pl.Int64, "kind": pl.String, "gq": pl.Float64}, orient="row",
+    ).with_row_index("id").with_columns(pl.col("id").cast(pl.Int64))  # fmt: skip
+    probes = pl.DataFrame(
+        {"key": [0, 1, 2, 3, 4, 5], "chrom": ["1"] * 6, "at": [5, 9, 25, 28, 9, 45], "last": [9, 14, 35, 29, 45, 55]},
+        schema={"key": pl.Int64, "chrom": pl.String, "at": pl.Int64, "last": pl.Int64},
+    )
+    got = span_blocks(
+        probes, blocks.lazy(), key="key", at="at", last="last", start="start", end="end", kind="kind", weakest=pl.col("gq"), carry={"id": "weakest_id"}
+    )
+    by_key = {row["key"]: (row[SPAN], row["weakest_id"]) for row in got.iter_rows(named=True)}
+    assert {k: span for k, (span, _) in by_key.items()} == {0: "ref", 1: "ref", 2: "ref", 3: "ref", 4: "ref", 5: "no_call"}
+    # One block over it; the low middle block between two higher ones; a block without a number over
+    # the end; one block over two bases; two blocks at 20 (ids 1 and 4) and one without a number (3).
+    assert {k: by_key[k][1] for k in range(5)} == {0: 0, 1: 1, 2: 3, 3: 2, 4: 3}
+    ties = span_blocks(
+        probes.filter(pl.col("key") == 1).with_columns(pl.lit(50).alias("last")), blocks.filter(pl.col("id") != 3).lazy(),
+        key="key", at="at", last="last", start="start", end="end", kind="kind", weakest=pl.col("gq"), carry={"id": "weakest_id"},
+    )  # fmt: skip
+    assert ties.rows() == [(1, "gap", 1)], "a base with no block reads gap; of the two blocks at 20 the earlier one is carried"

@@ -67,6 +67,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   New opt-in `JUST_VCF_GIAB_DIR` for `tests/test_liftover_chain_edge.py`, which counts over whatever contigs its
   inputs share. No value changes.
 
+- **The weakest block over a deletion's REF span grades `consensus`'s vote** (RM339, RM329's residual). Where several
+  `ref` blocks tile the REF span of a deletion or an MNV (a gVCF cuts its blocks where the GQ band changes), the facet's
+  vote of zero copies was graded by the block over the first base alone, though a later block may state far less. It is
+  now graded by the block that states the least confidence in hom-ref by the block rule: the lowest GQ under `gq`, the
+  lowest `-10·log10(1 − p_0)` of the likelihoods under the default (that block's vector whole), the lower of the two
+  under `lower_of_gq_and_likelihoods`. A tiling block lacking what the rule reads withholds the number for the span:
+  zero copies, unquantified, as a lone block lacking it. `intervals.span_blocks` picks the block for every caller.
+  `concordance` carries no block grade and is unchanged. **Values change** in `consensus`'s posteriors for such alleles;
+  `CONSENSUS_VERSION` 12, so a consensus cached earlier is recomputed. Patch: no shape changes, but values do.
+
 - **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
   read from different collections were refused for their digests alone; they are now read on the contigs whose refget
   sequence is one in every collection, by the check `concordance` runs, moved into `just_vcf.one_assembly` and shared by

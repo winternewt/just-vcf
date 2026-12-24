@@ -151,17 +151,6 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
-## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
-**State:** building; merged on branch merge-rm350 (8c657c5), full suite running · **Owner:** lead
-
-Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
-
-D8 keeps `liftover` and `lift_positions` in the core. The `conversions` extra and `just_vcf.conversions`, never released,
-leave the package: their code moves beside the tests as the second opinion on our positions, pyliftover goes to the `dev`
-dependency group (one group, no `bench`), and the agreement tests (RM328, RM336) stay in the ordinary suite. CLAUDE.md §4
-and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
-regenerated in the same commit.
-
 ## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
 **State:** building; built on branch rm351-one-base-gap (9dbff86), merges after RM350 · **Owner:** lead
 

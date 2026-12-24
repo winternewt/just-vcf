@@ -2142,3 +2142,16 @@ same people with sites removed, placed as without, on a panel (opt-in, `JUST_VCF
 enough that mean-fill fails it. just-dna-lite offers its scripts (their lead's local 1d7447f, `project_restricted` in
 `scripts/ancestry/real_genotypes.py`) through our secretary; read, never run (`docs/TRUST.md`).
 
+
+## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
+**Ended:** 2026-12-24 · done in 4731f7c, residuals: none
+**State:** building; merged on branch merge-rm350 (8c657c5), full suite running · **Owner:** lead
+
+Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
+
+D8 keeps `liftover` and `lift_positions` in the core. The `conversions` extra and `just_vcf.conversions`, never released,
+leave the package: their code moves beside the tests as the second opinion on our positions, pyliftover goes to the `dev`
+dependency group (one group, no `bench`), and the agreement tests (RM328, RM336) stay in the ordinary suite. CLAUDE.md §4
+and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
+regenerated in the same commit.
+

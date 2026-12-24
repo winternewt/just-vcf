@@ -2073,3 +2073,22 @@ Severity: low · Status: not started; RM333's residuals
    only `Alleles - Plus` reports: look for a PGP-HMS upload with the pair and add it there.
 3. An id holding `;` inside one name (a bracketed HGVS probe name, say) would now be split; none seen in any format here.
 
+
+## RM349 — The core's liftover leaves the core
+**Ended:** 2026-12-24 · canceled: D8 (305e648) keeps our liftover in the core; the extra leaves the package as RM350
+**State:** blocked: desk #994 · **Owner:** lead
+
+Severity: medium · Status: not started; RM336's follow-up and residuals (D4)
+
+RM336 made `just_vcf.conversions`' pyliftover lift give the core's answers on every liftover test; the one difference
+left, speed (row placement about 270 s per million rows against 5.5 s), is desk #994: keep pyliftover's lookup, or only
+its chain parser. On the answer: move the core's `liftover` and `lift_positions` out (D4), with what the answer keeps
+(`read_chain`, `_place`, `_ChainPositions`, `positions._place_contig`, about 140 lines, go if the lookup stays; the gap,
+repeat and block logic travels to the extra either way), a changelog line for consumers (just-prs imports the core's
+lift), and the deprecation path the person's answer implies. Also, from RM336:
+1. The full-autosome opt-in agreement run (RM336's 7,040-row GRCh37 figure) needs a whole GRCh37+GRCh38 reference store;
+   only chr21/22 ran.
+2. `tests/test_liftover_chain.py` raises `KeyError` on a partial reference store instead of skipping.
+3. Ensembl's GRCh38_to_GRCh37 chain is unchecked, both for parser equality and for contigs given two sizes.
+4. Optional: trim the per-base Python around `convert_coordinate` (at most about 2× on rows).
+

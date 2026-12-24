@@ -3894,8 +3894,8 @@ block covers the whole span by itself, null over a span several blocks tile, whe
 by the weakest of them.
 
 What the span reading costs (RM339, measured 2026-12-24): `concordance` of two public HG002 whole-genome
-DeepVariant gVCFs on GRCh38 (HPRC v2.1 pangenome-aware on Illumina, 8.0M calls and 37.7M blocks, against
-Complete Genomics T7, 6.5M calls and 39.1M blocks; their rows as RM322's load spilled them, under a facet
+DeepVariant gVCFs on GRCh38 (pangenome-aware DeepVariant 1.11 with HPRC v2.1, 8.0M calls and 37.7M blocks,
+against Complete Genomics DNBSEQ-T7, 6.5M calls and 39.1M blocks; their rows as RM322's load spilled them, under a facet
 row read from each file's head) asked `span_blocks` of 232,774 alleles, 2.61M bases in all, in two calls
 taking 64 s and 81 s in two runs, against 1,016 s and 1,067 s for the whole `concordance`: about 7%. The
 same run with `span_blocks` stubbed to read every span `ref` took 798 s, but the 16-core machine ran at a

@@ -112,8 +112,10 @@ class SpanReading(str, Enum):
     GAP = "gap"
     """No base's block is a `no_call` block, and a base has no block over it while another has one."""
     NONE = "none"
-    """No base has a block over it (`query` asks of spans no block may reach; `concordance` and
-    `consensus` ask only where a `ref` block covers the first base, so they never meet it)."""
+    """No base has a block over it. `query` asks of spans no block may reach. `concordance` and
+    `consensus` ask only where a `ref` block covers the first base, so they meet it only where that
+    block is a probe-shaped one-base block `one_base_ref_silent` leaves out: `consensus` never sends
+    such an allele, and `concordance` has already read it `class_not_carried`."""
 
 
 SPAN = "_span"
@@ -175,18 +177,17 @@ def span_blocks(
     if probes.is_empty():
         schema = blocks.collect_schema()
         return pl.DataFrame(schema={**out_schema, **{alias: schema[column] for column, alias in (carry | alone).items()}})
-    bases = probes.select(key, "chrom", at, last, pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
+    bases = probes.select(key, "chrom", *([at, last] if alone else []), pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
     if one_base_ref_silent:
         blocks = blocks.filter(~((kinds == BlockKind.REF.value) & (pl.col(start) == pl.col(end))))
     hits = covering(bases, blocks.select("chrom", start, end, kind, *keep), bases["chrom"].unique().to_list(), at="_base", start=start, end=end)
     chosen = nearest_block(hits, [key, "_base"], start=start, end=end, kind=kind, then=then)
     per = chosen.group_by(key).agg((kinds == BlockKind.NO_CALL.value).any().alias("_no_call"), (kinds == BlockKind.REF.value).sum().alias("_ref_bases"))
-    reaching = hits.group_by(key).agg((kinds == BlockKind.NO_CALL.value).any().alias(NO_CALL_REACHES))
+    read = probes.select(key, (pl.col(last) - pl.col(at) + 1).alias("_bases")).join(per, on=key, how="left")
+    if no_call_reaching:
+        read = read.join(hits.group_by(key).agg((kinds == BlockKind.NO_CALL.value).any().alias(NO_CALL_REACHES)), on=key, how="left")
     read = (
-        probes.select(key, (pl.col(last) - pl.col(at) + 1).alias("_bases"))
-        .join(per, on=key, how="left")
-        .join(reaching, on=key, how="left")
-        .select(
+        read.select(
             key,
             pl.when(pl.col("_no_call").fill_null(False)).then(pl.lit(SpanReading.NO_CALL.value))
             .when(pl.col("_ref_bases") == pl.col("_bases")).then(pl.lit(SpanReading.REF.value))

@@ -704,3 +704,6 @@ are unlocked for them.
 **Merge check (2026-12-24):** a fresh merge worktree's `uv run` syncs no extras, so the suite skips the `conversions` and
 ancestry tests and still exits 0 (3332 passed, 133 skipped against 3464/93). Run `uv sync --all-extras` in a new merge
 worktree before the suite, and compare the passed count with the last merge's.
+**Merge suites (2026-12-24):** give each run `--basetemp=$PWD/data/interim/pytest-tmp`. With several pytest sessions on the
+machine, pytest's rotation of `/tmp/pytest-of-mau` deleted a running suite's folder (2418 errors, `FileNotFoundError ...
+popen-gw3`); the run was otherwise sound.

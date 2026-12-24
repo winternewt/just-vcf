@@ -25,7 +25,7 @@ Content decides, never a name, extension or upload label. The steps, in order:
    - `PK 03 04` or `PK 05 06`: zip. `ustar` at offset 257: tar.
    - At most 4 nested layers are followed. A zip inside another layer is buffered, up to 256 MiB; a tar stream is listed for at most 1 GiB.
 2. **Archives.** A zip holding `[Content_Types].xml` is an office document (`ooxml`), one holding `mimetype` is `odf`, one holding `index.xml` or `Index/*.iwa` is `iwork`; all three are `not_variant_data`. Members matching `(^|/)(__MACOSX/|\._|\.DS_Store$|Thumbs\.db$)` are skipped. The rest are sniffed largest first, ties by name, at most 64; the answer leads with the largest detected member and lists every member's answer. Zip methods the reader cannot inflate are reported `unreadable` and named: 9 (Deflate64), 98 (PPMd), 99 (AES encryption).
-3. **Binary payloads.** On the innermost layer, `42 43 46 02` (`BCF\2`) is the format `bcf`. These prefixes are `not_variant_data` of the named kind: `BAM\x01` bam, `CRAM` cram, `BAI\x01` bai, `TBI\x01` tbi, `CSI\x01` csi, `%PDF` pdf, `\x89PNG` png, `\xff\xd8\xff` jpeg, `GIF8` gif, `\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1` ole2, `Rar!` rar, `7z\xbc\xaf'\x1c` 7z, `bplist00` bplist, `L\x00\x00\x00\x01\x14\x02\x00` lnk, `{\rtf` rtf.
+3. **Binary payloads.** On the innermost layer, `42 43 46 02` (`BCF\2`) is the format `bcf`, and `6c 1b` followed by a PLINK 2 storage mode byte (`02`, `03`, `04`, `10`, `11`, `20`, `21`) is the format `pgen`; `6c 1b 01`, a PLINK 1 `.bed`, is not declared. These prefixes are `not_variant_data` of the named kind: `BAM\x01` bam, `CRAM` cram, `BAI\x01` bai, `TBI\x01` tbi, `CSI\x01` csi, `%PDF` pdf, `\x89PNG` png, `\xff\xd8\xff` jpeg, `GIF8` gif, `\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1` ole2, `Rar!` rar, `7z\xbc\xaf'\x1c` 7z, `bplist00` bplist, `L\x00\x00\x00\x01\x14\x02\x00` lnk, `{\rtf` rtf.
 4. **Read a head**: whole lines from the start, stopping once 50 non-empty lines not starting with `#` are complete, or at 1 MiB, cut back to the last line end unless the file ended. An empty or all-whitespace head is `unknown`.
 5. **Decode**: a UTF-16 BOM (`ff fe` or `fe ff`) means UTF-16. Otherwise a NUL byte in the first 8 KiB makes the payload binary, which is `unknown`. Otherwise UTF-8 with any BOM dropped (a sequence cut off in the last 4 bytes is trimmed); if that fails, latin-1.
 6. **Normalise line ends**: CRLF, then bare CR, become LF. Every pattern below sees LF only.
@@ -96,7 +96,7 @@ Format ids are lowercase snake_case and form an open set: ids are added, never r
 
 ## Detection order
 
-40 formats, 33 of them loadable. Detection tries them in this order.
+41 formats, 34 of them loadable. Detection tries them in this order.
 
 | # | Format | Family | Vendor | Kind | Loads |
 |---|---|---|---|---|---|
@@ -106,40 +106,41 @@ Format ids are lowercase snake_case and form an open set: ids are added, never r
 | 4 | [`vcf_no_meta`](#vcf_no_meta) | `variant_calls` | generic | signature | yes |
 | 5 | [`bcf`](#bcf) | `variant_calls` | generic | signature | yes |
 | 6 | [`vcf_zarr`](#vcf_zarr) | `variant_calls` | generic | signature | yes |
-| 7 | [`cgi_var`](#cgi_var) | `callset_native` | Complete Genomics | signature | yes |
-| 8 | [`cgi_master_var`](#cgi_master_var) | `callset_native` | Complete Genomics | signature | yes |
-| 9 | [`cgi_summary`](#cgi_summary) | `metadata` | Complete Genomics | signature | no |
-| 10 | [`nirvana_json`](#nirvana_json) | `annotated_variants` | Illumina | signature | yes |
-| 11 | [`illumina_final_report`](#illumina_final_report) | `genotype_table` | Illumina | signature | yes |
-| 12 | [`illumina_final_report_headerless`](#illumina_final_report_headerless) | `genotype_table` | Illumina | signature | no |
-| 13 | [`get_evidence_gff`](#get_evidence_gff) | `annotated_variants` | PGP GET-Evidence | signature | yes |
-| 14 | [`color_variant_set`](#color_variant_set) | `annotated_variants` | Color | signature | yes |
-| 15 | [`ftdna_bigy`](#ftdna_bigy) | `variant_calls` | FamilyTreeDNA | signature | yes |
-| 16 | [`casava_snp_table`](#casava_snp_table) | `variant_calls` | Illumina | signature | yes |
-| 17 | [`casava_indel_table`](#casava_indel_table) | `variant_calls` | Illumina | signature | yes |
-| 18 | [`ancestrydna`](#ancestrydna) | `genotype_table` | AncestryDNA | signature | yes |
-| 19 | [`genos`](#genos) | `genotype_table` | Genos | signature | yes |
-| 20 | [`color_genotypes`](#color_genotypes) | `genotype_table` | Color | signature | yes |
-| 21 | [`decodeme`](#decodeme) | `genotype_table` | deCODEme | signature | yes |
-| 22 | [`decodeme_info`](#decodeme_info) | `metadata` | deCODEme | signature | no |
-| 23 | [`genographic_geno2`](#genographic_geno2) | `genotype_table` | National Geographic Genographic Project | signature | no |
-| 24 | [`ftdna`](#ftdna) | `genotype_table` | FamilyTreeDNA | signature | yes |
-| 25 | [`ftdna_space`](#ftdna_space) | `genotype_table` | FamilyTreeDNA | signature | yes |
-| 26 | [`genes_for_good_imputed`](#genes_for_good_imputed) | `genotype_table` | Genes for Good | signature | yes |
-| 27 | [`genes_for_good`](#genes_for_good) | `genotype_table` | Genes for Good | signature | yes |
-| 28 | [`23andme`](#23andme) | `genotype_table` | 23andMe | signature | yes |
-| 29 | [`23andme_csv`](#23andme_csv) | `genotype_table` | 23andMe | signature | yes |
-| 30 | [`living_dna`](#living_dna) | `genotype_table` | Living DNA | signature | yes |
-| 31 | [`selfdecode`](#selfdecode) | `genotype_table` | SelfDecode | signature | yes |
-| 32 | [`plink_23`](#plink_23) | `genotype_table` | PLINK | signature | yes |
-| 33 | [`promethease_tab_genotype`](#promethease_tab_genotype) | `annotated_variants` | Promethease | signature | no |
-| 34 | [`freebayes_varscan2_keyvalue`](#freebayes_varscan2_keyvalue) | `variant_calls` | PGP-HMS | fallback | yes |
-| 35 | [`oxford_gen`](#oxford_gen) | `genotype_table` | generic (IMPUTE2 / Oxford .gen; Gencove) | fallback | no |
-| 36 | [`soapsnp_cns`](#soapsnp_cns) | `variant_calls` | BGI (SOAPsnp) | fallback | yes |
-| 37 | [`rsid_result_csv`](#rsid_result_csv) | `genotype_table` | unknown | fallback | yes |
-| 38 | [`genographic_geno2_headerless`](#genographic_geno2_headerless) | `genotype_table` | National Geographic Genographic Project | fallback | no |
-| 39 | [`rsid_table`](#rsid_table) | `genotype_table` | unknown | fallback | yes |
-| 40 | [`rsid_table_headerless`](#rsid_table_headerless) | `genotype_table` | unknown | fallback | yes |
+| 7 | [`pgen`](#pgen) | `genotype_table` | PLINK 2 | signature | yes |
+| 8 | [`cgi_var`](#cgi_var) | `callset_native` | Complete Genomics | signature | yes |
+| 9 | [`cgi_master_var`](#cgi_master_var) | `callset_native` | Complete Genomics | signature | yes |
+| 10 | [`cgi_summary`](#cgi_summary) | `metadata` | Complete Genomics | signature | no |
+| 11 | [`nirvana_json`](#nirvana_json) | `annotated_variants` | Illumina | signature | yes |
+| 12 | [`illumina_final_report`](#illumina_final_report) | `genotype_table` | Illumina | signature | yes |
+| 13 | [`illumina_final_report_headerless`](#illumina_final_report_headerless) | `genotype_table` | Illumina | signature | no |
+| 14 | [`get_evidence_gff`](#get_evidence_gff) | `annotated_variants` | PGP GET-Evidence | signature | yes |
+| 15 | [`color_variant_set`](#color_variant_set) | `annotated_variants` | Color | signature | yes |
+| 16 | [`ftdna_bigy`](#ftdna_bigy) | `variant_calls` | FamilyTreeDNA | signature | yes |
+| 17 | [`casava_snp_table`](#casava_snp_table) | `variant_calls` | Illumina | signature | yes |
+| 18 | [`casava_indel_table`](#casava_indel_table) | `variant_calls` | Illumina | signature | yes |
+| 19 | [`ancestrydna`](#ancestrydna) | `genotype_table` | AncestryDNA | signature | yes |
+| 20 | [`genos`](#genos) | `genotype_table` | Genos | signature | yes |
+| 21 | [`color_genotypes`](#color_genotypes) | `genotype_table` | Color | signature | yes |
+| 22 | [`decodeme`](#decodeme) | `genotype_table` | deCODEme | signature | yes |
+| 23 | [`decodeme_info`](#decodeme_info) | `metadata` | deCODEme | signature | no |
+| 24 | [`genographic_geno2`](#genographic_geno2) | `genotype_table` | National Geographic Genographic Project | signature | no |
+| 25 | [`ftdna`](#ftdna) | `genotype_table` | FamilyTreeDNA | signature | yes |
+| 26 | [`ftdna_space`](#ftdna_space) | `genotype_table` | FamilyTreeDNA | signature | yes |
+| 27 | [`genes_for_good_imputed`](#genes_for_good_imputed) | `genotype_table` | Genes for Good | signature | yes |
+| 28 | [`genes_for_good`](#genes_for_good) | `genotype_table` | Genes for Good | signature | yes |
+| 29 | [`23andme`](#23andme) | `genotype_table` | 23andMe | signature | yes |
+| 30 | [`23andme_csv`](#23andme_csv) | `genotype_table` | 23andMe | signature | yes |
+| 31 | [`living_dna`](#living_dna) | `genotype_table` | Living DNA | signature | yes |
+| 32 | [`selfdecode`](#selfdecode) | `genotype_table` | SelfDecode | signature | yes |
+| 33 | [`plink_23`](#plink_23) | `genotype_table` | PLINK | signature | yes |
+| 34 | [`promethease_tab_genotype`](#promethease_tab_genotype) | `annotated_variants` | Promethease | signature | no |
+| 35 | [`freebayes_varscan2_keyvalue`](#freebayes_varscan2_keyvalue) | `variant_calls` | PGP-HMS | fallback | yes |
+| 36 | [`oxford_gen`](#oxford_gen) | `genotype_table` | generic (IMPUTE2 / Oxford .gen; Gencove) | fallback | no |
+| 37 | [`soapsnp_cns`](#soapsnp_cns) | `variant_calls` | BGI (SOAPsnp) | fallback | yes |
+| 38 | [`rsid_result_csv`](#rsid_result_csv) | `genotype_table` | unknown | fallback | yes |
+| 39 | [`genographic_geno2_headerless`](#genographic_geno2_headerless) | `genotype_table` | National Geographic Genographic Project | fallback | no |
+| 40 | [`rsid_table`](#rsid_table) | `genotype_table` | unknown | fallback | yes |
+| 41 | [`rsid_table_headerless`](#rsid_table_headerless) | `genotype_table` | unknown | fallback | yes |
 
 ## Formats
 
@@ -149,7 +150,7 @@ Complete Genomics `vcfBeta-*.vcf.bz2` (CGAPipeline 2.x through cgatools mkvcf).
 
 - **Family:** `variant_calls`
 - **Vendor:** Complete Genomics
-- **Registry position:** 1 of 40, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 1 of 41, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -220,7 +221,7 @@ PGP-HMS's hg19 callsets: freeBayes and VarScan2 run per chromosome and joined by
 
 - **Family:** `variant_calls`
 - **Vendor:** PGP-HMS
-- **Registry position:** 2 of 40, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 2 of 41, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -287,7 +288,7 @@ VCF with a `##fileformat=VCF` line, first or not.
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 3 of 40, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 3 of 41, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -346,7 +347,7 @@ VCF body under a bare `#CHROM` line, with no `##` meta lines at all.
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 4 of 40, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 4 of 41, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -384,7 +385,7 @@ Binary VCF. Recognised by its `BCF\2` magic inside BGZF, not by a text head.
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 5 of 40, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.vcf`)
+- **Registry position:** 5 of 41, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** none: binary records (BCF 2), read through polars-bio
 - **Comment prefix:** none
@@ -414,7 +415,7 @@ A VCF Zarr store (the VCF Zarr specification, version 0.4, in Zarr format 2): a 
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 6 of 40, a signature, though a directory is checked for it before any file is opened (`just_vcf.formats.vcf`)
+- **Registry position:** 6 of 41, a signature, though a directory is checked for it before any file is opened (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf_zarr`
 - **Delimiter:** none: a directory of Zarr arrays, read through polars-bio
 - **Comment prefix:** none
@@ -439,13 +440,55 @@ A VCF Zarr store (the VCF Zarr specification, version 0.4, in Zarr format 2): a 
 
 **Example:** a directory, so not a text head: `assets/vcf_zarr/example.vcz`, the `vcf` example written by `write_vcf_zarr` (`scripts/vcf_zarr_example.py`).
 
+### `pgen`
+
+A PLINK 2 fileset: the `.pgen` genotype matrix, recognised by its magic bytes `6c 1b` and a PLINK 2 storage mode, read through polars-bio with the `.pvar` and `.psam` beside it.
+
+- **Family:** `genotype_table`
+- **Vendor:** PLINK 2
+- **Registry position:** 7 of 41, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.plink`)
+- **Loads:** yes, through `just_vcf.loaders.pgen`
+- **Delimiter:** none: a binary genotype matrix beside a tab-separated `.pvar` and `.psam`, read through polars-bio
+- **Comment prefix:** none
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** binary hardcalls, two bits per sample (hom REF, het, hom ALT, missing), with optional phase, multi-allelic and dosage tracks; the alleles are the `.pvar`'s REF and ALT
+- **No-call spellings:** none declared
+- **Build:** named only by a header statement matching one of:
+  - `^###?reference=.*(?i:grch37|hg19|hs37d5|human_g1k_v37|g1k\.37|(?<![a-z0-9])b37(?![0-9])|ncbi ?37|build ?37)` names GRCh37
+  - `^###?reference=.*(?i:grch38|hg38|hs38|GCA_000001405\.15|ncbi ?38|build ?38)` names GRCh38
+  - `^###?reference=.*(?i:grch36|hg18|ncbi ?36|build ?36)` names GRCh36
+  - `^###?reference=.*(?i:chm13|t2t|(?<![a-z0-9])hs1(?![0-9])|GCA_009914755|GCF_009914755)` names T2T-CHM13
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b37|hg19|grch37)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh37
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b38|hg38|grch38)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh38
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b36|hg18|ncbi36|grch36)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh36
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:hs1|chm13[^,>\s/]*|t2t[^,>\s/]*)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names T2T-CHM13
+  - `^##source_GENOME_REFERENCE=NCBI build 37$` names GRCh37
+  - `^##source_GENOME_REFERENCE=NCBI build 36$` names GRCh36
+  - `^##genomemap=.*(?i:ncbi ?37)` names GRCh37
+
+**Recognised by**
+
+- binary magic: after the compression layers are peeled, the payload starts with `6c 1b` and a PLINK 2 storage mode byte. Its text detection `\A(?!)` never matches.
+
+**Columns:** the `.pvar`'s CHROM, POS, ID, REF and ALT (a header line names them, else BIM order), and one genotype per `.psam` sample.
+
+**From real files**
+
+- polars-bio reads a fileset only from a path ending `.pgen`, and finds the `.pvar` (or `.pvar.zst`) and `.psam` beside it by that name; a `.pgen` inside an archive or a compression layer is refused.
+- The `.pgen` header says whether each REF is known or provisional (PLINK 2's provisional reference, control byte bits 6-7); a provisional REF, as from a PLINK 1 import, is not read as the source's REF (docs/SCHEMA.md, 'PLINK 2 filesets').
+- The fileset states no depth, quality, FILTER, reference blocks or caller; the build only where the `.pvar` header states it.
+- Contig codes 23 to 26 are PLINK's X, Y, XY and MT, unless the `.pvar` has a `##chrSet` line.
+- No real PLINK 2 fileset has been read here yet (2026-12-24): these notes come from PLINK 2's layout and polars-bio's reader, and the tests write their filesets byte by byte.
+
+**Example:** binary; a synthetic fileset is committed at `assets/pgen/example.*`, written by `tests/pgen_files.py`.
+
 ### `cgi_var`
 
 Complete Genomics `var` file (`#TYPE VAR-ANNOTATION`), format versions 1.6 to 2.5.
 
 - **Family:** `callset_native`
 - **Vendor:** Complete Genomics
-- **Registry position:** 7 of 40, a signature (`just_vcf.formats.cgi`)
+- **Registry position:** 8 of 41, a signature (`just_vcf.formats.cgi`)
 - **Loads:** yes, through `just_vcf.loaders.cgi`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -527,7 +570,7 @@ Complete Genomics `masterVarBeta` file (`#TYPE VAR-OLPL`), format versions 2.0 a
 
 - **Family:** `callset_native`
 - **Vendor:** Complete Genomics
-- **Registry position:** 8 of 40, a signature (`just_vcf.formats.cgi`)
+- **Registry position:** 9 of 41, a signature (`just_vcf.formats.cgi`)
 - **Loads:** yes, through `just_vcf.loaders.cgi`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -632,7 +675,7 @@ Complete Genomics `summary` report (`#TYPE SUMMARY-REPORT`), format versions 2.0
 
 - **Family:** `metadata`
 - **Vendor:** Complete Genomics
-- **Registry position:** 9 of 40, a signature (`just_vcf.formats.cgi`)
+- **Registry position:** 10 of 41, a signature (`just_vcf.formats.cgi`)
 - **Loads:** no
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -690,7 +733,7 @@ Illumina Annotation Engine (Nirvana) JSON: a header object, then one position ob
 
 - **Family:** `annotated_variants`
 - **Vendor:** Illumina
-- **Registry position:** 10 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 11 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.nirvana`
 - **Delimiter:** not delimited text
 - **Comment prefix:** none
@@ -745,7 +788,7 @@ GenomeStudio Final Report: `[Header]` key/value block, then `[Data]` with a colu
 
 - **Family:** `genotype_table`
 - **Vendor:** Illumina
-- **Registry position:** 11 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 12 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** tab or comma, read off the column line
 - **Comment prefix:** none
@@ -820,7 +863,7 @@ GenomeStudio Final Report exported without a column line after `[Data]` (Genogra
 
 - **Family:** `genotype_table`
 - **Vendor:** Illumina
-- **Registry position:** 12 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 13 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -877,7 +920,7 @@ GET-Evidence genome GFF: a `##genome-build` line, then one site per line with an
 
 - **Family:** `annotated_variants`
 - **Vendor:** PGP GET-Evidence
-- **Registry position:** 13 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 14 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -936,7 +979,7 @@ Color Health `variant_set.csv`: the panel's reportable variants with HGVS and cl
 
 - **Family:** `annotated_variants`
 - **Vendor:** Color
-- **Registry position:** 14 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 15 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -999,7 +1042,7 @@ FamilyTreeDNA Big Y results CSV: chrY sites with reference and observed base.
 
 - **Family:** `variant_calls`
 - **Vendor:** FamilyTreeDNA
-- **Registry position:** 15 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 16 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1050,7 +1093,7 @@ Illumina CASAVA-era SNP calls with per-base read counts, one file per chromosome
 
 - **Family:** `variant_calls`
 - **Vendor:** Illumina
-- **Registry position:** 16 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 17 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -1110,7 +1153,7 @@ Illumina CASAVA `indels.txt` columns, exported with Index and Sample columns in 
 
 - **Family:** `variant_calls`
 - **Vendor:** Illumina
-- **Registry position:** 17 of 40, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 18 of 41, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -1171,7 +1214,7 @@ AncestryDNA raw data download, array versions V1.0 and V2.0.
 
 - **Family:** `genotype_table`
 - **Vendor:** AncestryDNA
-- **Registry position:** 18 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 19 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1229,7 +1272,7 @@ Genos exome genotype TSV (`##FileFormat=Genos`) at a request list of sites, incl
 
 - **Family:** `genotype_table`
 - **Vendor:** Genos
-- **Registry position:** 19 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 20 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1285,7 +1328,7 @@ Color `discovery_genotypes.csv`: a handful of trait SNPs with a per-row referenc
 
 - **Family:** `genotype_table`
 - **Vendor:** Color
-- **Registry position:** 20 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 21 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1337,7 +1380,7 @@ deCODEme genotype CSV, the data member of a deCODEme raw-data zip.
 
 - **Family:** `genotype_table`
 - **Vendor:** deCODEme
-- **Registry position:** 21 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 22 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1387,7 +1430,7 @@ The key,value info member of a deCODEme raw-data zip: format version, date, SNP 
 
 - **Family:** `metadata`
 - **Vendor:** deCODEme
-- **Registry position:** 22 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 23 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1431,7 +1474,7 @@ Genographic Geno 2.0 results CSV (`SNP,Chr,Allele1,Allele2`), as `.all`, `.autos
 
 - **Family:** `genotype_table`
 - **Vendor:** National Geographic Genographic Project
-- **Registry position:** 23 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 24 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1480,7 +1523,7 @@ FamilyTreeDNA Family Finder raw data CSV (autosomal or X), Affymetrix and Illumi
 
 - **Family:** `genotype_table`
 - **Vendor:** FamilyTreeDNA
-- **Registry position:** 24 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 25 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1533,7 +1576,7 @@ FamilyTreeDNA Affymetrix-era autosomal export whose comma header sits over space
 
 - **Family:** `genotype_table`
 - **Vendor:** FamilyTreeDNA
-- **Registry position:** 25 of 40, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 26 of 41, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** single space
 - **Comment prefix:** none
@@ -1588,7 +1631,7 @@ Genes for Good imputed genotypes in the 23andMe layout (`*_imputed_genotypes_noY
 
 - **Family:** `genotype_table`
 - **Vendor:** Genes for Good
-- **Registry position:** 26 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 27 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1648,7 +1691,7 @@ Genes for Good measured (unphased) genotypes in the 23andMe layout, v1.0 to v1.2
 
 - **Family:** `genotype_table`
 - **Vendor:** Genes for Good
-- **Registry position:** 27 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 28 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1706,7 +1749,7 @@ rs13302982	1	861808	--
 
 - **Family:** `genotype_table`
 - **Vendor:** 23andMe
-- **Registry position:** 28 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 29 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1760,7 +1803,7 @@ A 23andMe download re-saved by a spreadsheet as comma-separated text.
 
 - **Family:** `genotype_table`
 - **Vendor:** 23andMe
-- **Registry position:** 29 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 30 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** comma
 - **Comment prefix:** `#`
@@ -1813,7 +1856,7 @@ Living DNA raw genotype download (Sirius chip), 23andMe column layout.
 
 - **Family:** `genotype_table`
 - **Vendor:** Living DNA
-- **Registry position:** 30 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 31 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1867,7 +1910,7 @@ SelfDecode genotype export (`# Pipeline Version`), 23andMe column layout.
 
 - **Family:** `genotype_table`
 - **Vendor:** SelfDecode
-- **Registry position:** 31 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 32 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1921,7 +1964,7 @@ PLINK `--recode 23` output: the 23andMe layout written by PLINK from another sou
 
 - **Family:** `genotype_table`
 - **Vendor:** PLINK
-- **Registry position:** 32 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 33 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1976,7 +2019,7 @@ Promethease `tab-genotype` report: SNPedia genotypes and genosets with magnitude
 
 - **Family:** `annotated_variants`
 - **Vendor:** Promethease
-- **Registry position:** 33 of 40, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 34 of 41, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** no
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -2030,7 +2073,7 @@ PGP-HMS's headerless per-site export of a freeBayes+VarScan2 merge: CHROM, POS, 
 
 - **Family:** `variant_calls`
 - **Vendor:** PGP-HMS
-- **Registry position:** 34 of 40, a fallback, tried after every signature (`just_vcf.formats.vcf`)
+- **Registry position:** 35 of 41, a fallback, tried after every signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.keyvalue`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -2083,7 +2126,7 @@ Oxford `.gen` genotype probabilities, one site per line, space-separated.
 
 - **Family:** `genotype_table`
 - **Vendor:** generic (IMPUTE2 / Oxford .gen; Gencove)
-- **Registry position:** 35 of 40, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 36 of 41, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
 - **Loads:** no
 - **Delimiter:** single space
 - **Comment prefix:** none
@@ -2134,7 +2177,7 @@ SOAPsnp consensus output, SNP rows only, 17 SOAPsnp columns plus distance to the
 
 - **Family:** `variant_calls`
 - **Vendor:** BGI (SOAPsnp)
-- **Registry position:** 36 of 40, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 37 of 41, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -2194,7 +2237,7 @@ Any other `RSID,CHROMOSOME,POSITION,RESULT` table: the layout FTDNA, MyHeritage 
 
 - **Family:** `genotype_table`
 - **Vendor:** unknown
-- **Registry position:** 37 of 40, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 38 of 41, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** `#`
@@ -2240,7 +2283,7 @@ Genographic Geno 2.0 results with the `SNP,Chr,Allele1,Allele2` line cut off.
 
 - **Family:** `genotype_table`
 - **Vendor:** National Geographic Genographic Project
-- **Registry position:** 38 of 40, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 39 of 41, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -2289,7 +2332,7 @@ The 23andMe layout with only its column line: the vendor preamble was removed or
 
 - **Family:** `genotype_table`
 - **Vendor:** unknown
-- **Registry position:** 39 of 40, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 40 of 41, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -2338,7 +2381,7 @@ The 23andMe layout with no comment or column line at all.
 
 - **Family:** `genotype_table`
 - **Vendor:** unknown
-- **Registry position:** 40 of 40, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 41 of 41, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** none

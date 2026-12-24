@@ -1,8 +1,10 @@
-"""Liftover whose positions come from pyliftover: the `conversions` extra (RM328, D4).
+"""The suite's second opinion on `liftover`'s and `lift_positions`' positions: pyliftover's reading of a chain.
 
-Behind the `[conversions]` extra (pyliftover). `just_vcf` itself never imports this module; import it as
-`just_vcf.conversions`. It runs beside the core's `liftover` and `lift_positions`, which stay under their
-names, so the two can be compared on the same input:
+A test helper, not library API (D8, RM350). It was `just_vcf.conversions`, behind a `conversions` extra (RM328, D4),
+never released; D8 kept the core's own lift and moved this code here. pyliftover comes with the `dev` dependency
+group, so the agreement tests (`tests/test_pyliftover_oracle.py`) run wherever the suite runs. It drives the core's
+`liftover` and `lift_positions` through their placement seams (`liftover._Positions`, `positions._lift_positions`),
+so the two can be compared on the same input:
 
 - `liftover_pyliftover(loaded, chain, reference)` lifts a facet as `liftover` does, and returns the same
   `Lifted`. Only the chain's reading differs in origin: every base of a row's REF span, and each end of a
@@ -52,14 +54,7 @@ from itertools import accumulate
 from pathlib import Path
 
 import polars as pl
-
-try:
-    from pyliftover import LiftOver
-except ImportError as error:
-    raise ImportError(
-        "just_vcf.conversions needs pyliftover, which comes with the `conversions` extra: "
-        "`uv add 'just-vcf[conversions]'` or `pip install 'just-vcf[conversions]'`"
-    ) from error
+from pyliftover import LiftOver
 
 from just_vcf.liftover import BLOCK_COLUMNS, LIFT_VERSION, Chain, Lifted, _lift, _Positions
 from just_vcf.loading import Loaded
@@ -67,15 +62,7 @@ from just_vcf.positions import _PLACED, LiftedPositions, _lift_positions
 from just_vcf.reference import ReferenceStore
 from just_vcf.schema import canonical_chrom
 
-__all__ = [
-    "CONVERSIONS_LIFT_VERSION",
-    "PyliftoverChain",
-    "lift_positions_pyliftover",
-    "liftover_pyliftover",
-    "read_pyliftover_chain",
-]
-
-CONVERSIONS_LIFT_VERSION = 2
+ORACLE_LIFT_VERSION = 2
 """Part of the derived `facet_id` of a facet `liftover_pyliftover` lifted, beside `liftover.LIFT_VERSION`
 (whose rules it shares): bumped whenever this module changes what it emits. 2 (RM336): steps 2b and 2c and
 the cutting of `blocks` run, on pyliftover's blocks; `across_chain_gap` and `blocks_not_lifted` are gone."""
@@ -168,10 +155,10 @@ class _PyliftoverPositions:
     """`liftover`'s `_Positions`, from pyliftover's lookups."""
 
     chain: PyliftoverChain
-    keyed: dict[str, object] = field(default_factory=lambda: {"positions": "pyliftover", "positions_version": CONVERSIONS_LIFT_VERSION})
+    keyed: dict[str, object] = field(default_factory=lambda: {"positions": "pyliftover", "positions_version": ORACLE_LIFT_VERSION})
     spill_keyed: dict[str, object] = field(default_factory=lambda: {"pyliftover": _PYLIFTOVER})
     step: str = "liftover_pyliftover"
-    step_version: str = f"{LIFT_VERSION}.{CONVERSIONS_LIFT_VERSION}"
+    step_version: str = f"{LIFT_VERSION}.{ORACLE_LIFT_VERSION}"
     note: str = f", positions from pyliftover {_PYLIFTOVER}"
 
     def covers(self, chrom: str) -> bool:

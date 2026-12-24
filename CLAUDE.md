@@ -247,7 +247,7 @@ Sibling repos, read-only unless a task explicitly targets them:
 
 ```bash
 uv sync                      # core
-uv sync --all-extras         # + ancestry (numpy, threadpoolctl); conversions (pyliftover); reference (pysam), unused
+uv sync --all-extras         # + ancestry (numpy, threadpoolctl); reference (pysam), unused; the dev group (pyliftover among it) comes with both
 nice -n 18 uv run pytest -n 4  # the suite, on pytest-xdist's four workers; -vvv and no -n when diagnosing
 ```
 
@@ -307,11 +307,12 @@ workarounds marked "stays while 1.x is admitted".
   refget computes and compares seqcol assembly digests. vrs-python is a test oracle only, never core. Everything else goes behind an extra with a guarded import:
   `[ancestry]` = numpy and threadpoolctl (desk #501, 2026-12-06: it caps BLAS to one thread around the
   jackknife's replicates, RM307; an environment variable preset cannot, since pyarrow, under polars-bio,
-  imports numpy at `import just_vcf` wherever numpy is installed). `[conversions]` = pyliftover, for `just_vcf.conversions`, the
-  liftover whose positions pyliftover gives (D4, RM328; it replaced the unused `[liftover]` extra); `just_vcf` never imports
-  it. `[reference]` = pysam (not on Windows) is kept though no code imports it any more (desk #160's default,
-  2026-11-26: the extra stays for 0.1.0). httpx is a
-  dev dependency for `scripts/` only and is never imported from `src/`. Adding a hard core dependency
+  imports numpy at `import just_vcf` wherever numpy is installed). `[reference]` = pysam (not on Windows) is kept
+  though no code imports it any more (desk #160's default, 2026-11-26: the extra stays for 0.1.0). httpx is a
+  dev dependency for `scripts/` only and is never imported from `src/`. pyliftover is a test oracle only, like
+  vrs-python: a dev dependency, the second reading of a chain beside `liftover` and `lift_positions`
+  (`tests/pyliftover_oracle.py`; D8, RM350: 0.2.1's `[liftover]` extra, the unreleased `[conversions]` extra and
+  `just_vcf.conversions` left the package), never imported from `src/`. Adding a hard core dependency
   is a questionnaire (§1), not an edit. duckdb, eliot, huggingface-hub, Dagster and Reflex from the
   sibling repos do not come along.
 - **Typer for every CLI.** **Pydantic 2** at every boundary — config, external input, public result

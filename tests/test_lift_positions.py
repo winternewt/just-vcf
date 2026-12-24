@@ -2,13 +2,14 @@
 
 The chain is synthetic: `CHAINS` names each chain's ungapped runs, and both the chain file and the
 expected place of every base are written from it, the second one base at a time. pyliftover (the
-`conversions` extra) is an independent reading of the same file.
+`dev` group; D8) is an independent reading of the same file.
 """
 
 from collections import defaultdict
 from pathlib import Path
 
 import polars as pl
+import pyliftover
 import pytest
 
 from just_vcf import LiftedPositions, lift_positions, read_chain
@@ -91,7 +92,6 @@ def test_every_base_lands_where_the_chain_sends_it_or_says_why_not(chain_file: P
 
 def test_pyliftover_reads_the_chain_alike(chain_file: Path) -> None:
     """The oracle lists a place once per block, so a mapping two chains repeat is one place given twice."""
-    pyliftover = pytest.importorskip("pyliftover")
     lifter = pyliftover.LiftOver(str(chain_file))
     repeated = 0
     for contig, pos, chrom, lift_pos, strand, _, reason in lift_positions(every_base(), chain_file).positions.iter_rows():

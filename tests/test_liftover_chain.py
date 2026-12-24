@@ -12,6 +12,7 @@ import random
 from collections import Counter
 from pathlib import Path
 
+import pyliftover
 import pytest
 
 from just_vcf import ReferenceStore, liftover, load, resolve_ref
@@ -97,7 +98,6 @@ def expected_pieces(lifter, chrom: str, start: int, end: int, read) -> list[tupl
 
 
 def test_blocks_lift_as_pyliftover_maps_their_bases(store: ReferenceStore, chain: Path, tmp_path: Path) -> None:
-    pyliftover = pytest.importorskip("pyliftover")
     source = collection(store, "GRCh37")
     contigs = by_chrom(store, source)
     rng = random.Random(11)
@@ -154,7 +154,6 @@ def point_fate(lifter, chrom: str, pos: int) -> tuple[str, int, str] | str | Non
 def test_deletions_lift_by_both_ends_as_pyliftover_places_them(store: ReferenceStore, chain: Path, tmp_path: Path) -> None:
     """`<DEL>`s of 50 bases to 200 kb: each end placed as pyliftover places it, and the SV kept or
     left behind by the rule (one contig and strand, in order, length within 5%)."""
-    pyliftover = pytest.importorskip("pyliftover")
     source = collection(store, "GRCh37")
     target = collection(store, "GRCh38")
     contigs, target_contigs = by_chrom(store, source), by_chrom(store, target)
@@ -233,7 +232,6 @@ def test_translocations_lift_by_both_ends_and_back(store: ReferenceStore, chain:
     """Pairs of mate records joining two autosomes, in every form: each end placed as pyliftover places
     it, the form turned by the two ends' strands (the table), the two records still each other's mates,
     and `hg38ToHg19` giving back every record both lifts kept."""
-    pyliftover = pytest.importorskip("pyliftover")
     back = test_chain_dir / "hg38ToHg19.over.chain.gz"
     if not back.is_file():
         pytest.skip(f"{back} is absent")

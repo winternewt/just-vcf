@@ -4,6 +4,18 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's
+  `liftover` extra named pyliftover, which no code imported; it is removed, and no extra takes its place, so
+  `pip install "just-vcf[liftover]"` now installs the core alone with a warning that the extra does not exist (uv's checked on the built wheel). `liftover` and
+  `lift_positions` stay in the core, with their names and answers. pyliftover is a `dev` dependency: the test suite's
+  second reading of a chain (`tests/pyliftover_oracle.py`) runs the core's lift with each position looked up by
+  pyliftover's `convert_coordinate` and the chain's blocks taken from pyliftover's own parse of the file, everything
+  after the placement being `liftover`'s code, and checks the two agree row by row and reason by reason on the core's
+  own suites (`test_liftover`, `test_liftover_bnd`, `test_liftover_repeats`, `test_lift_positions`), and opt-in on
+  UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1 and hs1ToHg38 chains, all alike. The library never imports pyliftover,
+  which a test now checks. The oracle was built first as `just_vcf.conversions` behind a `conversions` extra (D4),
+  neither ever released; D8 kept the core's lift, since the oracle places call rows about fifty times slower for the
+  same answers (docs/SCHEMA.md). Breaking, pre-1.0, for an install that names the `liftover` extra.
 - **The partial-`assembly=` warning no longer says a species-only line states none** (RM340). Where only some
   `##contig` lines name a reference, the warning read "N of M ##contig lines state an assembly=", which a line
   tagged `assembly=Homo sapiens` does. It now reads "N of M ##contig lines name a reference in assembly=; reference
@@ -131,19 +143,6 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   UCSC's `hg38.analysisSet` are now known words. No column added, `facet_id` unchanged, so a store holding the old rows
   of such a facet refuses the new load with `StoreConflictError`. Patch: a wrong value corrected.
 
-- **`liftover_pyliftover` reads the chain's gaps from pyliftover's blocks** (RM336, `CONVERSIONS_LIFT_VERSION` 2). The
-  chain's blocks are now pyliftover's own parse of the file (each `LiftOverChain`'s blocks), equal row for row to
-  `read_chain`'s on every synthetic chain and on UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1 and hs1ToHg38. On them run
-  `liftover`'s steps that read gaps: a REF span across a gap of one chain (step 2b), an indel in a repeat the assemblies differ in judged by its
-  haplotypes (step 2c, so 0.2.1's first fix), and a gVCF's blocks cut at the chain and at each base the assemblies differ
-  at (0.2.1's second). So the RM328 extra below, unreleased, loses its two reasons of its own, `across_chain_gap` and
-  `blocks_not_lifted`, and `CONVERSION_REASONS` goes. Rows and blocks lift as `liftover` lifts them on its own suites,
-  `test_liftover_repeats` run again with the extra as the lift among them, and opt-in on synthetic rows and blocks over
-  GRCh37's chr21 and chr22. Two differences stay, stated in docs/SCHEMA.md with their figures: pyliftover still refuses
-  a chain giving one contig name two sizes, and its lookups, one base at a time, place call rows about fifty times slower
-  than `liftover` (some 270 s per million rows on hg19ToHg38). The core's `_Positions` seam loses `across_gaps`,
-  `blocks_reason` and `reason_text`, which nothing sets any more. No release step of its own: it changes the RM328 extra
-  below (Minor) before that ships.
 - **A header's `##contig` `assembly=` fills `facets.reference`** (RM331, the pm's survey finding). GIAB's HG002 benchmark
   names the no-alt analysis set on every `##contig` line (`assembly=human_GRCh38_no_alt_analysis_set.fasta`) and has no
   `##reference=`, so `reference` came back null. Where neither `##reference=` nor a call step names a reference and every
@@ -235,19 +234,6 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   written as `N`) are still refused, now with "read both facets' REF against one collection" (`resolve_ref` on each facet as
   loaded) and both collections' digests, since a lift would move nothing. A length that differs, or no primary contig in both, keeps "lift one onto the other's
   assembly first". Patch: same refusal, another message.
-- **`just_vcf.conversions`: liftover whose positions come from pyliftover** (RM328, D4), behind a new `conversions` extra
-  that names pyliftover. **Packaging: the `liftover` extra is renamed `conversions`**; it named pyliftover and no code
-  imported it, so `pip install "just-vcf[liftover]"` now installs nothing extra. `liftover_pyliftover(loaded, chain,
-  reference)` lifts a facet as `liftover` does, every base of a REF span and each end of an SV or breakend looked up with
-  `pyliftover.LiftOver.convert_coordinate` over the same chain file; the chain's size check, REF read on the target from
-  the local refget store, the swap and the reasons are `liftover`'s own code, shared. A position pyliftover sends to two
-  places stays behind as `multiple_targets`. `lift_positions_pyliftover` does the same for `lift_positions`, and
-  `read_pyliftover_chain` reads a chain once for both (by magic bytes, BOM dropped; pyliftover's download path unused).
-  pyliftover refuses a chain file giving one contig name two sizes, where the core leaves that contig's rows behind.
-  Checked row by row and reason by reason against `liftover` and `lift_positions` on their own suites' synthetic
-  assemblies, and opt-in against `lift_positions` on 20,000 random positions through each of UCSC's hg19ToHg38,
-  hg38ToHg19, hg38ToHs1 and hs1ToHg38 chains, all alike. `just_vcf` itself never imports the module. `liftover` and
-  `lift_positions` keep their names and answers. Minor.
 
 ## 0.2.1 — 2026-12-23
 

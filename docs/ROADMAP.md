@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM359 — A loader for VCF Zarr, through polars-bio's `scan_vcf_zarr`
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm359-vcf-zarr-loader · **Owner:** lead
 
 Severity: medium · Status: not started
 
@@ -35,7 +35,7 @@ patch; the changelog names S13. A test needs a VCF that declares contigs past 22
 PLINK text table.
 
 ## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
-**State:** building; on branch rm358-pgen-loader · **Owner:** lead
+**State:** building; built on branch rm358-pgen-loader (2b88b02), merges with RM357 and RM359 · **Owner:** lead
 
 Severity: medium · Status: not started
 
@@ -48,25 +48,8 @@ not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts 
 it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
 PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
 
-## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
-**State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
-
-Severity: medium · Status: not started; gates RM323's design
-
-Before the N-way comparison is designed: time, memory and disk to load and compare about ten whole-genome gVCFs of one
-person from public data only (GIAB's HG002 callsets from several callers are the first place to look), and whether each
-caller's reference matches the store's collection contig by contig. The pm counted it from refbook's published catalogue
-(v0.2.0) on 2026-12-23, unchecked here: against the no-alt GRCh38 analysis set, 18 of 25 primary contigs differ from
-Ensembl's primary assembly, 15 by 99 IUPAC codes written as `N` and three more (chr5, 14, 19) by hard masks; the masks
-cover 14,245,431 bases on chr5, 14, 19, 21, 22 and Y, and hs38DH has the same. `concordance` refuses two collections
-whose primary contigs differ (its hint is RM326). Data goes on the cache disk (`/data/just-dna-cache`), sized before any
-download, never under `/sources`.
-
-The first trial, the pm's question: a gVCF called on the analysis set is silent in the masked regions because its caller
-saw `N` there. Do `absence` and `reference_support` read that silence as reference? Untested.
-
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
-**State:** after RM322, RM329, RM330 · **Owner:** lead
+**State:** building; on branch rm323-nway-reading · **Owner:** lead
 
 Severity: medium · Status: not started; item 3 of the facet grid
 
@@ -87,7 +70,7 @@ seven states; RM323 publishes those rather than computing them again, each `ref_
 tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** after RM322, RM323: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
+**State:** after RM323: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
@@ -191,7 +174,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
-**State:** building; on branch rm351-one-base-gap, taking RM350 in before its merge · **Owner:** lead
+**State:** building; merged on branch merge-rm351 (49c9631), full suite running · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
 
@@ -231,6 +214,20 @@ step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_bl
 one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
+
+## RM360 — PLINK 2 filesets after RM358: real files, haploid calls, what is not read
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM358's residuals
+
+RM358's loader was built on filesets written byte by byte from pgenlib's headers and polars-bio's reader; no plink2-written
+fileset has been read. (1) Read just-dna-lite's public PLINK 2 filesets (S14; their URLs through the correspondence seat)
+and check which header control bytes plink2 writes and how it writes a haploid call. (2) If plink2 writes a haploid call
+as a homozygous pair, a male's X reads diploid: `karyotype` reads `gt` length as ploidy, so a PGEN facet's ploidy must be
+withheld from it, or read from the `.psam`'s SEX where stated, never inferred from pairs. (3) Not read: `.pvar` INFO (an
+SV's END, per-row R2), mode 0x11 phase sets, HDS, `PAR1`/`PAR2` names, multi-allelic genotypes over a second ALT (read by
+polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 refuse the whole fileset; the correspondence
+seat files it upstream once checked against PLINK 2's spec.
 
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** after RM351 · **Owner:** lead
@@ -301,7 +298,7 @@ Severity: medium · Status: in progress (shipped 2026-10-23: KING-robust related
 The person chose both (E6): somalier (MIT) as an optional subprocess, skipped cleanly when absent, and just-vcf's own relatedness on the frames (IBS/KING-style over a validated site panel, so arrays work too). Pedigrees as supplied GA4GH Pedigree data. Feeds RM273's check.
 
 ## RM281 — Chip manifests
-**State:** waits until 2027-03-07: v4's internal-id I/D rows need a probe source of their own; looked for on the web 2026-12-07, none public (23andMe's archived 2014 API site list has ids and positions only, no sequences; SNPedia says 23andMe never published what the codes mean; the snps package and GenomePrep's Zenodo tables hold none) · **Owner:** lead
+**State:** waits until 2027-03-07: v4's internal-id I/D rows need a probe source of their own; looked for on the web 2026-12-07, none public (23andMe's archived 2014 API site list has ids and positions only, no sequences; SNPedia says 23andMe never published what the codes mean; the snps package and GenomePrep's Zenodo tables hold none; learning them from paired PGP people, tried on all 20 on 2026-12-24, yields about 20 of 15,142 sites, too few for a table: docs/RESEARCH.md, 8dadf2b) · **Owner:** lead
 
 Severity: medium · Status: in progress (shipped 2026-10-23: I/D codes resolved against Illumina's indel probes, a mixed-strand array's withheld rows read by their probe's allele pair, absence with a cause from manifest or learned probe sets, merge 5b6ec3b; I/D codes only on chips whose calibration passed (`probes.ID_CALIBRATION`) and a written no-call as `no_call`, merge 9641c70; the v3/v4 hom-alt question answered against the same people's CGI `var` (13 v4 and 23 v3 people, 2026-11-07: the orientation is per probe, 41 v4 and 45 v3 probes flipped) and 23andMe v3/v4 codes read per probe by a table learned from whole genomes (`probes.id_orientation`, `scripts/id_orientation.py`), built 2026-11-07, its table shipped empty until the lead learns it on PGP-HMS at merge. Left: 23andMe v4's internal-id I/D rows, about 15,000 of each export's, which match no Illumina probe by rsid and stay unread; F17 waits for a source of the Sirius chip's site alleles (docs/LAYERS.md, layer 1: no public manifest); the Final Report with only Forward/Design alleles waits for its manifest, HumanOmni2.5-8v1_A, not on disk; exact-manifest absence on real data waits for an export whose chip's own manifest is on disk)
 

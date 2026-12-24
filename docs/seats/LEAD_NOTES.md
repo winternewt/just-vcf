@@ -714,3 +714,5 @@ base becomes a derived row): RM355, after RM351. Filed today: RM342–RM348, RM3
 building; RM352 target base as REF, RM353 dosage, RM354 `*`, all after RM351). Building: RM350, RM351, RM322 (rerun;
 resumed after the 05:39 restart). Desk #994 taken (answered by D8). Data: /data/just-dna-cache/rm327 holds RM327's refget
 store and GIAB BEDs; rm337 holds HG002 GIAB and GRCh37/38 references.
+**At the release carrying them:** close winternewt/just-vcf#6 (RM358, PLINK 2 loader) and #7 (RM359, VCF Zarr loader); the
+correspondence seat answered both and promised that.

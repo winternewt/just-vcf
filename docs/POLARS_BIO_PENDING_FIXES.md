@@ -144,7 +144,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P5 `fmt_DP` vs `DP` | intended (dbf #160, pb #354), undocumented for users; related open: pb #394, dbf #258 | polars-bio (docs) |
 | P6a "table already exists" | narrowed in 0.37.0: each collect now takes its own lease; concurrent scans still race, the scan-time lease covers Cool/MSA only (`io.py:5340`) | polars-bio |
 | P6b (new) | `register_vcf` returns 0-based despite 1-based docstring + global; reproduced 99 vs 100 | polars-bio |
-| P7 no `format_fields`/`samples` | never existed; `register_bcf` got them in #435 — ask parity | polars-bio |
+| P7 no `format_fields`/`samples` | never existed; `register_bcf` got them in #435 — ask parity; filed #537, spec approved, PR #557 (2026-12-24) | polars-bio |
 | P8 backslash in header | spec-correct strictness | low priority, don't file |
 | P9 POS 0 | noodles `None` by design (noodles #343); dbf turns it into the failure | datafusion-bio-formats |
 | P10 FORMAT `Number=LA/LR/LG/P/M` | spec-legal 4.5 header refuses the file; pinned noodles fork parses none; zaeleus master parses only `P` (since 0.91.0) | zaeleus/noodles (LA/LR/LG/M); dbf fork bump (P) |
@@ -165,6 +165,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P26 a new progress bar raises `Set changed size during iteration` when the GC finalizes an unclosed one inside `_get_free_pos` (2026-12-12) | tqdm, not polars-bio: a finalizer re-enters tqdm's reentrant lock on the same thread and its `remove` commits the WeakSet's deferred removals mid-iteration; polars-bio never closes its row bars, so their removal rides on finalizers | filed 2026-12-16: https://github.com/tqdm/tqdm/issues/1987 and https://github.com/biodatageeks/polars-bio/issues/534 |
 | P27 the PyPI x86_64 wheels need AVX2, so `import polars_bio` dies with SIGILL on an older CPU (2026-12-15) | `publish_to_pypi.yml:206` builds them with `-Ctarget-cpu=skylake`, while the Bioconda recipe clears the flag as wrong for a redistributable package; just-vcf imports polars-bio at module top, so it dies too | filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) |
 | P28 a text VCF over HTTPS registers, then panics on collect (2026-12-16) | dbf's scan has no HTTP arm (`unimplemented!`), though its header reader does | not filed, not drafted; datafusion-bio-formats |
+| P29 a `.pvar` REF or ALT of `.` refuses the whole PLINK 2 fileset (2026-12-24) | dbf's `.pvar` parser refuses a lone `.` (`pvar.rs:647`, `:655`); plink2's reader takes it as a missing allele in a biallelic row | not filed: synthetic only, held behind dbf's real reports (desk #848's rule); datafusion-bio-formats |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -189,6 +190,7 @@ another path is named.
 | P22 | a key the scan drops for being undeclared (P1) still fails the whole scan when its value does not parse as the type the spec reserves for its name | datafusion-bio-formats | under 4.3+ the copy declares every undeclared reserved key `Number=.` and skips it (`c5daa78`, `READER_DEFINITIONS`); a Flag written with a value still fails, refused by name where read ahead (`b191114`) |
 | P25 | a VCF 4.2 header with two lines of one non-reserved key sharing an ID is refused whole; 4.2 has no unique-ID rule, and htslib keeps the first line silently (noodles #314) | datafusion-bio-formats | the header-refused retry onto a structural copy (`loaders/vcf.py:1213` `_register`, P8's), which drops the lines; the copy holds every sample (F36) |
 | P26 | `_get_free_pos` iterates `_instances` under a reentrant lock, so a bar's finalizer run by the GC inside the loop mutates the set on the same thread; seen once in a suite run | tqdm | none yet; `TQDM_DISABLE=1` before tqdm's import, or `pb.set_progress_bar(False)` on 0.38.0, takes the trigger away (the lead's call) |
+| P29 | a biallelic `.pvar` REF or ALT of `.`, plink2's missing allele code, refuses the whole fileset | datafusion-bio-formats | none yet: RM358's loader is unreleased; its test pins the refusal (RM360) |
 
 ### Feature requests: works as designed, we want more
 
@@ -425,7 +427,7 @@ Draft, for polars-bio: `docs/upstream_drafts/P7.md`, which cites #334.
 convenience and parity request, not a missing capability; the draft says so.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-19, open: polars-bio's triage bot confirmed it missing on 0.38.0 and master, an enhancement of size L (2026-12-19); no person has commented
+Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-24, open: polars-bio's triage bot confirmed it missing on 0.38.0 and master, an enhancement of size L (2026-12-19); the maintainer (mwiewior) labelled it `approved:spec` and opened PR #557 (2026-12-24), an openspec proposal: keyword-only `format_fields` and `samples` on `register_vcf`, defaults `None` (all), selection as `scan_vcf`'s; implementation waits on their `approved:implementation`. 👍 given. When a release carries it, the lead's `loaders/vcf.py` can drop the private `_register_variant` call
 
 ## P8 — A backslash inside a quoted header value refuses the whole file
 
@@ -1151,6 +1153,31 @@ Filed: not filed · Last checked: 2026-12-16
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
 Filed: a comment on https://github.com/biodatageeks/polars-bio/issues/155 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-16, open, just posted
+
+## P29 — A `.pvar` REF or ALT of `.`, PLINK 2's missing allele code, refuses the whole fileset
+
+Seen with polars-bio 0.37.0 (2026-12-24) by the lead, building RM358's PLINK 2 loader on synthetic filesets; repeated by
+the seat the same day: a two-variant fileset (`.pgen` mode 0x02, written byte by byte as the lead's
+`tests/pgen_files.py` does) reads through `pb.scan_pgen(...).collect()` with REF `G` and ALT `A` on its second variant, and
+the same fileset with ALT `.` there fails to register: `PVAR … line 3 has malformed ALT allele list`; with REF `.`,
+`… has malformed REF allele`. One such variant refuses the whole fileset.
+
+Mitigation: none yet; the loader is unreleased (RM358) and its test pins the refusal as an upstream gap (RM360 item 4).
+What a consumer can do meanwhile is drop or recode those variants with plink2 before loading.
+
+*Upstream (2026-12-24).* datafusion-bio-formats' tracker searched for "pvar ALT", polars-bio's for "pgen ALT": no report
+(polars-bio #453, the companion-file cap, is unrelated). Root cause: datafusion-bio-formats
+`datafusion/bio-format-pgen/src/pvar.rs:647` refuses a REF of `.` and `:655` an ALT of `.` (tag v1.15.0, which polars-bio
+0.37.0 pins; the same on `master`, read 2026-12-24). *Reference implementation:* PLINK 2's documentation pages
+(`formats`, `data`) do not state the `.pvar` missing allele code, so the reference reader decides: plink-ng `master`
+(`e8334dd`, 2026-12-17) `2.0/plink2_pvar.cc` counts a lone `.` REF (`:2098`) or ALT (`:2157`) as a missing allele and
+refuses it only among several ALTs (`:2129`, `:2169`), with the comment at `:2559`: "we must permit one or even both alleles
+to be missing in the biallelic case, for .ped data to be usable". So a biallelic `.` is a valid `.pvar` row (a monomorphic
+site, or one converted from PLINK 1 whose allele was `0`). **Real bug. File at datafusion-bio-formats.** Met only on synthetic
+filesets so far: by the person's rule (desk #848) it waits behind the real reports open at datafusion-bio-formats (#298,
+#300, #303), unless a real public fileset shows it first.
+Gates: docs not run, trackers not run
+Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0
 
 ## The batch of 2026-12-16: what is posted and what waits
 

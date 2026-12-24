@@ -219,3 +219,90 @@ the writer refuses it. VCF 4.5 allows only A, C, G, T and N in REF, an IUPAC cod
 (count such a REF as unreadable, `source_ref_read` false, as the site tables do for unreadable REF text) and
 the writer (refuse a REF outside the alphabet, `UnwritableRowsError`). Either changes what a file's facet
 holds, so it is the lead's call which one carries the rule.
+
+## F39 — No call gives one facet of a store as its own `Loaded`
+
+Severity: low · Found 2026-12-24 running RM322's grid trials (docs/GRID_TRIALS.md) on twelve public HG002 callsets.
+
+`concordance` takes one facet per side and refuses a `Loaded` holding several. `Store.loaded()` returns every
+facet of the store as one `Loaded`, and neither `Store` nor `Loaded` has a call that hands back one facet of it.
+The trials built it by hand, filtering `facets`, `calls` and `blocks` by `facet_id` and passing `links`
+whole. Every grid comparison starts from the store, so every caller of `concordance` writes that filter, and
+gets the links and warnings question wrong in its own way (here: the store's links whole, no warnings). A
+`Store.facet(facet_id)` (or `Loaded.facet`) that returns the scans of that facet's own files, with its links
+and its own warnings, is the plain repair; reading only that facet's parquet files also saves a filter over
+every facet's scan.
+
+## F40 — Nothing tells which GRCh38 edition a facet was called on
+
+Severity: medium · Found 2026-12-24 running RM322's grid trials; bears on RM332 and RM330.
+
+The ten non-DRAGEN HG002 files (DeepVariant 1.0 to 1.11, DeepTrio, Clair3) declare the 195 contigs of NCBI's no-alt
+analysis set with `ID` and `length` only: no `md5`, no `assembly=`, no `##reference`. `resolve_ref` without
+`collection=` refused both it was asked about ("3 collections fit equally"), with Ensembl's primary assembly,
+the analysis set and Broad's hg38 v0 in the store. The rows cannot settle it either: no caller writes a row in
+the 49 masked spans, so the masks never reach a REF check, and the one IUPAC site clair3_ont wrote a row over
+matched Ensembl's `N` and mismatched the analysis set's code (a 5-base REF where the file has `N` and the
+analysis set an IUPAC code: 5,307,501 of 5,307,502 rows match the analysis set, all match Ensembl). So the content leans to the unmasked edition, the wrong one.
+
+RM332 makes a facet's masked spans `no_call` once its reference is known to be masked; on files like these it
+is known only when the caller names the collection. What the library could do, each with why it is not
+simply right:
+
+- *Choose the collection whose contig set equals the header's (195 names) over a superset or a near match:*
+  it would pick the analysis set here, rightly, but by the scaffold list and EBV, which says which edition's
+  contig list the header copied, not which sequence the caller read; a header written from another dictionary
+  would mislead it.
+- *Read silence over a masked span as evidence of a masked edition:* a gVCF's silence there is also what a
+  file restricted to callable regions writes, and a plain VCF is silent there on any edition.
+- *Leave it to `collection=` and record that it was stated, not detected:* honest, but the store keeps no note
+  of how the collection was chosen, so a later reader cannot tell a stated edition from a guessed one.
+
+## F41 — No read over spans, and no account of how two collections differ
+
+Severity: low · Found 2026-12-24 running RM322's grid trials.
+
+Three questions the trials had to answer by reading the frames by hand:
+
+- What a facet holds over a set of intervals (call rows, block rows and block bases by kind): asked of NCBI's 49
+  masked spans and their cognates. `reference_support` answers per position only, so the trials also sampled
+  every 1,000th base and asked it there.
+- What a facet holds over a deletion's REF span past its first base (RM329's case): `concordance` reads the
+  other facet at the position only, and nothing reads the rest of the span. Done with an as-of join of the
+  span's bases against the other facet's `blocks` and `calls`.
+- How two collections of one assembly differ: `ReferenceStore` compares digests per contig, and saying which
+  bases differ (IUPAC codes against `N`, the hard masks) took fetching whole chromosomes from the store and
+  counting letters.
+
+The first two are one capability, a facet's evidence over an interval, graded as `reference_support` grades a
+position. Since these trials ran (on 319a358), `main` has `intervals.span_blocks` for RM329's span read inside
+`concordance` and `consensus`; it is internal, and no public call answers either question.
+
+## F42 — `concordance` holds 11 to 23 GB for two whole-genome facets
+
+Severity: medium · Found 2026-12-24 running RM322's grid trials; bears on RM323.
+
+Seven pairs of public HG002 facets, each `concordance(a, b)` on facets taken from the store, peaked at 11.6 to
+15.0 GB of RSS for two DeepVariant facets and 21.5 to 23.4 GB where a DRAGEN facet (185 million blocks) took part,
+while the sites frame it returns is 0.7 to 0.9 GB. `_alleles` collects each side's exploded alleles eagerly with the
+parents' list columns, and the one-sided reads collect again per side. On a 62 GB machine with other work two
+pairs cannot run at once, and a grid of 66 pairs runs one at a time. RM323's N-way reading must not be built as
+pairwise eager collects; `consensus` over ten of the same facets peaked at 7.6 GB, half of one pair.
+
+## F43 — A gVCF load reads 5.5 to 6.8 times its file's size
+
+Severity: low · Found 2026-12-24 running RM322's grid trials on a shared, slow disk.
+
+Five loads recorded their process I/O. Through `read` calls (`rchar`) they read 5.5 to 6.8 times the gzipped
+file's size: 558 MB, 3.8 GB; 1,013 MB, 6.7 GB; 1,889 MB, 12.3 GB; each 3.8 GB DRAGEN file, 20.7 GB. They wrote
+twice the spill (`write_bytes`: the unsorted sink and the sorted parts), and the re-read of the unsorted sink for
+the sort is about one spill of the reads; the rest, four to five times the file, are passes over the source
+(sniffing, the header, the warning counts, the sink). The disk counter (`read_bytes`) was higher than `rchar`
+on the DeepVariant files (9.2 to 10 times the file), since pages evicted on this memory-starved machine were
+read again, so on an idle machine the page cache would hide part of it. On a busy disk the loads sat in
+uninterruptible disk wait for minutes at a time, and the wall time was three to ten times the CPU time. Which
+passes could share one read was not traced.
+
+A reload of the same file (as `resolve_ref` in another process needs) costs about 42% of the first load's CPU
+by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
+file pays it again each time; starting from the store does not.

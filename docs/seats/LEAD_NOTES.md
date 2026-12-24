@@ -683,3 +683,10 @@ cost unmeasured); RM336 gains (5), RM335's two fixes; RM338 released (the third-
 rejects). Worktrees merge-0.2.1 and release-0.2.1 unlocked, handed to the person with the seven merged builder
 worktrees. Running: RM322 rerun (branch rm322-grid-trials), RM327 step 1. Waiting: the person's upload, desk #967.
 Next unattended: RM331, then RM333, RM334, RM336, RM337, RM339.
+**2026-12-24 ~02:40 UTC:** RM331 (assembly= fills reference; the builder ran tags through `##reference`'s withholding
+rule, kept) and RM333 (chromosome 0 dropped alike, `;`-joined ids split, Final Report plus-strand pair read) on main,
+c8fe7af, full suite both majors 3432 each; taken out, residuals RM340, RM341. RM337 measured genome-wide on HG002 GRCh37
+(585,850 indels, none past a chain's edge): branch rm337-chain-edge (doc + opt-in test, JUST_VCF_GIAB_DIR) merges with
+RM339's batch, then out as done with no fix. Building: RM339 (span grade, query onto span_blocks, cost), RM332 (masked
+spans as no_call), RM322 rerun, RM327 step 1. RM334 after RM327 (same script). Unlocked for the person: merge-rm331-rm333
+and the RM331/RM333/RM337 builder worktrees once merged.

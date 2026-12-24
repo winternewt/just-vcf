@@ -174,7 +174,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm355-derived-variant-rows · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
 

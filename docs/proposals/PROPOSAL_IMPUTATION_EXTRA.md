@@ -1,5 +1,8 @@
 # Proposal: an imputation extra whose genotypes carry a confidence to filter by
 
+**State, 2026-12-24:** replaced as the plan by a fuller one kept outside this public repository for now; the lead has it. It keeps the confidence, the phasing part and
+the panel below, and changes the engines for arrays: Beagle first, not GLIMPSE2, which writes no per-haplotype probabilities.
+
 By the pm seat, 2026-12-24, on the person's word (D10). A scope for the lead to push back on; nothing is built before the trial below.
 Outside facts are tagged: *checked* (read at its source on 2026-12-24), *unchecked* (from memory).
 

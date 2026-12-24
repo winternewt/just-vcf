@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm357-plink-codes-scoped · **Owner:** lead
 
 Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
 

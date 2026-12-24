@@ -18,8 +18,9 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   The inline DuckHTS report said "nothing to build": wrong.
 - **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against
   the charter's "the frame is the product", an application, the schema as an open standard.
-- **Research under way:** 23andMe v4's codes from paired PGP people, `docs/RESEARCH.md`; next step written there. Files are on Krypton,
-  `pgp-hms/participants`; scripts in the overlay, `pgp-paired-2026-12-24/`. `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
+- **Research done 2026-12-24:** 23andMe v4's `I`/`D` codes from paired PGP people: about 20 of 15,142 internal-id sites can be learned, so no table is
+  worth building and RM281 keeps waiting; `docs/RESEARCH.md`. Rules, scripts and totals in the overlay, `pgp-v4-codes-2026-12-24/`. The older
+  `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with

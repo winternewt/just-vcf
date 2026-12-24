@@ -29,5 +29,16 @@ Enough to learn 23andMe's codes from some people and check them on others; too f
 **By chip, 2026-12-24** (85 files of 77 people, one of them a CSV export; the version inferred by just-vcf, a person with two versions
 counted in each): v1 or v2 16, v3 43, v4 20, v5 3, not told 2. So v4, the chip RM281 lacks probes for, has 20 people, ten to learn from and
 ten to check on at most; 13 v4 and 23 v3 people were already compared with their Complete Genomics calls for RM281 (2026-11-07).
-**Next step:** at the v4 sites that carry only an internal id, count how many have a sequenced indel in enough of the 20 to say what `I` and
-`D` mean, and check first that each pair is one person (relatedness).
+**Tried on v4, 2026-12-24: it works, on about 20 sites of 15,000, so it is not worth a table.** 19 of the 20 people read (13 Complete
+Genomics, 6 plain VCF; the seventh VCF was still being read). Each pair is one person: genotypes agree at 99.2% or more, 40 to 44% when paired wrongly.
+- The 20 exports carry `I`/`D` codes at 15,142 internal-id sites, 3,400 to 14,300 in each. **At 14,942 of them every person has the same code**,
+  so no pairing can show what the other code means. 200 vary; at 95 at least 3 people carry the rarer code.
+- Of those 95, 20 have one inserted or deleted length, at least 3 sequenced carriers and codes that fit everyone, `I` the longer allele; 11 fit on
+  fewer carriers (one of them reversed), 13 contradict, 7 show several lengths, and at 44 no sequenced indel lies within 10 bases.
+- Learned on 10 people: 16 sites, and the other 9 people's codes came out right 61 times of 61. Paired wrongly, 1 site and 0 of 2.
+- Of the one-code sites, a third were read (those near the 95, not a random draw): 1,697 have three people's reference or a carrier to go by, and at 1,650
+  the sequenced people are all reference. The one code then most likely means "as the reference", but wrong pairs give the same count, so this
+  rests on nobody varying there, not on the pairing; the other allele stays unknown.
+
+Limits: lengths were compared, not sequences; haploid codes were left out. RM281 keeps waiting for a probe source. **Reopens with** many more
+paired people, or a wish to read the one-code sites as "reference, other allele unknown".

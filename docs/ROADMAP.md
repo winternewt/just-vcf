@@ -174,6 +174,30 @@ Severity: low · Status: not started; RM329's residuals
 3. `span_blocks`'s cost on a real whole-genome gVCF is unmeasured: time and memory of a `concordance` run before and
    after RM329 on a public HG002 pair.
 
+## RM340 — `assembly=` tags the known-reference words miss
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM331's residual
+
+RM331 runs a `##contig` line's `assembly=` through the rule `##reference=` already uses (a path cut to its base name,
+withheld as `<file>` unless every word is a known reference's). Some plain tags come out badly: `assembly=38` (written,
+we believe, from the Broad hg38 dictionary; unchecked on a real header) and `Homo sapiens` become `<file>`, and
+`GRCh38/hg38` becomes `hg38`, cut at the `/`. Read the tags real headers carry (PGP-HMS, GIAB, the sibling suites' public
+genomes; counts of each distinct tag only) and widen `_known_reference`'s words, or the path cut, where they are plain
+names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
+
+## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM333's residuals
+
+1. Rows now carry several ids where a table joined them with `;`. `chip.py`'s marker-overlap count and `resolve_ref`'s
+   rsid lookups explode or deduplicate the list, checked only by reading the code: a test for each with a multi-id row.
+2. The Final Report's `Allele1 - Plus` / `Allele2 - Plus` spelling follows the Forward/Design columns and the spec's text;
+   no real file with it has been seen. The opt-in real-upload test (`tests/test_load_tables.py`, `upload_formats`) picks
+   only `Alleles - Plus` reports: look for a PGP-HMS upload with the pair and add it there.
+3. An id holding `;` inside one name (a bracketed HGVS probe name, say) would now be split; none seen in any format here.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

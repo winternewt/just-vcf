@@ -192,6 +192,18 @@ Test on a public HG002 gVCF, since the proposal's count read "reference" from co
 control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
 day.
 
+## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM351's residuals
+
+RM351 reads a one-base chain gap's base as aligned for single-base rows and block bases only. Still left behind: (1) an
+indel anchored on the gap base (`A>AT`), which could lift with the anchor read as aligned and its other side judged as in
+step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_blocks`, `gap_in_change`), where a
+one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
+(`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
+branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** after RM351 · **Owner:** lead
 

@@ -12,11 +12,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `contig_map`) by PLINK's `--recode 23` table, the array exports and a panel's sites only. VCF, gVCF, BAM and CRAM
   coverage, coverage files, site tables, CGI, key=value, Nirvana and `load_rows` keep a contig `23` as `23`. A load
   or coverage read whose contigs are numbered past 22, bare or `chr`-prefixed (`23`, a dog's `chr23`), warns once, with the count: such a file is no human genome, and
-  its build, karyotype and callset type, read by a human genome's layout, do not describe it (a non-human file gets no
-  build from its contig lengths, so its karyotype is `no_build`). An opt-in test reads a cut of a public cow VCF
+  its build, karyotype and callset type, read by a human genome's layout, do not describe it. A VCF numbered so gets no
+  inferred callset type (the cow cut and a dense synthetic genome typed `panel` before; S13 saw dog, cow and horse typed
+  `wgs`), so `absence_means` is `unknown`; a type the header states stands. A non-human file gets no build from its
+  contig lengths, so its karyotype is `no_build`. An opt-in test reads a cut of a public cow VCF
   (`JUST_VCF_NONHUMAN_DIR`, `scripts/nonhuman_vcfs.py`, one of the files S15 named). **Values change** on files with
   contigs 23 to 26 outside PLINK's tables and the arrays, a human VCF written with PLINK's numbering included, whose
-  23 is no longer read as X. `COVERAGE_VERSION` 3: every coverage facet's `facet_id` changes, and `alignment_coverage`
+  23 is no longer read as X, and on VCFs numbered past 22, whose inferred `callset_type` and `absence_means` are withheld. `COVERAGE_VERSION` 3: every coverage facet's `facet_id` changes, and `alignment_coverage`
   computes a cached file's windows again. Patch.
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's
   `liftover` extra named pyliftover, which no code imported; it is removed, and no extra takes its place, so

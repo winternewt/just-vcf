@@ -50,7 +50,9 @@ def test_the_cow_keeps_its_contigs_past_22(cow: Path) -> None:
     warnings = [w for w in loaded.warnings if "numbered past 22" in w]
     assert len(warnings) == 1, loaded.warnings
     assert warnings[0].startswith(f"{len(past)} contig(s) numbered past 22 ({', '.join(past[:8])}")
-    # No length on its ##contig lines, so no build; without one, no karyotype.
+    # No length on its ##contig lines, so no build; without one, no karyotype. No callset type is inferred by the human
+    # rules (the code before typed this cut `panel`), so absence is unknown.
     assert facet["assembly_label"] is None
+    assert (facet["callset_type"], facet["absence_means"]) == (None, "unknown")
     (evidence,) = sex_chromosome_evidence(loaded)
     assert evidence.reason == "no_build"

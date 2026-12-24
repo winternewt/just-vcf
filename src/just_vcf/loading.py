@@ -43,6 +43,7 @@ from just_vcf.schema import (
     canonical_order,
     contig_map,
     empty,
+    numbered_past_autosomes,
     past_autosomes_warning,
     stated_provenance,
 )
@@ -1061,8 +1062,15 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             facet_id, spilled, stated_filters, named_filter, infer_filter=source.callset_type is not CallsetType.ARRAY
         )
         part_warnings += class_warnings
+        contigs = _contigs(stats["chroms"], part_warnings, declared=[contig["name"] for contig in header.contigs])
+        past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
         if source.callset_type:
             kind = source.callset_type
+        elif past_22:
+            # The inference counts a human genome's autosomes and spans: it does not describe a genome numbered
+            # past 22, so the type is withheld, and absence with it (RM357); `_contigs`' warning says so. A type the
+            # header states stands.
+            kind = None
         else:
             imputed_by = callset.imputation_marker(header.meta, list(header.info))
             inference = callset.classify(spilled, list(header.format), imputed_by, _content_filter(classes))
@@ -1107,7 +1115,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                     else callset.absence_means(kind, stats["any_block"], omitted_called_reference=omitted_called_reference)
                 ).value,
                 **classes,
-                "contig_map": _contigs(stats["chroms"], part_warnings, declared=[contig["name"] for contig in header.contigs]),
+                "contig_map": contigs,
                 "header_contigs": header.contigs,
                 "vcf_version": header.version,
                 "sample_meta": header.sample_meta,

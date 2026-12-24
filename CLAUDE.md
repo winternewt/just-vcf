@@ -439,6 +439,11 @@ These were learned the expensive way in the sibling repos. Each is a prohibition
 - **A chip's absent site is not hom-ref.** An array export drops no-calls, so a position missing from it
   is unknown, not reference. Only a whole-genome callset supports "absent means reference", and even
   there it is graded evidence (see the charter), not a certainty.
+- **PLINK's contig codes (23 X, 24 Y, 25 XY, 26 MT) are read only where the format writes PLINK's numbering.** A new
+  loader for PLINK's files or an array export passes `plink_codes=True` (`text.chrom_columns`, `contig_map`,
+  `canonical_chrom`); every other reader keeps a contig `23` as named. A VCF or BAM names its contigs in its own header,
+  and a genome with more than 22 autosomes has a contig 23 of its own: read as X, its calls sat on the file's own X
+  (RM357, S13). A file numbered past 22 warns and is never read by the human rules silently.
 - **Genome build is detected, never assumed.** When detection cannot tell, the answer is unknown and
   says so. It never silently defaults to GRCh37.
 

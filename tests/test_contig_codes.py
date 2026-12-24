@@ -22,12 +22,13 @@ CODES = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
 NON_HUMAN = [*(str(n) for n in range(1, 39)), "X"]
 
 
-def non_human_vcf(path: Path, records: list[str]) -> Path:
+def non_human_vcf(path: Path, records: list[str], contigs: list[str] = NON_HUMAN) -> Path:
     meta = [
         "##fileformat=VCFv4.2",
-        *(f"##contig=<ID={name},length=1000000>" for name in NON_HUMAN),
+        *(f"##contig=<ID={name},length=1000000>" for name in contigs),
         '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">',
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">',
     ]
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
     path.write_text("\n".join([*meta, columns, *records]) + "\n")
@@ -88,6 +89,21 @@ def test_a_vcf_keeps_its_contigs_past_22(tmp_path: Path) -> None:
     (evidence,) = sex_chromosome_evidence(loaded)
     assert not evidence
     assert evidence.reason == "no_build"
+
+
+def test_a_dense_genome_past_22_gets_no_inferred_callset_type(tmp_path: Path) -> None:
+    """Rows enough for the inference to type them (a `panel` on the code before, by the human rules' counts): a
+    file numbered past 22 gets no inferred type, and so no reading of absence. A type the header states stands."""
+    rows = [f"{c}\t{p}\t.\tA\tG\t50\tPASS\t.\tGT:DP\t0/1:30" for c in NON_HUMAN for p in range(1000, 1_000_000, 9000)]
+    loaded = load(non_human_vcf(tmp_path / "dense.vcf", rows))
+    facet = loaded.facets.collect().row(0, named=True)
+    assert loaded.calls.select(pl.len()).collect().item() == len(rows)
+    assert (facet["callset_type"], facet["absence_means"]) == (None, "unknown")
+    # The control: the same rows on 22 numbered contigs and X are typed, so the withholding is the contigs' doing.
+    names = [*(str(n) for n in range(1, 23)), "X"]
+    human = [r for r in rows if r.split("\t", 1)[0] in names]
+    typed = load(non_human_vcf(tmp_path / "dense22.vcf", human, names)).facets.collect().row(0, named=True)
+    assert typed["callset_type"] is not None
 
 
 def test_a_chr_named_genome_past_22_is_warned_of_too(tmp_path: Path) -> None:

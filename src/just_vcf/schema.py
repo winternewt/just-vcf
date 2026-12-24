@@ -750,7 +750,7 @@ def past_autosomes_warning(chroms: Iterable[str]) -> str | None:
         f"{len(past)} contig(s) numbered past 22 ({shown}) kept as named: a human genome numbers 22 autosomes, so these "
         "are not read as X, Y, XY or MT (PLINK's codes, read only in its text tables and the array exports), and "
         "what just-vcf reads by a human genome's layout (the build from contig lengths, the karyotype, the callset type) "
-        "does not describe a genome with more autosomes"
+        "does not describe a genome with more autosomes; a VCF's callset type is not inferred"
     )
 
 

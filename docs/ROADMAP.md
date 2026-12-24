@@ -48,23 +48,6 @@ not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts 
 it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
 PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
 
-## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
-**State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
-
-Severity: medium · Status: not started; gates RM323's design
-
-Before the N-way comparison is designed: time, memory and disk to load and compare about ten whole-genome gVCFs of one
-person from public data only (GIAB's HG002 callsets from several callers are the first place to look), and whether each
-caller's reference matches the store's collection contig by contig. The pm counted it from refbook's published catalogue
-(v0.2.0) on 2026-12-23, unchecked here: against the no-alt GRCh38 analysis set, 18 of 25 primary contigs differ from
-Ensembl's primary assembly, 15 by 99 IUPAC codes written as `N` and three more (chr5, 14, 19) by hard masks; the masks
-cover 14,245,431 bases on chr5, 14, 19, 21, 22 and Y, and hs38DH has the same. `concordance` refuses two collections
-whose primary contigs differ (its hint is RM326). Data goes on the cache disk (`/data/just-dna-cache`), sized before any
-download, never under `/sources`.
-
-The first trial, the pm's question: a gVCF called on the analysis set is silent in the masked regions because its caller
-saw `N` there. Do `absence` and `reference_support` read that silence as reference? Untested.
-
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
 **State:** after RM322, RM329, RM330 · **Owner:** lead
 

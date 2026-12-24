@@ -3893,6 +3893,18 @@ the position rule picks a `ref` block over that base (blocks that overlap, a lif
 block covers the whole span by itself, null over a span several blocks tile, where `consensus` grades
 by the weakest of them.
 
+What the span reading costs (RM339, measured 2026-12-24): `concordance` of two public HG002 whole-genome
+DeepVariant gVCFs on GRCh38 (HPRC v2.1 pangenome-aware on Illumina, 8.0M calls and 37.7M blocks, against
+Complete Genomics T7, 6.5M calls and 39.1M blocks; their rows as RM322's load spilled them, under a facet
+row read from each file's head) asked `span_blocks` of 232,774 alleles, 2.61M bases in all, in two calls
+taking 64 s and 81 s in two runs, against 1,016 s and 1,067 s for the whole `concordance`: about 7%. The
+same run with `span_blocks` stubbed to read every span `ref` took 798 s, but the 16-core machine ran at a
+load average of 230 to 340 throughout (the runs at `nice 18`, polars getting 3 to 5 CPU-minutes per
+14 to 21 wall minutes), so the wall-clock difference between runs is mostly noise, and the call's own time
+is the figure. Peak memory showed no cost: 13.2 and 13.4 GB with the span reading, 15.3 GB without; the
+peak is set elsewhere in `concordance`. The call in the shape `consensus` makes, carrying each block's likelihoods and
+GQ to pick the weakest, took 175 s over the same alleles and blocks.
+
 **The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
 that states the least confidence in hom-ref grades the whole span, where the block over the first base
 did: a span is as sure as its least sure base, and a gVCF cuts a block exactly where the GQ band drops.

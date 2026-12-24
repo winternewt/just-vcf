@@ -1856,7 +1856,9 @@ across a gap behind as `across_chain_gap` and every block as `blocks_not_lifted`
 `liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and `test_liftover_repeats` run again with the extra
 as the lift), and opt-in on synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693
 rows, 7 carried across a gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419
-bases left out where the assemblies differ), all alike. The derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION`
+bases left out where the assemblies differ), all alike. Since step 2a (RM351) the blocks differ by design at one-base
+gaps' bases, `liftover`'s alone: the agreement tests check that the difference is exactly those bases, counted from the
+chain's lines, each a one-base piece or `ref_mismatch_after_lift` in `liftover`'s lift and `no_chain_block` in this one. The derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION`
 (2) beside `LIFT_VERSION`, and its link's step is `liftover_pyliftover`, version `"<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>"`.
 
 Two differences from the core stay, each for the person to accept or refuse before the core's lift leaves (RM336):

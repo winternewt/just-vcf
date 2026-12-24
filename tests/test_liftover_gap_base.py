@@ -12,13 +12,16 @@ the gap, and a base in a longer equal gap, stay as they were: they are the pins 
 """
 
 import random
+from bisect import bisect_right
+from collections import Counter
 from collections.abc import Callable
+from itertools import accumulate
 from pathlib import Path
 
 import polars as pl
 import pytest
 
-from just_vcf import Lifted, ReferenceStore, lift_positions, liftover, load, resolve_ref
+from just_vcf import Lifted, Loaded, ReferenceStore, lift_positions, liftover, load, read_chain, resolve_ref
 
 rng = random.Random(351)
 
@@ -50,6 +53,7 @@ GAPS = [
     ("insertion", 1, 1),
     ("deletion", 1, 1),
     ("covered", 1, 1),
+    ("doubly", 1, 1),
     ("two", 2, 2),
 ]
 """Contig 1's gaps in source order: (name, source-only bases, target-only bases)."""
@@ -80,6 +84,7 @@ GAP_TARGET = {
     "insertion": s1(GAP0["insertion"]),
     "deletion": s1(GAP0["deletion"]),
     "covered": other(s1(GAP0["covered"])),
+    "doubly": s1(GAP0["doubly"]),
     "two": S1[GAP0["two"] : GAP0["two"] + 2],
 }
 MISMATCH_ALT = other(s1(GAP0["mismatch"]), GAP_TARGET["mismatch"])
@@ -90,7 +95,18 @@ for name, dt, _ in GAPS:
     T1_parts += [GAP_TARGET[name], S1[GAP0[name] + dt : GAP0[name] + dt + BLOCK]]
 COVERED_AT = sum(len(part) for part in T1_parts) + 10
 """0-based target position where a second chain sends the `covered` gap's base (after ten bases of filler)."""
-T1 = "".join(T1_parts) + random_bases(10) + s1(GAP0["covered"]) + random_bases(10)
+DOUBLY_AT = COVERED_AT + 11
+"""0-based target position where a fourth chain's blocks, either side of a one-base gap of its own at the `doubly`
+gap's base, begin: three bases, the gap's one, three bases."""
+T1 = (
+    "".join(T1_parts)
+    + random_bases(10)
+    + s1(GAP0["covered"])
+    + S1[GAP0["doubly"] - 3 : GAP0["doubly"]]
+    + other(s1(GAP0["doubly"]))
+    + S1[GAP0["doubly"] + 1 : GAP0["doubly"] + 4]
+    + random_bases(10)
+)
 
 
 def image1(at: int) -> int:
@@ -109,13 +125,17 @@ T2 = revcomp(P2)
 
 def chain_text() -> str:
     lines = [f"chain 1000 1 {len(S1)} + 0 {CHAIN1_END} 1 {len(T1)} + 0 {CHAIN1_END} 1", *(f"{BLOCK} {dt} {dq}" for _, dt, dq in GAPS), f"{BLOCK}"]
-    covered = GAP0["covered"]
+    covered, doubly = GAP0["covered"], GAP0["doubly"]
     return "\n".join(
         [
             *lines,
             "",
             f"chain 500 1 {len(S1)} + {covered} {covered + 1} 1 {len(T1)} + {COVERED_AT} {COVERED_AT + 1} 2",
             "1",
+            "",
+            f"chain 400 1 {len(S1)} + {doubly - 3} {doubly + 4} 1 {len(T1)} + {DOUBLY_AT} {DOUBLY_AT + 7} 4",
+            "3 1 1",
+            "3",
             "",
             f"chain 900 2 {len(S2)} + 0 61 2 {len(T2)} - 0 61 3",
             "30 1 1",
@@ -159,6 +179,8 @@ def records() -> list[str]:
         row("1", g["insertion"], s1(g["insertion"]), s1(g["insertion"]) + "A", "0/1", "insertion"),
         row("1", g["deletion"] - 1, S1[g["deletion"] - 1 : g["deletion"] + 1], s1(g["deletion"] - 1), "0/1", "deletion"),
         row("1", g["covered"], s1(g["covered"]), other(s1(g["covered"])), "0/1", "covered"),
+        row("1", g["doubly"], s1(g["doubly"]), other(s1(g["doubly"])), "0/1", "doubly"),
+        block(g["doubly"], g["doubly"] + 1, "block_doubly"),
         row("1", two, s1(two), other(s1(two)), "0/1", "two_first"),
         row("1", two + 1, s1(two + 1), other(s1(two + 1)), "0/1", "two_second"),
         row("2", G2, S2[G2], P2[G2], "1/1", "minus_swap"),
@@ -167,6 +189,43 @@ def records() -> list[str]:
         block(two - 3, two + 5, "block_two"),
     ]
     return sorted(found, key=lambda line: (line.split("\t")[0], int(line.split("\t")[1])))
+
+
+def one_base_gap_bases(blocks: pl.DataFrame) -> dict[str, set[int]]:
+    """Per source contig, the 0-based bases a chain leaves out as a gap of exactly one base on both sides that no
+    block of any chain covers, read from `read_chain`'s blocks here, not by `liftover`'s own reader of them: what a
+    lift with pyliftover's positions leaves `no_chain_block` and `liftover` reads as aligned."""
+    found: dict[str, set[int]] = {}
+    for (chrom,), mine in blocks.partition_by("t_chrom", as_dict=True).items():
+        spans = sorted(zip(mine["t_start"], mine["t_end"]))
+        starts, reach = [start for start, _ in spans], list(accumulate((end for _, end in spans), max))
+        rows = mine.sort("chain", "block").select("chain", "t_start", "t_end", "q_start").rows()
+        gaps = {t1 for (c, t0, t1, q0), (d, u0, _, r0) in zip(rows, rows[1:]) if c == d and u0 - t1 == 1 and r0 - (q0 + t1 - t0) == 1}
+        # A base no block covers: every block starting at or before it ends at or before it.
+        found[chrom] = {g for g in gaps if reach[bisect_right(starts, g) - 1] <= g}
+    return found
+
+
+def assert_gap_bases_are_the_cores_alone(resolved: Loaded, core: Lifted, other: Lifted, chain: Path) -> None:
+    """`other` (a lift by pyliftover's positions) differs from `core` (`liftover`) in its blocks only at one-base
+    gaps' bases: every piece of `other`'s is `core`'s, `core`'s others are one base each, and the bases `other`
+    leaves `no_chain_block` and `core` does not are exactly the one-base gaps' bases under the blocks, each lifted
+    or left behind as `ref_mismatch_after_lift` by `core`."""
+    ours, theirs = (Counter(lifted.loaded.blocks.select("chrom", "pos", "end_pos", "kind", "gq").collect().rows()) for lifted in (other, core))
+    extra = theirs - ours
+    assert not ours - theirs
+    assert all(pos == end_pos for _, pos, end_pos, _, _ in extra)
+    gaps = one_base_gap_bases(read_chain(chain).blocks)
+    under = sum(
+        sum(1 for g in gaps.get(chrom, ()) if pos - 1 <= g < end_pos)
+        for chrom, pos, end_pos in resolved.blocks.select("chrom", "pos", "end_pos").collect().rows()
+    )
+    a, b = other.block_reasons, core.block_reasons
+    assert a.get("no_chain_block", 0) - b.get("no_chain_block", 0) == under
+    assert under == extra.total() + b.get("ref_mismatch_after_lift", 0) - a.get("ref_mismatch_after_lift", 0)
+    assert {reason: n for reason, n in a.items() if reason not in ("no_chain_block", "ref_mismatch_after_lift")} == {
+        reason: n for reason, n in b.items() if reason not in ("no_chain_block", "ref_mismatch_after_lift")
+    }
 
 
 def write_fasta(path: Path, seqs: dict[str, str]) -> Path:
@@ -266,6 +325,14 @@ def test_a_base_another_chain_covers_lifts_by_that_chain(lifted: Lifted) -> None
     assert (fate["lift_reason"], fate["lift_pos"], fate["lift_swapped"]) == (None, COVERED_AT + 1, False)
 
 
+def test_a_base_two_chains_gaps_read_two_ways_has_no_one_target(lifted: Lifted) -> None:
+    """Two chains each leave the base out as a one-base gap, at two offsets: read as aligned it has two targets,
+    so neither reading is taken (charter 8), for the row and the block alike."""
+    assert fates(lifted)["doubly"]["lift_reason"] == "multiple_targets"
+    assert not any(p0 <= image1(GAP0["doubly"]) < p1 for chrom, p0, p1 in lifted_blocks(lifted) if chrom == "1")
+    assert not any(p0 <= DOUBLY_AT + 3 < p1 for chrom, p0, p1 in lifted_blocks(lifted) if chrom == "1")
+
+
 def test_a_longer_equal_gap_stays_unlifted(lifted: Lifted) -> None:
     """The control: a gap of two bases on both sides is not read, even where the target writes the source's
     own bases there."""
@@ -288,7 +355,7 @@ def test_a_block_over_a_one_base_gap_is_cut_there_and_the_base_is_compared(lifte
     assert not any(p0 <= image1(differs) < p1 for chrom, p0, p1 in pieces if chrom == "1")
     # The two-base gap is not read: its bases are in no piece.
     assert not any(p0 < image1(two) + 2 and image1(two) < p1 for chrom, p0, p1 in pieces if chrom == "1")
-    assert lifted.block_reasons == {"no_chain_block": 2, "ref_mismatch_after_lift": 1}
+    assert lifted.block_reasons == {"multiple_targets": 1, "no_chain_block": 2, "ref_mismatch_after_lift": 1}
     assert any("block base(s) in a gap of exactly one base" in w for w in lifted.loaded.warnings)
 
 

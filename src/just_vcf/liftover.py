@@ -50,14 +50,20 @@ short:
    (`source_ref_unstated`): that ALT was spelled against the `N`, so comparing the target's base with
    it, swapping and re-indexing the genotype would set an allele the source never placed against a
    base (`N` → `G`, `0/0`, over `A` where the target reads `G`, would lift as `G` → `A`, `1/1`).
+   **A reference call over a base the target writes otherwise** (3a, RM355, D9): a single-base `0/0` record
+   with no ALT left as `ref_mismatch_after_lift` is the variant the call implies on the target, REF the
+   target's base, ALT the source's, every haplotype that ALT, marked `evidence_basis = ref_block`
+   (`_derived_sites`); the report says `lift_derived`.
 4. **Blocks.** A reference or no-call block's span is cut wherever the chain's mapping changes
    (the same axis as step 2): each piece inside one block with one target lifts, with the block's
    `kind`, `gq`, `dp_min` and `gl` unchanged; the pieces in no block, in more than one target, or on
    a target contig the collection lacks stay behind, counted in bases. A block that maps whole to one
    interval lifts whole; one crossing a chain gap or edge becomes several blocks, never one stretched
    over the gap. A `ref` piece is cut again at each base where the target's base (complemented on a
-   minus strand) is not the source's: the block called the source's base there, and that base stays
-   behind as `ref_mismatch_after_lift`, counted (RM335); a `no_call` piece claims no base and lifts whole. A piece on a minus-strand block or another contig lifts like a row does (a block has
+   minus strand) is not the source's: the block called the source's base there (RM335), so the person carries
+   a variant on the target, written as a `calls` row, REF the target's base, ALT the source's, at the block's
+   ploidy, `evidence_basis = ref_block` (RM355, D9); where the ploidy is unknown or a base is not ACGT the base
+   stays behind as `ref_mismatch_after_lift`, counted. A `no_call` piece claims no base and lifts whole. A piece on a minus-strand block or another contig lifts like a row does (a block has
    no allele to complement). The frame keeps no block REF: an export reads it from the target
    (`write_vcf(..., blocks=True)` reads `ref_seqcol_digest`, which is the target's).
 5. **Symbolic SVs** (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>`, `<INS>`, subtypes included, every
@@ -139,6 +145,7 @@ from just_vcf.schema import (
     SCHEMA_VERSION,
     AbsenceMeans,
     AssemblyLabelBasis,
+    EvidenceBasis,
     ExtraDeclaration,
     RefCheck,
     array_row,
@@ -160,7 +167,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 23
+LIFT_VERSION = 24
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -189,7 +196,10 @@ carried across and stated the person's difference on top of the assemblies' own 
 block cut at each base the target writes otherwise than the source, that base left behind as
 `ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
 sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
-where it was `no_chain_block` (RM351).
+where it was `no_chain_block` (RM351); 24: a `ref` block's base, or a single-base `0/0` record with no ALT,
+where the target writes another base lifts as the variant the reference call implies there, REF the target's
+base, ALT the source's, marked `evidence_basis = ref_block`, where it was left behind as `ref_mismatch_after_lift`
+(RM355, D9).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -269,7 +279,8 @@ REASON_TEXT: dict[str, str] = {
     "indel_minus_strand": "an indel or SV on a minus-strand block lifted to the target contig's first base, with no base before it to anchor on",
     "ref_mismatch_after_lift": (
         "the target's REF equals none of the row's alleles (an SV's: its padding base differs); "
-        "for a reference block's base, the target's base is not the source's base the block called (RM335)"
+        "for a reference block's base, the target's base is not the source's base the block called (RM335) and no variant "
+        "could be derived there (the block's ploidy unknown, or a base not ACGT; RM355)"
     ),
     "breakend_not_lifted": (
         "a breakend ALT that is none of VCF's four forms or a single breakend (brackets that do not pair, bases other than ACGTN), "
@@ -319,10 +330,15 @@ REPORT = pl.Schema(
         "lift_strand": pl.String,
         "lift_swapped": pl.Boolean,
         "lift_reason": pl.String,
+        "lift_derived": pl.Boolean,
     }
 )
 """`Lifted.report`: the parent's `calls` row, then where it went (`lift_chrom`, 1-based `lift_pos`,
-the block's strand `+`/`-`, whether REF and an ALT swapped) or why not (`lift_reason`, null when lifted)."""
+the block's strand `+`/`-`, whether REF and an ALT swapped) or why not (`lift_reason`, null when lifted),
+and `lift_derived`: True where the lifted row is a variant derived from the parent's reference call, a
+single-base `0/0` record with no ALT over a base the target writes otherwise (RM355, D9), False on any other
+lifted row, null where it did not lift. A row derived from a block has no parent row here: it is counted in
+the warnings, and marked in the facet (`evidence_basis = ref_block`)."""
 
 BLOCK_REPORT = pl.Schema({"lift_reason": pl.String, "pieces": pl.UInt64, "bases": pl.UInt64})
 """What a lift left behind of the `blocks` frame: per reason, the pieces and the bases in them."""
@@ -831,6 +847,8 @@ def _lift_into(
     positions = positions if positions is not None else _ChainPositions(chain)
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
+    calls_shape = calls_schema(source.collect_schema())
+    ploidies = _contig_ploidies(source)
     sources = _single(store, source_digest)
     counts: Counter[str] = Counter()
     lifted_parts: list[Path] = []
@@ -846,10 +864,15 @@ def _lift_into(
             lifted.write_parquet(lifted_parts[-1], row_group_size=SPILL_ROW_GROUP)
     staged.unlink()
 
-    calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
-    blocks_parts, block_report = _lift_blocks_into(
-        spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources, gap_bases=isinstance(positions, _ChainPositions)
+    blocks_parts, block_report, derived = _lift_blocks_into(
+        spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources, gap_bases=isinstance(positions, _ChainPositions),
+        ploidies=ploidies, calls_shape=calls_shape,
     )
+    if derived.height:
+        # The variants derived from `ref` blocks (RM355) go in with the lifted rows, sorted with them below.
+        lifted_parts.append(spill.stage / "lifted-derived.parquet")
+        derived.write_parquet(lifted_parts[-1], row_group_size=SPILL_ROW_GROUP)
+    calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
     block_report_parts: list[Path] = []
     if block_report.height:
         block_report_parts.append(spill.stage / "block-report.parquet")
@@ -864,6 +887,19 @@ def _lift_into(
         pl.DataFrame({"chrom": mate_contigs}, schema={"chrom": pl.String}).write_parquet(mate_parts[-1])
     groups = {"calls": calls_parts, "report": report_parts, "blocks": blocks_parts, "block_report": block_report_parts, "mate_contigs": mate_parts}
     return spill.commit(key, groups, warnings)
+
+
+def _contig_ploidies(calls: pl.LazyFrame) -> dict[str, int]:
+    """Per source contig, the one ploidy every called row on it was written with (the length of `gt`), where
+    there is one: the ploidy a `ref` block on that contig was written with when its own likelihoods do not say
+    (the frame keeps no block GT, `_block_ploidy`). A contig whose calls were written with several has none."""
+    found = (
+        calls.filter(pl.col("gt").is_not_null() & (pl.col("gt").list.len() > 0))
+        .group_by("chrom")
+        .agg(pl.col("gt").list.len().unique().alias("ploidies"))
+        .collect()
+    )
+    return {chrom: int(values[0]) for chrom, values in found.iter_rows() if chrom is not None and len(values) == 1}
 
 
 def _by_contig(source: pl.LazyFrame, batch: list[str]) -> dict[str, pl.DataFrame]:
@@ -945,11 +981,17 @@ def _lift_blocks_into(
     store: ReferenceStore,
     sources: dict[str, Contig],
     gap_bases: bool = True,
-) -> tuple[list[Path], pl.DataFrame]:
+    ploidies: dict[str, int] | None = None,
+    calls_shape: pl.Schema = CALLS,
+) -> tuple[list[Path], pl.DataFrame, pl.DataFrame]:
     """Lift the staged `blocks` a group of whole source contigs at a time, as `_lift_into` lifts the
-    calls: the lifted blocks' files, in canonical order in parts of whole target contigs, and the
-    `BLOCK_REPORT` of what stayed behind. `gap_bases` reads a one-base gap's base as aligned (RM351): the
-    chain's own positions do, another reading of them (pyliftover's) does not, as for the rows."""
+    calls: the lifted blocks' files, in canonical order in parts of whole target contigs, the
+    `BLOCK_REPORT` of what stayed behind, and the `calls` rows derived from `ref` blocks where the target
+    writes another base (RM355), in `calls_shape`. `gap_bases` reads a one-base gap's base as aligned (RM351): the
+    chain's own positions do, another reading of them (pyliftover's) does not, as for the rows. `ploidies` is
+    each source contig's one ploidy of its calls (`_contig_ploidies`)."""
+    ploidies = ploidies or {}
+    derived: list[pl.DataFrame] = []
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     pieces: list[Path] = []
@@ -964,9 +1006,13 @@ def _lift_blocks_into(
         lifted: list[pl.DataFrame] = []
         for chrom in batch:
             if source_ok.get(chrom):
-                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases)
+                pieces_of, behind, derived_of = _lift_block_contig(
+                    rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases, ploidies.get(chrom)
+                )
                 left.append(behind)
                 lifted.append(pieces_of)
+                if derived_of.height:
+                    derived.append(derived_of)
         if any(frame.height for frame in lifted):
             pieces.append(spill.stage / f"lifted-blocks-{index:05d}.parquet")
             pl.concat(lifted, how="vertical").write_parquet(pieces[-1], row_group_size=SPILL_ROW_GROUP)
@@ -983,7 +1029,39 @@ def _lift_blocks_into(
         .sort("lift_reason")
         .select(BLOCK_REPORT.names())
     )
-    return parts, report
+    return parts, report, _derived_calls(pl.concat(derived) if derived else pl.DataFrame(schema=_DERIVED), facet_id, calls_shape)
+
+
+_DERIVED = pl.Schema(
+    {"chrom": pl.String, "_q": pl.Int64, "ref": pl.String, "_alt": pl.String, "_ploidy": pl.Int64, "gq": BLOCKS["gq"], "dp_min": BLOCKS["dp_min"]}
+)
+"""A base of a `ref` block the target writes otherwise, as `_reference_differs` finds it: the target contig, the
+0-based forward target position, the target's base (REF), the source's base on the target's strand (ALT), the
+block's ploidy, GQ and MIN_DP."""
+
+
+def _derived_calls(found: pl.DataFrame, facet_id: str, shape: pl.Schema) -> pl.DataFrame:
+    """The `calls` rows derived from `ref` blocks' bases (RM355, D9), in `shape`: REF the target's base, ALT the
+    source's, every haplotype at the block's ploidy that ALT, `gq` the block's and `dp` its MIN_DP (the least
+    depth over the block, so at this base a floor), `evidence_basis = ref_block`; no likelihood (the block's
+    are over `[REF, <*>]` of the source, no vector over these two alleles), no filter, no phase."""
+    rows = found.select(
+        pl.lit(facet_id).alias("facet_id"),
+        "chrom",
+        _to_pos(pl.col("_q")).alias("pos"),
+        _to_pos(pl.col("_q")).alias("end_pos"),
+        "ref",
+        pl.lit(True).alias("source_ref_read"),
+        pl.concat_list(pl.col("_alt")).alias("alts"),
+        pl.col("_alt").repeat_by(pl.col("_ploidy")).alias("gt_alleles"),
+        pl.lit(1, dtype=pl.UInt8).repeat_by(pl.col("_ploidy")).alias("gt"),
+        pl.lit(EvidenceBasis.REF_BLOCK.value).alias("evidence_basis"),
+        "gq",
+        pl.col("dp_min").alias("dp"),
+    )
+    return rows.select(
+        [pl.col(name).cast(dtype) if name in rows.columns else pl.lit(None, dtype=dtype).alias(name) for name, dtype in shape.items()]
+    )
 
 
 def _lift_block_contig(
@@ -997,9 +1075,11 @@ def _lift_block_contig(
     store: ReferenceStore | None = None,
     source: Contig | None = None,
     gap_bases: bool = False,
-) -> tuple[pl.DataFrame, pl.DataFrame]:
+    ploidy: int | None = None,
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """One source contig's blocks: (the lifted pieces as `blocks` rows, the pieces left behind as
-    `lift_reason` and `_length` in bases).
+    `lift_reason` and `_length` in bases, the bases a `ref` piece called where the target writes otherwise,
+    as `_DERIVED` rows, RM355).
 
     Each block is cut at every segment of the chain's axis it overlaps (`_segments`: the axis is cut
     wherever the set of targets changes, so a gap, a block edge or a change of offset is a cut). A
@@ -1007,7 +1087,9 @@ def _lift_block_contig(
     `gap_bases`, a piece on a one-base gap's base (`_gap_bases`, a piece of one base, since its segment is that
     base) lifts by the offset of the blocks either side (RM351), and is compared as below.
     A `ref` piece is then cut again at each base the target writes otherwise than the source (RM335,
-    `_reference_differs`): the block called the source's base there, which is not the target's REF.
+    `_reference_differs`): the block called the source's base there, which is not the target's REF, so that
+    base is the variant the call implies on the target (RM355), at the block's ploidy (`_block_ploidy`, with
+    `ploidy` the contig's calls' one ploidy where the block's likelihoods do not say).
     """
     counts["blocks"] += rows.height
     start, end = _span(pl.col("pos"), pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64) + 1)
@@ -1017,7 +1099,7 @@ def _lift_block_contig(
         reason = "contig_not_in_chain" if contig_ok is None else "chain_contig_mismatch" if contig_ok is False else "no_chain_block"
         counts["blocks_left"] += rows.height
         behind = work.select(pl.lit(reason).alias("lift_reason"), (pl.col("_e0") - pl.col("_s0")).alias("_length"))
-        return pl.DataFrame(schema=BLOCKS), behind
+        return pl.DataFrame(schema=BLOCKS), behind, pl.DataFrame(schema=_DERIVED)
     segments = _contig_segments(chain, chrom).with_columns(pl.col("seg_start").shift(-1).fill_null(_FAR).alias("seg_end"))
     first = (
         work.select("_b", "_s0")
@@ -1062,8 +1144,9 @@ def _lift_block_contig(
     offset = pl.col("_p0") - pl.col("t_start")
     q0 = pl.when(pl.col("q_minus")).then(pl.col("q_size") - (pl.col("q_start") + offset + length)).otherwise(pl.col("q_start") + offset)
     cut = cut.with_columns(reason.alias("lift_reason"), length.alias("_length"), target.alias("_q_chrom"), q0.alias("_q0"))
+    derived = pl.DataFrame(schema=_DERIVED)
     if store is not None and source is not None:
-        cut = _reference_differs(cut, store, source, targets)
+        cut, derived = _reference_differs(cut, store, source, targets, ploidy, counts)
     ok = pl.col("lift_reason").is_null()
     per_block = cut.group_by("_b").agg(ok.sum().alias("lifted"), (~ok).sum().alias("left"))
     counts["blocks_whole"] += per_block.filter((pl.col("lifted") == 1) & (pl.col("left") == 0)).height
@@ -1080,7 +1163,7 @@ def _lift_block_contig(
         (pl.col("_q0") + pl.col("_length")).cast(pl.UInt32).alias("end_pos"),
         *[pl.col(name) for name in BLOCKS.names() if name not in ("facet_id", "chrom", "pos", "end_pos")],
     )
-    return out.cast(dict(BLOCKS)), cut.filter(~ok).select("lift_reason", "_length")
+    return out.cast(dict(BLOCKS)), cut.filter(~ok).select("lift_reason", "_length"), derived
 
 
 DIFFER_READ = 1 << 24
@@ -1104,19 +1187,35 @@ def _differing(a: str, b: str) -> list[int]:
     return sorted(found)
 
 
-def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig]) -> pl.DataFrame:
+def _block_ploidy(gl: list[float] | None, contig_ploidy: int | None) -> int | None:
+    """A `ref` block's ploidy: its likelihoods' (k + 1 values over `[REF, <*>]` for ploidy k), else the one ploidy
+    its source contig's calls were written with (`_contig_ploidies`), else unknown. The frame keeps no block GT,
+    and no ploidy is assumed: bcftools takes 2 where nothing says, which the proposal for RM353 rejects too."""
+    if gl is not None and len(gl) >= 2:
+        return len(gl) - 1
+    return contig_ploidy
+
+
+def _reference_differs(
+    cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig], ploidy: int | None = None, counts: Counter[str] | None = None
+) -> tuple[pl.DataFrame, pl.DataFrame]:
     """`_lift_block_contig`'s pieces, each lifted `ref` piece cut at every base where the target's base
-    (complemented on a minus strand) is not the source's: the block said the person has the source's
-    base there, which on the target is no longer REF. That base stays behind as
-    `ref_mismatch_after_lift`, a base long, and the bases either side lift as pieces of their own. A
-    `no_call` piece claims no base and lifts whole.
+    (complemented on a minus strand) is not the source's, and the bases so cut out as `_DERIVED` rows. The
+    block said the person has the source's base there, which on the target is no longer REF: the person
+    carries a variant there, the source's base as ALT on the target's base as REF, at the block's ploidy
+    (RM355, D9; `_derived_calls` writes it). Where the two bases are not both A, C, G or T, or the block's
+    ploidy is unknown (`_block_ploidy`), the base stays behind as `ref_mismatch_after_lift`, a base long, as
+    RM335 left every such base. Either way the bases either side lift as pieces of their own. A `no_call`
+    piece claims no base and lifts whole.
 
     The two assemblies are compared once per axis segment the `ref` pieces lie in, from the first such
     piece's start to the last one's end, `DIFFER_READ` bases at a time; the pieces holding a differing
     base are found by a sorted search, and only they are cut."""
+    counts = counts if counts is not None else Counter()
+    none = pl.DataFrame(schema=_DERIVED)
     open_ref = cut.with_row_index("_piece").filter(pl.col("lift_reason").is_null() & (pl.col("kind") == BlockKind.REF.value))
     if open_ref.is_empty():
-        return cut
+        return cut, none
     spans = (
         open_ref.group_by("seg")
         .agg(pl.col("_p0").min(), pl.col("_p1").max(), *(pl.col(name).first() for name in ("t_start", "q_start", "q_size", "q_minus", "_q_chrom")))
@@ -1129,6 +1228,9 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
             q0 = q_size - (q_start + c0 - t_start + c1 - c0) if minus else q_start + c0 - t_start
             chunks.append((c0, c1, chrom, q0, minus))
     found: list[int] = []
+    # Each differing source base: the target contig, its 0-based forward target position, the target's base
+    # there and the source's base carried to the target's strand.
+    bases: dict[int, tuple[str, int, str, str]] = {}
     batch: list[tuple[int, int, str, int, bool]] = []
     size = 0
     for index, chunk in enumerate(chunks):
@@ -1140,17 +1242,23 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
         for chrom in sorted({entry[2] for entry in batch}):
             mine = [(entry, text) for entry, text in zip(batch, ours) if entry[2] == chrom]
             theirs = store.fetch(targets[chrom], [(q0, q0 + c1 - c0) for (c0, c1, _, q0, _), _ in mine])
-            for ((c0, _, _, _, minus), text), other in zip(mine, theirs):
-                found += [c0 + offset for offset in _differing(text, _revcomp(other) if minus else other)]
+            for ((c0, c1, _, q0, minus), text), other in zip(mine, theirs):
+                for offset in _differing(text, _revcomp(other) if minus else other):
+                    found.append(c0 + offset)
+                    back = c1 - c0 - 1 - offset
+                    bases[c0 + offset] = (
+                        (chrom, q0 + back, other[back], text[offset].translate(_BASE_COMPLEMENT)) if minus else (chrom, q0 + offset, other[offset], text[offset])
+                    )
         batch, size = [], 0
     if not found:
-        return cut
+        return cut, none
     differing = pl.Series(sorted(found), dtype=pl.Int64)
     first = differing.search_sorted(open_ref["_p0"], side="left")
     last = differing.search_sorted(open_ref["_p1"], side="left")
     hits = {piece: differing[lo:hi].to_list() for piece, lo, hi in zip(open_ref["_piece"], first, last) if hi > lo}
     split = open_ref.filter(pl.col("_piece").is_in(list(hits)))
     parts: list[dict] = []
+    derived: list[dict] = []
     for piece in split.iter_rows(named=True):
         edges = [piece["_p0"] - 1, *hits[piece["_piece"]], piece["_p1"]]
         for left, right in pairwise(edges):
@@ -1158,10 +1266,19 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
                 p0, p1 = left + 1, right
                 q0 = piece["_q0"] + (piece["_p1"] - p1 if piece["q_minus"] else p0 - piece["_p0"])
                 parts.append({**piece, "_p0": p0, "_p1": p1, "_length": p1 - p0, "_q0": q0})
-        parts += [{**piece, "_p0": base, "_p1": base + 1, "_length": 1, "lift_reason": "ref_mismatch_after_lift"} for base in hits[piece["_piece"]]]
+        k = _block_ploidy(piece["gl"], ploidy)
+        for base in hits[piece["_piece"]]:
+            chrom, q, target_base, source_base = bases[base]
+            if k is not None and target_base in "ACGT" and source_base in "ACGT":
+                derived.append({"chrom": chrom, "_q": q, "ref": target_base, "_alt": source_base, "_ploidy": k, "gq": piece["gq"], "dp_min": piece["dp_min"]})
+                continue
+            counts["derived_block_no_ploidy" if k is None else "derived_block_not_base"] += 1
+            # Left behind, a base long, at its own place on the target (`_q0` is never read for a piece left behind).
+            parts.append({**piece, "_p0": base, "_p1": base + 1, "_length": 1, "_q0": q, "lift_reason": "ref_mismatch_after_lift"})
+    counts["derived_block_rows"] += len(derived)
     pieces = pl.DataFrame(parts, schema=split.schema).drop("_piece")
     kept = cut.with_row_index("_piece").filter(~pl.col("_piece").is_in(list(hits))).drop("_piece")
-    return pl.concat([kept, pieces], how="vertical").sort("_b", "_p0", maintain_order=True)
+    return pl.concat([kept, pieces], how="vertical").sort("_b", "_p0", maintain_order=True), pl.DataFrame(derived, schema=_DERIVED)
 
 
 def _derived_id(parent_id: str, chain_sha256: str, target: str, positions: dict[str, object] | None = None) -> str:
@@ -1339,6 +1456,7 @@ def _lift_contig(
         placed = pl.concat([part.select(placed_columns) for part in (sequence, svs, bnds)], how="vertical")
         work = work.join(placed, on="_row", how="left", maintain_order="left")
         work = work.with_columns(pl.coalesce("lift_reason", "_reason2").alias("lift_reason"))
+        work = _derived_sites(work, vcf, counts)
     else:
         work = _with_nulls(
             work.with_columns(
@@ -1351,7 +1469,7 @@ def _lift_contig(
                 pl.lit(None, dtype=pl.Int64).alias("_new_end"),
             ),
             {**_BND_PLACED, **_GAP_PLACED},
-        )
+        ).with_columns(pl.lit(False).alias("_derive"))
         if candidates.height:
             work = work.with_columns(pl.col("lift_reason").fill_null(pl.lit("no_chain_block")))
 
@@ -1365,6 +1483,7 @@ def _lift_contig(
         pl.when(pl.col("_minus").is_not_null()).then(pl.when(pl.col("_minus")).then(pl.lit("-")).otherwise(pl.lit("+"))).alias("lift_strand"),
         pl.when(ok).then(pl.col("_swap")).alias("lift_swapped"),
         pl.col("lift_reason"),
+        pl.when(ok).then(pl.col("_derive")).alias("lift_derived"),
     )
     lifted = pl.concat(
         [
@@ -1375,6 +1494,39 @@ def _lift_contig(
         how="vertical",
     )
     return report, lifted
+
+
+def _derived_sites(work: pl.DataFrame, vcf: bool, counts: Counter[str]) -> pl.DataFrame:
+    """Placed rows with `_derive`: a single-base `0/0` record with no ALT (a stated one, every haplotype called
+    reference, its source REF a base it states) left as `ref_mismatch_after_lift` because the target writes
+    another base there is a reference call of that base (RM355, D9). It lifts as the variant it implies on the
+    target: REF the target's base, ALT the source's (complemented on a minus strand), every haplotype that
+    ALT (`_lifted_rows`), marked `evidence_basis = ref_block`. Only where both bases are A, C, G or T. A
+    half-called `0/.`, a `0/0` naming an ALT the target's base is not (RM352's case), an array's letters
+    (`source_ref_read` False: its row is the chip's genotype, not a reference call) and an `N` the source
+    wrote for REF (`ref_check = unstated`, F23) stay behind as before."""
+    alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
+    gt = pl.col("gt")
+    all_zero = gt.is_not_null() & (gt.list.len() > 0) & gt.list.eval(pl.element().is_not_null() & (pl.element() == 0)).list.all()
+    bases = pl.col("ref").str.contains("^[ACGT]$") & pl.col("_t_ref").str.contains("^[ACGT]$")
+    derive = (
+        (pl.col("lift_reason") == "ref_mismatch_after_lift")
+        & ~pl.col("_sv")
+        & ~pl.col("_bnd")
+        & ~pl.col("_gap").fill_null(False)
+        & ~pl.col("_reanchor").fill_null(False)
+        & (alts.list.len() == 0)
+        & all_zero
+        & bases
+        & (pl.col("ref_check") != RefCheck.UNSTATED.value).fill_null(True)
+        & ~array_row(vcf)
+    ).fill_null(False)
+    work = work.with_columns(derive.alias("_derive"))
+    counts["derived_site_rows"] += int(work["_derive"].sum())
+    return work.with_columns(
+        pl.when(pl.col("_derive")).then(None).otherwise(pl.col("lift_reason")).alias("lift_reason"),
+        pl.when(pl.col("_derive")).then(False).otherwise(pl.col("_swap")).alias("_swap"),
+    )
 
 
 _BND_PLACED = {"_bnd_alts": CALLS["alts"], "_bnd_cipos": CALLS["cipos"], "_bnd_ciend": CALLS["ciend"]}
@@ -2599,6 +2751,16 @@ def _lifted_rows(
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
+    derive = pl.col("_derive").fill_null(False)
+    if out.select(derive.any()).item():
+        # A reference call over a base the target writes otherwise (`_derived_sites`, RM355): REF is the target's
+        # base, already read; the source's base, carried to the target's strand, is the one ALT every haplotype holds.
+        out = out.with_columns(
+            pl.when(derive).then(pl.concat_list(pl.col("_lifted_ref"))).otherwise(pl.col("alts")).alias("alts"),
+            pl.when(derive).then(pl.col("gt").list.eval(pl.element() + 1)).otherwise(pl.col("gt")).alias("gt"),
+            pl.when(derive).then(pl.col("_lifted_ref").repeat_by(pl.col("gt").list.len())).otherwise(pl.col("gt_alleles")).alias("gt_alleles"),
+            pl.when(derive).then(pl.lit(EvidenceBasis.REF_BLOCK.value)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(CALLS["evidence_basis"]).alias("evidence_basis"),
+        )
     if out["_reanchor"].any():
         out = pl.concat([out.filter(~pl.col("_reanchor")), _reanchored(out.filter(pl.col("_reanchor")))], how="vertical")
     swapped = out.filter(pl.col("_swap") & ~pl.col("_array"))
@@ -2793,6 +2955,23 @@ def _warnings(
         lines.append(
             f"{counts['gap_base_rows']} single-base row(s) and {counts['gap_base_block_bases']} block base(s) in a gap of exactly one base on "
             "both sides of one chain read as aligned, at the offset of the blocks either side; REF compared on the target as on any row"
+        )
+    if counts["derived_site_rows"] or counts["derived_block_rows"]:
+        lines.append(
+            f"{counts['derived_block_rows'] + counts['derived_site_rows']} row(s) derived from a reference call where the target writes "
+            f"another base ({counts['derived_block_rows']} from ref blocks' bases, {counts['derived_site_rows']} from single-base 0/0 records "
+            "with no ALT): REF the target's base, ALT the source's, every haplotype that ALT, evidence_basis ref_block; no caller called "
+            "them variants (RM355)"
+        )
+    if counts["derived_block_no_ploidy"]:
+        lines.append(
+            f"{counts['derived_block_no_ploidy']} ref block base(s) the target writes otherwise not derived: the block states no "
+            "likelihoods and its contig's calls no one ploidy, so the genotype it implies is unknown; left behind [ref_mismatch_after_lift]"
+        )
+    if counts["derived_block_not_base"]:
+        lines.append(
+            f"{counts['derived_block_not_base']} ref block base(s) the target writes otherwise not derived: a base on either "
+            "assembly is not A, C, G or T; left behind [ref_mismatch_after_lift]"
         )
     if counts["dosage_withheld"]:
         lines.append(f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele)")

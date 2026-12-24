@@ -259,7 +259,8 @@ def fates(lifted: Lifted) -> dict[str, dict]:
 
 
 def calls(lifted: Lifted) -> dict[str, dict]:
-    return {r["ids"][0]: r for r in lifted.loaded.calls.collect().iter_rows(named=True)}
+    """The lifted rows by their source id; a row derived from a block's base (RM355) has none."""
+    return {r["ids"][0]: r for r in lifted.loaded.calls.collect().iter_rows(named=True) if r["ids"]}
 
 
 def test_a_snv_on_a_one_base_gap_lifts_where_the_target_has_its_ref(lifted: Lifted) -> None:
@@ -350,12 +351,18 @@ def test_a_block_over_a_one_base_gap_is_cut_there_and_the_base_is_compared(lifte
     same, differs, two = GAP0["block_same"], GAP0["block_differs"], GAP0["two"]
     # The base the target writes as the source does lifts as a piece of its own, never merged with its neighbours.
     assert {("1", image1(same) - 5, image1(same)), ("1", image1(same), image1(same) + 1), ("1", image1(same) + 1, image1(same) + 6)} <= pieces
-    # Where the target writes another base, the block's reference is not the target's there: the base stays behind.
+    # Where the target writes another base, the block's reference is not the target's there: the base leaves the
+    # block, and the person's base there is a variant on the target, derived from the block (RM355; its ploidy the
+    # contig's calls', all diploid, the block stating no likelihoods).
     assert {("1", image1(differs) - 5, image1(differs)), ("1", image1(differs) + 1, image1(differs) + 6)} <= pieces
     assert not any(p0 <= image1(differs) < p1 for chrom, p0, p1 in pieces if chrom == "1")
+    (derived,) = [r for r in lifted.loaded.calls.collect().iter_rows(named=True) if r["evidence_basis"] == "ref_block"]
+    assert (derived["chrom"], derived["pos"], derived["ref"], derived["alts"], derived["gt"]) == (
+        "1", image1(differs) + 1, GAP_TARGET["block_differs"], [s1(differs)], [1, 1]
+    )
     # The two-base gap is not read: its bases are in no piece.
     assert not any(p0 < image1(two) + 2 and image1(two) < p1 for chrom, p0, p1 in pieces if chrom == "1")
-    assert lifted.block_reasons == {"multiple_targets": 1, "no_chain_block": 2, "ref_mismatch_after_lift": 1}
+    assert lifted.block_reasons == {"multiple_targets": 1, "no_chain_block": 2}
     assert any("block base(s) in a gap of exactly one base" in w for w in lifted.loaded.warnings)
 
 

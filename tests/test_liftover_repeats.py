@@ -248,7 +248,10 @@ def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Pa
     """A `ref` block over source 101..140 holds the base at 121, which the target writes otherwise: the
     block is cut there, the base left behind and counted; on either side it lifts as before. A `ref`
     block over 151..158 lifts whole: the base at 146 between the two differs, but no block covers it. A
-    no-call block over 161..180, whose base 171 differs too, claims no base, and lifts whole."""
+    no-call block over 161..180, whose base 171 differs too, claims no base, and lifts whole. Since RM355 a
+    block's base the target writes otherwise is the variant the block implies there, at the block's ploidy;
+    these blocks state no likelihoods and the facet no call, so nothing says it, and the base stays behind
+    (`tests/test_liftover_derived.py` has the derived rows)."""
     target = oriented(BLOCK_TARGET_PLUS, minus)
     strand = "-" if minus else "+"
     chain = f"chain 100 1 200 + 0 200 1 200 {strand} 0 200 1\n200\n\n"

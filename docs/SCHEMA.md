@@ -1541,6 +1541,34 @@ holding that collection and the target.
    and lifts complemented in place like an MNV. A re-anchored indel is not left-aligned on the target
    by `liftover`: the shift that was leftmost on the source is rightmost on the target. Run
    `normalize` on the lifted facet to left-align it there ("Normalizing", step 2).
+   **3a. A reference call over a base the target writes otherwise** (2026-12-24, `LIFT_VERSION` 24, RM355, D9).
+   A single-base `0/0` record with no ALT says the person has the source's base there, as a `ref` block does
+   over each of its bases ("Lifting blocks"). Where the target writes another base, the person carries a
+   variant on the target, and `liftover` writes it: REF the target's base (charter 10), ALT the source's base
+   (complemented on a minus strand), every haplotype that ALT at the call's own ploidy (`0/0` becomes `1/1`, a
+   haploid `0` becomes `1`), `evidence_basis = ref_block`: derived from a reference call, not a caller's
+   variant call. A `0/0` record keeps what else it carries (`gq`, `dp`, `filters`, and `gl`, `gp` and `ad` over
+   its `source_alleles`, which the writer then leaves out); the report says `lift_derived`. It applies to a
+   stated row (`source_ref_read`) whose REF is one base, with no ALT and every haplotype called `0`, and both
+   bases A, C, G or T. Not to a half-called `0/.`, which states one haplotype, nor to a `0/0` naming an ALT the
+   target's base is not (proposal item 3, RM352), nor to an array's letters, the chip's genotype and no
+   reference call, nor to a source REF of `N` (`unstated`, F23): each stays `ref_mismatch_after_lift` as
+   before. A `no_call` block, and a base nothing covers, give nothing. Measured first by the pm on public GIAB
+   HG002 v4.2.1, chr21 and chr22, GRCh37 to GRCh38: 342 sites confident in both benchmarks where HG002 is
+   reference on GRCh37 and the two references differ (284 inside chain blocks, 58 in one-base gaps), every one
+   a variant in the GRCh38 benchmark; read from confident regions, not from real blocks, which the opt-in
+   `tests/test_liftover_derived_hg002.py` adds. Decisions, each with what was rejected:
+   - The row is written and marked. Rejected: leaving the base behind, RM335's choice (0.2.1), where every row
+     traces to a caller's own row; the lift then lost true variants. The cost, named in D9: the output holds
+     rows no caller wrote, and a tool that ignores the mark (INFO `JUST_VCF_EVIDENCE` in a written VCF) takes
+     them for calls.
+   - A single `0/0` record is marked `ref_block` as a block's base is, though the caller wrote a record there:
+     what both state is a reference call, re-spelled against the target, and every reader of the mark (the
+     karyotype lines, `consensus`'s weight, `concordance`'s flag) wants them alike. The report's `lift_derived`
+     tells the record's rows from a block's, which have no parent row. Rejected: keeping `assay` (the
+     proposal's reading), which tells the row from a caller's variant call nowhere; a new `EvidenceBasis`
+     value, a schema version and a store migration for a distinction no reader asks for.
+
 4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
    `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
    representation on the source assembly (the intervals are offsets a minus-strand block would
@@ -1798,12 +1826,21 @@ and `gl` carry unchanged onto every piece: they are the block's own evidence, an
 assemblies differ** (2026-12-23, `LIFT_VERSION` 22, RM335): the target's base there (complemented on a
 minus strand) is not the source's, so the block's "reference" names a base the target does not have,
 and the rows disagree with it there: a hom-ref `A>C` row at that base lifts swapped, as `C>A` 1/1,
-where the source reads `A` and the target `C`. The base leaves the block and stays behind as `ref_mismatch_after_lift`, counted in bases like
-any other; the bases either side lift as pieces of their own. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
+where the source reads `A` and the target `C`. The base leaves the block; the bases either side lift as pieces
+of their own. **The base becomes a `calls` row** (2026-12-24, `LIFT_VERSION` 24, RM355, D9; step 3a): REF the
+target's base, ALT the source's (complemented on a minus strand), every haplotype that ALT at the block's
+ploidy, `gq` the block's, `dp` its MIN_DP (the least depth over the block, so a floor at this base), no `gl`
+(the block's likelihoods are over the source's `[REF, <*>]`, no vector over these two alleles), no filter,
+`evidence_basis = ref_block`. The block's ploidy is its likelihoods' (k + 1 values for ploidy k), else the one
+ploidy its source contig's calls were written with (the frame keeps no block GT; Illumina's gvcftools blocks
+carry no PL); where the calls were written with several, or a base on either side is not A, C, G or T, the base
+stays behind as `ref_mismatch_after_lift`, counted in bases, as every such base did before. Rejected: assuming
+diploid where nothing says, as bcftools assumes 2 (the proposal's item 4 rejects it too). Such rows have no
+parent row in the report; the warnings count them. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
 23, RM351) is a piece of its own at the offset of the blocks either side, compared so too: kept where the target writes
-the source's base, left behind as `ref_mismatch_after_lift` where it does not. Found by comparing each lifted piece's
-source and target bases, so a base the two write alike stays in. Rejected: writing at that base the
-row a hom-ref call would give, which agrees with the rows but states a call no caller wrote. A
+the source's base, a derived row where it does not. Found by comparing each lifted piece's
+source and target bases, so a base the two write alike stays in. RM335 rejected writing at that base the
+row a hom-ref call would give, which "states a call no caller wrote"; D9 (2026-12-24) takes it, marked. A
 `no_call` piece claims no base and lifts whole. The frame keeps no block REF, so there is nothing to
 re-read or carry: `write_vcf(..., blocks=True)` reads each block's first base from the facet's
 `ref_seqcol_digest`, which on a lifted facet is the target (charter 10). A piece in no chain block, in
@@ -4949,6 +4986,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   Nothing is read from the file and nothing fills the header's `aligner`: a header aligner that is not the stated one
   is a load warning, both kept. A consensus carries each where its parents all state the same. A store of 0.0.27
   migrates with the three null, which is what a load stating nothing gives ("Store migration"). Minor: added columns.
+
+- **No version change** (2026-12-24, RM355, D9: a reference call over a base the target writes otherwise): no column
+  changes. `liftover` writes the variant a `ref` block's base, or a single-base `0/0` record with no ALT, implies on
+  the target ("Lifting", step 3a; `LIFT_VERSION` 24): REF the target's base, ALT the source's, every haplotype that
+  ALT, `evidence_basis = ref_block` on a `calls` row, which no loader wrote before. `EvidenceBasis.REF_BLOCK` reads
+  "materialised from a reference call". `Lifted.report` gains `lift_derived`, `Concordance.sites` `a_derived` and
+  `b_derived`, `Consensus.support` `derived` (results beside the frames, not stored columns); `write_vcf` writes INFO
+  `JUST_VCF_EVIDENCE` and `load` reads it. **Values change**: such bases lift as rows where they were left behind as
+  `ref_mismatch_after_lift`. Minor: rows lifted that were not, columns added to results.
 
 - **No version change** (2026-12-23, RM335: a lifted `ref` block over a base the assemblies differ at):
   no column changes. `liftover` cuts a lifted `ref` block at each base where the target's base is not

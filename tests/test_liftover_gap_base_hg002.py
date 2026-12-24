@@ -19,8 +19,9 @@ one-base gap's site agrees, called and reference, so `liftover` reads a single-b
 longer equal gap's reference sites do not all agree, which is why those stay unlifted, and which shows the check
 can fail. Then `liftover` itself: every called site in a one-base gap lifts to that base with the person's bases,
 swapped where GRCh38's base is their ALT; every one in a longer gap stays `no_chain_block`; a one-base gap's
-reference base, as a one-base block, lifts where the target writes the source's base and is left behind where it
-does not (RM335's rule for a block's base), and a longer gap's stays `no_chain_block`.
+reference base, as a one-base block, lifts where the target writes the source's base, and where it does not is the
+variant the reference call implies on GRCh38 (RM355, D9: the person's base as ALT on GRCh38's, which agrees with
+the benchmark there), and a longer gap's stays `no_chain_block`.
 """
 
 import gzip
@@ -320,7 +321,10 @@ def test_hg002_bases_in_a_one_base_gap_agree_on_grch38_and_lift(inputs: Inputs, 
     resolved = resolve_ref(load(vcf), inputs.store, collection=inputs.source)
     lifted = liftover(resolved, inputs.chain, inputs.store, target=inputs.target)
     report = {r["ids"][0]: r for r in lifted.report.collect().iter_rows(named=True)}
-    calls = {r["ids"][0]: r for r in lifted.loaded.calls.collect().iter_rows(named=True)}
+    rows = lifted.loaded.calls.collect()
+    calls = {r["ids"][0]: r for r in rows.iter_rows(named=True) if r["ids"]}
+    # The rows derived from the one-base reference blocks where GRCh38 writes another base (RM355), by position.
+    derived = {(r["chrom"], r["pos"] - 1): r for r in rows.iter_rows(named=True) if r["evidence_basis"] == "ref_block"}
     pieces = {(r["chrom"], r["pos"] - 1) for r in lifted.loaded.blocks.collect().iter_rows(named=True) if r["end_pos"] == r["pos"]}
     # Each site's fate, by case and kind; one that is not what the aligned reading says is counted as wrong, so a
     # failure names counts, never a site.
@@ -342,8 +346,13 @@ def test_hg002_bases_in_a_one_base_gap_agree_on_grch38_and_lift(inputs: Inputs, 
         else:
             lifted_here = (site.chrom, site.q) in pieces
             if site.case == "gap1":
-                # The person's base differs from the target's at every site counted, so the block's base stays behind.
-                outcome = "ref_mismatch_after_lift" if not lifted_here and one.person[0] != target_base else "wrong"
+                # The person's base differs from the target's at every site counted, so the block's base leaves the
+                # block and is a derived row there (RM355): GRCh38's base as REF, the person's as ALT, hom-ALT at the
+                # contig's calls' ploidy (the blocks state no likelihoods), which is the benchmark's genotype.
+                row = derived.get((site.chrom, site.q))
+                right = not lifted_here and one.person[0] != target_base and row is not None
+                right = right and row["ref"] == target_base and sorted(row["alts"][0] for _ in row["gt"]) == one.person
+                outcome = "derived" if right else "wrong"
             else:
                 outcome = "no_chain_block" if not lifted_here else "wrong"
             fates[(site.case, "reference", outcome)] += 1
@@ -353,6 +362,7 @@ def test_hg002_bases_in_a_one_base_gap_agree_on_grch38_and_lift(inputs: Inputs, 
     assert fates[("gap1", "called", "swapped")] == counts[("gap1", "called")][0], dict(fates)
     left = Counter()
     for (_, kind, outcome), n in fates.items():
-        if kind == "reference":
+        if kind == "reference" and outcome != "derived":
             left[outcome] += n
     assert lifted.block_reasons == dict(sorted(left.items()))
+    assert len(derived) == fates[("gap1", "reference", "derived")] == counts[("gap1", "reference")][0], dict(fates)

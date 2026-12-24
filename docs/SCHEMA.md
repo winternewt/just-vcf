@@ -1429,20 +1429,21 @@ holding that collection and the target.
      A chain nested in another chain's gap (an inversion, a transposed stretch) lifts its rows through
      its own blocks, as before: the outer gap's room spans them, but it is no gap of theirs.
    - Not changed: an indel whose room ends at a chain's edge (unaligned bases, another chain) lifts by
-     step 2 as before; such a room meets no gap of one chain. Measured first (RM337, 2026-12-24): on GIAB
-     HG002 v4.2.1, GRCh37 chr21 and chr22 (104,967 records, 16,402 with an indel), through UCSC hg19ToHg38
-     (sha256 `5c0598e5…`, 22 chains on the two contigs), 16,228 indels lie in one chain, and none has a
-     room, its flank bases included, past the first or last block of every chain holding its REF span; the
-     nearest two REF spans are within 100 bases of a chain's end, their rooms inside it. The count's
-     control, an insertion duplicating each chain's first or last base, is past the edge 44 times of 44,
-     and step 2 lifts 25 of them as written (18 are `target_contig_unmatched`, their chains going to
-     contigs the measured target lacked, one is `ref_mismatch_after_lift`): the case can arise, and these
-     data hold none. What such a row should get, haplotypes compared up to the edge or the row left
-     behind, stays undecided: nothing measured asks for either yet. The other 1,131 chains of the primary
-     contigs are unmeasured; the opt-in `tests/test_liftover_chain_edge.py` counts over whatever contigs
-     its inputs share and fails where it finds one. A substitution between the assemblies in the room is
-     not a meeting either: the row's change still has one place, and the base is the target's reference,
-     as anywhere a row does not cover.
+     step 2 as before; such a room meets no gap of one chain. Measured first (RM337, 2026-12-24) on GIAB
+     HG002 v4.2.1, its whole GRCh37 benchmark (autosomes 1 to 22, 585,850 records with an indel), through
+     UCSC hg19ToHg38 (sha256 `5c0598e5…`, 962 chains on those autosomes of its 1,153 on the primary
+     contigs; X and Y, which the benchmark leaves out, hold the rest), against UCSC's hg19 sequence:
+     584,403 indels lie in one chain, and none has a room, its flank bases included, past the first or
+     last block of every chain holding its REF span. The count's control, an insertion duplicating a
+     chain's first or last base where that chain alone holds it, away from the contig's ends, is past the
+     edge 1,922 times of 1,922; on chr21 and chr22, the first measurement, step 2 lifts 25 of those 44 as
+     written (18 are `target_contig_unmatched`, their chains going to contigs the measured target lacked,
+     one is `ref_mismatch_after_lift`): the case can arise, and these data hold none. What such a row
+     should get, haplotypes compared up to the edge or the row left behind, stays undecided: nothing
+     measured asks for either. The opt-in `tests/test_liftover_chain_edge.py` repeats the count over
+     whatever contigs its inputs share and fails where it finds one. A substitution between the assemblies
+     in the room is not a meeting either: the row's change still has one place, and the base is the
+     target's reference, as anywhere a row does not cover.
 3. **Alleles.** On a minus-strand block every allele (`alts`, `gt_alleles`, `source_alleles`) is
    reverse-complemented, in place, so the vectors stay indexed. `ref` is read from the target over the
    lifted span. Where it equals the parent's REF (carried across, complemented on a minus block), the

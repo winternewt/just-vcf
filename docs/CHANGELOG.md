@@ -4,12 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
-- **`liftover` unchanged for an indel whose room runs past a chain's edge: measured, none on HG002's chr21 and chr22**
-  (RM337). Step 2c judges an indel by its haplotypes only where its room meets a gap of one chain, so one whose room
-  runs past the chain's first or last block still lifts as written. On public GIAB HG002 v4.2.1 (GRCh37 to GRCh38
-  through UCSC hg19ToHg38), none of 16,228 indels held by one chain has such a room; a synthetic insertion at each of
-  the 44 chain ends does. docs/SCHEMA.md "Lifting", step 2c, records the count. New opt-in `JUST_VCF_GIAB_DIR` for
-  `tests/test_liftover_chain_edge.py`, which counts over whatever contigs its inputs share. No value changes.
+- **`liftover` unchanged for an indel whose room runs past a chain's edge: measured, none in HG002's benchmark** (RM337).
+  Step 2c judges an indel by its haplotypes only where its room meets a gap of one chain, so one whose room runs past
+  the chain's first or last block still lifts as written. On public GIAB HG002 v4.2.1, its whole GRCh37 benchmark
+  (autosomes 1 to 22) lifted to GRCh38 through UCSC hg19ToHg38, none of 584,403 indels held by one chain has such a
+  room; a synthetic insertion at each of 1,922 chain ends does. docs/SCHEMA.md "Lifting", step 2c, records the count.
+  New opt-in `JUST_VCF_GIAB_DIR` for `tests/test_liftover_chain_edge.py`, which counts over whatever contigs its
+  inputs share. No value changes.
 
 - **`consensus` compares parents' collections contig by contig, as `concordance` does** (RM330). Parents whose REF was
   read from different collections were refused for their digests alone; they are now read on the contigs whose refget

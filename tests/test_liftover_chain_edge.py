@@ -8,9 +8,10 @@ assemblies' repeat differs across that edge the genotype can be the one RM335 fi
 This opt-in check counts such rows on real data: GIAB HG002 v4.2.1 on GRCh37 (`JUST_VCF_GIAB_DIR`), the
 GRCh37 sequence of a reference store (`JUST_VCF_TEST_REFERENCE_DIR`, which may hold only some contigs) and
 UCSC's hg19ToHg38 chain (`JUST_VCF_TEST_CHAIN_DIR`), over every contig the store, the chain and the VCF
-share. Measured 2026-12-24 on chr21 and chr22: none (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed"
-bullet), so liftover does not change. Its control: an insertion duplicating each chain's first and last
-mapped base, whose room has to count as past the edge. Counts only; no record is printed.
+share. Measured 2026-12-24 over the benchmark's autosomes, 1 to 22: none (docs/SCHEMA.md, "Lifting", step 2c,
+its "Not changed" bullet), so liftover does not change. Over every autosome it holds about 3 GB and runs about
+15 minutes. Its control: an insertion duplicating each chain's first and last mapped base, whose room has to
+count as past the edge. Counts only; no record is printed.
 """
 
 import gzip

@@ -609,6 +609,69 @@ def test_a_contig_assembly_is_withheld_like_a_reference_file() -> None:
     assert detect_source(_contigs(f"/refs/{NO_ALT}", f"/refs/{NO_ALT}", f"/refs/{NO_ALT}")).reference == NO_ALT
 
 
+GENES_FOR_GOOD = "GRCh37/Mito:rCRS"
+"""Genes for Good's `##reference=`: GRCh37 for the nuclear genome, rCRS for the mitochondrion (61 of the 272
+public VCF headers read for RM340, 2026-12-24). Two names joined by `/`, not a path."""
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (GENES_FOR_GOOD, GENES_FOR_GOOD),
+        ("GRCh38/hg38", "GRCh38/hg38"),  # RM340's example: two names for one edition, no header seen with it
+        # A path keeps today's cut: a leading separator, a URL, a sequence file's name in any part, or
+        # any part not a known name makes it a path, and its base name is read.
+        ("/refs/GRCh38/hg38", "hg38"),
+        ("file:///refs/GRCh38/hg38", "hg38"),
+        ("plantedlab/hg38.fa", "hg38.fa"),
+        ("hg19/hg19.fa", "hg19.fa"),
+        ("PLANTEDSMITH/hg38", "hg38"),
+        ("GRCh37/PlantedMito:rCRS", "<file>"),
+        ("GRCh38/", "GRCh38"),  # a directory: its name, as before
+        ("/staging/hg38-alt_masked.cnv.graph.hla.rna-8-r2.0-1/reference.bin", "hg38-alt_masked.cnv.graph.hla.rna-8-r2.0-1"),
+    ],
+)  # fmt: skip
+def test_names_joined_by_a_slash_are_one_reference_and_a_path_is_still_cut(value: str, expected: str) -> None:
+    """RM340: `##reference=` and every `##contig` line's `assembly=` read the same way."""
+    stated = detect_source([f"##reference={value}"])
+    assert (stated.reference, stated.warnings) == (expected, [])
+    tagged = detect_source(_contigs(value, value, value))
+    assert (tagged.reference, tagged.warnings) == (expected, [])
+    assert "lanted" not in str(stated.reference) + str(tagged.reference)
+
+
+def test_names_joined_by_a_slash_agree_with_themselves_and_not_with_one_of_their_parts() -> None:
+    """The kept value is compared as written: `GRCh37/Mito:rCRS` twice is one reference, beside a caller's
+    `GRCh37` it is a different name (both labels, so the warning fires)."""
+    twice = detect_source([f"##reference={GENES_FOR_GOOD}"] * 2)
+    assert (twice.reference, twice.warnings) == (GENES_FOR_GOOD, [])
+    beside = detect_source([f"##reference={GENES_FOR_GOOD}", *_contigs("GRCh37", "GRCh37", "GRCh37")])
+    assert (beside.reference, beside.warnings) == (
+        GENES_FOR_GOOD, ["##reference and the ##contig lines' assembly= are written differently; ##reference kept"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("GRCh37p13", "GRCh37p13"),  # `##source=intersection_dbSNP_23andme`'s header
+        ("1000GenomesGRCh37", "1000GenomesGRCh37"),  # Minimac3's imputed VCFs
+        ("hs37d5-cnv-anchor.v7", "hs37d5-cnv-anchor.v7"),  # a DRAGEN reference directory
+        ("Mito:rCRS", "Mito:rCRS"),
+        # Names that state no edition stay withheld (each seen in a public header but `38`).
+        ("genome.fa", "<file>"), ("ref.fa", "<file>"), ("1065.fa", "<file>"), ("9", "<file>"), ("38", "<file>"),
+        # A word glued to a known one is read piece by piece, and an unknown piece withholds the name.
+        ("PlantedGRCh37", "<file>"), ("GRCh37p13Planted", "<file>"), ("Planted:hg38", "<file>"),
+        ("hs37d5-cnv-planted.v7", "<file>"), ("PLANTED hg38", "<file>"),
+    ],
+)  # fmt: skip
+def test_plain_reference_names_real_headers_write_are_kept(name: str, expected: str) -> None:
+    """RM340: the public headers' plain names withheld before: a version glued to the assembly, two known
+    words written in camel case, DRAGEN's anchored-hash-table word, a `:` between names."""
+    assert detect_source([f"##reference={name}"]).reference == expected
+    assert detect_source(_contigs(name, name, name)).reference == expected
+
+
 def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> None:
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
     meta = ["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT), '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']

@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Plain reference names real headers write are kept, not withheld as `<file>`** (RM340, RM331's residual). Read
+  from the `##reference=` and `##contig` `assembly=` values of 272 public VCF headers (PGP-HMS, GIAB HG002 GRCh37, the
+  two Zenodo genomes the sibling suites use). Genes for Good writes `##reference=GRCh37/Mito:rCRS` (61 headers): the
+  path cut took `Mito:rCRS` and withheld it. Names joined by `/` where nothing marks a path (no leading separator or
+  URL, no file extension, every part a known name on its own) are now one value, `GRCh37/Mito:rCRS`, and `GRCh38/hg38`
+  likewise; any other `/` is still a path's and its base name is read (`plantedlab/hg38.fa` gives `hg38.fa`, as
+  before). `rCRS` is an assembly word and `mito` a descriptor. Words glued without a separator are read piece by piece
+  (`GRCh37p13`, 23andMe's `intersection_dbSNP_23andme` header; `1000GenomesGRCh37`, Minimac3's), and DRAGEN's
+  `anchor`/`anchored` hash-table word joins the descriptors (`hs37d5-cnv-anchor.v7`, 6 headers). Every word must still
+  be known, so a name carrying any other word stays `<file>`; a bare number (`38`, `9`) names no assembly and stays
+  `<file>` too. **Values change**: `facets.reference` (and a step's reference option) of such files is the name where
+  it was `<file>`. No column added, `facet_id` unchanged, so a store holding the old rows refuses the new load with
+  `StoreConflictError`. Patch: a wrong value corrected.
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
   built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A

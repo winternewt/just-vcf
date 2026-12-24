@@ -128,7 +128,11 @@ def test_the_masked_editions_are_named_by_the_sets_they_were_built_from(name: st
 
 @pytest.mark.parametrize(
     "name",
-    [None, "<file>", "hg38.fa", "Homo_sapiens.GRCh38.dna.primary_assembly.fa", "chm13v2.0_maskedY_rCRS.fa.gz", "hs37d5.fa", "GRCh38.fa"],
+    [
+        None, "<file>", "hg38.fa", "Homo_sapiens.GRCh38.dna.primary_assembly.fa", "chm13v2.0_maskedY_rCRS.fa.gz", "hs37d5.fa", "GRCh38.fa",
+        # Names RM340 keeps whole (`source._joined_names`): neither states the analysis sets.
+        "GRCh38/hg38", "GRCh37/Mito:rCRS",
+    ],
 )
 def test_a_name_that_does_not_state_a_masked_edition_is_not_one(name: str | None) -> None:
     """Ensembl's file names carry no release (100 to 109 masked chrY's PARs, 110 on did not), UCSC's hg38

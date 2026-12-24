@@ -775,12 +775,33 @@ def _is_sequence_file(name: str) -> bool:
 
 def _reference_base(value: str) -> str:
     """`##reference=`'s base name as written; DRAGEN names the `reference.bin` inside its reference
-    directory, so the directory's name is taken."""
+    directory, so the directory's name is taken. Names joined by `/` are kept whole (`_joined_names`)."""
     text = _strip_url(value)
+    if _joined_names(text):
+        return text
     parts = [part for part in re.split(r"[/\\]", text) if part]
     if len(parts) > 1 and parts[-1] == "reference.bin":
         return parts[-2]
     return parts[-1] if parts else ""
+
+
+def _joined_names(text: str) -> bool:
+    """Whether `text` is names joined by `/`, not a path: Genes for Good writes `##reference=GRCh37/Mito:rCRS`
+    (GRCh37 for the nuclear genome, rCRS for the mitochondrion), and `GRCh38/hg38` names one edition twice.
+
+    Only where nothing marks a path: no leading separator (a `file:` URL has one once `_strip_url` has
+    read it), no backslash, no empty part, no part with a file's extension (`hg19/hg19.fa` is a relative
+    path), and every part a known reference's name on its own (`_known_reference`), so a folder with any
+    other name (`plantedlab/hg38`) is a path and its base name is read, as before. A command line's
+    reference (`_basename`) is always cut: a program opened it, so its `/` is a separator."""
+    parts = text.split("/")
+    return (
+        len(parts) > 1
+        and "\\" not in text
+        and all(parts)
+        and not any(_PATHLIKE.search(part) for part in parts)
+        and all(_known_reference(part) != FILE_PLACEHOLDER for part in parts)
+    )
 
 
 FILE_PLACEHOLDER = "<file>"
@@ -788,34 +809,70 @@ FILE_PLACEHOLDER = "<file>"
 
 _ASSEMBLY_WORD = re.compile(
     r"hg(?:18|19|38)|grch3[678]|hs37d5|hs38(?:dh|a)?|hs1|b3[678]|build3[678]|ncbi3[678]|g1k|1kg|v37|assembly(?:19|38)"
-    r"|chm13(?:v\d+)?|t2t|gca|gcf|(?:hg\d+|grch3\d)to(?:hg\d+|grch3\d|chm13)",
+    r"|chm13(?:v\d+)?|t2t|gca|gcf|(?:hg\d+|grch3\d)to(?:hg\d+|grch3\d|chm13)|rcrs",
     re.IGNORECASE,
 )
 """A word that names an assembly in a reference or chain file's name: UCSC's, GRC's, the 1000 Genomes
 and GATK bundles', bwakit's (`hs38`, `hs38a`, `hs38DH`), NCBI's accessions (`GCA_000001405`, T2T's
-`GCA_009914755`) and UCSC's chains."""
+`GCA_009914755`), UCSC's chains, and the mitochondrion's rCRS (NC_012920.1, which GRCh37, GRCh38 and
+T2T's `_rCRS` set carry)."""
 _REFERENCE_WORD = re.compile(
     r"\d+|[prv]\d+|ucsc|human|homo|sapiens|assembly|primary|toplevel|dna|sm|rm|genome|genomic|nt|alt|aware|masked"
-    r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|rcrs|cnv|graph|rna|to|over|chain|ref|reference"
-    r"|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
+    r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|mito|cnv|graph|rna|to|over|chain|ref|reference"
+    r"|anchor|anchored|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
     re.IGNORECASE,
 )
 """The other words such a name is made of: versions, the bundles' descriptors (NCBI's decoy set
-`hs38d1`, UCSC's `analysisSet`), extensions."""
+`hs38d1`, UCSC's `analysisSet`, DRAGEN's anchored hash tables, `hs37d5-cnv-anchor.v7`), extensions."""
+
+_NAME_SEPARATOR = re.compile(r"[._+\-:/\s]+")
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_AFTER_DIGITS = re.compile(r"(?<=\d)(?=[A-Za-z])")
+"""Where two words are glued without a separator: camel case (`1000GenomesGRCh37`), then, inside a piece
+still not known, a letter after a digit (`GRCh37p13`). Read only where the whole word is not known, so
+`hs37d5` and `hg19ToHg38` stay whole."""
+
+
+def _is_word(word: str) -> bool:
+    return bool(_ASSEMBLY_WORD.fullmatch(word) or _REFERENCE_WORD.fullmatch(word))
+
+
+def _known_words(word: str) -> list[str] | None:
+    """`word` as known words: whole, else split at camel case, each piece whole or split after its digits;
+    None where any piece is not a known word."""
+    if _is_word(word):
+        return [word]
+    out: list[str] = []
+    for piece in _CAMEL.split(word):
+        if _is_word(piece):
+            out.append(piece)
+            continue
+        smaller = _AFTER_DIGITS.split(piece)
+        if len(smaller) == 1 or not all(_is_word(part) for part in smaller):
+            return None
+        out += smaller
+    return out
 
 
 def _known_reference(name: str) -> str:
     """`name` (a reference or chain file's base name) if it is a known reference's, else `<file>`.
 
-    Known: every word between `.`, `_`, `-` and `+` is an assembly word or a descriptor
-    (`_ASSEMBLY_WORD`, `_REFERENCE_WORD`), and one names an assembly: `hg38.fa`, `hs37d5.fa.gz`,
-    `Homo_sapiens.GRCh38.dna.primary_assembly.fa`, `GRCh38_to_GRCh37.chain.gz`. Any other base name
-    may carry a person's or a lab's name (`ALICESMITH-hg38.fa`); one made of known words cannot."""
-    words = [word for word in re.split(r"[._+\-]+", name) if word]
+    Known: every word between `.`, `_`, `-`, `+`, `:`, `/` and spaces is an assembly word or a descriptor
+    (`_ASSEMBLY_WORD`, `_REFERENCE_WORD`), read piece by piece where two are glued (`_CAMEL`,
+    `_AFTER_DIGITS`), and one names an assembly: `hg38.fa`, `hs37d5.fa.gz`,
+    `Homo_sapiens.GRCh38.dna.primary_assembly.fa`, `GRCh38_to_GRCh37.chain.gz`, `GRCh37p13`,
+    `GRCh37/Mito:rCRS`. Any other base name may carry a person's or a lab's name (`ALICESMITH-hg38.fa`,
+    `PlantedGRCh37`); one made of known words cannot. A bare number (`38`, a path ending in `9`) names no
+    assembly, so it is withheld too: Broad's hg38 dictionary writes `AS:38` for GRCh38, but Ensembl's
+    release 38 was on NCBI36."""
+    words = [word for word in _NAME_SEPARATOR.split(name) if word]
     if not words:
         return name
-    known = all(_ASSEMBLY_WORD.fullmatch(word) or _REFERENCE_WORD.fullmatch(word) for word in words)
-    return name if known and any(_ASSEMBLY_WORD.fullmatch(word) for word in words) else FILE_PLACEHOLDER
+    pieces = [_known_words(word) for word in words]
+    if any(piece is None for piece in pieces):
+        return FILE_PLACEHOLDER
+    flat = [word for piece in pieces if piece is not None for word in piece]
+    return name if any(_ASSEMBLY_WORD.fullmatch(word) for word in flat) else FILE_PLACEHOLDER
 
 
 def _strip_url(value: str) -> str:

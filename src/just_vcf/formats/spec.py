@@ -127,7 +127,8 @@ class FormatSpec:
     """Gotchas a loader must handle, learned from real files."""
     example: str | None = None
     """A synthetic head of this format that must detect as it and as no earlier registry entry.
-    Real rsids and positions, never a person's genotypes. None only for binary formats."""
+    Real rsids and positions, never a person's genotypes. None only for binary formats and for the
+    directory store (`vcf_zarr`), whose synthetic example is `assets/vcf_zarr/example.vcz`."""
 
     def __post_init__(self) -> None:
         if not _FORMAT_ID.match(self.id):

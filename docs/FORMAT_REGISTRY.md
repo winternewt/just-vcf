@@ -18,13 +18,14 @@ Generated from the format specs in `src/just_vcf/formats/`, `just_vcf.sniff` and
 
 Content decides, never a name, extension or upload label. The steps, in order:
 
+0. **A directory** is a VCF Zarr store (`vcf_zarr`) when its root attributes (`.zattrs`, or `zarr.json`'s `attributes`) hold a string `vcf_zarr_version`; any other directory is `unreadable`, not a file. Nothing below applies to a directory.
 1. **Peel layers by magic bytes**, reading the first 512 bytes of each layer:
    - `1f 8b`: gzip; it is **BGZF** when the FLG byte (offset 3) has FEXTRA (`0x04`) set and bytes 12-13 are `BC`.
    - `BZh`: bz2. `fd 37 7a 58 5a 00`: xz. `28 b5 2f fd`: zstd, reported `unreadable`.
    - `PK 03 04` or `PK 05 06`: zip. `ustar` at offset 257: tar.
    - At most 4 nested layers are followed. A zip inside another layer is buffered, up to 256 MiB; a tar stream is listed for at most 1 GiB.
 2. **Archives.** A zip holding `[Content_Types].xml` is an office document (`ooxml`), one holding `mimetype` is `odf`, one holding `index.xml` or `Index/*.iwa` is `iwork`; all three are `not_variant_data`. Members matching `(^|/)(__MACOSX/|\._|\.DS_Store$|Thumbs\.db$)` are skipped. The rest are sniffed largest first, ties by name, at most 64; the answer leads with the largest detected member and lists every member's answer. Zip methods the reader cannot inflate are reported `unreadable` and named: 9 (Deflate64), 98 (PPMd), 99 (AES encryption).
-3. **Binary payloads.** On the innermost layer, `42 43 46 02` (`BCF\2`) is the format `bcf`, and `6c 1b` followed by a PLINK 2 storage mode byte (`02`, `03`, `04`, `10`, `11`, `20`, `21`) is the format `pgen`; `6c 1b 01`, a PLINK 1 `.bed`, is not declared. These prefixes are `not_variant_data` of the named kind: `BAM\x01` bam, `CRAM` cram, `BAI\x01` bai, `TBI\x01` tbi, `CSI\x01` csi, `%PDF` pdf, `\x89PNG` png, `\xff\xd8\xff` jpeg, `GIF8` gif, `\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1` ole2, `Rar!` rar, `7z\xbc\xaf'\x1c` 7z, `bplist00` bplist, `L\x00\x00\x00\x01\x14\x02\x00` lnk, `{\rtf` rtf.
+3. **Binary payloads.** On the innermost layer, `42 43 46 02` (`BCF\2`) is the format `bcf`. These prefixes are `not_variant_data` of the named kind: `BAM\x01` bam, `CRAM` cram, `BAI\x01` bai, `TBI\x01` tbi, `CSI\x01` csi, `%PDF` pdf, `\x89PNG` png, `\xff\xd8\xff` jpeg, `GIF8` gif, `\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1` ole2, `Rar!` rar, `7z\xbc\xaf'\x1c` 7z, `bplist00` bplist, `L\x00\x00\x00\x01\x14\x02\x00` lnk, `{\rtf` rtf.
 4. **Read a head**: whole lines from the start, stopping once 50 non-empty lines not starting with `#` are complete, or at 1 MiB, cut back to the last line end unless the file ended. An empty or all-whitespace head is `unknown`.
 5. **Decode**: a UTF-16 BOM (`ff fe` or `fe ff`) means UTF-16. Otherwise a NUL byte in the first 8 KiB makes the payload binary, which is `unknown`. Otherwise UTF-8 with any BOM dropped (a sequence cut off in the last 4 bytes is trimmed); if that fails, latin-1.
 6. **Normalise line ends**: CRLF, then bare CR, become LF. Every pattern below sees LF only.
@@ -104,7 +105,7 @@ Format ids are lowercase snake_case and form an open set: ids are added, never r
 | 3 | [`vcf`](#vcf) | `variant_calls` | generic | signature | yes |
 | 4 | [`vcf_no_meta`](#vcf_no_meta) | `variant_calls` | generic | signature | yes |
 | 5 | [`bcf`](#bcf) | `variant_calls` | generic | signature | yes |
-| 6 | [`pgen`](#pgen) | `genotype_table` | PLINK 2 | signature | yes |
+| 6 | [`vcf_zarr`](#vcf_zarr) | `variant_calls` | generic | signature | yes |
 | 7 | [`cgi_var`](#cgi_var) | `callset_native` | Complete Genomics | signature | yes |
 | 8 | [`cgi_master_var`](#cgi_master_var) | `callset_native` | Complete Genomics | signature | yes |
 | 9 | [`cgi_summary`](#cgi_summary) | `metadata` | Complete Genomics | signature | no |
@@ -407,47 +408,36 @@ Binary VCF. Recognised by its `BCF\2` magic inside BGZF, not by a text head.
 
 **Example:** none; the format is binary.
 
-### `pgen`
+### `vcf_zarr`
 
-A PLINK 2 fileset: the `.pgen` genotype matrix, recognised by its magic bytes `6c 1b` and a PLINK 2 storage mode, read through polars-bio with the `.pvar` and `.psam` beside it.
+A VCF Zarr store (the VCF Zarr specification, version 0.4, in Zarr format 2): a directory of arrays, recognised by its root attributes naming a `vcf_zarr_version`, not by a text head or a `.vcz` name.
 
-- **Family:** `genotype_table`
-- **Vendor:** PLINK 2
-- **Registry position:** 6 of 40, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.plink`)
-- **Loads:** yes, through `just_vcf.loaders.pgen`
-- **Delimiter:** none: a binary genotype matrix beside a tab-separated `.pvar` and `.psam`, read through polars-bio
+- **Family:** `variant_calls`
+- **Vendor:** generic
+- **Registry position:** 6 of 40, a signature, though a directory is checked for it before any file is opened (`just_vcf.formats.vcf`)
+- **Loads:** yes, through `just_vcf.loaders.vcf_zarr`
+- **Delimiter:** none: a directory of Zarr arrays, read through polars-bio
 - **Comment prefix:** none
 - **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
-- **Genotype:** binary hardcalls, two bits per sample (hom REF, het, hom ALT, missing), with optional phase, multi-allelic and dosage tracks; the alleles are the `.pvar`'s REF and ALT
+- **Genotype:** call_genotype: allele indices, -1 an uncalled allele, -2 past the call's ploidy; call_genotype_phased
 - **No-call spellings:** none declared
-- **Build:** named only by a header statement matching one of:
-  - `^###?reference=.*(?i:grch37|hg19|hs37d5|human_g1k_v37|g1k\.37|(?<![a-z0-9])b37(?![0-9])|ncbi ?37|build ?37)` names GRCh37
-  - `^###?reference=.*(?i:grch38|hg38|hs38|GCA_000001405\.15|ncbi ?38|build ?38)` names GRCh38
-  - `^###?reference=.*(?i:grch36|hg18|ncbi ?36|build ?36)` names GRCh36
-  - `^###?reference=.*(?i:chm13|t2t|(?<![a-z0-9])hs1(?![0-9])|GCA_009914755|GCF_009914755)` names T2T-CHM13
-  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b37|hg19|grch37)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh37
-  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b38|hg38|grch38)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh38
-  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b36|hg18|ncbi36|grch36)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh36
-  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:hs1|chm13[^,>\s/]*|t2t[^,>\s/]*)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names T2T-CHM13
-  - `^##source_GENOME_REFERENCE=NCBI build 37$` names GRCh37
-  - `^##source_GENOME_REFERENCE=NCBI build 36$` names GRCh36
-  - `^##genomemap=.*(?i:ncbi ?37)` names GRCh37
+- **Build:** no header statement is read; the build is unknown until inferred
 
 **Recognised by**
 
-- binary magic: after the compression layers are peeled, the payload starts with `6c 1b` and a PLINK 2 storage mode byte. Its text detection `\A(?!)` never matches.
+- a directory whose root attributes (`.zattrs`, or `zarr.json`'s `attributes`) hold a string `vcf_zarr_version`, whatever the directory is named. Its text detection `\A(?!)` never matches.
 
-**Columns:** the `.pvar`'s CHROM, POS, ID, REF and ALT (a header line names them, else BIM order), and one genotype per `.psam` sample.
+**Columns:** the VCF fixed columns, then FORMAT and one column per sample.
 
 **From real files**
 
-- polars-bio reads a fileset only from a path ending `.pgen`, and finds the `.pvar` (or `.pvar.zst`) and `.psam` beside it by that name; a `.pgen` inside an archive or a compression layer is refused.
-- The `.pgen` header says whether each REF is known or provisional (PLINK 2's provisional reference, control byte bits 6-7); a provisional REF, as from a PLINK 1 import, is not read as the source's REF (docs/SCHEMA.md, 'PLINK 2 filesets').
-- The fileset states no depth, quality, FILTER, reference blocks or caller; the build only where the `.pvar` header states it.
-- Contig codes 23 to 26 are PLINK's X, Y, XY and MT, unless the `.pvar` has a `##chrSet` line.
-- No real PLINK 2 fileset has been read here yet (2026-12-24): these notes come from PLINK 2's layout and polars-bio's reader, and the tests write their filesets byte by byte.
+- polars-bio reads a local directory store (`scan_vcf_zarr`), only of Zarr format 2 and vcf_zarr_version 0.4; another version, or Zarr format 3, is recognised and refused at load (`VcfZarrStoreError`).
+- The store holds no VCF header text: the loader writes one from its arrays and attributes, so what a header line alone says (`##SAMPLE`, `##ALT`, a command line) is unknown.
+- Missing and padding are sentinels (-1 and -2, the NaNs 0x7F800001 and 0x7F800002, `.` and an empty string), which polars-bio returns as values; the loader reads them as nulls.
+- polars-bio renders a row with no filter flag set as PASS, as it renders PASS itself.
+- `write_vcf_zarr` writes these stores; bio2zarr's vcf2zarr is the reference writer.
 
-**Example:** binary; a synthetic fileset is committed at `assets/pgen/example.*`, written by `tests/pgen_files.py`.
+**Example:** a directory, so not a text head: `assets/vcf_zarr/example.vcz`, the `vcf` example written by `write_vcf_zarr` (`scripts/vcf_zarr_example.py`).
 
 ### `cgi_var`
 

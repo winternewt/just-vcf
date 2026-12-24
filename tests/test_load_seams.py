@@ -32,7 +32,9 @@ written as BCF by pysam, with a `##contig=<ID=1>` line added, since htslib refus
 contig the header does not declare. The appended-export path (F3) has no spec example either; it is
 loaded from `test_load_rsid`'s two-export table. A PLINK 2 fileset (`pgen`) is three files read by their
 paths, never from an archive, so its committed example (`assets/pgen/example.*`) is copied and loaded as a
-plain `.pgen`, and its `member` is null.
+plain `.pgen`, and its `member` is null. A VCF Zarr store is a directory, neither a text nor a member of a
+zip: its case copies the committed `assets/vcf_zarr/example.vcz` and loads it in place, so its `member` is
+null too. `member` is excused for these two alone.
 
 The same loads also check that every load path returns a `links` frame of the `LINKS` schema that
 agrees with the facets (`just_vcf.links.link_disagreements`), and that a `subject` passed to `load`
@@ -265,6 +267,23 @@ NULL_REASONS: dict[tuple[str, str], str] = {
     ("pgen", "chip"): _NO_CHIP_RULE,
     ("pgen", "chip_basis"): _NO_CHIP_RULE,
     ("pgen", "relation"): _ONE_FACET,
+    # The VCF Zarr store (RM359): `assets/vcf_zarr/example.vcz`, the `vcf` example written by `write_vcf_zarr`.
+    ("vcf_zarr", "member"): "A store is a directory, read in place by polars-bio, never a member of an archive.",
+    ("vcf_zarr", "relation"): _ONE_FACET,
+    **_each(("vcf_zarr",), ("vendor", "caller", "caller_version", "reference", "phasing_method"), (
+        "The store's `vcf_meta_information` holds only `fileformat`: `write_vcf_zarr` writes no `##source`, "
+        "`##reference` or command line, so nothing names a vendor, a caller, a reference or a phasing step."
+    )),
+    **_each(("vcf_zarr",), ("assembly_label", "assembly_label_basis"), (
+        "The store states no build: the `vcf` example's `##reference` is not written into it, and its one contig has "
+        "no `contig_length`."
+    )),
+    **_each(("vcf_zarr",), ("sample_meta", "ploidy_statements", "method_steps"), (
+        "The store keeps only the header lines its `vcf_meta_information` holds, and `write_vcf_zarr` writes `fileformat` "
+        "alone: whether the source had `##SAMPLE` lines, a ploidy statement or a method chain is unknown (null, not the "
+        "`[]` of a VCF header read whole)."
+    )),
+    ("vcf_zarr", "gl_source"): "The store has no `call_GL` or `call_PL` array, so `gl` is null on every row.",
 }
 """(key, column) → why null is right for the facets the key covers."""
 
@@ -310,11 +329,21 @@ def _appended_export_case(tmp_path: Path) -> Path:
     return _zipped(tmp_path, text.encode())
 
 
+VCF_ZARR_EXAMPLE = Path(__file__).resolve().parent.parent / "assets" / "vcf_zarr" / "example.vcz"
+
+
+def _vcf_zarr_case(tmp_path: Path) -> Path:
+    """A directory store has no text example and is never zipped: its example is a committed store
+    (`scripts/vcf_zarr_example.py`), copied so the load reads it where the other cases' inputs are."""
+    return Path(shutil.copytree(VCF_ZARR_EXAMPLE, tmp_path / "example.vcz"))
+
+
 CASES: dict[str, Callable[[Path], Path]] = {
     **{spec.id: _example_case(spec.id) for spec in REGISTRY if spec.id in LOADABLE_FORMATS and spec.example is not None},
     "bcf": _bcf_case,
     "pgen": _pgen_case,
     "appended_export": _appended_export_case,
+    "vcf_zarr": _vcf_zarr_case,
 }
 """Case id → a builder writing the case's input under a directory and returning its path."""
 

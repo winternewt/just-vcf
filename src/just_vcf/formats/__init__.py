@@ -31,11 +31,16 @@ BINARY_FORMATS: frozenset[str] = frozenset({BCF_FORMAT, PGEN_FORMAT})
 """The formats `sniff` recognises by magic bytes. Their text detection never matches, and their specs have
 no text `example`."""
 
+VCF_ZARR_FORMAT = "vcf_zarr"
+"""The one format recognised as a directory, a VCF Zarr store, by its root attributes rather than by a head (RM359)."""
+
 _duplicates = sorted({s.id for s in REGISTRY if sum(t.id == s.id for t in REGISTRY) > 1})
 if _duplicates:
     raise RuntimeError(f"format ids registered twice: {', '.join(_duplicates)}")
 if not BINARY_FORMATS <= FORMATS:
     raise RuntimeError(f"the registry must define {', '.join(sorted(BINARY_FORMATS - FORMATS))}")
+if VCF_ZARR_FORMAT not in FORMATS:
+    raise RuntimeError(f"the registry must define {VCF_ZARR_FORMAT!r}")
 
 
 def validate_format(format_id: str) -> str:

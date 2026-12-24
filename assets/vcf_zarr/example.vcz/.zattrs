@@ -1,0 +1,18 @@
+{
+ "just_vcf": {
+  "blocks_not_written": 0,
+  "derived_from": null,
+  "facet_id": "75d72e3c05d208d936c3e74742c7e29f",
+  "format_id": "vcf",
+  "schema_version": "0.0.28",
+  "source_sha256": "d18ede21feaca2a4a5eb5a79d82f9f6d148243e5ad7faa92520b24d1c090bd4a"
+ },
+ "source": "just-vcf-0.2.1",
+ "vcf_meta_information": [
+  [
+   "fileformat",
+   "VCFv4.3"
+  ]
+ ],
+ "vcf_zarr_version": "0.4"
+}

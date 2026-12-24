@@ -32,6 +32,14 @@ shapes met in real files, is [FORMAT_REGISTRY.md](FORMAT_REGISTRY.md), generated
 `open_payload(result)` reopens a detected result's payload for a loader, replaying the same layers
 and members.
 
+**A directory** is checked for one format only, before any of the above: a VCF Zarr store (`vcf_zarr`,
+RM359) is a directory whose root attributes (`.zattrs` in Zarr format 2, `zarr.json`'s `attributes` in
+format 3) hold a string `vcf_zarr_version`, whatever the directory is called; a `.vcz` name is not
+evidence. Any other directory is `unreadable` (`not a file`), as before. A store has no payload for
+`open_payload`; its loader reads the directory. Its spec has no text `example`: the example is
+`assets/vcf_zarr/example.vcz`, the `vcf` example written by `write_vcf_zarr`
+(`scripts/vcf_zarr_example.py`), which the facet guard loads.
+
 `Sniffed` is truthy only for `detected`. The other outcomes are different negatives: `unknown`
 (readable, nothing matched, or empty, or binary), `unreadable` (the container could not be opened,
 with `reason`) and `not_variant_data` (recognised, holds no calls, with `kind`).
@@ -71,6 +79,7 @@ it is registered too late or detects too loosely.
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
 | `loaders.nirvana` | `nirvana_json`: the VCF records Illumina's Annotation Engine annotated, one facet per sample |
 | `loaders.pgen` | `pgen`: a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) through polars-bio, one facet per sample |
+| `loaders.vcf_zarr` | `vcf_zarr`: a VCF Zarr 0.4 store, read by polars-bio and made rows by the VCF loader's rules |
 
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,
@@ -161,6 +170,18 @@ plink2 --bfile <prefix> --make-pgen --out <prefix>
 A PLINK 1 fileset's alleles are A1/A2, so the converted REF is provisional unless plink2 is given the reference
 (`--ref-from-fa`), and the loader then reads those rows as observed letters, whose REF `resolve_ref` reads from
 the reference.
+
+`loaders.vcf_zarr` reads a VCF Zarr store (Zarr format 2, `vcf_zarr_version` 0.4, the one polars-bio
+reads) through polars-bio, then turns its records into the ones the VCF loader reads: a header written
+from the store's arrays and `vcf_meta_information`, the spec's missing and padding sentinels read as
+nulls, ALTs and filters joined as the VCF reader joins them, `variant_length` read as INFO END where it
+is not REF's own extent. From there `calls`, `blocks` and the facet are a VCF's. What a store cannot
+say is unknown: `source_gt` (the genotypes are integers), the header lines `vcf_meta_information` does
+not hold (`sample_meta`, `ploidy_statements`, `method_steps` null), and, where `write_vcf_zarr`
+left blocks out, what absence means. FILTER `PASS` is read only where the store's flags settle it,
+since polars-bio renders a row with no flag as `PASS` too. Contig lengths are read by the standard
+library where the codec allows (none, gzip, zlib); a Blosc store's contigs are unknown. SCHEMA.md,
+"Loading a VCF Zarr store", has the full list of what a round trip keeps and loses.
 
 Not loadable yet, each for a reason the file gives:
 

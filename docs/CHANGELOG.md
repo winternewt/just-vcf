@@ -4,6 +4,26 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load` reads a VCF Zarr store** (RM359, asked as S15 by just-dna-lite). A directory whose root attributes
+  name a `vcf_zarr_version` sniffs as the new format `vcf_zarr`, whatever it is called; polars-bio reads it
+  (Zarr format 2, version 0.4), and the rows are made by the VCF loader's rules, so a store gets a VCF's facet.
+  A store `write_vcf_zarr` wrote loads back with every carried `calls` column as written, except what the store
+  cannot hold, which is said: `source_gt` null (the genotypes are integers), a row with no GT back as `./.`,
+  FILTER `PASS` withheld where polars-bio's rendering cannot tell it from FILTER `.` (it renders a row with no
+  flag as PASS), `absence_means` unknown where the store's root counts blocks it left out, `ref` back in
+  `source_ref`, no VRS ids, PSO, PSQ, imputation quality or SVCLAIM, and a row the writer wrote unphased for a
+  hapLink or PSL set back unphased (a false negative the store does not record). A stated callset type is not
+  carried: it is inferred again from the rows, as after a `write_vcf` round trip. `sample_meta`,
+  `ploidy_statements` and `method_steps` are null unless the store's `vcf_meta_information` states them
+  (`write_vcf_zarr` writes `fileformat` alone); `vcf_version` is the store's. `source_sha256` is a digest of
+  the store's files. Contig lengths are read where the codec is none, gzip or zlib; a Blosc store's (bio2zarr's)
+  are unknown. Another version or Zarr format 3 is refused with the new `VcfZarrStoreError`; `keep_fields` is
+  refused for a store for now, its other arrays listed in `dropped_fields`. `vcf_samples` lists a store's
+  samples. The command line takes a store's directory as its input (any other directory is a usage error
+  naming no path), and refuses one polars-bio cannot read with the new exit code 14
+  (`ExitCode.VCF_ZARR_STORE`), in its own words; `VcfZarrStoreError` carries `reason` and `version` for it.
+  `loaders.vcf.shape_records` is `read_records`' shaping, split out for the store's records. The
+  example store is `assets/vcf_zarr/example.vcz`; FORMAT_REGISTRY.md regenerated. Additive: minor.
 - **PLINK 2 filesets load** (RM358, S14 from just-dna-lite). `load(path)` reads a `.pgen` (recognised by its magic
   bytes `6c 1b` and a PLINK 2 storage mode, format `pgen`) with the `.pvar` and `.psam` beside it, through polars-bio's
   `scan_pgen`, one sample at a time: `load(path, sample=…)` by IID, `just_vcf.pgen_samples(path)` listing them. The

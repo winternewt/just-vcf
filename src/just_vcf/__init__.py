@@ -46,6 +46,7 @@ from just_vcf.karyotype import (
 from just_vcf.imputation import state_imputed_from
 from just_vcf.liftover import Chain, Lifted, liftover, read_chain
 from just_vcf.links import link_disagreements
+from just_vcf.loaders.vcf_zarr import VcfZarrStoreError
 from just_vcf.loading import (
     LOADABLE_FORMATS,
     DamagedBgzfError,
@@ -227,6 +228,7 @@ __all__ = [
     "VariantClass",
     "VcfWritten",
     "VectorPrior",
+    "VcfZarrStoreError",
     "VcfZarrWritten",
     "XCopies",
     "__version__",

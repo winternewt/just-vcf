@@ -16,9 +16,9 @@ The order settles a clash; it does not drop anyone. Read by the pm, not said by 
   typed interface, and breaks only where the changelog says so.
 - A consumer layout nobody among the siblings needs is built when nothing above it waits.
 
-## When the interface is promised stable (D7, 2026-12-24)
+## When the interface is promised stable (D7, amended by D8, 2026-12-24)
 
-Version 1.0 comes once VRS 2.1 (RM316) and the `conversions` liftover (D4, RM336) are in, not at 0.3.0. Until then each breaking
+Version 1.0 comes once VRS 2.1 (RM316) is in, not at 0.3.0. The liftover stays as it is, in the core (D8), so nothing waits on it. Until then each breaking
 change is named in the changelog. Asked again if VRS 2.1 has shipped nothing by 2027-01-15.
 
 ## Open

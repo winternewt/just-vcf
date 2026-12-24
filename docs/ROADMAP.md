@@ -292,7 +292,7 @@ public. Built by a fresh session that has read no array-imputation pipeline (the
 merges. Engines only as `docs/TRUST.md` allows them (Beagle 5.5, GLIMPSE2; public data, no network).
 
 ## RM366 — The imputation extra, parts A and B: array genotypes to probabilities, with a PHRED-like confidence
-**State:** after RM365 · **Owner:** lead
+**State:** after RM365 · **Owner:** the person
 
 Severity: medium · Status: not started; D10; the pm's plan (as RM365), sections 1, 3, 5 and 7, over the clean-room
 specification it names

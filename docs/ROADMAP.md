@@ -173,20 +173,6 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
-## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
-**State:** building; merged on branch merge-rm351 (49c9631), full suite running · **Owner:** lead
-
-Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
-
-A single-base row, or a gVCF block's base, in a gap of exactly one base on both sides of a chain is left behind today
-(`no_chain_block`); bcftools `+liftover` lifts it (`--max-snp-gap 1`). On HG002 chr21/22 through hg19ToHg38, 69 of 69 called
-sites and 58 of 58 reference sites there agree with GIAB's GRCh38 benchmark. Read such a base as aligned, looked up per
-base, and compare REF as on any row (a swap where the target's base is an ALT); never by merging the chain's blocks, which
-would change which indels meet a gap (SCHEMA steps 2b, 2c). Longer equal gaps stay unlifted (3 of 4 reference sites there
-disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The pyliftover agreement tests expect these
-bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
-HG002 count.
-
 ## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
 **State:** after RM351 · **Owner:** lead
 

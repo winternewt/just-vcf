@@ -2174,3 +2174,19 @@ download, never under `/sources`.
 The first trial, the pm's question: a gVCF called on the analysis set is silent in the masked regions because its caller
 saw `N` there. Do `absence` and `reference_support` read that silence as reference? Untested.
 
+
+## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
+**Ended:** 2026-12-24 · done in 3fe3edc, residuals: RM356
+**State:** building; merged on branch merge-rm351 (49c9631), full suite running · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
+
+A single-base row, or a gVCF block's base, in a gap of exactly one base on both sides of a chain is left behind today
+(`no_chain_block`); bcftools `+liftover` lifts it (`--max-snp-gap 1`). On HG002 chr21/22 through hg19ToHg38, 69 of 69 called
+sites and 58 of 58 reference sites there agree with GIAB's GRCh38 benchmark. Read such a base as aligned, looked up per
+base, and compare REF as on any row (a swap where the target's base is an ALT); never by merging the chain's blocks, which
+would change which indels meet a gap (SCHEMA steps 2b, 2c). Longer equal gaps stay unlifted (3 of 4 reference sites there
+disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The pyliftover agreement tests expect these
+bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
+HG002 count.
+

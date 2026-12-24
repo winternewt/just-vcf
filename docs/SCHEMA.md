@@ -1372,7 +1372,7 @@ holding that collection and the target.
      the gap's bases align elsewhere; reading the gap too would give the base two targets. Two chains' one-base
      gaps that read the same base two ways are `multiple_targets` (blocks repeating a mapping count once, F14).
    - The chain's own positions only. `lift_positions` keeps `chain_gap` there: it reads no sequence that could
-     check the base. pyliftover, as UCSC's liftOver, gives the base no target, so `just_vcf.conversions` does not
+     check the base. pyliftover, as UCSC's liftOver, gives the base no target, so the test oracle (`tests/pyliftover_oracle.py`) does not
      read it either, for rows or blocks; its agreement with `liftover` expects these bases as ours alone.
 
    **2b. Across a gap of one chain** (2026-11-03, `LIFT_VERSION` 14). A sequence row (SNV, MNV,
@@ -1839,55 +1839,49 @@ mitochondrion of 16,571 bases, not rCRS; positions lifted from a mitochondrion o
 pyliftover on a synthetic chain (`tests/test_lift_positions.py`), and once, 2026-12-16, on 192,000 random positions through each of
 UCSC's `hg19ToHg38` and `hg38ToHs1` and Ensembl's `GRCh38_to_GRCh37`, with no difference.
 
-**Lifting with pyliftover's positions: `just_vcf.conversions`** (RM328, D4; the `conversions` extra). `liftover_pyliftover`
-and `lift_positions_pyliftover` return `liftover`'s `Lifted` and `lift_positions`' `LiftedPositions`, the same columns,
-reasons and warnings, with each position looked up by pyliftover's `convert_coordinate` over the same chain file: every
-base of a REF span, each end of an SV, each breakend and its mate. A span is placed where every base has one place and the
-places run on, one contig and strand; a base with two places is `multiple_targets`, and a span some of whose bases have a
-place, but not one running place for all, is `split_across_blocks`, as `liftover` places it. The chain's blocks are
-pyliftover's own parse of the file (each `LiftOverChain`'s `(source start, source end, target start)` blocks, framed as
-`read_chain` frames its own, row for row: tested on every synthetic chain and on UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1
-and hs1ToHg38). On them run `liftover`'s steps that read the chain's gaps and edges: a span across a gap of one chain
-(step 2b), an indel in a repeat the assemblies differ in (step 2c), and the cutting of `blocks` at the chain and at each
-base the assemblies differ at ("Lifting blocks"), but not step 2a: a base in a one-base gap has no target by pyliftover,
-so a row or a block's base there stays `no_chain_block`, `liftover`'s alone. The chain's size check, REF read on the target, the swap and every reason
-after the placement are `liftover`'s code too, so the extra has no reason of its own (RM336; until then it left a span
-across a gap behind as `across_chain_gap` and every block as `blocks_not_lifted`, and ran no step 2c). Checked against
-`liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and `test_liftover_repeats` run again with the extra
-as the lift), and opt-in on synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693
-rows, 7 carried across a gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419
-bases left out where the assemblies differ), all alike. Since step 2a (RM351) the blocks differ by design at one-base
-gaps' bases, `liftover`'s alone: the agreement tests check that the difference is exactly those bases, counted from the
-chain's lines, each a one-base piece or `ref_mismatch_after_lift` in `liftover`'s lift and `no_chain_block` in this one. The derived facet's `facet_id` digests `CONVERSIONS_LIFT_VERSION`
-(2) beside `LIFT_VERSION`, and its link's step is `liftover_pyliftover`, version `"<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>"`.
+**The second opinion on positions: `tests/pyliftover_oracle.py`** (RM328, RM336, RM350; D8). A test helper, not library
+API: pyliftover comes with the `dev` group, and the library never imports it. Its `liftover_pyliftover` and
+`lift_positions_pyliftover` run `liftover` and `lift_positions` through their placement seams with each position looked
+up by pyliftover's `convert_coordinate` over the same chain file: every base of a REF span, each end of an SV, each
+breakend and its mate. A span is placed where every base has one place and the places run on, one contig and strand; a
+base with two places is `multiple_targets`, and a span some of whose bases have a place, but not one running place for
+all, is `split_across_blocks`, as `liftover` places it. The chain's blocks are pyliftover's own parse of the file (each
+`LiftOverChain`'s `(source start, source end, target start)` blocks, framed as `read_chain` frames its own, row for
+row: tested on every synthetic chain and on UCSC's hg19ToHg38, hg38ToHg19, hg38ToHs1 and hs1ToHg38). On them run
+`liftover`'s steps that read the chain's gaps and edges: a span across a gap of one chain (step 2b), an indel in a
+repeat the assemblies differ in (step 2c), and the cutting of `blocks` at the chain and at each base the assemblies
+differ at ("Lifting blocks"), but not step 2a: a base in a one-base gap has no target by pyliftover, so a row or a block's
+base there stays `no_chain_block`, `liftover`'s alone. The chain's size check, REF read on the target, the swap and every reason after the
+placement are `liftover`'s code too, so what the agreement tests (`tests/test_pyliftover_oracle.py`) compare is the
+placement alone. They run in the ordinary suite: `liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and
+`test_liftover_repeats` run again with the oracle as the lift), `lift_positions` on its synthetic chains, and opt-in on
+synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693 rows, 7 carried across a
+gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419 bases left out where the
+assemblies differ) and on 20,000 random positions through each of the four UCSC chains, all alike. Since step 2a (RM351)
+the two differ by design at one-base gaps' bases: the agreement tests check that the difference is exactly those bases,
+counted from the chain's lines, each a lifted row, a one-base piece or `ref_mismatch_after_lift` in `liftover`'s lift and
+`no_chain_block` in the oracle's. The oracle's derived
+facet digests its own `ORACLE_LIFT_VERSION` beside `LIFT_VERSION`, so its `facet_id` and spill are never the core's.
 
-Two differences from the core stay, each for the person to accept or refuse before the core's lift leaves (RM336):
+Where the oracle differs from the core, by design, so the tests name the rows:
 
-- **pyliftover refuses a chain file that gives one contig name two sizes** (its own `Exception`, the whole file); the core
-  reads it, and where that contig is one of 1-22, X and Y `liftover` refuses the lift as for any primary contig whose
-  size differs (step 1); any other contig's rows stay behind and the rest lift (`chain_contig_mismatch` on the source
-  side, `target_contig_unmatched` on the target side; `lift_positions`: `chain_sizes_disagree` and `target_sizes_disagree`,
-  for every contig). So the difference is a refusal of the whole file where the core lifts every row but those.
-  Reading past the refusal takes pyliftover's private `LiftOverChainFile._load_chains` and `_index_chains`, or a header
-  parser of our own, which is the chain reading the extra is there to hand over. None of the four UCSC chains above gives a
-  contig two sizes. Names that differ only in spelling (`chrM` beside `MT`) are two names to pyliftover, which reads them,
-  and are compared by canonical name here, as the core does.
-- **Positions are looked up one base at a time in Python.** Measured on hg19ToHg38 (2026-12-24, one process, `nice 18`):
-  `lift_positions_pyliftover` about 36 s per million positions, against `lift_positions`' 4 s (the chain read apart:
-  3.4 s by pyliftover, 0.7 s by `read_chain`, and 13 s against 3 s for hs1ToHg38's 857,000 blocks); a lift's placement of
-  call rows (80% SNVs, 20% deletions of 2 to 30 bases, four bases a row) about 270 s per million rows, 68 µs a base,
-  against the core's 5.5 s. About half of it is inside `convert_coordinate` (its interval tree), the rest this module's
-  per-base Python around it; each base is looked up once already, so deduplicating gains nothing further, and trimming
-  the Python could at best halve it. Looking up a span's two ends only would be wrong, not just
-  faster: 27,664 of hg19ToHg38's 52,672 gaps inside a chain have as many source as target bases, so the bases either side
-  sit at one offset while the bases between have no target, and a chain nested inside a span gives two targets between its
-  ends. A WGS VCF of five million rows, mostly SNVs, takes some six minutes so, against seconds. A gVCF's blocks are not
-  looked up base by base: they are cut on pyliftover's blocks as `liftover` cuts them, at its cost: 1,147,887 synthetic
-  blocks tiling GRCh37's chr21 and chr22 (99 million bases) lifted in 32 s, against `liftover`'s 33 s, the same 1,151,084
-  pieces (base by base, the 2.9 billion bases of a whole genome's blocks would take some 55 hours). Placing call rows on pyliftover's blocks with
-  `liftover`'s as-of joins would bring the rows to the core's speed, at the cost of `convert_coordinate` no longer being
-  read by `liftover_pyliftover` at all: its agreement with `liftover` would then compare two parsers of the chain, no
-  longer two lookups.
+- **pyliftover refuses a chain file that gives one contig name two sizes** (its own `Exception`, the whole file); the
+  core reads it, and where that contig is one of 1-22, X and Y `liftover` refuses the lift as for any primary contig
+  whose size differs (step 1); any other contig's rows stay behind and the rest lift (`chain_contig_mismatch` on the
+  source side, `target_contig_unmatched` on the target side; `lift_positions`: `chain_sizes_disagree` and
+  `target_sizes_disagree`, for every contig). None of the four UCSC chains above gives a contig two sizes. Names that
+  differ only in spelling (`chrM` beside `MT`) are two names to pyliftover, which reads them, and are compared by
+  canonical name, as the core does.
+- **Its positions are looked up one base at a time in Python**, which is why it is an oracle and not a lift (D8).
+  Measured on hg19ToHg38 (2026-12-24, one process, `nice 18`): `lift_positions_pyliftover` about 36 s per million
+  positions, against `lift_positions`' 4 s (the chain read apart: 3.4 s by pyliftover, 0.7 s by `read_chain`); a lift's
+  placement of call rows (80% SNVs, 20% deletions of 2 to 30 bases, four bases a row) about 270 s per million rows,
+  68 µs a base, against the core's 5.5 s, about half of it inside `convert_coordinate`. Looking up a span's two ends
+  only would be wrong, not just faster: 27,664 of hg19ToHg38's 52,672 gaps inside a chain have as many source as target
+  bases, so the bases either side sit at one offset while the bases between have no target, and a chain nested inside a
+  span gives two targets between its ends. A gVCF's blocks are not looked up base by base: they are cut on pyliftover's
+  blocks as `liftover` cuts them (1,147,887 synthetic blocks over GRCh37's chr21 and chr22 in 32 s, against
+  `liftover`'s 33 s, the same 1,151,084 pieces).
 
 **`end_pos`.** It is named apart from polars-bio's `end` because that value is wrong for symbolic SV
 alleles (P3), so the two must not share a name. The rule follows VCF 4.5's computed END:
@@ -2475,7 +2469,7 @@ relation terms GA4GH defines.
 | `from_facet_id` (required) | the facet the link starts at: for lineage, the facet the step read |
 | `to_facet_id` (required) | the facet it ends at: for lineage, the facet the step made |
 | `relation` (required) | one of the relations below. An open vocabulary (`pl.String`); `just_vcf.links.RELATIONS` lists the documented values |
-| `provenance` | `struct{step, step_version, derivation_inputs}`: the public function that made the link (`load`, `rejoin_split`, `normalize`, `liftover`, `liftover_pyliftover`), or on a relation a caller states the tool the caller names (`imputed_from`, below), the version of its rule as a string (the `REJOIN_VERSION`, `NORMALIZE_VERSION` or `LIFT_VERSION` its `facet_id` digests, `liftover_pyliftover`'s `<LIFT_VERSION>.<CONVERSIONS_LIFT_VERSION>`; null for `load`, which has no versioned rule and digests none), and the files this step read besides its parent and its reference collection, in `facets.derivation_inputs`' shape (a liftover's chain; `[]` when it read none) |
+| `provenance` | `struct{step, step_version, derivation_inputs}`: the public function that made the link (`load`, `rejoin_split`, `normalize`, `liftover`), or on a relation a caller states the tool the caller names (`imputed_from`, below), the version of its rule as a string (the `REJOIN_VERSION`, `NORMALIZE_VERSION` or `LIFT_VERSION` its `facet_id` digests; null for `load`, which has no versioned rule and digests none), and the files this step read besides its parent and its reference collection, in `facets.derivation_inputs`' shape (a liftover's chain; `[]` when it read none) |
 
 **Direction.** A lineage link points from the parent to the facet made from it, as Cat-VRS reads
 `liftover_to`: from the defining allele to the one related to it (the term verbatim, charter 2). So
@@ -4419,7 +4413,9 @@ its class out:
 
 `all` is the class with no region: every allele the pair compared. Classes overlap (a homopolymer is
 also `difficult`), so rows of one pair never sum across classes. A pair whose facets' `assembly_label`
-is not the set's is refused: lift one first.
+is not the set's is refused: lift one first. A set's `digest` is the SHA-256 of its content (each
+class's name and merged intervals, in name order), so two sets of one name and other intervals have
+two digests, and the same intervals spelled `chr1` or `1` have one (RM334).
 
 **One comparison per pair.** `concordance(a, b)` runs once and each allele is placed in every class
 whose intervals hold its `pos` (the spelling of the facet that states it, `a` first). Cutting each
@@ -4451,11 +4447,25 @@ alleles to rest on.
 and `only_b` follow them, so a pair counts the same whichever facet comes first and pairs of the same
 two methods pool.
 
-**`atlas`**, one row per (`region_set`, `assembly_label`, `a_caller`, `a_caller_version`,
-`b_caller`, `b_caller_version`, `region_class`, `variant_class`, `scope`, `a_band`, `b_band`), sorted
-by them (region classes in the table's order, bands in `CONFIDENCE_BANDS`' order after `all`). The
-pooled rows have `a_band = b_band = all`, and every variant class but `sv` has one in every class, zero
-counts included. Beside them, one row per cell of the two sides' **confidence bands** where alleles
+**`atlas`**, one row per (`region_set`, `region_set_digest`, `assembly_label`, `counting_rules`,
+`a_caller`, `a_caller_version`, `b_caller`, `b_caller_version`, `region_class`, `variant_class`,
+`scope`, `contigs`, `a_band`, `b_band`), sorted by them (region classes in the table's order, contig
+groups as `CONTIG_GROUPS` lists them below, bands in `CONFIDENCE_BANDS`' order after `all`). The
+pooled rows have `a_band = b_band = all`, and every variant class but `sv` has one in every class and
+every contig group the pair has a carried allele in, zero counts included.
+
+**Keys that keep unlike counts apart** (RM334). `region_set_digest` is the set's `digest`, so two
+region sets that share a name never pool into one row; `pool_counts` warns when one name carries two
+digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
+with any change to `concordance` or the atlas that changes what an allele counts as. Counts written
+before these columns pool with them null, as rows of their own.
+
+**Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
+row per contig), and the atlas reports `contigs`: `autosomes` (1 to 22), `X`, `Y`, `MT` and `other`
+(unplaced contigs, decoys), each its own row. X and Y are kept off the autosomes because a male's
+haploid calls make their rates a difference of kind (docs/METHOD_ATLAS.md: on one pair X's SNV
+discordance is 3.7% against 0.96% on the autosomes). Counts written before the column pool as a row
+with `contigs` null. Beside them, one row per cell of the two sides' **confidence bands** where alleles
 fall: each side's band is that of `genotype_evidence`'s `confidence` of its row at the allele (the
 lowest where it wrote several rows at the position), `0-10`, `10-20`, `20-30`, `30-40`, `40-60`,
 `60-100` or `100+` phred, `none` where the row states no confidence or the side wrote no row. A
@@ -4473,8 +4483,12 @@ one PGP pair, a CGI row at 100 phred or more errs on 0.05% of SNVs, against CGI'
 | `called_both` | `u64` | `match + mismatch`: both sides called a genotype |
 | `discordant` | `u64` | `mismatch` |
 | `discordance_rate`, `discordance_ci_low`, `discordance_ci_high` | `f64` | `discordant / called_both` and its 95% Wilson score interval |
+| `discordance_block_n`, `discordance_block_ci_low`, `discordance_block_ci_high` | `f64` | the effective number of alleles behind the rate (the block jackknife, below) and the Wilson interval at it; null where withheld |
+| `discordance_block_withheld` | `str` | why there is no block interval (`BLOCK_WITHHELD`): `not_autosomal`, `too_few_events`, `too_few_blocks`, `no_contigs`; null where it is given |
 | `one_sided_rate`, `one_sided_ci_low`, `one_sided_ci_high` | `f64` | `(only_a + only_b) / alleles` and its interval |
+| `one_sided_block_n`, `one_sided_block_ci_low`, `one_sided_block_ci_high`, `one_sided_block_withheld` | `f64`, `str` | the same for the one-sided rate |
 | `one_sided_reference` | `u64` | one-sided alleles the silent side reads as reference (`absence` `reference` or `ref_block`): a stated disagreement, where the rest are silence |
+| `filtered_reference_miss` | `u64` | alleles one side carries on rows that pass, where the other side wrote a row that failed its filters and whose called genotype holds no copy (a filtered `0/0`). The same count in both scopes: inside `carried`'s counts, outside `carried_pass`'s, whose rule is unchanged. Null where pooled counts include some made before the column |
 | `graded_gl`, `p_same_gl_mean` | `u64`, `f64` | alleles with `basis = gl_flat_prior` and their mean `p_same` |
 | `graded_gp`, `p_same_gp_mean` | `u64`, `f64` | the same for `basis = gp` |
 
@@ -4485,12 +4499,37 @@ Wilson score interval without continuity correction (Newcombe 1998, method 3), w
 compared, not the error of treating a few pairs as a method's whole behaviour, so `pairs` says how
 far a row generalizes.
 
-`pair_counts(a, b, regions)` returns one pair's counts (the `COUNTS` columns: the keys, `pairs`, and
-the summed counts with `p_same_gl_sum`, `p_same_gp_sum`), and `pool_counts(frames)` sums them per key
-and computes the rates from the sums; `method_atlas` is the two together. Counts written per pair can
-be pooled later and in any grouping. `scripts/method_atlas.py` builds an atlas from a plan of pairs,
-skipping a pair `same_person` does not answer True for; docs/METHOD_ATLAS.md holds the first one's
-headline rates.
+**The block interval** (RM327). The plain interval treats every allele as independent, and errors
+cluster: on two public pairs the chromosomes' discordance rates spread 4 to 43 times as far as a
+binomial at the same counts (docs/METHOD_ATLAS.md, "Do errors cluster by chromosome?"). The block
+interval takes each autosome as a block weighted by its trials, pooled over the row's pairs, and runs
+the delete-one-block jackknife (`weighted_block_jackknife`, Busing et al. 1999) on the rate. The
+effective number of alleles is `p (1 - p)` over the jackknife's squared standard error, capped at the
+trials so the interval is never narrower than the plain one, and the block interval is the Wilson
+interval at it. Blocks the size of a chromosome hold any cluster shorter than a chromosome. It is
+withheld, with its reason: on a row of X, Y, MT or other contigs (`not_autosomal`, they are no blocks);
+at `MIN_BLOCK_EVENTS` (30) events or fewer, or 30 non-events or fewer (`too_few_events`: a simulation
+found no interval reaching 95% coverage at about 30 clustered errors); on fewer than `MIN_BLOCKS` (10)
+autosomes holding trials (`too_few_blocks`); on counts written before the contigs (`no_contigs`). It
+is a 95% interval in name: simulated at 0.1% over 110,000 alleles a block (600 runs each), it held the
+true rate 91 to 95% of the time on ten blocks and 93 to 97% on 22, with errors in clusters of 20, of 5
+or independent, where the plain interval held 31 to 63% under clusters. The blocks pool the row's
+pairs, each autosome summed over them, so one block holds that chromosome of several people. The
+plain interval stays beside it, unchanged, so a reader sees what the clustering costs. Like the plain
+one it is sampling error within the row's pairs: the spread between people is far larger (a
+between-pair φ near 11,700 for one CGI key) and is not in it (desk #101). Rejected: one factor φ for
+the whole atlas, since φ differs fourfold between two pairs on one cell and falls from SNVs to indels.
+
+`pair_counts(a, b, regions)` returns one pair's counts (the `COUNTS` columns: the keys, `chrom`,
+`pairs`, and the summed counts with `p_same_gl_sum`, `p_same_gp_sum`), one row per contig, and
+`pool_counts(frames)` sums them per key and contig, computes the rates from the sums and the block
+intervals from the per-contig sums; `method_atlas` is the two together. A pair with no carried allele
+has no rows. Counts written per pair can be pooled later and in any grouping; `pairs` counts a frame
+once per key however many contigs it has rows on. `scripts/method_atlas.py` builds an atlas from a
+plan of pairs, skipping a pair `same_person` does not answer True for, and reuses a pair's saved counts
+only where both facet ids, the region set's digest, the counting rules, the contigs and minting match
+the sidecar beside them; otherwise it counts the pair again (RM334). docs/METHOD_ATLAS.md holds the
+first one's headline rates.
 
 ## A consensus posterior (RM280)
 
@@ -4716,7 +4755,14 @@ rates of 1 to 30%, docs/METHOD_ATLAS.md) weigh like a stated genotype (0.05 to 3
 ## The PCA path's uncertainty: a leave-one-chromosome-out jackknife (RM5)
 
 `infer_ancestry` (`method = pca_knn`) projects a facet onto a reference PCA by OADP, votes among the k
-nearest reference samples and fits centroid proportions. Its vote and margin say how the neighbours
+nearest reference samples and fits centroid proportions. Since RM346 (S11) the projection reads the sites the
+facet read alone (`pca.project_dosage`): the reference's SVD is recomputed on those sites from the panel's
+stored factors, as a replicate's is below, and a site the facet did not read is in neither the SVD nor the
+target. FRAPOSA's projection set an unread site to the panel's mean instead, which keeps the full SVD while
+the target carries only the read sites' share of its signal, so a facet was pulled toward the panel's
+centre in proportion to the sites it missed: on `hgdp_1kg`, with real people held out, just-dna-lite
+measured exact-population accuracy 0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at
+random, against 0.79, 0.78 and 0.77 on the read sites alone. Its vote and margin say how the neighbours
 split, not how much the placement rests on the sites read. A site bootstrap as `prive_qp` runs does not
 carry over: Privé's projection is a sum over sites, so a resample is a reweighted sum, while OADP
 augments an SVD and fits a Procrustes transform, which a reweighting does not reach. Since 2026-11-06
@@ -4728,7 +4774,9 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
   autosomes (X, a panel's other contigs) stay in every replicate. The replicates run in the canonical
   contig order (`CONTIG_RANK`), never the panel's row order.
 - **Each replicate** leaves one autosome out, every panel site on it, and projects the facet again on
-  the rest. Recomputed per replicate: the reference's SVD on the kept sites, from the panel's stored
+  the sites it read on the rest (RM346; until then a replicate kept every site off its chromosome, read
+  or not, an unread one at the panel's mean): a replicate is the facet placed as though it had never
+  read that chromosome. Recomputed per replicate: the reference's SVD on the kept sites, from the panel's stored
   rank-`dim_online` factors (the panel holds `U diag(s) V^T`, not the genotypes: the eigendecomposition
   of `diag(s) U_kept^T U_kept diag(s)` gives the kept sites' singular values, orthonormal loadings and
   sample eigenvectors), then OADP's online augmentation with the facet and its Procrustes fit. Not
@@ -4754,18 +4802,17 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
   `1 / sqrt(2 (g - 1))`: 0.35 at five, 0.5 at three. Below five the uncertainty is withheld
   (`jackknife_reason = too_few_blocks`, the blocks found still counted). A genome or an array covers
   all 22 autosomes. A choice, not a calibration.
-- **More kept sites than online loadings** (2026-11-07, audit 16). A replicate keeps every panel site
-  off its chromosome, read or not, and OADP augments the kept sites' `dim_online` loadings with the
-  target. When a replicate keeps p sites and p is no more than `dim_online`, those loadings span all of
+- **More kept sites than online loadings** (2026-11-07, audit 16). A replicate keeps the sites read
+  off its chromosome (every panel site there, read or not, until RM346), and OADP augments the kept
+  sites' `dim_online` loadings with the target. When a replicate keeps p sites and p is no more than `dim_online`, those loadings span all of
   R^p, the target has no residual outside them, and the augmentation divided 0 by 0 (or normalised
   rounding noise into a direction): the replicate, and the standard errors after it, meant nothing. So
   the jackknife is withheld (`jackknife_reason = too_few_sites_per_block`, the blocks still counted)
-  when any replicate would keep no more panel sites than `dim_online`, decided from the sites per
+  when any replicate would keep no more sites read than `dim_online`, decided from the sites read per
   autosome before any replicate is projected; one site above the bound it runs. Only a panel of a few
-  dozen sites meets it (`dim_online` is 40 at FRAPOSA's defaults); a real panel keeps thousands. The
-  count is of panel sites, not of sites read: a facet reading few sites of a large panel still has a
-  residual (its target vector is sparse, the loadings' span is not R^p), and is the coverage floor's
-  case. Beside it, `_projection.svd_online` no longer divides by zero: a residual below
+  dozen sites, or a facet reading as few, meets it (`dim_online` is 40 at FRAPOSA's defaults); a real
+  panel keeps thousands, and the coverage floor refuses a facet reading less than a fifth of them. The
+  count was of panel sites until RM346, when a replicate kept every site off its chromosome. Beside it, `_projection.svd_online` no longer divides by zero: a residual below
   `RESIDUAL_TOLERANCE` (the square root of float64's epsilon, about 1.5e-8) of the target's norm reads
   as the target lying in the loadings' span, and the update adds no direction (just-vcf's change to the
   vendored file, docs/PROVENANCE.md). Above it the code is FRAPOSA's, unchanged. Rejected: dropping the

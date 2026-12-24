@@ -26,6 +26,12 @@ before porting anything else from that repo.
 | `just_vcf.positions` (RM318) | just-prs `just-prs/src/just_prs/liftover.py` `lift_frame`, `_strip_chr_prefix_like` (read, MIT) | read at 1a32088 | not ported: pyliftover per position, the minus-strand drop, the `chr` prefix strip | the same job (coordinates in, coordinates and reasons out, the caller's contig spelling kept) written on `read_chain`'s blocks, the strand returned and a gap told from no chain |
 | `just_vcf.chip.ROW_BANDS_23ANDME`, `inferred_chip` | just-prs `just-prs/src/just_prs/arrays.py` `_CHIP_GENERATIONS`, `detect_chip_generation` (the idea: 23andMe generations by marker count) | read at 8c70845 | the fallbacks (any unknown count named "GSA v3 (estimated)" below 800,000 rows and "OmniExpress (estimated)" above), the AncestryDNA bands (AncestryDNA states its array version, and the evidence contradicts just-prs's "AncestryDNA v2 = GSA v3": RM4), `platform` and `ld_proxy_available` | bands re-measured on 341 PGP-HMS 23andMe exports: v1/v2 added (560,000–597,000; just-prs's v4 band of 550,000–620,000 covered them), v4 597,001–625,000, v5 625,001–660,000 (just-prs 630,000–680,000), v3 940,000–1,020,000 (just-prs 930,000–1,050,000); counted over every row of the export, no-calls included; a second, independent feature (the internal-id profile) must point at the same generation, else unknown |
 
+pyliftover is called, never ported. `tests/pyliftover_oracle.py`, the suite's second reading of a chain beside
+`just_vcf.liftover` and `just_vcf.positions`, is this repo's own code on pyliftover's `LiftOver` and its parsed chains (a dev
+dependency): written as `just_vcf.conversions` for the unreleased `conversions` extra (RM328, D4) and moved into the
+tests unchanged in substance when that extra left the package (RM350, D8). Nothing in it came from just-prs, whose
+`liftover.py` wraps pyliftover too.
+
 ## Public reference data
 
 Not code, but taken from outside and carried in the package; each row says what was derived.

@@ -58,10 +58,11 @@ JACKKNIFE_REASONS: frozenset[str] = frozenset({"not_requested", "too_few_blocks"
 - `not_requested`: the caller passed `jackknife=False`.
 - `too_few_blocks`: fewer autosomes with a site read than `MIN_JACKKNIFE_BLOCKS`
   (`n_jackknife_blocks` says how many), too few for a standard error worth reporting.
-- `too_few_sites_per_block`: leaving some autosome out would keep no more panel sites than the panel's
+- `too_few_sites_per_block`: leaving some autosome out would keep no more sites read than the panel's
   `dim_online`, so that replicate's online loadings already span every kept site and OADP has nothing
-  to augment them with (a panel of a few dozen sites). Decided from the sites per autosome, before any
-  replicate is projected; `n_jackknife_blocks` still counts the blocks.
+  to augment them with (a panel, or a facet's reading of it, of a few dozen sites). Decided from the
+  sites read per autosome, before any replicate is projected; `n_jackknife_blocks` still counts the
+  blocks. Panel sites were counted, read or not, until RM346.
 """
 
 PROPORTION_METHODS: frozenset[str] = frozenset({"pca_nnls", "prive_qp"})

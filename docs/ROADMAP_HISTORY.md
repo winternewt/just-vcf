@@ -2092,3 +2092,66 @@ lift), and the deprecation path the person's answer implies. Also, from RM336:
 3. Ensembl's GRCh38_to_GRCh37 chain is unchecked, both for parser equality and for contigs given two sizes.
 4. Optional: trim the per-base Python around `convert_coordinate` (at most about 2× on rows).
 
+
+## RM327 — method_atlas intervals when errors cluster by chromosome
+**Ended:** 2026-12-24 · done in 25d09b4, residuals: RM347
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, 2026-12-23
+
+`method_atlas` gives plain Wilson intervals, which treat alleles as independent. genokeeper divides its counts by the
+spread between chromosomes first, since errors cluster; if ours cluster too, our intervals are too narrow. First step,
+measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
+AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
+
+
+## RM334 — method_atlas's keys
+**Ended:** 2026-12-24 · done in 25d09b4, residuals: RM347
+**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
+
+1. `scripts/method_atlas.py` reuses a pair's saved counts by its place in the plan, so a changed plan in the same folder
+   silently gets the old pair's counts (checked by the pm). Keep both facet ids and a digest of the regions beside the
+   counts, and count again when they differ.
+2. Two region sets of one name pool without a word (survey): a digest of the set and a version of the counting rules in
+   the key.
+3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
+   but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
+
+
+## RM346 — Ancestry's PCA path projects a facet on its read panel sites only, not with the unread ones mean-filled
+**Ended:** 2026-12-24 · done in 25d09b4, residuals: RM348
+**State:** building; built on branch rm346-restricted-projection (beba4cb), merges with RM327 and RM334 after the running batch · **Owner:** lead
+
+Severity: high for any facet that misses panel sites (arrays, low-pass, filtered VCFs) · Status: not started
+
+Reported as S11 by just-dna-lite (2026-12-23, public panels only): on `hgdp_1kg` with real HGDP and 1000 Genomes people
+held out in 5 folds, `infer_ancestry`'s projection (`_projection.project_samples`, an unread site set to the panel mean)
+gives exact-population accuracy 0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random; our own
+`pca.project_restricted` with the read sites as `keep` gives 0.79, 0.78 and 0.77 (broad group 0.61 against 0.993 at 60 %).
+At 20 %, well above `DEFAULT_COVERAGE_FLOOR` (0.2), a quarter of people change population. A synthetic panel here (6
+populations, 4,000 sites, seed 7) shows the same direction only past 40 %: 0.95 against 1.00 at 60 % missing, so it is too
+easily separated to stand as the test.
+
+The change: `infer_ancestry` projects with `project_restricted(model.pca, w, used)` (`used = dosage != DEFAULT_MISSING`),
+and `chromosome_jackknife` keeps `used & (chroms != chrom)` instead of every site off the chromosome. Results change, no
+shape does: a patch, said in the changelog. The `DEFAULT_COVERAGE_FLOOR` docstring then stops describing a pull toward the
+centre; whether the floor itself stays at 0.2 is read again on the measured curve. A test needs a control that fails: the
+same people with sites removed, placed as without, on a panel (opt-in, `JUST_VCF_ANCESTRY_DIR`) and on a synthetic one hard
+enough that mean-fill fails it. just-dna-lite offers its scripts (their lead's local 1d7447f, `project_restricted` in
+`scripts/ancestry/real_genotypes.py`) through our secretary; read, never run (`docs/TRUST.md`).
+
+
+## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
+**Ended:** 2026-12-24 · done in 4731f7c, residuals: none
+**State:** building; merged on branch merge-rm350 (8c657c5), full suite running · **Owner:** lead
+
+Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
+
+D8 keeps `liftover` and `lift_positions` in the core. The `conversions` extra and `just_vcf.conversions`, never released,
+leave the package: their code moves beside the tests as the second opinion on our positions, pyliftover goes to the `dev`
+dependency group (one group, no `bench`), and the agreement tests (RM328, RM336) stay in the ordinary suite. CLAUDE.md §4
+and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
+regenerated in the same commit.
+

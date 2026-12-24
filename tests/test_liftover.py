@@ -2,7 +2,7 @@
 
 A synthetic source assembly, a target built from it by known edits, and the chain file describing
 those edits, all under tmp_path. Expected positions and bases are computed from the construction;
-pyliftover (the `[conversions]` extra) is a second, independent reading of the chain.
+pyliftover (the `dev` group; D8) is a second, independent reading of the chain.
 """
 
 import gzip
@@ -13,6 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 import polars as pl
+import pyliftover
 import pytest
 
 from just_vcf import Loaded, ReferenceMismatchError, ReferenceStore, liftover, load, mint_vrs_ids, normalize, read_chain, resolve_ref, vrs_withheld, write_vcf
@@ -821,7 +822,6 @@ def test_a_chain_file_opening_with_a_bom_reads_as_the_file_without_it(tmp_path: 
 
 
 def test_positions_agree_with_pyliftover(tmp_path: Path, setup) -> None:
-    pyliftover = pytest.importorskip("pyliftover")
     _, _, _, chain = setup
     lifter = pyliftover.LiftOver(str(chain))
     plain = read_chain(chain)

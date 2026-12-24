@@ -9,27 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM346 — Ancestry's PCA path projects a facet on its read panel sites only, not with the unread ones mean-filled
-**State:** building; built on branch rm346-restricted-projection (beba4cb), merges with RM327 and RM334 after the running batch · **Owner:** lead
-
-Severity: high for any facet that misses panel sites (arrays, low-pass, filtered VCFs) · Status: not started
-
-Reported as S11 by just-dna-lite (2026-12-23, public panels only): on `hgdp_1kg` with real HGDP and 1000 Genomes people
-held out in 5 folds, `infer_ancestry`'s projection (`_projection.project_samples`, an unread site set to the panel mean)
-gives exact-population accuracy 0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random; our own
-`pca.project_restricted` with the read sites as `keep` gives 0.79, 0.78 and 0.77 (broad group 0.61 against 0.993 at 60 %).
-At 20 %, well above `DEFAULT_COVERAGE_FLOOR` (0.2), a quarter of people change population. A synthetic panel here (6
-populations, 4,000 sites, seed 7) shows the same direction only past 40 %: 0.95 against 1.00 at 60 % missing, so it is too
-easily separated to stand as the test.
-
-The change: `infer_ancestry` projects with `project_restricted(model.pca, w, used)` (`used = dosage != DEFAULT_MISSING`),
-and `chromosome_jackknife` keeps `used & (chroms != chrom)` instead of every site off the chromosome. Results change, no
-shape does: a patch, said in the changelog. The `DEFAULT_COVERAGE_FLOOR` docstring then stops describing a pull toward the
-centre; whether the floor itself stays at 0.2 is read again on the measured curve. A test needs a control that fails: the
-same people with sites removed, placed as without, on a panel (opt-in, `JUST_VCF_ANCESTRY_DIR`) and on a synthetic one hard
-enough that mean-fill fails it. just-dna-lite offers its scripts (their lead's local 1d7447f, `project_restricted` in
-`scripts/ancestry/real_genotypes.py`) through our secretary; read, never run (`docs/TRUST.md`).
-
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
 **State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
 
@@ -85,29 +64,6 @@ them, we drop the rows with a counted warning (3 of 8 in its AncestryDNA sample)
 Limit: `snps`'s samples are invented and their headers shortened, so they show layouts, not full real headers. Each
 format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
-
-## RM327 — method_atlas intervals when errors cluster by chromosome
-**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
-
-Severity: low · Status: not started; the pm's proposal, 2026-12-23
-
-`method_atlas` gives plain Wilson intervals, which treat alleles as independent. genokeeper divides its counts by the
-spread between chromosomes first, since errors cluster; if ours cluster too, our intervals are too narrow. First step,
-measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
-AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
-
-## RM334 — method_atlas's keys
-**State:** building; built on branch rm327-atlas-clustering (bc4662d), merges after the RM336/RM340/RM341 batch · **Owner:** lead
-
-Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
-
-1. `scripts/method_atlas.py` reuses a pair's saved counts by its place in the plan, so a changed plan in the same folder
-   silently gets the old pair's counts (checked by the pm). Keep both facet ids and a digest of the regions beside the
-   counts, and count again when they differ.
-2. Two region sets of one name pool without a word (survey): a digest of the set and a version of the counting rules in
-   the key.
-3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
-   but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
 **State:** unattended · **Owner:** lead
@@ -195,19 +151,8 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
-## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
-**State:** building; on branch rm350-conversions-to-tests · **Owner:** lead
-
-Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
-
-D8 keeps `liftover` and `lift_positions` in the core. The `conversions` extra and `just_vcf.conversions`, never released,
-leave the package: their code moves beside the tests as the second opinion on our positions, pyliftover goes to the `dev`
-dependency group (one group, no `bench`), and the agreement tests (RM328, RM336) stay in the ordinary suite. CLAUDE.md §4
-and §5, docs/SCHEMA.md, docs/PROVENANCE.md and the CHANGELOG's Unreleased lines that announced the extra say so; `uv lock`
-regenerated in the same commit.
-
 ## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
-**State:** building; on branch rm351-one-base-gap · **Owner:** lead
+**State:** building; built on branch rm351-one-base-gap (9dbff86), merges after RM350 · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
 
@@ -219,6 +164,34 @@ would change which indels meet a gap (SCHEMA steps 2b, 2c). Longer equal gaps st
 disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The pyliftover agreement tests expect these
 bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
 HG002 count.
+
+## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
+**State:** after RM351 · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
+
+Where a `ref` block, or a single `0/0` row with no ALT, covers a base the target assembly has otherwise, `liftover` writes a
+row there: REF from the target (charter 10), ALT the source's base, the genotype the reference call implies at the block's
+own ploidy, `gq` and `dp` the block's, marked as derived from it (`evidence_basis = ref_block`). A `no_call` block and
+absence without a block still give nothing. On HG002 chr21/22, GRCh37 to GRCh38, 342 such sites (confident in both
+benchmarks) are all variants in GIAB's GRCh38 benchmark; all are lost today. Amends RM335 (0.2.1). Three readers to fix
+first: `reference_support` (`evidence.py`, about line 698) takes any row marked `ref_block` for a block;
+`karyotype.measure` counts `assay` rows only; the mark must survive `write_vcf` and a reload. Uses RM351's per-base read.
+Test on a public HG002 gVCF, since the proposal's count read "reference" from confident regions, not real blocks, plus a
+control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
+day.
+
+## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM351's residuals
+
+RM351 reads a one-base chain gap's base as aligned for single-base rows and block bases only. Still left behind: (1) an
+indel anchored on the gap base (`A>AT`), which could lift with the anchor read as aligned and its other side judged as in
+step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_blocks`, `gap_in_change`), where a
+one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
+(`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
+branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** after RM351 · **Owner:** lead

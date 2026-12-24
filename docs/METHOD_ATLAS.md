@@ -453,3 +453,131 @@ unless named).
   loaded, reaches no autosome (17.4M rows over 22.9 Mbp, 27,792 ALT alleles), and the relatedness panel
   is autosomal. hu6ABACE's DRAGEN indel file has no genotype at the panel's SNV sites, since its
   silence does not speak for SNVs. Both are the check refusing to guess, as it should.
+
+## Do errors cluster by chromosome? (RM327, step 1, 2026-12-24)
+
+`method_atlas` gives each rate a plain Wilson interval, which treats every allele as an independent
+trial. If discordance clusters, the alleles carry less information than their count and the interval is
+too narrow. One way to ask (genokeeper's idea, described here from its method, no code taken): count the
+same rate per chromosome, compare how far the chromosomes' rates spread with the spread a binomial gives
+at the same counts, and if they spread more, shrink the sample to an effective size before taking the
+interval.
+
+**How it was measured.** `scripts/atlas_dispersion.py count` builds each pair exactly as
+`scripts/method_atlas.py` does (load, REF read, VRS ids minted, `same_person` once on the whole pair),
+then runs `atlas.pair_counts` once per contig, so every per-chromosome count follows the atlas's own
+rules. `spread` reads the counts and, per cell (scope `carried_pass`, both bands `all`), computes over the
+22 autosomes:
+
+- **φ**, the quasi-binomial dispersion: Pearson's chi-square of the per-chromosome rates about the pooled
+  rate, over its 21 degrees of freedom. φ = 1 means the chromosomes differ no more than chance; an
+  interval on the pooled rate is then as wide as a plain one on n/φ alleles, about √φ times wider.
+- **The jackknife's effective size**: the delete-one-chromosome `weighted_block_jackknife` the library
+  ships (each chromosome a block weighted by its alleles), turned into n_eff = p(1−p)/SE². Both are sums
+  of squared per-chromosome residuals, so n/n_eff comes out close to φ by construction: the column shows
+  that the shipped function can carry the correction, not a second confirmation of φ.
+- **A control**: binomial draws at the same per-chromosome counts and the pooled rate (20 seeds). Its φ
+  must come out near 1, and it did: 0.47 to 1.61 in every cell.
+
+The pairs are the two public CGI vcfBeta / freeBayes pairs above (`plan_cgi.json`, the same files).
+The SNV totals reproduce that build: 3,278,623 SNVs called both and 17,759 discordant on hu1B2689's pair
+(the published row has one more of each), and 3,160,432 and 32,308 on huF06AD0's, the same as published.
+Indels called both come out 11 and 13 fewer than published (405,091 and 338,826); the library has moved
+since that build and the cause was not traced. The run took about four hours on a loaded machine. The
+counts are in `data/output/atlas_dispersion/`, git-ignored.
+
+**SNVs, region `all`, per chromosome** (called both, discordant, rate):
+
+| Chromosome | CGA 2.5.0.44 / freeBayes 0.9.15 | | | CGA 2.5.0.24 / freeBayes 0.9.20 | | |
+|---|---|---|---|---|---|---|
+| 1 | 253,078 | 1,325 | 0.52% | 241,740 | 2,297 | 0.95% |
+| 2 | 271,638 | 1,232 | 0.45% | 260,791 | 2,460 | 0.94% |
+| 3 | 231,965 | 1,054 | 0.45% | 221,993 | 1,960 | 0.88% |
+| 4 | 243,065 | 1,183 | 0.49% | 230,487 | 2,516 | 1.09% |
+| 5 | 207,165 | 878 | 0.42% | 197,812 | 1,787 | 0.90% |
+| 6 | 198,639 | 1,487 | 0.75% | 198,085 | 1,875 | 0.95% |
+| 7 | 184,647 | 947 | 0.51% | 175,068 | 1,575 | 0.90% |
+| 8 | 180,916 | 844 | 0.47% | 170,813 | 1,539 | 0.90% |
+| 9 | 131,703 | 681 | 0.52% | 130,691 | 1,306 | 1.00% |
+| 10 | 164,010 | 750 | 0.46% | 158,145 | 1,438 | 0.91% |
+| 11 | 162,613 | 823 | 0.51% | 160,037 | 1,503 | 0.94% |
+| 12 | 154,191 | 808 | 0.52% | 145,971 | 1,445 | 0.99% |
+| 13 | 129,727 | 515 | 0.40% | 121,497 | 1,239 | 1.02% |
+| 14 | 105,300 | 512 | 0.49% | 102,332 | 972 | 0.95% |
+| 15 | 94,034 | 500 | 0.53% | 94,949 | 841 | 0.89% |
+| 16 | 97,617 | 649 | 0.66% | 93,380 | 842 | 0.90% |
+| 17 | 86,735 | 802 | 0.92% | 81,968 | 837 | 1.02% |
+| 18 | 92,652 | 346 | 0.37% | 95,913 | 823 | 0.86% |
+| 19 | 63,407 | 554 | 0.87% | 62,196 | 782 | 1.26% |
+| 20 | 66,882 | 361 | 0.54% | 66,663 | 589 | 0.88% |
+| 21 | 48,343 | 367 | 0.76% | 44,198 | 550 | 1.24% |
+| 22 | 37,874 | 248 | 0.65% | 37,816 | 380 | 1.00% |
+| X | 71,716 | 522 | 0.73% | 67,440 | 2,519 | 3.74% |
+| autosomes | 3,206,201 | 16,866 | 0.526% | 3,092,545 | 29,556 | 0.956% |
+
+**φ and what it does to the interval** (autosomes; the φ interval is its chi-square's 95%):
+
+| Pair | Cell | Discordant | φ (95%) | n / n_eff, jackknife | Wilson today | Wilson at n/φ |
+|---|---|---|---|---|---|---|
+| 2.5.0.44 / 0.9.15 | SNV `all` | 16,866 | 43.3 (25.6–88.6) | 43.1 | 0.518–0.534% | 0.476–0.581% |
+| 2.5.0.44 / 0.9.15 | SNV `easy` | 8,061 | 34.8 (20.6–71.2) | 34.7 | 0.292–0.305% | 0.262–0.339% |
+| 2.5.0.44 / 0.9.15 | SNV `difficult` | 8,805 | 15.4 (9.1–31.6) | 15.4 | 1.720–1.792% | 1.618–1.904% |
+| 2.5.0.44 / 0.9.15 | indel `all` | 19,525 | 7.3 (4.3–14.9) | 7.2 | 4.884–5.020% | 4.772–5.137% |
+| 2.5.0.24 / 0.9.20 | SNV `all` | 29,556 | 10.2 (6.0–20.8) | 10.1 | 0.945–0.967% | 0.922–0.991% |
+| 2.5.0.24 / 0.9.20 | SNV `easy` | 14,962 | 7.8 (4.6–16.0) | 7.7 | 0.557–0.575% | 0.542–0.592% |
+| 2.5.0.24 / 0.9.20 | SNV `difficult` | 14,594 | 7.8 (4.6–16.0) | 7.8 | 3.188–3.292% | 3.098–3.387% |
+| 2.5.0.24 / 0.9.20 | indel `all` | 25,960 | 4.2 (2.5–8.5) | 4.2 | 7.766–7.949% | 7.672–8.046% |
+
+What it says:
+
+- **Errors cluster, in every cell of both pairs.** φ runs from 4 to 43, and no control draw came near.
+  The intervals the atlas prints today are 2 to 6.6 times too narrow for these rows. Easy regions do not
+  remove it (φ 35 and 8), so it is not only the difficult regions' share differing between chromosomes.
+- **φ is not one number.** It differs by a factor of four between the two pairs on the same cell, and
+  within one pair it falls from SNV `all` to `difficult` to indels. A single factor applied to the whole
+  atlas would over-widen some rows and under-widen others: it has to be estimated per row.
+- **The shipped jackknife can carry it.** Its effective size is within 1.5% of n/φ in all eight cells
+  (as expected, see above), and blocks the size of a chromosome hold any cluster shorter than a
+  chromosome. Which chromosomes run high differs by pair: 6, 16, 17, 19, 21 and 22 on hu1B2689's (0.65
+  to 0.92% against 0.53% overall), 19 and 21 on huF06AD0's (1.24 to 1.26% against 0.96%). No cause was
+  measured.
+- **X is a difference of kind, not of degree.** On huF06AD0's pair X's SNV rate is 3.7% against 0.96%,
+  and φ with X in is 240. It belongs in its own rows (`x_nonpar` is already one), never in the blocks of
+  an autosomal estimate.
+- **Between people the spread is far larger.** The same φ taken with each pair as one group
+  (`scripts/atlas_dispersion.py between`), over the eight 2.5.0.33 / 2.5.0.37 drift pairs' saved counts,
+  gives a between-pair φ of about 11,700 for SNVs (`all`; 95% 5,100 to 49,000), 10,900 in easy
+  regions. A chromosome-level correction fixes a pair's own interval; it says nothing about whether one
+  person's rate stands for another's, which is desk #101's question and stays there.
+- **Small cells hold no interval.** The pm's simulation (2026-12-23) found a Wilson interval at the
+  jackknife's effective size covering 93 to 96% at 1,000 expected errors in clusters of 5 or 20, where
+  today's plain Wilson covered 25 to 50%, and no form reaching 95% at about 30 clustered errors or fewer.
+  In the CGI atlas (`method_atlas_cgi.parquet`) 16 of 188 pooled rows have 30 discordant alleles or fewer
+  (indels and MNVs in `tandem_repeat_ge10001bp` and `y_nonpar`, SNVs and MNVs in `x_par`), and so do
+  5,826 of the 8,370 band cells. At 1,000 discordant or more are 86 of the pooled rows and 80 of the
+  band cells.
+
+**Recommendation: change `method_atlas`.** Each row's interval becomes the Wilson interval at the
+delete-one-chromosome jackknife's effective size (`weighted_block_jackknife`, autosomes as blocks, X, Y
+and MT outside them), computed per pair from per-contig counts. `pair_counts(by_contig=True)` already
+makes those counts and sums them away. Keep the plain interval beside it rather than replacing it, so a
+reader sees how much the clustering costs. A row with 30 discordant alleles or fewer, or with fewer than a
+handful of autosomes holding any, gets its rate and no interval, marked as too small. Pooling across pairs
+keeps the pair as an outer block, or reports the between-pair spread on its own, as desk #101 decides.
+That is step 2, a schema change (new columns, additive) with its own tests.
+
+**Built (step 2, 2026-12-24).** `method_atlas` now does this: each row's `discordance_block_*` and
+`one_sided_block_*` columns, X, Y, MT and other contigs in rows of their own (`contigs`), and the reason
+where the block interval is withheld (docs/SCHEMA.md, "The block interval"). The intervals quoted in the
+sections above are the plain ones of their builds; an atlas rebuilt now carries both. On the step 1 counts the built
+function gives the numbers above: an effective size of 74,484 for hu1B2689's autosomal SNVs (0.477 to
+0.581%) and 306,253 for huF06AD0's (0.922 to 0.991%), with X in a row of its own and its block interval
+withheld (`not_autosomal`); the October counts, which have no contigs, pool to the same totals as before
+with `no_contigs`. A row needs at least ten autosomes holding trials, a choice of this build: below that
+the jackknife's own error is too large to state an interval from (simulated, ten blocks held the rate 91
+to 95% of the time, docs/SCHEMA.md). The simulation the threshold of 30 rests on is the pm's; the suite holds a
+smaller one (`test_the_block_interval_holds_clustered_errors_where_the_plain_one_fails`: clusters of 20
+at 1,100 expected errors, the block interval covering at least 88% where the plain one covers under 60%).
+
+Re-run with `scripts/atlas_dispersion.py count PLAN.json --out <fresh dir>` and then `spread --out <dir>`.
+A rerun reuses a pair's counts by its place in the plan, so a changed plan needs a fresh folder.

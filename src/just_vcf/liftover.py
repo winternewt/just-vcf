@@ -101,9 +101,10 @@ Coordinates: `pos` is 1-based; chains and the store are 0-based half-open. `refe
 a row to the store's range and `_to_pos` converts a lifted start back, the only two places (charter 13).
 
 Where positions come from is one seam (`_Positions`): here the chain's own blocks (`_ChainPositions`);
-`just_vcf.conversions` passes pyliftover's lookups instead (RM328), and every step above after the
-placement is this module's code for both. Steps 2b and 2c and the cutting of blocks read the chain's gaps
-from `Chain.blocks`, which `read_chain` fills here and pyliftover's own parse of the file fills there (RM336).
+the test suite's second opinion (`tests/pyliftover_oracle.py`, D8) passes pyliftover's lookups instead (RM328),
+and every step above after the placement is this module's code for both. Steps 2b and 2c and the cutting of
+blocks read the chain's gaps from `Chain.blocks`, which `read_chain` fills here and pyliftover's own parse of
+the file fills there (RM336).
 """
 
 import gzip
@@ -413,8 +414,9 @@ def _contig_gap_bases(chain: Chain, chrom: str) -> pl.DataFrame:
 
 class _Positions(Protocol):
     """Where a lift's positions come from (RM328): the chain's own blocks (`_ChainPositions`, `liftover`), or
-    another reading of the chain (`just_vcf.conversions`, pyliftover). Everything after the placement (the
-    REF read on the target, the swap, the reasons, the derived facet) is the same code for both."""
+    another reading of the chain (pyliftover's, in the test suite's oracle, `tests/pyliftover_oracle.py`, D8).
+    Everything after the placement (the REF read on the target, the swap, the reasons, the derived facet) is
+    the same code for both."""
 
     keyed: dict[str, object]
     """What the derived `facet_id` and the spill key carry beside `LIFT_VERSION`; empty for the chain's own,

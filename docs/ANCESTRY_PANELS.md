@@ -78,13 +78,34 @@ just-prs builds them offline with plink2 (QC, LD pruning) and numpy:
 A panel's `ref` column has to be the assembly's reference allele: an absent site in a whole-genome
 facet is read as homozygous for it.
 
+A facet is projected on the panel sites it read alone (RM346, S11): the reference's SVD is recomputed on those
+sites from the panel's stored factors and a site the facet did not read is left out of it and of the target.
+Until RM346 an unread site was set to the panel's mean (FRAPOSA's projection), which pulled a facet that missed
+sites toward the panel's centre in proportion to what it missed. On `hgdp_1kg` (2026-12-24; 217 people drawn
+from the panel's factors, three a population, each voted with the sample they were drawn from left out, the same
+people with sites removed at random):
+
+| Sites removed | 0 | 20 % | 40 % | 60 % | 70 % | 80 % | 90 % | 95 % |
+|---|---|---|---|---|---|---|---|---|
+| fine population, mean at unread sites | 0.62 | 0.52 | 0.27 | 0.08 | 0.06 | 0.03 | 0.03 | 0.02 |
+| fine population, sites read alone | 0.62 | 0.62 | 0.62 | 0.62 | 0.59 | 0.60 | 0.54 | 0.52 |
+| broad group, mean at unread sites | 0.98 | 0.98 | 0.85 | 0.51 | 0.44 | 0.30 | 0.17 | 0.13 |
+| broad group, sites read alone | 0.98 | 0.98 | 0.98 | 0.98 | 0.98 | 0.98 | 0.98 | 0.98 |
+
+just-dna-lite measured the same on real HGDP and 1000 Genomes genotypes held out in five folds: 0.80, 0.53, 0.23
+and 0.12 at 0 to 60 % with the mean, 0.79, 0.78 and 0.77 at 20 to 60 % on the sites read. Drawn people carry
+the structure of the panel's 40 stored factors and little else, which is why the fine-population baseline is
+lower here. The coverage floor (`DEFAULT_COVERAGE_FLOOR`, a fifth of the panel's sites read, 80 % removed) stays
+where the fine populations start to slip. `scripts/ancestry_missing_sites.py` re-derives the table (its defaults
+are the run above), and prints beside it the share placed as with every site.
+
 `infer_ancestry` reports the neighbour vote and its margin, the centroid proportions and the projected
 PC coordinates, and by default their uncertainty from a leave-one-chromosome-out jackknife: the facet
 projected again with each shared autosome left out, giving a standard error per PC coordinate
 (`pc_errors`) and per proportion (`proportion_errors`), and the share of those replicates, one per
 shared autosome, whose vote agrees (`vote_stability`). A facet that reads sites on fewer than five autosomes gets none, with
-`jackknife_reason = too_few_blocks`, and a panel so small that leaving an autosome out keeps no more
-of its sites than `dim_online` gets none either (`too_few_sites_per_block`); `jackknife=False` skips it. The method, what each replicate
+`jackknife_reason = too_few_blocks`, and a facet so thin that leaving an autosome out keeps no more
+of the sites it read than `dim_online` gets none either (`too_few_sites_per_block`); `jackknife=False` skips it. The method, what each replicate
 recomputes and the minimum are in docs/SCHEMA.md, "The PCA path's uncertainty". Its tests use
 synthetic panels (`tests/test_ancestry.py`); on `aadr_ho` it is timed by the opt-in build test (below).
 
@@ -209,6 +230,18 @@ The check cannot see a panel whose files are wrong throughout, since the people 
 two worldwide panels, built apart, share 24,234 sites with the same alleles, and the mean ALT count differs by more than 0.3 at
 one of them; and the two public genomes above are placed alike on both. Until 2026-12-16 the check rebuilt each
 group's first sample by rounding its expected genotypes, which pulls a person to the panel's centre.
+
+A second check, beside it (RM346): the same drawn people, two a population, with 20, 40 and 60 % of the panel's
+sites removed at random, are placed in the fine population and broad group they are placed in reading every site.
+Its control is the projection with an unread site at the panel's mean, which must lose most of them at 40 %.
+Measured 2026-12-24, the share kept:
+
+| | `hgdp_1kg` (145) | `1000g` (52) |
+|---|---|---|
+| fine population, sites read alone, at 20 / 40 / 60 % | 0.95 / 0.92 / 0.89 | 0.98 / 0.96 / 0.96 |
+| fine population, mean at unread sites | 0.62 / 0.26 / 0.12 | 0.73 / 0.46 / 0.37 |
+| broad group, sites read alone | 1.00 / 1.00 / 0.99 | 1.00 / 1.00 / 1.00 |
+| broad group, mean at unread sites | 0.99 / 0.87 / 0.54 | 0.98 / 0.85 / 0.81 |
 
 AADR is a published research dataset. The builder reads it from the caller's path and nothing derived
 from it is in the repository: the tests write synthetic EIGENSTRAT files with made-up individuals.

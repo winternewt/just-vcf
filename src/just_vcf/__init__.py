@@ -74,6 +74,7 @@ from just_vcf.person import (
     people,
 )
 from just_vcf.query import Dimension, GenotypeClass, Presence, PresenceBasis, Query, query
+from just_vcf.readings import READINGS, ReadingKind, Readings, ReadingState, reading_groups, readings, summarize_readings
 from just_vcf.phasing import cis_phased_blocks
 from just_vcf.positions import LiftedPositions, lift_positions
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore, reference_dir, resolve_ref
@@ -186,6 +187,10 @@ __all__ = [
     "Presence",
     "PresenceBasis",
     "Query",
+    "READINGS",
+    "ReadingKind",
+    "ReadingState",
+    "Readings",
     "RecordReason",
     "RefCheck",
     "ReferenceMismatchError",
@@ -261,6 +266,9 @@ __all__ = [
     "probe_set",
     "pairwise_relatedness",
     "read_chain",
+    "reading_groups",
+    "readings",
+    "summarize_readings",
     "read_pedigree",
     "read_coverage",
     "reference_dir",

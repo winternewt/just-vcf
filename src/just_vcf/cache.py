@@ -1,6 +1,6 @@
 """The loader's cache: what each entry is, sweeping stale versions, and `clear_cache` (RM268).
 
-The cache (`cache_dir()`) holds six directories of entries:
+The cache (`cache_dir()`) holds seven directories of entries:
 
 - `vcf/<key>/`: a rewritten copy of an input polars-bio cannot read as it is (`readable_path`), and a
   `structural/` copy inside it for a file polars-bio refused. Kind `rewrite_copy`.
@@ -17,6 +17,11 @@ The cache (`cache_dir()`) holds six directories of entries:
 - `coverage/<key>/`: `alignment_coverage`'s windows over one BAM or CRAM, and its quantized runs when asked (`coverage_spill`, RM278), so
   an alignment file is read once. `<key>` digests what the windows are computed from: the file's
   header, index and size, the window and read filters, the bin edges when given, `COVERAGE_VERSION` and the polars-bio version.
+- `readings/<key>/`: the N-way reading's long frame (`readings`, RM323; kind `readings_spill`): one row per allele
+  and facet, of every facet it read, in parts of whole contigs. `<key>` digests the facets' ids and the reading's
+  options; each generation is named by the bytes it holds, as `load`'s are, since a filtered `Loaded` keeps its
+  facet's id. Its manifest names every parent's root source (`source_sha256s`, `source_paths`), so `clear_cache`
+  given any one of those genomes removes it.
 - `stats/<key>/`: one `scan_stats` result (`stats.json`, kind `scan_stats`), the counts a VCF load's
   warnings and facet take from a polars-bio pass over the records, so a load run again skips that
   pass (F26). `<key>` digests what the pass depends on: the bytes polars-bio reads, the source, the
@@ -87,14 +92,15 @@ LIFT_SPILL = "lift_spill"
 WORK_COPY = "work_copy"
 COVERAGE_SPILL = "coverage_spill"
 SCAN_STATS = "scan_stats"
+READINGS_SPILL = "readings_spill"
 CACHE_KINDS: frozenset[str] = frozenset(
-    {REWRITE_COPY, FRAMES_SPILL, REJOIN_SPILL, RESOLVE_SPILL, VRS_SPILL, NORMALIZE_SPILL, LIFT_SPILL, WORK_COPY, COVERAGE_SPILL, SCAN_STATS}
+    {REWRITE_COPY, FRAMES_SPILL, REJOIN_SPILL, RESOLVE_SPILL, VRS_SPILL, NORMALIZE_SPILL, LIFT_SPILL, WORK_COPY, COVERAGE_SPILL, SCAN_STATS, READINGS_SPILL}
 )
 """What a cache entry can be. Grows as derived-facet steps that spill land."""
 
 _COPY_DIRS = ("vcf", "keyvalue", "cgi")
 """Directories of copies of a source, each entry named by a 32-hex key that hashes the source."""
-_DIRS = (*_COPY_DIRS, "frames", "coverage", "stats")
+_DIRS = (*_COPY_DIRS, "frames", "coverage", "stats", "readings")
 _VCF_NAME = re.compile(r"[0-9a-f]{32}")
 _FRAMES_NAME = re.compile(
     r"(?P<facet>[0-9a-f]{32})-(?P<schema>[0-9][0-9.]*)(?:-(?P<op>ref|vrs)-(?P<digest>[A-Za-z0-9_-]+)-(?P<step>[0-9]+)|-(?P<lift>lift))?"
@@ -150,6 +156,12 @@ class CacheEntry(BaseModel):
     """The facet whose rows the spill holds."""
     parent_facet_id: str | None = None
     """The facet a derived spill was made from."""
+    source_sha256s: tuple[str, ...] = ()
+    """Of an entry read from several facets (`readings_spill`), every parent's root source sha256, sorted:
+    `clear_cache(source=...)` matches any of them. Empty for an entry of one source, which `source_sha256`
+    names. An older version reading a manifest with these fields ignores them."""
+    source_paths: tuple[str, ...] = ()
+    """Beside `source_sha256s`, every parent's root source path, sorted."""
     size_bytes: int | None = None
     """Bytes on disk when the last write finished; null while it is written, or when it never finished."""
     created: datetime
@@ -171,6 +183,8 @@ class Origin(BaseModel):
     member: str | None = None
     facet_id: str | None = None
     parent_facet_id: str | None = None
+    source_sha256s: tuple[str, ...] = ()
+    source_paths: tuple[str, ...] = ()
 
 
 def derived_origin(facet: dict, facet_id: str) -> Origin:
@@ -475,7 +489,7 @@ def sweep_stale(kind: str, current: dict[str, object], *, digests: frozenset[str
     keeps its entry.
 
     Run by the step that owns the kind, before it writes: `load` for `rewrite_copy`, `work_copy`, `frames_spill` and `scan_stats`,
-    `alignment_coverage` for `coverage_spill`,
+    `alignment_coverage` for `coverage_spill`, `readings` for `readings_spill`,
     each derived step for its own. An entry with no manifest is judged by its name where the name shows
     its version, and a `vcf/` one is stale by construction (module docstring); its last use is the
     newest modification time in it.
@@ -531,7 +545,8 @@ def clear_cache(
 
     `dry_run` lists what would go and removes nothing. An entry whose writer holds its lock is left
     alone and reported in `being_written`. An entry written before the index is never removed here
-    (`unknown_origin`). Only `vcf/`, `keyvalue/`, `cgi/`, `frames/`, `coverage/` and `stats/` entries are
+    (`unknown_origin`). An N-way reading (`readings/`) matches `source` when any of its parents' root
+    sources does. Only `vcf/`, `keyvalue/`, `cgi/`, `frames/`, `coverage/`, `stats/` and `readings/` entries are
     considered: the reference store is never touched. A coverage spill records no `source_sha256` (an
     alignment file is not hashed), so it matches `source` by path; naming an existing BAM still hashes
     it here, one full read.
@@ -572,11 +587,11 @@ def _source_matcher(source: Path | str):
     if path.is_file():
         digest = file_sha256(path)
         resolved = str(path.resolve())
-        return lambda m: m.source_sha256 == digest or m.source_path == resolved
+        return lambda m: m.source_sha256 == digest or m.source_path == resolved or digest in m.source_sha256s or resolved in m.source_paths
     if isinstance(source, str) and re.fullmatch(r"[0-9a-f]{64}", source):
-        return lambda m: m.source_sha256 == source
+        return lambda m: m.source_sha256 == source or source in m.source_sha256s
     resolved = str(path.resolve())
-    return lambda m: m.source_path == resolved
+    return lambda m: m.source_path == resolved or resolved in m.source_paths
 
 
 def _version(value: str) -> tuple[int, ...] | None:
@@ -624,8 +639,8 @@ def _stale(entry: _Entry, kind: str, current: dict[str, str], digests: frozenset
         return False
     if entry.relative.startswith("vcf/"):
         return kind == REWRITE_COPY
-    if entry.relative.startswith(("coverage/", "stats/")):
-        # Every coverage spill and cached stats result is written with a manifest (`writing` records it
+    if entry.relative.startswith(("coverage/", "stats/", "readings/")):
+        # Every coverage spill, cached stats result and N-way reading is written with a manifest (`writing` records it
         # before the entry exists): a directory here without one says nothing of its version, and is
         # never judged stale.
         return False

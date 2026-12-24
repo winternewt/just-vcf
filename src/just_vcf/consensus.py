@@ -606,8 +606,10 @@ def _facet_rates(facets: list[dict], atlas: pl.DataFrame | None, classes: tuple[
 # Inputs
 
 
-def _parents(person: Person | Loaded | Iterable[Loaded]) -> tuple[list[Loaded], pl.LazyFrame, list[str]]:
-    """One `Loaded` per parent facet, sorted by `facet_id`, the links they carried, and warnings."""
+def _parents(person: Person | Loaded | Iterable[Loaded], *, refuse_lineage: bool = True, what: str = "a consensus") -> tuple[list[Loaded], pl.LazyFrame, list[str]]:
+    """One `Loaded` per parent facet, sorted by `facet_id`, the links they carried, and warnings.
+    `refuse_lineage` refuses two facets whose lineages meet (`_lineage_meetings`); otherwise each
+    meeting is a warning (the N-way reading, which weighs nothing)."""
     warnings: list[str] = []
     if isinstance(person, Person):
         if person.one_person is False:
@@ -625,17 +627,20 @@ def _parents(person: Person | Loaded | Iterable[Loaded]) -> tuple[list[Loaded], 
     if twice:
         raise ValueError(f"facet(s) given more than once: {', '.join(twice)}")
     if len(pieces) < 2:
-        raise ValueError(f"a consensus needs two facets or more; {len(pieces)} given")
+        raise ValueError(f"{what} needs two facets or more; {len(pieces)} given")
     subjects = sorted({row["subject"] for row in rows if row["subject"] is not None})
     if len(subjects) > 1:
-        raise SubjectError(f"facets under {len(subjects)} different subjects cannot make one consensus")
+        raise SubjectError(f"facets under {len(subjects)} different subjects cannot make {what}")
     already = sorted(row["facet_id"] for row in rows if row["relation"] == CONSENSUS)
     if already:
         raise ValueError(f"facet(s) {', '.join(already)} are consensus facets; their parents' evidence would count twice")
     order = sorted(range(len(pieces)), key=lambda i: ids[i])
     pieces = [pieces[i] for i in order]
     links = canonical_links(pl.concat([piece.links.select(LINKS.names()) for piece in pieces], how="vertical"))
-    _refuse_lineage([rows[i] for i in order], links.collect())
+    meetings = _lineage_meetings([rows[i] for i in order], links.collect())
+    if meetings and refuse_lineage:
+        raise ValueError(meetings[0])
+    warnings += [f"{line} (read side by side, not refused: nothing is weighed here)" for line in meetings]
     return pieces, links, warnings
 
 
@@ -668,11 +673,12 @@ def _shared_libraries(rows: list[dict]) -> list[str]:
     return lines
 
 
-def _refuse_lineage(rows: list[dict], links: pl.DataFrame) -> None:
-    """Refuse two parents whose lineages meet: one made from the other, or both made from one facet
-    (a chip's normalized facet beside an imputation stated from the chip, two derivations of one
-    file). The same reads would count twice. Each facet's lineage is itself and every ancestor, through
-    the lineage relations (`links.LINEAGE_RELATIONS`, `imputed_from` among them) and `derived_from`."""
+def _lineage_meetings(rows: list[dict], links: pl.DataFrame) -> list[str]:
+    """Each pair of parents whose lineages meet, as the message `consensus` refuses it with, pairs in
+    `facet_id` order: one made from the other, or both made from one facet (a chip's normalized facet
+    beside an imputation stated from the chip, two derivations of one file). The same reads would count
+    twice. Each facet's lineage is itself and every ancestor, through the lineage relations
+    (`links.LINEAGE_RELATIONS`, `imputed_from` among them) and `derived_from`."""
     parents: dict[str, set[str]] = {}
     for link in links.filter(pl.col("relation").is_in(sorted(LINEAGE_RELATIONS))).iter_rows(named=True):
         parents.setdefault(link["to_facet_id"], set()).add(link["from_facet_id"])
@@ -692,16 +698,20 @@ def _refuse_lineage(rows: list[dict], links: pl.DataFrame) -> None:
 
     ids = sorted(row["facet_id"] for row in rows)
     lineages = {facet_id: lineage(facet_id) for facet_id in ids}
+    found: list[str] = []
     for a, b in combinations(ids, 2):
         shared = lineages[a] & lineages[b]
         if not shared:
             continue
-        for child, parent in ((a, b), (b, a)):
-            if parent in lineages[child]:
-                raise ValueError(f"facet {child} was made from facet(s) {parent}, also given; pass one of them, not both")
+        made = [(child, parent) for child, parent in ((a, b), (b, a)) if parent in lineages[child]]
+        if made:
+            child, parent = made[0]
+            found.append(f"facet {child} was made from facet(s) {parent}, also given; pass one of them, not both")
+            continue
         # The nearest: a shared ancestor that is no ancestor of another shared one.
         nearest = sorted(node for node in shared if not any(node in lineage(other) for other in shared - {node}))
-        raise ValueError(f"facets {a} and {b} were both made from facet(s) {', '.join(nearest)}; its reads would count twice, so pass one of them, not both")
+        found.append(f"facets {a} and {b} were both made from facet(s) {', '.join(nearest)}; its reads would count twice, so pass one of them, not both")
+    return found
 
 
 def _assembly(rows: list[dict], reference: "ReferenceStore | Path | str | None", warnings: list[str]) -> tuple[str | None, str | None, set[str] | None]:
@@ -752,8 +762,9 @@ def _passes(filters: pl.Expr) -> pl.Expr:
     return filters.is_null() | filters.list.eval(~pl.element().is_in(["PASS", ""])).list.any().not_()
 
 
-def _evidence(piece: Loaded, chrom: str, gq_on_reference: bool) -> pl.DataFrame:
-    """The facet's rows on `chrom`, graded as `genotype_evidence` grades them, with what matching needs."""
+def _evidence(piece: Loaded, chrom: str, gq_on_reference: bool, *, vrs: bool = False) -> pl.DataFrame:
+    """The facet's rows on `chrom`, graded as `genotype_evidence` grades them, with what matching needs;
+    with `vrs`, their `vrs_allele_ids` too (the N-way reading meets alleles by them, RM323)."""
     ref = pl.coalesce("ref", "source_ref")
     calls = piece.calls.filter(pl.col("chrom") == chrom).with_row_index("_row").with_columns(
         ref.str.to_uppercase().alias("_ref_key"), pl.col("ref").is_not_null().alias("_ref_read"),
@@ -761,7 +772,7 @@ def _evidence(piece: Loaded, chrom: str, gq_on_reference: bool) -> pl.DataFrame:
         # The class of the allele the row probes, read only for an array (`_readings`, RM303).
         row_class_expr(ref, pl.col("alts"), pl.col("source_gt")).alias("_row_class"),
     )
-    keep = ("_row", "_ref_key", "_ref_read", "_unstated", "_row_class", "alts", "gt_alleles", "filters")
+    keep = ("_row", "_ref_key", "_ref_read", "_unstated", "_row_class", "alts", "gt_alleles", "filters", *(("vrs_allele_ids",) if vrs else ()))
     return _calls_evidence(calls, gq_on_reference, piece.facets, keep=keep).collect()
 
 
@@ -769,11 +780,21 @@ def _stated_alleles(evidence: pl.DataFrame) -> pl.DataFrame:
     """One row per sequence ALT allele a row states, with the row's evidence. A row whose source REF
     states no base and which spells a sequence ALT (`_unstated`, F23) states none: its ALTs were spelled
     against the `N`, and read beside `ref` would be alleles the source never wrote. Its other ALTs are
-    symbolic, never a small allele, so the whole row goes."""
+    symbolic, never a small allele, so the whole row goes. Where `evidence` carries `vrs_allele_ids`,
+    each allele gets `_vid`, the id in its ALT's slot (`k + 1`; the REF's is slot 0), as `concordance`
+    reads it."""
+    rows = evidence.filter((pl.col("alts").list.len() > 0) & ~pl.col("_unstated"))
+    if "vrs_allele_ids" in rows.columns:
+        rows = (
+            rows.with_columns(pl.int_ranges(pl.col("alts").list.len(), dtype=pl.Int64).alias("_k"))
+            .explode(["alts", "_k"], empty_as_null=False)
+            .with_columns(pl.col("vrs_allele_ids").list.get(pl.col("_k") + 1, null_on_oob=True).alias("_vid"))
+            .drop("_k", "vrs_allele_ids")
+        )
+    else:
+        rows = rows.explode("alts", empty_as_null=False)
     exploded = (
-        evidence.filter((pl.col("alts").list.len() > 0) & ~pl.col("_unstated"))
-        .explode("alts", empty_as_null=False)
-        .rename({"alts": "alt"})
+        rows.rename({"alts": "alt"})
         .filter(pl.col("_ref_key").is_not_null() & ~pl.col("alt").is_in(sorted(NOT_A_VARIANT)))
         .with_columns(variant_class_expr(pl.col("_ref_key"), pl.col("alt")).alias("variant_class"))
     )
@@ -857,6 +878,17 @@ graded one `_q0.._q2`. A stated one has `_band`, the band of its row's own confi
 the row states none). A block graded by its GQ (`BlockGrade.GQ`) is hard at zero copies with
 `_spread`, the share `10^(-GQ/10)` spread evenly over the other copies once the site's ploidy is known."""
 
+_DETAIL = pl.Schema(
+    {"_part": pl.String, "_vid": pl.String, "_fpos": pl.UInt32, "_fref": pl.String, "_falt": pl.String, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
+     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64}
+)  # fmt: skip
+"""What `_readings(detail=True)` adds for the N-way reading (`just_vcf.readings`, RM323): `_part`, which of
+the three readings answered (`stated`, `site`, `absence`, the last also for a block); the row read (a
+row stating the allele: its own spelling `_fpos`, `_fref`, `_falt` and VRS id `_vid`; the one row at the
+position, its `_fpos`), its genotype `_gt` and `filters`, whatever its filters say, and its grade
+(`_conf`, `_basis`, `genotype_evidence`'s); of a block, its grade by the block rule (`_conf`, `_basis`) and
+its GQ (`_bgq`), the weakest block's over a REF span (RM339)."""
+
 
 def _readings(
     sites: pl.DataFrame,
@@ -873,15 +905,24 @@ def _readings(
     duplicates: Counter,
     part_spans: Counter,
     block_grade: BlockGrade = BlockGrade.LIKELIHOODS,
+    key: tuple[str, ...] = ("pos", "_ref_key", "alt"),
+    detail: bool = False,
 ) -> pl.DataFrame:
     """What one facet says about each allele of `sites` on `chrom` (`_READING`). `part_spans` counts, per
-    facet, the alleles whose position a `ref` block covers and the rest of whose REF span it does not."""
-    key = ["pos", "_ref_key", "alt"]
+    facet, the alleles whose position a `ref` block covers and the rest of whose REF span it does not.
+
+    `key` is what a stated row meets an allele of `sites` by: its spelling, as the consensus meets them,
+    or the N-way reading's allele key (`readings`, RM323: a VRS id where there is one). A facet that does
+    not state an allele is read at the spelling `sites` gives it. With `detail`, each reading carries
+    `_DETAIL` too, what the N-way reading gives out: the row read, its genotype, filters and grade, and
+    the block's; and a vector is turned into copies for a filtered row and for a posterior as well (the
+    N-way reading weighs nothing, so neither `pass_only` nor `gp_as` hides one)."""
+    key = list(key)
     mine = stated.sort("_row").unique(subset=key, keep="first", maintain_order=True)
     duplicates[facet["facet_id"]] += stated.height - mine.height
     hit = sites.select("_site", *key).join(mine, on=key, how="inner")
     vector = pl.col("grade_basis").cast(pl.String).is_in([GradeBasis.GL.value, GradeBasis.GQ.value]) | (
-        (pl.col("grade_basis").cast(pl.String) == GradeBasis.GP.value) & pl.lit(gp_as is GpReading.LIKELIHOOD)
+        (pl.col("grade_basis").cast(pl.String) == GradeBasis.GP.value) & pl.lit(gp_as is GpReading.LIKELIHOOD or detail)
     )
     hit = hit.with_columns(
         (_passes(pl.col("filters")) | pl.lit(not pass_only)).alias("_pass"),
@@ -891,9 +932,15 @@ def _readings(
         pl.col("gt_alleles").list.len().cast(pl.Int8).alias("_gt_ploidy"),
         (pl.col("grade_basis").cast(pl.String) == GradeBasis.GP.value).alias("_gp_lik"),
     )
-    graded = _vector_copies(hit.filter(pl.col("_pass") & pl.col("_vector")))
+    graded = _vector_copies(hit.filter((pl.col("_pass") | pl.lit(detail)) & pl.col("_vector")))
     hit = hit.join(graded, on="_site", how="left")
+    stated_detail = [
+        pl.lit("stated").alias("_part"), pl.col("pos").alias("_fpos"), pl.col("_ref_key").alias("_fref"), pl.col("alt").alias("_falt"),
+        pl.col("gt_alleles").alias("_gt"), pl.col("filters").alias("_filters"), pl.col("confidence").alias("_conf"),
+        pl.col("grade_basis").cast(pl.String).alias("_basis"), pl.col("_vid").alias("_vid") if "_vid" in hit.columns else pl.lit(None, dtype=pl.String).alias("_vid"),
+    ] if detail else []  # fmt: skip
     stated_reading = hit.select(
+        *stated_detail,
         "_site",
         pl.when(~pl.col("_pass")).then(pl.lit("filtered"))
         .when(pl.col("_q0").is_not_null() | pl.col("_called")).then(pl.lit("stated"))
@@ -911,6 +958,7 @@ def _readings(
         *[pl.col(name).sort_by("_row").first().alias(alias) for name, alias in (
             ("_ref_key", "_other_ref"), ("end_pos", "_other_end"), ("gt_alleles", "_other_gt"), ("filters", "_other_filters"),
             ("_unstated", "_other_unstated"),
+            *((("confidence", "_other_conf"), ("grade_basis", "_other_basis")) if detail else ()),
         )],
     ]  # fmt: skip
     per_probe = reads_per_probe(facet)
@@ -952,7 +1000,13 @@ def _readings(
         pl.col("_other_gt").list.len().cast(pl.Int8).alias("_gt_ploidy"),
         (_passes(pl.col("_other_filters")) | pl.lit(not pass_only)).alias("_pass"),
     )
+    site_detail = [
+        pl.lit("site").alias("_part"), pl.when(readable).then(pl.col("pos")).alias("_fpos"),
+        pl.when(readable).then(pl.col("_other_gt")).alias("_gt"), pl.when(readable).then(pl.col("_other_filters")).alias("_filters"),
+        pl.when(readable).then(pl.col("_other_conf")).alias("_conf"), pl.when(readable).then(pl.col("_other_basis").cast(pl.String)).alias("_basis"),
+    ] if detail else []  # fmt: skip
     site_reading = rest.filter(pl.col("_rows").is_not_null()).select(
+        *site_detail,
         "_site",
         pl.when(not_carried).then(pl.lit("class_not_carried"))
         .when(pl.col("_rows") > 1).then(pl.lit("several_rows")).when(~one).then(pl.lit("other_span"))
@@ -1029,7 +1083,22 @@ def _readings(
     rule = _ref_block_grade(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)
     graded_block = is_ref & (rule == GradeBasis.GL.value).fill_null(False)
     gq_block = is_ref & (rule == GradeBasis.GQ.value).fill_null(False)
+    absent_reference = pl.col("_kind").is_null() & pl.col("variant_class").cast(pl.String).is_in(reads_reference)
+    absence_detail = [
+        pl.lit("absence").alias("_part"),
+        pl.when(~pl.col("_covered") & is_ref).then(pl.col("_gq")).alias("_bgq"),
+        pl.when(pl.col("_covered")).then(None)
+        .when(is_ref).then(pl.coalesce(rule, pl.lit(GradeBasis.BLOCK.value)))
+        .when(probe_block).then(None)
+        .when(part & (pl.col(SPAN) == SpanReading.NO_CALL.value)).then(pl.lit(GradeBasis.NO_CALL.value))
+        .when(part).then(pl.lit(GradeBasis.ABSENT_UNKNOWN.value))
+        .when(pl.col("_kind").is_not_null()).then(pl.lit(GradeBasis.NO_CALL.value))
+        .when(absent_reference).then(pl.lit(GradeBasis.ABSENT_REFERENCE.value))
+        .otherwise(pl.lit(GradeBasis.ABSENT_UNKNOWN.value)).alias("_basis"),
+        pl.when(~pl.col("_covered") & is_ref).then(_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)).alias("_conf"),
+    ] if detail else []  # fmt: skip
     absence_reading = probe.select(
+        *absence_detail,
         "_site",
         pl.when(pl.col("_covered")).then(pl.lit("covered"))
         .when(is_ref).then(pl.lit("ref_block"))
@@ -1048,11 +1117,12 @@ def _readings(
         pl.when(~pl.col("_covered") & graded_block & (gl.list.len() == 3)).then(weights.list.get(2, null_on_oob=True) / total).alias("_q2"),
         pl.when(~pl.col("_covered") & gq_block).then((-pl.col("_gq") / 10.0 * _LN10).exp()).alias("_spread"),
     )  # fmt: skip
+    schema = {**_READING, **_DETAIL} if detail else _READING
     pieces = [frame for frame in (stated_reading, site_reading, absence_reading) if frame.height]
     if not pieces:
-        return pl.DataFrame(schema=_READING)
+        return pl.DataFrame(schema=schema)
     return pl.concat(
-        [frame.select([pl.col(name).cast(dtype) if name in frame.columns else pl.lit(None, dtype=dtype).alias(name) for name, dtype in _READING.items()]) for frame in pieces]
+        [frame.select([pl.col(name).cast(dtype) if name in frame.columns else pl.lit(None, dtype=dtype).alias(name) for name, dtype in schema.items()]) for frame in pieces]
     ).with_columns(pl.col("_gp_lik").fill_null(False))
 
 

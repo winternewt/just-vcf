@@ -33,7 +33,6 @@ from just_vcf.ancestry._projection import (
     DEFAULT_MISSING,
     ReferencePCA,
     build_reference_pca,
-    project_samples,
     ref_aug_procrustes,
     standardize,
     svd_eigcov,
@@ -51,8 +50,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_KNN_K = 20
 DEFAULT_DIM_REF = 10
 DEFAULT_COVERAGE_FLOOR = 0.2
-"""Below this fraction of panel sites read, the estimate is unknown (just-prs's value). OADP fills a
-missing site with the panel mean, so a thinly covered genome is pulled toward the panel's centre."""
+"""Below this fraction of panel sites read, the estimate is unknown (just-prs's value). A facet is projected on
+the sites it read alone (`project_dosage`, RM346), so the sites it missed no longer pull it toward the panel's
+centre; what thins with coverage is the signal. Read again on that projection's curve (2026-12-24, `hgdp_1kg`,
+217 people drawn from the panel's own factors, three a population, voted with their own sample left out, sites
+removed at random): fine-population accuracy 0.62 reading every site, 0.62 at 0.4 of them, 0.60 at 0.2, 0.54 at
+0.1 and 0.52 at 0.05; broad group 0.98 throughout. The floor stays at 0.2, where the fine populations start to
+slip. A choice, not a calibration: drawn people are not held-out genotypes."""
 
 PANEL_META_KEYS: frozenset[str] = frozenset(
     {
@@ -294,10 +298,13 @@ def infer_ancestry(
     unknown estimate saying so; nothing is lifted or assumed. A facet whose sites cover less than
     `coverage_floor` of the panel gets `too_few_sites`.
 
+    The facet is projected on the panel sites it read alone (`project_dosage`, RM346): a site it did
+    not read is left out of the projection, never filled with the panel's mean.
+
     With `jackknife` (the default) an estimate that answered carries its uncertainty from a
     leave-one-chromosome-out jackknife (`chromosome_jackknife`): `pc_errors`, `vote_stability` and
     `proportion_errors`, or `jackknife_reason = too_few_blocks` below `MIN_JACKKNIFE_BLOCKS` autosomes,
-    or `too_few_sites_per_block` where a replicate would keep no more panel sites than `dim_online`.
+    or `too_few_sites_per_block` where a replicate would keep no more sites read than `dim_online`.
     `jackknife=False` skips it (`jackknife_reason = not_requested`).
     """
     if resolution not in RESOLUTIONS:
@@ -346,7 +353,7 @@ def infer_ancestry(
             detail=f"{counts.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}",
         )
 
-    pcs = project_samples(model.pca, counts.dosage.reshape((-1, 1)).copy())[0]
+    pcs = project_dosage(model.pca, counts.dosage)
     labels = model.populations if resolution == "population" else model.superpops
     leader, votes = knn_vote(model.pca.pcs_ref, labels, pcs, model.knn_k)
     proportions = centroid_proportions(model.pca.pcs_ref, labels, pcs)
@@ -382,20 +389,55 @@ def jackknife_blocks(chroms: np.ndarray, used: np.ndarray) -> list[tuple[str, in
 
 
 class RestrictedSums(NamedTuple):
-    """The sums over every panel site that a replicate takes its left-out sites' share from
-    (`restricted_sums`): `gram = U^T U` (`dim_online` x `dim_online`), `cross = U^T w` and
-    `norm_sq = |w|^2`, for the panel's loadings `U` and one standardised target `w`."""
+    """The sums over a set of panel sites that a projection on fewer of them takes the rest's share from
+    (`restricted_sums`): `gram = U[summed]^T U[summed]` (`dim_online` x `dim_online`),
+    `cross = U[summed]^T w[summed]` and `norm_sq = |w[summed]|^2`, for the panel's loadings `U` and one
+    standardised target `w`. `summed` is the sites' mask."""
 
     gram: np.ndarray
     cross: np.ndarray
     norm_sq: float
+    summed: np.ndarray
 
 
-def restricted_sums(pca: ReferencePCA, w: np.ndarray) -> RestrictedSums:
-    """`RestrictedSums` of the standardised target `w` on `pca`: one pass over the panel's sites, shared
-    by every replicate of a jackknife."""
+def restricted_sums(pca: ReferencePCA, w: np.ndarray, keep: np.ndarray | None = None) -> RestrictedSums:
+    """`RestrictedSums` of the standardised target `w` on `pca` over the sites `keep` (every site when
+    `None`): one pass, shared by every replicate of a jackknife. It reads whichever is fewer, the sites
+    kept or those left out (the panel's sums less theirs), so it never copies more than half of `U`."""
     target = w.reshape(-1)
-    return RestrictedSums(gram=pca.U.T @ pca.U, cross=pca.U.T @ target, norm_sq=float(target @ target))
+    summed = np.ones(target.size, dtype=bool) if keep is None else np.asarray(keep, dtype=bool).copy()
+    drop = np.flatnonzero(~summed)
+    if drop.size <= target.size // 2:
+        left_out, left_out_target = pca.U[drop], target[drop]
+        gram = pca.U.T @ pca.U - left_out.T @ left_out
+        cross = pca.U.T @ target - left_out.T @ left_out_target
+        norm_sq = float(target @ target) - float(left_out_target @ left_out_target)
+    else:
+        kept = np.flatnonzero(summed)
+        loadings, kept_target = pca.U[kept], target[kept]
+        gram, cross, norm_sq = loadings.T @ loadings, loadings.T @ kept_target, float(kept_target @ kept_target)
+    return RestrictedSums(gram=gram, cross=cross, norm_sq=norm_sq, summed=summed)
+
+
+def standardised_target(pca: ReferencePCA, dosage: np.ndarray) -> np.ndarray:
+    """A facet's effect-allele dosage per panel site, standardised by the panel's per-site `mean` and
+    `std` (sites x 1); a site at `DEFAULT_MISSING` becomes 0. A copy: `dosage` is left as it was."""
+    w = np.asarray(dosage, dtype=np.float64).reshape((-1, 1)).copy()
+    standardize(w, pca.mean, pca.std, miss=DEFAULT_MISSING)
+    return w
+
+
+def project_dosage(pca: ReferencePCA, dosage: np.ndarray) -> np.ndarray:
+    """A facet's PC coordinates from its effect-allele dosage per panel site (`DEFAULT_MISSING` where
+    unread), projected on the sites it read alone (`project_restricted`): what `infer_ancestry` places.
+
+    FRAPOSA's own projection (`_projection.project_samples`) sets an unread site to the panel's mean,
+    which leaves the target's coordinates on the read sites' share of its signal while the reference's
+    SVD keeps every site: the facet is pulled toward the panel's centre in proportion to the sites it
+    missed. On `hgdp_1kg` with real people held out, just-dna-lite measured exact-population accuracy
+    0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed so, against 0.79, 0.78 and 0.77
+    with the read sites alone (S11, RM346)."""
+    return project_restricted(pca, standardised_target(pca, dosage), np.asarray(dosage) != DEFAULT_MISSING)
 
 
 def project_restricted(
@@ -417,10 +459,15 @@ def project_restricted(
 
     Neither `U[keep]` nor `L` is formed (RM306). The augmentation reads the target only through its
     coordinates `L^T w[keep] = diag(1/s') Q^T diag(s) U[keep]^T w[keep]` and `|w[keep]|^2`
-    (`_projection.svd_online_from_projection`), and every kept-site sum is the panel's sum less the
-    left-out sites' share: `U[keep]^T U[keep] = U^T U - U[drop]^T U[drop]`, the same for `U^T w` and
-    `|w|^2`. `sums` holds the panel's sums for this same `w` (`restricted_sums`; computed here when
-    not given), so a replicate costs a pass over its left-out sites, not over the kept ones.
+    (`_projection.svd_online_from_projection`), and every kept-site sum is a sum over more sites less
+    the share of those not kept: `U[keep]^T U[keep] = U[summed]^T U[summed] - U[drop]^T U[drop]`, with
+    `drop` the sites in `summed` and not in `keep`, the same for `U^T w` and `|w|^2`. `sums` holds the
+    sums over `summed` for this same `w` (`restricted_sums`; over `keep` itself, computed here, when not
+    given), and `keep` may hold no site `summed` leaves out. So a jackknife's replicate costs a pass over
+    its left-out chromosome's sites, not over the kept ones.
+
+    `infer_ancestry` projects a facet so, with `keep` its sites read (RM346): an unread site is left out
+    of the reference's SVD as of the target, never set to the panel's mean.
 
     Not recomputed: each site's `mean` and `std` (a per-site quantity, the same on any subset of sites,
     so the caller standardises the target once), and the Procrustes target, which stays the full
@@ -429,9 +476,12 @@ def project_restricted(
     sites' smaller singular values. With every site kept this is `project_samples`, up to rounding.
     """
     target = w.reshape(-1)
+    keep = np.asarray(keep, dtype=bool)
     if sums is None:
-        sums = restricted_sums(pca, target)
-    drop = np.flatnonzero(~keep)
+        sums = restricted_sums(pca, target, keep)
+    if np.any(keep & ~sums.summed):
+        raise ValueError("keep holds panel sites the sums leave out")
+    drop = np.flatnonzero(sums.summed & ~keep)
     left_out = pca.U[drop]
     left_out_target = target[drop]
     gram = sums.gram - left_out.T @ left_out
@@ -461,9 +511,11 @@ def chromosome_jackknife(
     its full projection and `leader` its full vote among `labels`. The blocks are the autosomes the
     facet and the panel share (`jackknife_blocks`), so linkage inside a chromosome is never taken for
     independent sites. Each replicate leaves one out, every panel site on it, and projects the facet
-    again on the rest (`project_restricted` says what is recomputed, each replicate from the panel's
-    sums less its chromosome's share, `restricted_sums`); sites off the autosomes (X, a
-    panel's other contigs) stay in every replicate. From the replicates, in canonical chromosome order:
+    again on the sites it read on the rest, as the full projection reads only those (`project_dosage`,
+    RM346): a replicate is the facet placed as though it had never read that chromosome.
+    `project_restricted` says what is recomputed, each replicate from the sums over the sites read
+    less its chromosome's share (`restricted_sums`). Sites read off the autosomes (X, a panel's other
+    contigs) stay in every replicate. From the replicates, in canonical chromosome order:
 
     - `pc_errors`: the standard error of each projected coordinate by the weighted delete-one-block
       jackknife, each block weighted by its count of sites read (Busing, Meijer and van der Leeden 1999,
@@ -473,7 +525,7 @@ def chromosome_jackknife(
     - `proportion_errors`: the same jackknife over the centroid proportions, unrounded per replicate.
 
     Fewer than `min_blocks` blocks: nothing is projected and `jackknife_reason = too_few_blocks`. A
-    replicate that would keep no more panel sites than the panel's `dim_online`: nothing is projected
+    replicate that would keep no more sites read than the panel's `dim_online`: nothing is projected
     either, and `jackknife_reason = too_few_sites_per_block` (OADP cannot augment loadings that already
     span every kept site; `_projection.svd_online`).
 
@@ -491,15 +543,14 @@ def chromosome_jackknife(
     blocks = jackknife_blocks(chroms, used)
     if len(blocks) < min_blocks:
         return {"n_jackknife_blocks": len(blocks), "jackknife_reason": "too_few_blocks"}
-    # A replicate keeps every panel site off its chromosome, read or not (`project_restricted`). With
-    # no more of them than the online loadings' columns, those loadings span all of the kept sites'
-    # space: OADP's residual is zero and the replicate says nothing (audit 16). Decided before any
-    # replicate is projected.
-    if min(int(np.count_nonzero(chroms != chrom)) for chrom, _ in blocks) <= model.pca.dim_online:
+    # A replicate keeps the sites read off its chromosome (`project_restricted`). With no more of them
+    # than the online loadings' columns, those loadings span all of the kept sites' space: OADP's
+    # residual is zero and the replicate says nothing (audit 16). Decided before any replicate is
+    # projected.
+    if int(np.count_nonzero(used)) - max(size for _, size in blocks) <= model.pca.dim_online:
         return {"n_jackknife_blocks": len(blocks), "jackknife_reason": "too_few_sites_per_block"}
-    w = dosage.astype(np.float64).reshape((-1, 1))
-    standardize(w, model.pca.mean, model.pca.std, miss=DEFAULT_MISSING)
-    sums = restricted_sums(model.pca, w)
+    w = standardised_target(model.pca, dosage)
+    sums = restricted_sums(model.pca, w, used)
     groups, centroids = group_centroids(model.pca.pcs_ref, labels)
     full_weights = simplex_lstsq(centroids, pcs)
     replicate_pcs = []
@@ -509,7 +560,7 @@ def chromosome_jackknife(
     # default threads they wait on each other, 2 to 9 s on aadr_ho against about 1 s at one.
     with threadpool_limits(limits=1, user_api="blas"):
         for chrom, _ in blocks:
-            replicate = project_restricted(model.pca, w, chroms != chrom, sums)
+            replicate = project_restricted(model.pca, w, used & (chroms != chrom), sums)
             replicate_pcs.append(replicate)
             replicate_weights.append(simplex_lstsq(centroids, replicate))
             same_vote += knn_vote(model.pca.pcs_ref, labels, replicate, model.knn_k)[0] == leader

@@ -2,6 +2,25 @@
 
 What shipped, newest first. Cross-repo integration changes made on our side are recorded here too.
 
+## Unreleased
+
+- **Ancestry's PCA path projects a facet on the panel sites it read, not with the unread ones at the panel's mean**
+  (RM346, S11 from just-dna-lite). `infer_ancestry` projected through FRAPOSA's `project_samples`, which sets an
+  unread site to the panel's mean, so a facet that missed sites was pulled toward the panel's centre in proportion
+  to what it missed: just-dna-lite measured exact-population accuracy on `hgdp_1kg` with real people held out at
+  0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random. Now it projects on the sites read
+  alone (`pca.project_dosage`, through `project_restricted`, which recomputes the reference's SVD on those sites
+  from the panel's factors), and each leave-one-chromosome-out replicate keeps the sites read off its chromosome
+  instead of every site there, read or not, so a replicate is the facet placed as though it had never read that
+  chromosome. Measured here on `hgdp_1kg` with 217 people drawn from the panel's factors (not held-out genotypes):
+  fine population 0.62, 0.52, 0.27 and 0.08 at 0, 20, 40 and 60 % removed before, 0.62, 0.62, 0.62 and 0.62
+  after; broad group 0.98, 0.98, 0.85 and 0.51 before, 0.98 throughout after. The jackknife's
+  `too_few_sites_per_block` now counts the sites read a replicate keeps. `DEFAULT_COVERAGE_FLOOR` stays 0.2, read
+  again on the new curve (its docstring no longer describes a pull toward the centre). **Values change**:
+  `pc_coords`, the vote, `proportions` and the jackknife's fields of any facet that misses panel sites (arrays,
+  low-pass, filtered VCFs); a facet reading every site moves only within the Procrustes fit's tolerance (under 1e-4 in
+  the tests). No field or shape changes. Patch: a wrong value corrected.
+
 ## 0.2.1 — 2026-12-23
 
 The two liftover faults 0.2.0 named as known (RM335), fixed; nothing else changes. Patch: wrong values corrected; some rows

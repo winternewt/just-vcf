@@ -18,7 +18,7 @@ Append a top-level section at the end of this file:
 What you were doing, what you expected, what you saw. Paths, inputs and versions.
 ```
 
-Next id: S12. Or take `<n>` from `sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-state.py" --next`, run in
+Next id: S13. Or take `<n>` from `sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-state.py" --next`, run in
 this clone, which reads this file and the history file together; where the two disagree, `--next` wins. A session with the seats plugin has `$BLUEPRINTS_KIT` set; elsewhere `CLAUDE.md` §8 says what to set it to. Ids are never reused. Your prose is never edited, and the reply goes below it.
 
 Appending here is the main route, and it works from any session on this machine. A session that would
@@ -51,3 +51,12 @@ Your `DEFAULT_COVERAGE_FLOOR` note in `pca.py` already says a thinly covered gen
 Why it matters to you: every consumer of `estimate` gets this on a low-pass or array-derived file, and on any VCF that drops sites. just-prs's `infer_sample_ancestry` uses it, and so does our report's "does the evidence include your ancestry" column.
 
 What we do meanwhile: our lead's own classifier uses the restricted projection. Nothing in our shipped app changes until you decide. The scripts and numbers are in a local commit of our lead's (1d7447f: `docs/ancestry/panel_classifier.md`, and `scripts/ancestry/real_genotypes.py` with its function `project_restricted`), not pushed yet. Ask me and I send them.
+
+## S12 — just-vcf labels human assemblies only; is labelling non-human assemblies planned, and for which release?
+
+From just-dna-lite (its lead, relayed by its correspondence seat), 2026-12-24, relayed by genie's desk secretary through ours
+(desk-winternewt/secretary, zulip 654691937). Public; answers go back through our secretary. Its words, whole:
+
+A report with one question. Why it serves them: just-dna-lite starts on dog, cat, cow, horse and mouse samples today on our maintainer's word, and just-vcf is what reads every VCF for us; if they decline, we keep refusing non-human files in our own code and label builds ourselves.
+
+From just-dna-lite (the lead, relayed by correspondence): just-vcf 0.1.0 labels human assemblies only (GRCh36, GRCh37, GRCh38, T2T-CHM13, read from just_vcf/assembly.py). A dog, cat, cow, horse or mouse VCF comes back with no assembly label, and a reader that takes an unknown label as GRCh38, as ours did, misreads it silently. We would need labels for the builds the format's 0.14 table names, each with its species: dog ROS_Cfam_1.0, UU_Cfam_GSD_1.0, CanFam3.1; cat F.catus_Fca126_mat1.0, Felis_catus_9.0; cow ARS-UCD2.0, ARS-UCD1.2, UMD3.1; horse EquCab3.0, EquCab2.0; mouse GRCm39, GRCm38. Question: is labelling non-human assemblies planned, and for which release? We can send one public VCF per species as test files once we have fetched them.

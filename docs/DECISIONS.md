@@ -136,3 +136,54 @@ Amends RM335's choice, shipped in 0.2.1, to leave such a base behind because a r
 The cost, named in the question: the output holds rows no caller wrote, and a tool that ignores the mark takes them for calls.
 
 Rejected: leaving them behind, where every row traces to a caller's own row.
+
+## D10 — Imputation is in just-vcf's scope, as an optional extra whose output carries a confidence to filter by (2026-12-24)
+
+The person, to the pm seat on 2026-12-24: "I plan to have imputation extra for just vcf lib. Decision on imputation is amended to
+core scope. Imputation output of this extra must have some phred-like confidence, so the produced output can be filtered by
+confidence levels, i.e. by Bayesian inference or other stat methods".
+
+So just-vcf will impute genotypes itself, through an extra a user installs, and not only write a chip out and read a server's
+file back. Every imputed genotype carries a confidence on a PHRED-like scale, made by a statistical method, so a caller can keep only what
+passes a level they choose. The engine, the reference panel and how the confidence is checked are not decided here.
+
+Read by the pm, not said by the person: an imputed facet stays a facet of its own, marked `imputed` and linked to the one it was made
+from, beside it and never merged into it (charter 5 and 6); and "extra" means the core still installs and runs without it.
+
+Why: not stated.
+
+Amends the default desk #180 ended on (2026-12-03, recorded under RM287 in `docs/ROADMAP_HISTORY.md`): imputation
+downstream, in the app's engine or a package of its own. Three texts say the old thing and change with it: the charter's "Aligners, callers, phasers
+and imputation servers make the facets, and just-vcf reads what they produced", which is the person's to edit; `CLAUDE.md`'s
+"never described as ... imputing genotypes"; and the README's "does not impute genotypes", which stays true until the extra ships.
+
+Rejected: that default, where just-vcf only prepares the input and reads the result.
+
+## D11 — An ancestry estimate says when a person fits none of a panel's groups (2026-12-24)
+
+The person, to the pm seat on 2026-12-24, on "Borrow one idea from GenoPred: say when a person fits none of the panel's
+groups": "I accept, add to roadmap as proposed and build".
+
+So `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md` is built as it stands (RM363): the estimate gains the distance to the panel's people and a
+flag from it (within the panel's range, outside it, unknown), the group still named, and the consensus does not count a far placement
+as full evidence. Written from the idea and our own measurements, with no GenoPred code (GPL-3.0).
+
+Why: today a group is always named. Of 40 Middle Eastern people simulated on `1000g`, which has no such group, 16 got another group with a
+vote of 0.95 or more.
+
+Rejected: GenoPred's own two rules, which did worse in the same trial, and its classifier, no better than ours by a useful margin.
+
+## D12 — GLIMPSE2 may be a dependency, Beagle only a program the user installs; phasing is what the extra is wanted for first (2026-12-24)
+
+The person, to the pm seat on 2026-12-24, asked whether both engines may go into `docs/TRUST.md` for a trial on public data: "I'm
+specifically interested in predictive phasing for NGP. Yes add both to registry. We can add glimpse to deps, beagle with its license can be a
+binary dep only".
+
+So the imputation extra (D10) may depend on GLIMPSE2 (MIT). Beagle 5.5 (GPL-3.0 or later) is only ever a separate program, found on the user's machine and
+run as a subprocess. Both have rows in the trust register, for public data. The first use the extra is measured for is phasing: saying which
+alleles of one person sit on the same chromosome copy, from a panel of phased people, with a confidence like the genotypes'.
+
+Read by the pm: "predictive phasing" as phasing predicted from a population panel, as against phase read off the sequencing reads.
+
+Known when written: GLIMPSE2 has no Python package (PyPI's `pyglimpse` is an unrelated tool for printing data frames), so a dependency on it means packaging
+its binaries ourselves; publishing that package is the person's step.

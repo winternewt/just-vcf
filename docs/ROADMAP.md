@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM359 — A loader for VCF Zarr, through polars-bio's `scan_vcf_zarr`
-**State:** building; on branch rm359-vcf-zarr-loader · **Owner:** lead
+**State:** building; built on branch rm359-vcf-zarr-loader (f133a3f), merges with RM357, RM358 and RM323 · **Owner:** lead
 
 Severity: medium · Status: not started
 
@@ -20,7 +20,7 @@ person's 2026-09-28 rule ("if it is here for free, let it be") the loader belong
 trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
 
 ## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
-**State:** building; on branch rm357-plink-codes-scoped · **Owner:** lead
+**State:** building; built on branch rm357-plink-codes-scoped (9f8f26f), merging with RM358, RM359 and RM323 · **Owner:** lead
 
 Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
 
@@ -49,7 +49,7 @@ it, AADR's present-day and ancient genotypes, is read here already from AADR's E
 PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
 
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
-**State:** building; on branch rm323-nway-reading · **Owner:** lead
+**State:** building; built on branch rm323-nway-reading (357eb4a), merges with RM357, RM358 and RM359 · **Owner:** lead
 
 Severity: medium · Status: not started; item 3 of the facet grid
 
@@ -174,7 +174,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm355-derived-variant-rows · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
 
@@ -215,8 +215,70 @@ SV's END, per-row R2), mode 0x11 phase sets, HDS, `PAR1`/`PAR2` names, multi-all
 polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 refuse the whole fileset; the correspondence
 seat files it upstream once checked against PLINK 2's spec.
 
+## RM361 — The N-way reading after RM323
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM323's residuals
+
+1. A facet silent at an allele is read at the least spelling any facet wrote, so adding a facet can change another's
+   reading (`site` became `other_span` where DRAGEN pads REF). Read each silent facet at the allele's VRS-normalised
+   span instead, or state the dependence in docs/SCHEMA.md with the HG002 count.
+2. `covered` maps to state `other` whatever covers the allele, RefCall and `./.` rows included, so "called something
+   else" is not always true; split it by what covers it.
+3. `consensus` still meets indels by spelling where `readings` meets them by VRS id; switch it (a `CONSENSUS_VERSION`
+   bump) so the two agree on real data (RM323 measured 0.7% and 1.2% differences on HG002 chr22, mostly `covered` and
+   spelling).
+4. Mixed minted and unminted facets meet by spelling for the unminted ones, with a warning only.
+5. `readings`'s own memory on a large contig (chr1, 12 facets) is unmeasured; RM323's 6.1 GB peak on chr22 is the
+   whole process's.
+
+## RM362 — VCF Zarr stores after RM359
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM359's residuals
+
+1. `keep_fields` is refused for a store (its extra arrays go to `dropped_fields`).
+2. Zipped stores are not recognised.
+3. GL/GP lists at a ploidy above 2 keep their padding as nulls, with no count to cut them to.
+4. The filter-flag count loops over variants in Python, chunk by chunk; a store's stats are not cached as a VCF's are.
+5. No store with samples written by another tool (bio2zarr) has been loaded; the only outside store here is sites-only.
+6. The loader reads contigs and filter flags with its own reader where polars-bio returns none; it goes when polars-bio
+   returns them (the correspondence seat's ledger names the upstream gaps).
+
+## RM363 — An ancestry estimate says when the person fits none of the panel's groups
+**State:** after RM358: decided (D11); built with RM348 item 1 on held-out HGDP+1kGP genotypes through the PLINK 2 loader · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
+the idea only, no code)
+
+The PCA path always names a group: 40 Middle Eastern people of `hgdp_1kg` placed on `1000g`, which has no such group, all got
+another, 16 with a vote of 0.95 or more. (1) `AncestryEstimate` gains the mean distance to the neighbours that voted and where
+it falls among the panel's own people of the leading group (additive, minor). (2) A Kleene flag from it: within the panel's
+range, outside it, or unknown; the group is still named. (3) `consensus` does not count a far placement as full evidence; at
+least it carries the flag. The cut is made like for like, from people projected as a facet is at a like coverage, and its
+default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel (`pgsc_HGDP+1kGP_v1`, about 16 GB, onto
+/data/just-dna-cache), which is also RM348's first item, so the two are built together. Also the long-range LD and distance
+checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
+Size: a builder's day plus the download.
+
+## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM357's residuals
+
+1. A VCF PLINK wrote (`plink --recode vcf`, `plink2 --export vcf`) may name X, Y, XY and MT as 23 to 26 unless told
+   otherwise (`--output-chr`). Since RM357 such a human VCF keeps `23` and gets the past-22 warning. Check what PLINK 1.9 and 2
+   write by default (their docs; no binary is run without a TRUST.md row) and, if they write codes, apply them to a VCF whose
+   `##source` names PLINK and whose header has no `##chrSet` line (the rule RM358's loader uses), with a test each way.
+2. An array facet written with `contig_names=source` declares `##contig` 23 to 26 and reloads with them kept: write such a
+   facet's sex contigs by name, or state the round trip's loss.
+3. `query` and the other scalar callers take "23" against an array facet as contig 23, no longer X: say so in their
+   docstrings, or map a coded name where the facet itself was read with the codes.
+4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
+   other items are desk #995's scope question).
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 3
 
@@ -227,7 +289,7 @@ RM335's objection, which the proposal answers: the genotype names no allele the 
 Size: a few hours.
 
 ## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 4
 
@@ -235,7 +297,7 @@ Severity: low · Status: not started; the pm's proposal, item 4
 length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
 
 ## RM354 — liftover: a `*` allele carried beside a sequence ALT
-**State:** after RM351 · **Owner:** lead
+**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 5
 

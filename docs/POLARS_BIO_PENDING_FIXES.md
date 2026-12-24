@@ -126,6 +126,7 @@ The mirror is under `data/interim/` (git-ignored), for grepping:
 | `bigtools/` | biodatageeks fork; remote `upstream` = jackh726/bigtools | `0d7a572`, the rev polars-bio's `Cargo.lock` pins; 17 commits on upstream `b1fd283` |
 | `datafusion-bio-functions/` | full clone, LFS files left as pointers | tag `v0.24.0` (`44435df`), the one polars-bio 0.37.0 pins |
 | `hts-specs/` | `VCFv4.2.tex`, `VCFv4.3.tex`, `VCFv4.5.tex` | samtools/hts-specs master |
+| `vcf-zarr-spec/` | sgkit-dev/vcf-zarr-spec, `vcf_zarr_spec.md` (2026-12-24, for P30–P33) | HEAD `6261fc5` is spec 0.5; the reader targets 0.4, cited at `306dbfc`, the last commit before the 0.5 bump |
 | `polars-bio-issues/*.json` | tracker dumps; `q.py '<regex>' [file…]` greps title and body | 2026-11-29 |
 
 Refresh a dump with `gh issue list -R biodatageeks/polars-bio --state all --limit 1000 --json
@@ -166,6 +167,10 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P27 the PyPI x86_64 wheels need AVX2, so `import polars_bio` dies with SIGILL on an older CPU (2026-12-15) | `publish_to_pypi.yml:206` builds them with `-Ctarget-cpu=skylake`, while the Bioconda recipe clears the flag as wrong for a redistributable package; just-vcf imports polars-bio at module top, so it dies too | filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) |
 | P28 a text VCF over HTTPS registers, then panics on collect (2026-12-16) | dbf's scan has no HTTP arm (`unimplemented!`), though its header reader does | not filed, not drafted; datafusion-bio-formats |
 | P29 a `.pvar` REF or ALT of `.` refuses the whole PLINK 2 fileset (2026-12-24) | dbf's `.pvar` parser refuses a lone `.` (`pvar.rs:647`, `:655`); plink2's reader takes it as a missing allele in a biallelic row | not filed: synthetic only, held behind dbf's real reports (desk #848's rule); datafusion-bio-formats |
+| P30 VCF Zarr: a row with no filter flag set reads as `PASS` (2026-12-24) | dbf's zarr reader renders an all-false `variant_filter` row `PASS` (`zarr/arrays.rs:270`); the spec says all-false means no filter applied, `PASS` has its own column | not filed: synthetic only, held behind dbf's real reports (desk #848's rule); datafusion-bio-formats |
+| P31 VCF Zarr: missing and fill sentinels read as values, not null (2026-12-24) | dbf's zarr reader appends raw values (`zarr/arrays.rs:1349`, `build_primitive_list_array`): an integer `-1`/`-2` reads as a number, a float sentinel as NaN; the VCF reader gives null for `.` | not filed: synthetic only, held behind dbf's real reports (desk #848's rule); datafusion-bio-formats |
+| P32 VCF Zarr: the frame's header metadata has no contigs (2026-12-24) | dbf's zarr schema metadata (`zarr/schema.rs:251-263`) carries version, coordinate system and samples, never `contig_id`/`contig_length`; `scan_vcf` gives them from `##contig` | feature request, not filed; held with P30; datafusion-bio-formats |
+| P33 VCF Zarr: a store without `vcf_meta_information` reports `VCFv4.3` (2026-12-24) | `zarr/schema.rs:492` defaults the version; the spec makes the attribute optional and states no default | intended, undocumented; not filed alone, rides with P32 |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -191,6 +196,8 @@ another path is named.
 | P25 | a VCF 4.2 header with two lines of one non-reserved key sharing an ID is refused whole; 4.2 has no unique-ID rule, and htslib keeps the first line silently (noodles #314) | datafusion-bio-formats | the header-refused retry onto a structural copy (`loaders/vcf.py:1213` `_register`, P8's), which drops the lines; the copy holds every sample (F36) |
 | P26 | `_get_free_pos` iterates `_instances` under a reentrant lock, so a bar's finalizer run by the GC inside the loop mutates the set on the same thread; seen once in a suite run | tqdm | none yet; `TQDM_DISABLE=1` before tqdm's import, or `pb.set_progress_bar(False)` on 0.38.0, takes the trigger away (the lead's call) |
 | P29 | a biallelic `.pvar` REF or ALT of `.`, plink2's missing allele code, refuses the whole fileset | datafusion-bio-formats | none yet: RM358's loader is unreleased; its test pins the refusal (RM360) |
+| P30 | a VCF Zarr row with no filter flag set reads as `PASS`, so PASS and FILTER `.` cannot be told apart | datafusion-bio-formats | RM359's loader counts the flags itself and withholds a `PASS` it cannot place (`loaders/vcf_zarr.py` `filter_flag_counts`, `_pass_reading`; unreleased) |
+| P31 | VCF Zarr missing and fill sentinels come through as values (`-1`, `-2`, NaN), where the VCF reader gives null | datafusion-bio-formats | RM359's loader nulls the sentinels itself (unreleased); the NaN payloads survive into the frame, so missing and fill can be told apart by bits |
 
 ### Feature requests: works as designed, we want more
 
@@ -203,6 +210,8 @@ another path is named.
 | P13 | warn or refuse when `write_vcf`/`sink_vcf` drop an undeclared column; see open pb #474 | polars-bio | nothing until we write VCF through polars-bio |
 | P26 | close each processed-rows bar when its stream ends (`io.py:5020`, `range_op_io.py:161`, `utils.py:102`, `pileup_op.py:195`), so none waits for a finalizer | polars-bio | as above |
 | P27 | an x86_64 wheel that runs without AVX2 (a lower target, or a compat variant as polars has), and a CPU check before the native import | polars-bio | none, by the person's decision (RM315): "wait for them to accept/reject, do not build WA" |
+| P32 | a VCF Zarr store's contigs (`contig_id`, `contig_length`) in the frame's header metadata, as `scan_vcf` gives `##contig` | datafusion-bio-formats | RM359's loader reads both arrays itself (`loaders/vcf_zarr.py` `contigs`; unreleased) |
+| P33 | no version stated where the store states none, instead of `VCFv4.3` | datafusion-bio-formats | RM359's loader reads `fileformat` from the attribute itself |
 | P21 | name the key in every INFO/FORMAT parse error, as the list-valued paths already do | datafusion-bio-formats | the retry without a named key (`loaders/vcf.py:262`, `:609`); a keyless refusal still refuses the file |
 | P23 | `replace` and `replace_strict` streamed batch by batch, as an elementwise map is | pola-rs/polars | `schema.canonical_chrom_expr` maps per batch (`map_batches(..., is_elementwise=True)`, `85dcebd`); `tests/test_spill_streams.py` flips when polars streams it, and does on 2.2.0 |
 | P24 | a grouped `median` over a column filtered by a `concat_list` mask must not panic when the list column is all null | pola-rs/polars (#31086, another user's; fix #31088 open) | none yet: the lock stays on polars 2.1.0; `karyotype.measure` (`karyotype.py:951`, `sequence_alt`) panics on 2.2.0 |
@@ -393,6 +402,17 @@ global setting say otherwise. Two drafts for polars-bio: `docs/upstream_drafts/P
 global option `True` or `False`, set before or after, after a 1-based scan of the same file, and with metadata set on the
 `pb.sql` frame; SQL `SET` refuses the key. The live docs page promises 1-based and names no setting. The public way round it
 is `pb.from_polars(name, pb.scan_vcf(path))`. The draft says both.
+
+*VCF Zarr (2026-12-24, from RM359).* The lead reported that `scan_vcf_zarr` registers under the directory's stem, so
+`a/out.vcz` and `b/out.vcz` would read each other's rows. Not reproduced as a cross-read: scanned one after the other, and
+eagerly, each read its own rows (0.37.0 and 0.38.0), since every collect takes its own lease by path. From eight threads over
+the two, 30 of 80 scans on 0.37.0 (25 on 0.38.0) failed as (a) does, `The table out_vcz already exists` or `No table named
+'out_vcz'`, and none read the other store's rows. That was through `scan_vcf_zarr` and `read_vcf_zarr` only, with the two stores
+sharing one schema; an unnamed `register_vcf_zarr`, the path the lead's loader replaced, was not tried, and a second
+unnamed registration of one stem replacing the first is what a stem name means there. So it is (a), for one more format and across two paths. #535's fix on
+master (`189766e`) takes a lock keyed by the default table name for every format (`_table_name_lock`, keyed by
+`py_default_table_name`), which covers two paths of one stem too; it waits on the release, as (a) does. RM359's loader
+registers each store under a name of its own meanwhile.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
 Filed: https://github.com/biodatageeks/polars-bio/issues/535 (a) and https://github.com/biodatageeks/polars-bio/issues/536 (b) (2026-12-16, on the person's "Post all") · Last checked: 2026-12-22: both open, both reproduced by polars-bio's triage bot on 0.38.0 and master (labels `confirmed`; #535 size S, #536 size L). For #535 the bot opened draft PR #541 (a lock held across the replace and the read), then stopped after three failed runs and handed it to a maintainer (`needs-human`, 2026-12-18). No person had commented by then. PR #541 ("serialize the stem-named table registration of scans") went green in a later set, mwiewior approved it, and it merged on 2026-12-20 as `189766e`: #535 is `fixed-on-master`, open until a release carries it, when the bot closes it. Read the next polars-bio release for it; our mitigation stays until the lock moves past it. #536: mwiewior's own PR #555 ("register_* honour the coordinate system setting") merged on 2026-12-22 as `2d108a24`, after an outside contributor's PR #553 for it was closed unmerged; the bot closed #536 as completed the same day, without waiting for a release (unlike #535). Read the next polars-bio release for both; our mitigations stay until the lock moves past it.
@@ -1178,6 +1198,92 @@ filesets so far: by the person's rule (desk #848) it waits behind the real repor
 #300, #303), unless a real public fileset shows it first.
 Gates: docs not run, trackers not run
 Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0
+
+## P30 — VCF Zarr: a row with no filter flag set reads as `PASS`
+
+Seen with polars-bio 0.37.0 (2026-12-24) by the lead, building RM359's VCF Zarr loader on stores just-vcf's own writer
+made (the repro, its scripts and output: `docs/upstream_drafts/VCF_ZARR_REPRO.md`, for P30–P33 and P6's note); repeated by the seat the same day, and on 0.38.0, on datafusion-bio-formats' own bio2zarr fixture
+(`datafusion/bio-format-vcf/tests/data/vcf_zarr/multi_chrom.vcz`, 1,000 variants) with `filter_id` = `[PASS, q10]` and
+`variant_filter` rewritten uncompressed so its bytes are known: rows with the PASS flag set, rows with no flag set and rows
+with `q10` set read through `pb.read_vcf_zarr` as `PASS`, `PASS` and `q10`. A VCF's FILTER `.` and `PASS` become one value. The control, a text VCF with the three rows through `read_vcf` (0.37.0 and
+0.38.0): `PASS`, `""` (P11) and `q10`, three values.
+
+Mitigation: RM359's loader (unreleased, branch `rm359-vcf-zarr-loader`) counts the store's flags itself: where no row lacks
+a flag, `PASS` is PASS; where no row has the PASS flag, it is FILTER `.`; where both occur, a `PASS` is withheld (null), with
+a warning.
+
+*Upstream (2026-12-24).* polars-bio's and datafusion-bio-formats' trackers searched live (all states) for `zarr`,
+`vcf_zarr`, `vcz`, `VCF Zarr`, `FILTER PASS`: no VCF Zarr report in either; sgkit-dev/vcf-zarr-spec's tracker has none on
+filters. polars-bio's design for the reader (`openspec/changes/add-vcf-zarr-support/design.md:56-60`) promises the logical
+VCF columns, `filter` among them, so that "existing polars-bio filters ... should work without users learning raw VCF Zarr
+array names"; it says nothing of an all-false row. Root cause: datafusion-bio-formats
+`datafusion/bio-format-vcf/src/zarr/arrays.rs:270-271` (`if active.is_empty() { Some("PASS") }`), tag v1.15.0 and `master`
+`27d9231` alike. Spec: VCF Zarr 0.4 (`sgkit-dev/vcf-zarr-spec` `306dbfc`, `vcf_zarr_spec.md:113-114`): "If no filters have
+been applied for a variant, all values are false", and `:136`, `PASS` is always first in `filter_id`, a flag of its own.
+**Real bug. File at datafusion-bio-formats.** Met only on synthetic stores: by the person's rule (desk #848) it waits behind
+the real reports open there (#298, #300, #303), unless a public store shows it first.
+Gates: docs not run, trackers not run
+Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0 and 0.38.0
+
+## P31 — VCF Zarr: missing and fill sentinels read as values, not null
+
+Seen with polars-bio 0.37.0 (2026-12-24) by the lead (RM359), reported as "missing and padding NaNs read the same". The
+seat's repro on the same fixture as P30, `variant_AF` and `variant_DP` rewritten uncompressed (0.37.0 and 0.38.0): the
+float sentinels come through as NaN with their payloads kept (`0x7F800001` missing, `0x7F800002` fill, read back bit for
+bit through Arrow), so they *can* be told apart, which the report said they could not; but nothing is null. An `Int8` DP of
+`-1` (missing) and `-2` (fill) reads as the numbers -1 and -2, and a missing AF as NaN, where `scan_vcf` gives null for a
+VCF's `.`. A depth of -1 looks like data. The control, the same values in a text VCF through `read_vcf` (0.37.0 and 0.38.0): `DP=.` and
+`AF=.` read as null.
+
+Mitigation: RM359's loader (unreleased) maps the spec's sentinels to null itself: integer -1 and -2, float NaN.
+
+*Upstream (2026-12-24).* Trackers as P30: no report. polars-bio's design (`design.md:56-60`, `:74`) promises the logical VCF
+schema with native types and names no sentinel handling; nothing states raw sentinels as a choice. Root cause:
+datafusion-bio-formats `datafusion/bio-format-vcf/src/zarr/arrays.rs:1349` (`read_primitive_2d_as_list_array`) hands raw
+values to `build_primitive_list_array`, which appends every value as valid, and a one-dimensional field such as `DP` goes
+through `read_primitive_1d_as_array` (`:612` for `|i1` and its siblings at `:600-614`), which builds the array with
+`PrimitiveArray::from_iter_values`, every value valid too (v1.15.0 and `master` `27d9231`). Of the
+spec's `_mask` arrays only `call_genotype_mask` is read, exposed as a typed `GT_mask` field in raw GT mode
+(`zarr/schema.rs:205-217`); every other `_mask` is left out of field discovery (`:412`, `:428`) and masks nothing. Spec: VCF Zarr 0.4 `vcf_zarr_spec.md:57-72`, missing and fill values per dtype
+(integers -1 and -2, the float NaN payloads), and the optional `_mask` arrays "where true values indicate that the
+corresponding values are missing or fill values, and should be masked out"; `:124` the same for `call_genotype`. sgkit-dev/vcf-zarr-spec
+#12 (open, "Clarify status of negative integers") asks whether other negatives are legal, not whether -1 and -2 are
+sentinels. **Real bug. File at datafusion-bio-formats.** Synthetic only, held with P30.
+Gates: docs not run, trackers not run
+Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0 and 0.38.0
+
+## P32 — VCF Zarr: the frame's header metadata has no contigs
+
+Seen with polars-bio 0.37.0 (2026-12-24) by the lead (RM359): contigs and their lengths are not returned. Repeated by the
+seat on the P30 fixture, which holds `contig_id` and `contig_length`: `pb.get_metadata(pb.scan_vcf_zarr(...))["header"]["contigs"]`
+is `[]`, where `scan_vcf` on a VCF with one `##contig=<ID=chr1,length=…>` gives `[{'id': 'chr1', 'length': …}]`
+(0.37.0 and 0.38.0).
+
+Mitigation: RM359's loader reads `contig_id` and `contig_length` itself (`loaders/vcf_zarr.py` `contigs`, unreleased).
+
+*Upstream (2026-12-24).* Trackers as P30: no report. Root cause: datafusion-bio-formats
+`datafusion/bio-format-vcf/src/zarr/schema.rs:251-263` builds the schema metadata from the store version, coordinate system,
+file format and sample names only (v1.15.0 and `master`). Spec: `contig_length` is optional (`vcf_zarr_spec.md:132`), so a
+store may have lengths or not; `contig_id` is required. **Feature request (parity with `scan_vcf`). File at
+datafusion-bio-formats**, with P33, behind P30.
+Gates: docs not run, trackers not run
+Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0 and 0.38.0
+
+## P33 — VCF Zarr: a store without `vcf_meta_information` reports `VCFv4.3`
+
+Seen with polars-bio 0.37.0 (2026-12-24) by the lead (RM359). Repeated by the seat on the P30 fixture: with
+`[["fileformat", "VCFv4.2"]]` the frame's metadata says `VCFv4.2`; with the attribute removed it says `VCFv4.3`.
+
+Mitigation: RM359's loader reads `fileformat` from the attribute itself and leaves the version unknown where the store
+states none.
+
+*Upstream (2026-12-24).* Trackers as P30: no report. Root cause: datafusion-bio-formats
+`datafusion/bio-format-vcf/src/zarr/schema.rs:492` (`.unwrap_or_else(|| "VCFv4.3".to_string())`). Spec: VCF Zarr 0.4
+`vcf_zarr_spec.md:28-35` makes `vcf_meta_information` optional and states no default version; 0.4 is the release that dropped
+the mandatory `vcf_header` (`:198`), so a 0.4 store from another writer may carry neither. **Intended, undocumented**: a
+default, not a defect in what is read. Not filed alone; a line in P32's request (state no version, or document the default).
+Gates: docs not run, trackers not run
+Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0 and 0.38.0
 
 ## The batch of 2026-12-16: what is posted and what waits
 

@@ -9,16 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM359 — A loader for VCF Zarr, through polars-bio's `scan_vcf_zarr`
-**State:** building; built on branch rm359-vcf-zarr-loader (f133a3f), merges with RM357, RM358 and RM323 · **Owner:** lead
-
-Severity: medium · Status: not started
-
-Asked as S15 by just-dna-lite (2026-12-24). just-vcf writes VCF Zarr 0.4 (`write_vcf_zarr`) and reads none. polars-bio reads
-it with `scan_vcf_zarr` / `read_vcf_zarr` (since 0.31, so in the lock's 0.37.0: `polars_bio/io.py` in the mirror), so by the
-person's 2026-09-28 rule ("if it is here for free, let it be") the loader belongs here: the facet a VCF gets, and a round
-trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
-
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
 **State:** building; built on branch rm323-nway-reading (357eb4a), merges with RM357, RM358 and RM359 · **Owner:** lead
 

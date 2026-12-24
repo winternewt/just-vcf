@@ -2223,3 +2223,15 @@ not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts 
 it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
 PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
 
+
+## RM359 — A loader for VCF Zarr, through polars-bio's `scan_vcf_zarr`
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM362
+**State:** building; built on branch rm359-vcf-zarr-loader (f133a3f), merges with RM357, RM358 and RM323 · **Owner:** lead
+
+Severity: medium · Status: not started
+
+Asked as S15 by just-dna-lite (2026-12-24). just-vcf writes VCF Zarr 0.4 (`write_vcf_zarr`) and reads none. polars-bio reads
+it with `scan_vcf_zarr` / `read_vcf_zarr` (since 0.31, so in the lock's 0.37.0: `polars_bio/io.py` in the mirror), so by the
+person's 2026-09-28 rule ("if it is here for free, let it be") the loader belongs here: the facet a VCF gets, and a round
+trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
+

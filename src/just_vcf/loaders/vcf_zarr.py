@@ -96,6 +96,9 @@ class Store:
     """Array name → its `.zarray` metadata."""
     array_attrs: dict[str, dict] = field(default_factory=dict)
     """Array name → its `.zattrs` (dimensions, description), `{}` where it has none."""
+    signature: str = ""
+    """A digest of every file's path, size, modification time and inode when the store was opened: what the
+    polars-bio registration is keyed on, so a store rewritten at the same path is registered anew."""
 
     @property
     def just_vcf(self) -> dict:
@@ -118,7 +121,7 @@ def open_store(path: Path) -> Store:
         raise VcfZarrStoreError(
             f"{path.name}: vcf_zarr_version {attrs['vcf_zarr_version']!r}; polars-bio reads version {SUPPORTED_VERSION} only"
         )
-    store = Store(path=path, attrs=attrs)
+    store = Store(path=path, attrs=attrs, signature=_signature(path))
     for child in sorted(path.iterdir()):
         meta = child / ".zarray"
         if child.is_dir() and meta.is_file():
@@ -126,6 +129,14 @@ def open_store(path: Path) -> Store:
             attrs_file = child / ".zattrs"
             store.array_attrs[child.name] = json.loads(attrs_file.read_text(encoding="utf-8")) if attrs_file.is_file() else {}
     return store
+
+
+def _signature(path: Path) -> str:
+    digest = hashlib.sha256()
+    for file in sorted((p for p in path.rglob("*") if p.is_file()), key=lambda p: p.relative_to(path).as_posix()):
+        stat = file.stat()
+        digest.update(f"{file.relative_to(path).as_posix()}\0{stat.st_size}\0{stat.st_mtime_ns}\0{stat.st_ino}\n".encode())
+    return digest.hexdigest()
 
 
 def store_sha256(path: Path) -> str:
@@ -326,7 +337,8 @@ def header(store: Store, sample_ids: list[str], store_contigs: list[dict] | None
         if declared is None:
             continue
         namespace, key, number, kind = declared
-        description = str(store.array_attrs.get(name, {}).get("description", ""))
+        # One line: a description with a line break in it would cut the declaration in two.
+        description = " ".join(str(store.array_attrs.get(name, {}).get("description", "")).split())
         meta.append(f"##{namespace}=<ID={key},Number={number},Type={kind},Description={_quoted(description)}>")
     if "call_genotype" in store.arrays:
         meta.append(f"##FORMAT=<ID=GT,Number=1,Type=String,Description={_quoted('Genotype')}>")
@@ -352,10 +364,11 @@ def stated_version(store: Store) -> str | None:
 
 
 def _register(store: Store, info: list[str], fmt: list[str], sample: str | None) -> str:
-    """The store registered with polars-bio under a name of its own, once per store path, fields and
-    sample: `scan_vcf_zarr` registers under the directory's stem, so two stores named alike (`out.vcz`
-    in two folders) would read each other's rows."""
-    key = f"{store.path.resolve()}:{sorted(info)}:{sorted(fmt)}:{sample}"
+    """The store registered with polars-bio under a name of its own, once per store path, files (their
+    sizes and modification times), fields and sample: `scan_vcf_zarr` registers under the directory's
+    stem, so two stores named alike (`out.vcz` in two folders) would read each other's rows, and a key
+    of the path alone would read an earlier store's schema for one rewritten in its place."""
+    key = f"{store.path.resolve()}:{store.signature}:{sorted(info)}:{sorted(fmt)}:{sample}"
     name = f"just_vcf_zarr_{hashlib.sha256(key.encode()).hexdigest()[:24]}"
     with _REGISTRATION_LOCK:
         if name not in _REGISTERED:

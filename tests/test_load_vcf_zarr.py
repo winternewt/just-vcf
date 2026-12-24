@@ -3,10 +3,14 @@
 The round trip loads a VCF, writes the facet as a store, loads the store, and compares the two facets'
 `calls` column by column. What the store cannot carry is stated, and the expected frame is the original
 with exactly those losses applied (`expected_back`), computed from the original at runtime: the GT text
-(`source_gt`), a row with no GT (written as missing alleles, read as `./.` at the store's ploidy), and
-FILTER `PASS` where polars-bio renders a row with no flag the same way. Every other column must come
-back as it was; `test_the_comparison_catches_a_changed_value` breaks one written chunk and watches the
-comparison name it, so a column the helper cannot see would fail there first.
+(`source_gt`), a row with no GT (written as missing alleles, read as `./.` at the store's ploidy),
+FILTER `PASS` where polars-bio renders a row with no flag the same way, and the few rules the writer
+states (a split row's flag, a CI offset it writes missing). Every other column must come back as it
+was; `test_the_comparison_catches_a_changed_value` breaks one written chunk and watches the comparison
+name it. A column null in every fixture would pass vacuously, so
+`test_every_calls_column_is_compared_or_named_as_not_in_the_store` requires each `CALLS` column to be
+filled by a round-trip fixture or named in `NOT_IN_STORE` with its reason, and
+`test_columns_not_in_the_store_come_back_null` loads facets that fill those.
 """
 
 import gzip
@@ -18,13 +22,15 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import KeepFieldsError, MultiSampleError, VcfZarrStoreError, load, sniff, vcf_samples, write_vcf_zarr
+from just_vcf import ContigNames, KeepFieldsError, MultiSampleError, NoSampleError, VcfZarrStoreError, load, sniff, vcf_samples, write_vcf_zarr
+from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.formats import get_spec
-from just_vcf.loaders.vcf_zarr import store_sha256
+from just_vcf.loaders.vcf_zarr import contigs, filter_flag_counts, open_store, store_sha256
 from just_vcf.loading import Loaded
+from just_vcf.schema import CALLS
 from just_vcf.sniff import SniffOutcome
-from test_vcf_zarr import GVCF, sv_loaded
-from test_write_vcf import HQ_RECORDS, RICH, RICH_FORMAT, hq_loaded, loaded_from, vcf_text
+from test_vcf_zarr import GVCF, SV_META_45, sv_loaded
+from test_write_vcf import HQ_RECORDS, RICH, RICH_FORMAT, hq_loaded, loaded_from, psl_loaded, vcf_text
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "assets" / "vcf_zarr" / "example.vcz"
 
@@ -54,8 +60,9 @@ def expected_back(original: pl.DataFrame, pass_withheld: bool) -> pl.DataFrame:
     """`original` as a store gives it back: no GT text; a row without a genotype as missing alleles at the
     store's ploidy, unphased (`./.`); a first haplotype's phase a VCF 4.4+ source withheld read as the store's
     VCF 4.3 reads it (phased unless a later slot is not, as `write_vcf` writes it); a split row's signal as
-    the store's one flag says it (`marker`, as a `write_vcf` round trip reads it); and, where
-    `pass_withheld`, FILTER PASS withheld."""
+    the store's one flag says it (`marker`, as a `write_vcf` round trip reads it); a CIPOS or CIEND holding
+    -1 or -2, which the writer writes missing (the spec's integer sentinels); and, where `pass_withheld`,
+    FILTER PASS withheld."""
     ploidy = original["gt"].list.len().max()
     no_gt = pl.col("gt").is_null()
     first_withheld = pl.col("phased").list.first().is_null() & ~no_gt
@@ -71,6 +78,10 @@ def expected_back(original: pl.DataFrame, pass_withheld: bool) -> pl.DataFrame:
         .otherwise(pl.col("phased"))
         .alias("phased"),
         pl.when(pl.col("split_signal").is_not_null()).then(pl.lit("marker")).alias("split_signal"),
+        *[
+            pl.when(pl.col(name).list.eval(pl.element().is_in([-1, -2])).list.any().fill_null(False)).then(None).otherwise(pl.col(name)).alias(name)
+            for name in ("cipos", "ciend")
+        ],
     ]
     if pass_withheld:
         columns.append(pl.when(pl.col("filters").list.join(";") == "PASS").then(None).otherwise(pl.col("filters")).alias("filters"))
@@ -163,16 +174,9 @@ def test_symbolic_alleles_keep_their_extent_and_sv_fields(tmp_path: Path) -> Non
     loaded = sv_loaded(tmp_path)
     original, back = round_trip(loaded, tmp_path)
     clashing = pl.col("cipos").list.eval(pl.element().is_in([-1, -2])).list.any().fill_null(False)
-    want = expected_back(original, pass_withheld=False).with_columns(pl.when(clashing).then(None).otherwise(pl.col("cipos")).alias("cipos"))
     assert original.filter(clashing).height == 1
-    assert differing_columns(want, back.calls.collect()) == []
-    assert original.filter(pl.col("end_pos") > pl.col("pos") + pl.col("source_ref").str.len_chars() - 1).height >= 2
-
-
-def test_haplotype_qualities_come_back_per_gt_slot(tmp_path: Path) -> None:
-    original, back = round_trip(hq_loaded(tmp_path, HQ_RECORDS), tmp_path)
-    assert original["hq"].is_not_null().any()
     assert differing_columns(expected_back(original, pass_withheld=False), back.calls.collect()) == []
+    assert original.filter(pl.col("end_pos") > pl.col("pos") + pl.col("source_ref").str.len_chars() - 1).height >= 2
 
 
 def test_split_rows_come_back_flagged(tmp_path: Path) -> None:
@@ -266,3 +270,178 @@ def test_the_committed_example_is_the_vcf_example_written(tmp_path: Path) -> Non
     want = load(source).calls.collect()
     got = load(EXAMPLE).calls.collect()
     assert differing_columns(expected_back(want, pass_withheld=False), got) == []
+
+
+def test_a_store_rewritten_in_place_is_read_anew(tmp_path: Path) -> None:
+    """The registration is keyed on the store's files, not its path alone: a store removed and written
+    again at the same path, with another sample and other arrays, is read as the new one."""
+    target = tmp_path / "same.vcz"
+    first = write_vcf_zarr(loaded_from(tmp_path, RICH, name="a.vcf", fmt=RICH_FORMAT), target).path
+    assert vcf_samples(first) == ["SYNTHETIC_SAMPLE"] and load(first).calls.collect().height == len(RICH)
+    shutil.rmtree(target)
+    records = ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1", "1\t200\t.\tC\tT\t50\tPASS\t.\tGT\t1/1"]
+    second = write_vcf_zarr(loaded_from(tmp_path, records, name="b.vcf", sample="ANOTHER_SAMPLE"), target).path
+    assert vcf_samples(second) == ["ANOTHER_SAMPLE"]
+    again = load(second)
+    assert again.calls.collect()["pos"].to_list() == [100, 200]
+    assert again.calls.collect()["dp"].null_count() == 2, "the second store has no call_DP"
+
+
+ROUND_TRIPS = {
+    "rich": lambda tmp_path: loaded_from(tmp_path, RICH, fmt=RICH_FORMAT),
+    "sv": sv_loaded,
+    "hq": lambda tmp_path: hq_loaded(tmp_path, HQ_RECORDS),
+    "split": lambda tmp_path: loaded_from(
+        tmp_path, ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t1/0", "1\t100\t.\tA\tT\t50\tPASS\t.\tGT\t0/1"], name="split.vcf"
+    ),
+    "svtype": lambda tmp_path: loaded_from(tmp_path, SVTYPED, name="svtype.vcf", info=("END",)),
+}
+"""Facets `test_each_round_trip_comes_back` compares column by column, by the fixtures they load."""
+
+SVTYPED = ["1\t1000\tcnv\tN\t<DEL>\t.\tPASS\tSVTYPE=CNV;END=1500\tGT\t0/1", "1\t2000\tsnv\tA\tG\t.\tPASS\t.\tGT\t0/1"]
+"""DRAGEN's way: SVTYPE stating a type the ALT does not (`CNV` on a `<DEL>`), which `sv_type` keeps."""
+
+
+@pytest.mark.parametrize("name", list(ROUND_TRIPS))
+def test_each_round_trip_comes_back(tmp_path: Path, name: str) -> None:
+    original, back = round_trip(ROUND_TRIPS[name](tmp_path), tmp_path)
+    filters = original["filters"].to_list()
+    mixed = ["PASS"] in filters and None in filters
+    assert differing_columns(expected_back(original, pass_withheld=mixed), back.calls.collect()) == []
+
+NOT_IN_STORE = {
+    "ref": (
+        "Written as the store's REF (`ref`, else `source_ref`) and read back into `source_ref`: the loader never fills "
+        "`ref`, which waits for `resolve_ref`, so it is null and `ref_check` is `not_run`."
+    ),
+    "vrs_allele_ids": "No array holds them: `mint_vrs_ids` mints them again from the loaded facet.",
+    "vrs_errors": "No array holds them, as `vrs_allele_ids`.",
+    "phase_set_ordinals": "VCF Zarr has no PSL, so no PSO: a PSL row is written unphased (a false negative, below).",
+    "phase_set_qualities": "No PSQ, as `phase_set_ordinals`.",
+    "imputation_r2": "`write_vcf_zarr` writes no INFO R2 or DR2 array: null.",
+    "imputation_empirical_r2": "`write_vcf_zarr` writes no INFO ER2 array: null.",
+    "sv_claim": "`write_vcf_zarr` writes no INFO SVCLAIM array: null.",
+}
+"""`calls` columns a store written by `write_vcf_zarr` does not carry, with why; the rest come back."""
+
+
+def test_every_calls_column_is_compared_or_named_as_not_in_the_store(tmp_path: Path) -> None:
+    """A column null in every round-trip fixture is compared vacuously; such a column must be named in
+    `NOT_IN_STORE`, with its reason, or a fixture must fill it."""
+    filled: set[str] = set()
+    for name, build in ROUND_TRIPS.items():
+        directory = tmp_path / name
+        directory.mkdir()
+        calls = build(directory).calls.collect()
+        filled |= {column for column in calls.columns if calls[column].null_count() < calls.height}
+    columns = set(CALLS.names()) - {"facet_id"}
+    assert columns - filled - set(NOT_IN_STORE) == set()
+    assert set(NOT_IN_STORE) <= columns
+
+
+IMPUTED = [
+    "1\t100\t.\tA\tG\t.\tPASS\tR2=0.95;ER2=0.91\tGT\t0|1",
+    "1\t200\t.\tC\tT\t.\tPASS\tR2=0.88\tGT\t1|1",
+]
+IMPUTED_INFO = (
+    '##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated imputation accuracy">\n'
+    '##INFO=<ID=ER2,Number=1,Type=Float,Description="Empirical imputation accuracy">\n'
+)
+SVCLAIM_LINE = '##INFO=<ID=SVCLAIM,Number=A,Type=String,Description="Claim made by the structural variant call">'
+CLAIMED = ["1\t200\tdel\tT\t<DEL>\t.\t.\tSVLEN=300;SVCLAIM=D\tGT\t0/1", "1\t700\tdup\tA\t<DUP>\t.\t.\tSVLEN=50;SVCLAIM=J\tGT\t0/1"]
+
+
+def test_columns_not_in_the_store_come_back_null(tmp_path: Path) -> None:
+    """What `NOT_IN_STORE` says, on facets that fill those columns: imputation quality, SVCLAIM, PSO, PSQ."""
+    imputed = tmp_path / "imputed.vcf"
+    imputed.write_text(vcf_text(IMPUTED).replace("#CHROM", IMPUTED_INFO + "#CHROM"))
+    claimed = tmp_path / "claimed.vcf"
+    columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "SYNTHETIC_SAMPLE"])
+    claimed.write_text("\n".join(["##fileformat=VCFv4.5", "##contig=<ID=1,length=249250621>", *SV_META_45, SVCLAIM_LINE, columns, *CLAIMED]) + "\n")
+    cases = {"imputed": load(imputed), "claimed": load(claimed), "psl": psl_loaded(tmp_path)}
+    for name, loaded in cases.items():
+        original, back = round_trip(loaded, tmp_path, f"{name}.vcz")
+        filled = [column for column in NOT_IN_STORE if original[column].null_count() < original.height]
+        assert filled, name
+        got = back.calls.collect()
+        assert {column: got[column].null_count() for column in filled} == {column: got.height for column in filled}, name
+
+
+def test_a_phase_set_the_store_cannot_name_comes_back_unphased(tmp_path: Path) -> None:
+    """A false negative, stated: `write_vcf_zarr` writes a row phased by a CGI hapLink, or with a slot in a
+    VCF 4.5 PSL set, unphased (it warns then), and the store records neither which rows nor how many, so
+    the load reads those rows as unphased, with no phase set. A PS row beside them keeps its phase."""
+    loaded = psl_loaded(tmp_path)
+    original, back = round_trip(loaded, tmp_path)
+    got = back.calls.collect()
+    in_psl = original["phase_set_kinds"].list.contains("psl").fill_null(False)
+    assert in_psl.any() and (~in_psl).any()
+    psl_rows = got.filter(in_psl)
+    assert psl_rows["phase_sets"].null_count() == psl_rows.height
+    assert all(not any(flags[1:]) for flags in psl_rows["phased"].to_list())
+    kept = got.filter(~in_psl)
+    assert kept["phase_sets"].to_list() == original.filter(~in_psl)["phase_sets"].to_list()
+
+
+@pytest.mark.parametrize("style", [ContigNames.STORED, ContigNames.SOURCE])
+def test_contigs_come_back_as_the_store_names_them(tmp_path: Path, style: ContigNames) -> None:
+    """`header_contigs`, `contig_map` and the name-length digest are the store's names, `write_vcf_zarr`'s
+    `contig_names` style: the source's own under `source`, the canonical ones under `stored`."""
+    contigs = ("##contig=<ID=chr1,length=249250621>", "##contig=<ID=chr2,length=243199373>")
+    loaded = loaded_from(tmp_path, ["chr1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"], name="chr.vcf", contigs=contigs)
+    written = write_vcf_zarr(loaded, tmp_path / "chr.vcz", contig_names=style)
+    facet, again = loaded.facets.collect().row(0, named=True), load(written.path).facets.collect().row(0, named=True)
+    names = [contig["name"] for contig in again["header_contigs"]]
+    assert [contig["length"] for contig in again["header_contigs"]] == [contig["length"] for contig in facet["header_contigs"]]
+    if style is ContigNames.SOURCE:
+        assert again["header_contigs"] == facet["header_contigs"] and again["contig_map"] == facet["contig_map"]
+        assert again["sorted_name_length_pairs_digest"] == facet["sorted_name_length_pairs_digest"]
+    else:
+        assert names == ["1", "2"] and again["contig_map"] == [{"source": "1", "chrom": "1"}]
+        assert again["sorted_name_length_pairs_digest"] != facet["sorted_name_length_pairs_digest"]
+
+
+def test_a_build_the_contig_lengths_give_comes_back(tmp_path: Path) -> None:
+    """The store keeps `contig_length`, so a build inferred from the lengths is inferred again."""
+    contigs = tuple(f"##contig=<ID={chrom},length={min(ASSEMBLY_LENGTHS['GRCh37'][chrom])}>" for chrom in ("1", "2", "3"))
+    loaded = loaded_from(tmp_path, RICH[:3], name="b37.vcf", fmt=RICH_FORMAT, contigs=contigs)
+    facet = loaded.facets.collect().row(0, named=True)
+    assert (facet["assembly_label"], facet["assembly_label_basis"]) == ("GRCh37", "inferred")
+    again = round_trip(loaded, tmp_path)[1].facets.collect().row(0, named=True)
+    assert (again["assembly_label"], again["assembly_label_basis"]) == ("GRCh37", "inferred")
+
+
+def test_a_stated_callset_type_is_not_carried_but_inferred_again(tmp_path: Path) -> None:
+    """The callset type a header states is not in the store, so the load infers it again from the rows,
+    as a `write_vcf` round trip does. An array export with no read-evidence key (no GQ, DP, AD, GL, PL)
+    gives a store with no such array, so its type is unknown and absence in it is unknown, not reference.
+    (An array VCF that writes GQ, as Illumina's GenotypingToVCF does, is classified by its rows alone.)"""
+    records = [f"1\t{position}\t.\tA\tG\t.\tPASS\t.\tGT\t0/1" for position in range(1000, 9000, 1000)]
+    path = tmp_path / "array.vcf"
+    path.write_text(vcf_text(records).replace("#CHROM", "##workflow_type=Illumina_GenotypingToVCF\n#CHROM"))
+    loaded = load(path)
+    assert loaded.facets.collect()["callset_type"].to_list() == ["array"]
+    store = write_vcf_zarr(loaded, tmp_path / "array.vcz").path
+    assert not {"call_GQ", "call_DP", "call_AD", "call_GL"} & {child.name for child in store.iterdir()}
+    again = load(store).facets.collect().row(0, named=True)
+    assert again["callset_type"] is None and again["absence_means"] == "unknown"
+
+
+OUTSIDE_STORE = Path(__file__).resolve().parent.parent / "data" / "interim" / "polars-bio" / "tests" / "data" / "io" / "vcf_zarr" / "multi_chrom.vcz"
+"""bio2zarr 0.2.0's store in polars-bio's own test data, in the read-only mirror under `data/interim/`
+(docs/POLARS_BIO_PENDING_FIXES.md has its pins): Blosc-compressed and sites-only, the one store another
+tool wrote on this machine. Skipped where the mirror is not cloned (a worktree, another machine)."""
+
+
+def test_a_store_another_tool_wrote_is_recognised_and_refused_as_sites_only() -> None:
+    if not OUTSIDE_STORE.is_dir():
+        pytest.skip("the polars-bio mirror is not under data/interim")
+    found = sniff(OUTSIDE_STORE)
+    assert found and found.format == "vcf_zarr"
+    store = open_store(OUTSIDE_STORE)
+    assert store.attrs["source"].startswith("bio2zarr")
+    # Blosc: the standard library reads neither its contigs nor its filter flags, so both are unknown.
+    assert contigs(store) is None and filter_flag_counts(store) is None
+    assert vcf_samples(OUTSIDE_STORE) == []
+    with pytest.raises(NoSampleError):
+        load(OUTSIDE_STORE)

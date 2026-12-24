@@ -126,6 +126,7 @@ The mirror is under `data/interim/` (git-ignored), for grepping:
 | `bigtools/` | biodatageeks fork; remote `upstream` = jackh726/bigtools | `0d7a572`, the rev polars-bio's `Cargo.lock` pins; 17 commits on upstream `b1fd283` |
 | `datafusion-bio-functions/` | full clone, LFS files left as pointers | tag `v0.24.0` (`44435df`), the one polars-bio 0.37.0 pins |
 | `hts-specs/` | `VCFv4.2.tex`, `VCFv4.3.tex`, `VCFv4.5.tex` | samtools/hts-specs master |
+| `vcf-zarr-spec/` | sgkit-dev/vcf-zarr-spec, `vcf_zarr_spec.md` (2026-12-24, for P30–P33) | HEAD `6261fc5` is spec 0.5; the reader targets 0.4, cited at `306dbfc`, the last commit before the 0.5 bump |
 | `polars-bio-issues/*.json` | tracker dumps; `q.py '<regex>' [file…]` greps title and body | 2026-11-29 |
 
 Refresh a dump with `gh issue list -R biodatageeks/polars-bio --state all --limit 1000 --json
@@ -406,7 +407,9 @@ is `pb.from_polars(name, pb.scan_vcf(path))`. The draft says both.
 `a/out.vcz` and `b/out.vcz` would read each other's rows. Not reproduced as a cross-read: scanned one after the other, and
 eagerly, each read its own rows (0.37.0 and 0.38.0), since every collect takes its own lease by path. From eight threads over
 the two, 30 of 80 scans on 0.37.0 (25 on 0.38.0) failed as (a) does, `The table out_vcz already exists` or `No table named
-'out_vcz'`, and none read the other store's rows. So it is (a), for one more format and across two paths. #535's fix on
+'out_vcz'`, and none read the other store's rows. That was through `scan_vcf_zarr` and `read_vcf_zarr` only, with the two stores
+sharing one schema; an unnamed `register_vcf_zarr`, the path the lead's loader replaced, was not tried, and a second
+unnamed registration of one stem replacing the first is what a stem name means there. So it is (a), for one more format and across two paths. #535's fix on
 master (`189766e`) takes a lock keyed by the default table name for every format (`_table_name_lock`, keyed by
 `py_default_table_name`), which covers two paths of one stem too; it waits on the release, as (a) does. RM359's loader
 registers each store under a name of its own meanwhile.
@@ -1199,10 +1202,11 @@ Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0
 ## P30 — VCF Zarr: a row with no filter flag set reads as `PASS`
 
 Seen with polars-bio 0.37.0 (2026-12-24) by the lead, building RM359's VCF Zarr loader on stores just-vcf's own writer
-made; repeated by the seat the same day, and on 0.38.0, on datafusion-bio-formats' own bio2zarr fixture
+made (the repro, its scripts and output: `docs/upstream_drafts/VCF_ZARR_REPRO.md`, for P30–P33 and P6's note); repeated by the seat the same day, and on 0.38.0, on datafusion-bio-formats' own bio2zarr fixture
 (`datafusion/bio-format-vcf/tests/data/vcf_zarr/multi_chrom.vcz`, 1,000 variants) with `filter_id` = `[PASS, q10]` and
 `variant_filter` rewritten uncompressed so its bytes are known: rows with the PASS flag set, rows with no flag set and rows
-with `q10` set read through `pb.read_vcf_zarr` as `PASS`, `PASS` and `q10`. A VCF's FILTER `.` and `PASS` become one value.
+with `q10` set read through `pb.read_vcf_zarr` as `PASS`, `PASS` and `q10`. A VCF's FILTER `.` and `PASS` become one value. The control, a text VCF with the three rows through `read_vcf` (0.37.0 and
+0.38.0): `PASS`, `""` (P11) and `q10`, three values.
 
 Mitigation: RM359's loader (unreleased, branch `rm359-vcf-zarr-loader`) counts the store's flags itself: where no row lacks
 a flag, `PASS` is PASS; where no row has the PASS flag, it is FILTER `.`; where both occur, a `PASS` is withheld (null), with
@@ -1228,14 +1232,17 @@ seat's repro on the same fixture as P30, `variant_AF` and `variant_DP` rewritten
 float sentinels come through as NaN with their payloads kept (`0x7F800001` missing, `0x7F800002` fill, read back bit for
 bit through Arrow), so they *can* be told apart, which the report said they could not; but nothing is null. An `Int8` DP of
 `-1` (missing) and `-2` (fill) reads as the numbers -1 and -2, and a missing AF as NaN, where `scan_vcf` gives null for a
-VCF's `.`. A depth of -1 looks like data.
+VCF's `.`. A depth of -1 looks like data. The control, the same values in a text VCF through `read_vcf` (0.37.0 and 0.38.0): `DP=.` and
+`AF=.` read as null.
 
 Mitigation: RM359's loader (unreleased) maps the spec's sentinels to null itself: integer -1 and -2, float NaN.
 
 *Upstream (2026-12-24).* Trackers as P30: no report. polars-bio's design (`design.md:56-60`, `:74`) promises the logical VCF
 schema with native types and names no sentinel handling; nothing states raw sentinels as a choice. Root cause:
 datafusion-bio-formats `datafusion/bio-format-vcf/src/zarr/arrays.rs:1349` (`read_primitive_2d_as_list_array`) hands raw
-values to `build_primitive_list_array`, which appends every value as valid (v1.15.0 and `master` `27d9231`). Of the
+values to `build_primitive_list_array`, which appends every value as valid, and a one-dimensional field such as `DP` goes
+through `read_primitive_1d_as_array` (`:612` for `|i1` and its siblings at `:600-614`), which builds the array with
+`PrimitiveArray::from_iter_values`, every value valid too (v1.15.0 and `master` `27d9231`). Of the
 spec's `_mask` arrays only `call_genotype_mask` is read, exposed as a typed `GT_mask` field in raw GT mode
 (`zarr/schema.rs:205-217`); every other `_mask` is left out of field discovery (`:412`, `:428`) and masks nothing. Spec: VCF Zarr 0.4 `vcf_zarr_spec.md:57-72`, missing and fill values per dtype
 (integers -1 and -2, the float NaN payloads), and the optional `_mask` arrays "where true values indicate that the
@@ -1273,7 +1280,7 @@ states none.
 *Upstream (2026-12-24).* Trackers as P30: no report. Root cause: datafusion-bio-formats
 `datafusion/bio-format-vcf/src/zarr/schema.rs:492` (`.unwrap_or_else(|| "VCFv4.3".to_string())`). Spec: VCF Zarr 0.4
 `vcf_zarr_spec.md:28-35` makes `vcf_meta_information` optional and states no default version; 0.4 is the release that dropped
-the mandatory `vcf_header` (`:202`), so a 0.4 store from another writer may carry neither. **Intended, undocumented**: a
+the mandatory `vcf_header` (`:198`), so a 0.4 store from another writer may carry neither. **Intended, undocumented**: a
 default, not a defect in what is read. Not filed alone; a line in P32's request (state no version, or document the default).
 Gates: docs not run, trackers not run
 Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0 and 0.38.0

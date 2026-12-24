@@ -88,7 +88,7 @@ measured before any change: the same rate per chromosome on a public pair from `
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
 ## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
-**State:** after RM331 · **Owner:** lead
+**State:** building; on branch rm332-masked-spans · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.1 and 2.2 (survey, on made-up files)
 

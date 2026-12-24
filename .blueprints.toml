@@ -113,6 +113,12 @@ cmd = "sh kit:bin/py.sh kit:classes/desk/watch-answers.py just-vcf pm"
 [seat.pm.watch.pypi]
 cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py"
 
+# New commits on origin's main that this clone's main does not hold, the clone's main behind or diverged, and tags
+# (the person, 2026-12-24: "get yourself a trunk watcher"). The pm's own commits are left out by their Seat: line.
+# Not --ahead: unpushed commits are the lead's trunk-ahead watcher's to say.
+[seat.pm.watch.trunk]
+cmd = "sh kit:drivers/git/watch-remote.sh"
+
 # The weekly dream (the kit's RM39), a line when due; the pm runs it and gives each idea a verdict.
 [seat.pm.watch.nightly]
 cmd = "sh kit:bin/py.sh kit:classes/base/nightly.py dream"

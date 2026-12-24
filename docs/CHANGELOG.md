@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`reference_support` tells a block by its frame, not by `evidence_basis`** (RM355, D9). A `calls` row marked
+  `ref_block`, which `liftover` now writes where it derives a variant from a reference call, was taken for a block,
+  and with no block kind it answered `no_call_block`. It now answers `call`, stating the source's base, an ALT on the
+  target. `genotype_evidence` and `genotype_evidence_at` keep calls before blocks at one position the same way.
+  `EvidenceBasis.REF_BLOCK` now reads "materialised from a reference call". No facet held such a row before, so no
+  answer changes on an existing facet. Patch.
 - **`liftover` reads a base in a one-base chain gap as aligned** (RM351, D8). A single-base row (REF and every ALT one
   base, a site record with no ALT included) on a base the chain leaves out as a gap of exactly one base on both sides
   (a `size 1 1` line) was left behind as `no_chain_block`. It is now placed at the offset of the blocks either side and

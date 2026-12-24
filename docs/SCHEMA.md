@@ -662,8 +662,11 @@ and `dosage` already say that. It is an enum:
 
 - `assay`: the source wrote a record at this position (a variant call, a monomorphic record, an array
   genotype, an imputed row);
-- `ref_block`: materialised from a reference block. A gVCF block that carries PL is `ref_block` and still
-  has `gl`;
+- `ref_block`: materialised from a reference call. A gVCF block that carries PL is `ref_block` and still
+  has `gl`. On a `calls` row it marks a row `liftover` derived from a reference call where the target
+  assembly writes another base than the source (RM355, D9, "Lifting" step 3a): a `ref` block's base, or a
+  single-base `0/0` record with no ALT. The row states the source's base as an ALT on the target; no caller
+  called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value;
 - `absence`: materialised from a whole-genome callset's silence (charter 11).
 
 A hard call is a row whose `gl`, `gp` and `dosage` are all null. It has no value of its own in the
@@ -3354,7 +3357,7 @@ position, what that answer rests on, and why:
 
 | `support` | When | Grade | `reason` |
 |---|---|---|---|
-| `call` | a `calls` row covers the position (from `pos` to `end_pos`, both inclusive) | as `genotype_evidence`: `genotype_index` 0 states hom-ref, any other an ALT on some haplotype, null none; on a row with a `split_signal` a `0` may be another ALT (Decision 2), so `rejoin_split` first | `call_at_position`, `call_spans_position` |
+| `call` | a `calls` row covers the position (from `pos` to `end_pos`, both inclusive), a row `liftover` derived from a reference call included (`evidence_basis = ref_block` on a `calls` row, RM355: it states the source's base, an ALT on the target) | as `genotype_evidence`: `genotype_index` 0 states hom-ref, any other an ALT on some haplotype, null none; on a row with a `split_signal` a `0` may be another ALT (Decision 2), so `rejoin_split` first | `call_at_position`, `call_spans_position` |
 | `block` | a `blocks` row covers it (both ends inclusive) | a `ref` block by `block_grade`, `genotype_index` 0; a `no_call` block by its likelihoods, else `no_call` | `ref_block`, `no_call_block` |
 | `absence` | nothing covers it, and `absence_support` reads the silence as reference | `absent_reference`, asserted, `genotype_index` 0, no number | `whole_genome_silence`, `omitted_called_reference`, `content_filter_forced` |
 | `none` | nothing covers it, and the silence says nothing | `absent_unknown`, unknown, no genotype | the `AbsenceReason` (Decision 4): `outside_blocks`, `array`, `targeted`, `imputed`, `callset_type_unknown`, `absence_not_carried`, `class_not_counted`, `no_variant_allele`, `class_not_called`, `content_filter_held`, `class_cut_by_filter` |

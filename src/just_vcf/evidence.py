@@ -453,8 +453,11 @@ def genotype_evidence(loaded: Loaded, *, gq_on_reference: bool = False, block_gr
         how="vertical",
     )
     rank = pl.col("chrom").replace_strict(CONTIG_RANK, default=len(CONTIG_RANK), return_dtype=pl.UInt16)
+    # Calls before blocks at one position, by the frame each came from: a `calls` row `liftover` derived from a
+    # reference call (RM355) is marked `ref_block` too, and is still a call.
+    block = pl.col("block_kind").is_not_null()
     origin = pl.col("evidence_basis").cast(pl.String)
-    return frame.sort([pl.col("facet_id"), rank, pl.col("chrom"), pl.col("pos"), origin, pl.col("end_pos")], nulls_last=True, maintain_order=True)
+    return frame.sort([pl.col("facet_id"), rank, pl.col("chrom"), pl.col("pos"), block, origin, pl.col("end_pos")], nulls_last=True, maintain_order=True)
 
 
 def _one_facet(loaded: Loaded, caller: str) -> Mapping[str, object]:
@@ -576,7 +579,7 @@ def genotype_evidence_at(
     answer = (
         pl.concat([covered.lazy(), absence.lazy()], how="diagonal_relaxed")
         .with_columns(pl.lit(facet["absence_means"], dtype=pl.String).alias("absence_means"))
-        .sort(["_site", "record_pos", origin, "record_end_pos", *stated], nulls_last=True, maintain_order=True)
+        .sort(["_site", "record_pos", pl.col("block_kind").is_not_null(), origin, "record_end_pos", *stated], nulls_last=True, maintain_order=True)
     )
     answer = answer.select("_site", *[pl.col(name).cast(dtype) for name, dtype in GENOTYPE_EVIDENCE_AT.items()])
     if coverage is not None:
@@ -653,7 +656,9 @@ def reference_support(
       On a row with a `split_signal` (one ALT of a multi-allelic site per row) a `0` may be another
       ALT, not REF (docs/SCHEMA.md Decision 2): `rejoin_split` first. A row whose source REF states no
       base and which spells a sequence ALT (`grade_basis = ref_unstated`, F23) states none: still a
-      call at its position, so the facet's absence rule is not read there.
+      call at its position, so the facet's absence rule is not read there. A row `liftover` derived
+      from a reference call where the assemblies differ (`evidence_basis = ref_block` on a `calls` row,
+      RM355) is a call too: it states the source's base, an ALT on the target, never reference.
     - `block`: a `blocks` row covers it. A `ref` block is reference (`genotype_index` 0) graded by
       `block_grade` (`BlockGrade`); a `no_call` block is graded by its likelihoods, or is `no_call`.
     - `absence`: nothing covers it and `absence_support(facet, variant_class, force=force)` reads the
@@ -695,7 +700,9 @@ def reference_support(
         _calls_evidence(hit_calls, gq_on_reference, loaded.facets, keep=("_site",)),
         _blocks_evidence(hit_blocks, gq_on_reference, loaded.facets, keep=("_site",), block_grade=block_grade),
     ])  # fmt: skip
-    is_block = pl.col("evidence_basis") == EvidenceBasis.REF_BLOCK.value
+    # A record of the `blocks` frame, told by its kind: a `calls` row marked `ref_block` is a row `liftover`
+    # derived from a reference call where the assemblies differ (RM355), a call stating the source's base.
+    is_block = pl.col("block_kind").is_not_null()
     at_position = pl.col("record_pos").cast(pl.Int64) == pl.col("pos")
     index = pl.col("genotype_index")
     # Every key down to the alleles and the vector, so two rows still tied state the same thing: the

@@ -187,3 +187,21 @@ Read by the pm: "predictive phasing" as phasing predicted from a population pane
 
 Known when written: GLIMPSE2 has no Python package (PyPI's `pyglimpse` is an unrelated tool for printing data frames), so a dependency on it means packaging
 its binaries ourselves; publishing that package is the person's step.
+
+## D13 — A lift may also recover a variant from a plain VCF's silence, off by default (2026-12-24)
+
+Anton Kulaga, relayed by the person on 2026-12-24: the lift loses sites where the base is the reference on one assembly and not on the other, and in a
+file that is not a gVCF they are simply lost. The person, asked whether to add an off-by-default option for it: "Yes, add."
+
+So where a whole-genome VCF without reference blocks writes nothing at a base the two assemblies differ at, `liftover` may, when the caller asks for it, write
+the row D9 writes from a block. The row says it was inferred from silence, not from a block or a call, is graded weaker, and can be filtered out.
+Off, nothing is written, and the lift says how many such sites it passed over. Never for an array, an exome, a panel, a file filtered to one kind of
+variant, or one whose silence is unknown.
+
+Why: these are real variants on the target assembly, and most people's file is a plain VCF.
+
+Amends D9, which gave nothing for absence without a block.
+
+The cost, named in the question: silence may also mean the place was never read, so some recovered variants will be false; off, plain-VCF users still lose them.
+
+Rejected: leaving plain VCFs out, and recovering by default.

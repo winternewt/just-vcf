@@ -75,3 +75,21 @@ public HG002 gVCF, since the count here read "reference" from the benchmark's co
 - **`1 - AF`, `AN - AC` by tag name**: population figures about other people, guessed from a field's name.
 
 Not looked into: chrX and chrY, other chains, minus-strand blocks (all sites above are on the plus strand), and speed.
+
+## Addition, 2026-12-24 (D13): the same recovery from a plain VCF, off by default
+
+Item 1 recovers these sites from a gVCF's blocks and from written `0/0` rows. A plain whole-genome VCF has neither: at such a base it is silent, and the
+variant is lost. Proposed, after RM355 and on its code:
+
+1. **An option of `liftover`, off by default.** On, each base the assemblies differ at that no row or block covers gives the row RM355 writes, homozygous for the
+   source's base at the contig's own ploidy. Off, the count of such sites goes into the lift's report and one warning.
+2. **Only where silence says something:** `absence_support` reads it as (weak) reference for an SNV. Arrays, exomes, panels, filtered files and unknown
+   silence are refused with that reason. `force` does not open it.
+3. **Told apart from RM355's rows:** its own evidence value beside `ref_block`, no `gq` or `dp` (nobody measured any), a grade below a block's, kept through `write_vcf`
+   and a reload. `consensus` must not take it for an independent witness.
+4. **One base first.** Indels between the assemblies wait for RM356.
+
+**Test before building:** HG002's public plain VCF from a caller, not the benchmark, GRCh37 to GRCh38, against GIAB's GRCh38 benchmark: how many real variants
+it recovers and how many it invents, counted inside the confident regions and, apart, how many it writes outside them, where nothing can check it. The gVCF of the
+same run says which silences were really no-calls. Control: a plain VCF with a stretch of the genome removed must show the invented ones. The option
+ships with these figures in its documentation; if more than a few in a hundred are false, the question comes back to the person.

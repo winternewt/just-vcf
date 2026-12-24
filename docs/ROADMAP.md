@@ -277,6 +277,50 @@ Severity: medium · Status: not started; RM357's residuals
 4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
    other items are desk #995's scope question).
 
+## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
+**State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
+
+Severity: medium · Status: not started; D10, D12; the pm's plan on the private overlay (branch `pm/surveys`,
+`imputation-branch-2026-12-24/PROPOSAL.md`, sections 4 and 7), not public yet
+
+The first part of the `[imputation]` extra, for NGP: a person's called genotypes go in, heterozygous places the panel holds
+come back phased, no genotype changes, and every other place keeps a reason. Each join in a phase set carries a confidence
+measured on people whose phase is known, and filtering by it cuts the set at a weak join, never joins on a guess. Steps 1
+(reference panel), 1a (the adapter's core: a program run without network, its output checked, a run record) and 1b (the
+phasing itself), with gate C2 (the measured error at each stated confidence, on more than one person) before anything is
+public. Built by a fresh session that has read no array-imputation pipeline (the plan's section 2); the lead plans and
+merges. Engines only as `docs/TRUST.md` allows them (Beagle 5.5, GLIMPSE2; public data, no network).
+
+## RM366 — The imputation extra, parts A and B: array genotypes to probabilities, with a PHRED-like confidence
+**State:** after RM365 · **Owner:** the person
+
+Severity: medium · Status: not started; D10; the pm's plan (as RM365), sections 1, 3, 5 and 7, over the clean-room
+specification it names
+
+Every place of a chip file comes back measured, imputed with the chance of each genotype, or not visible; each imputed
+place carries a PHRED-like confidence from those chances, capped by what the engine prints; a filter by it never deletes and
+never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, with its go-or-stop test (the added marks at
+99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
+before the full test starts; weeks on this machine go back to the person with the figure. Blocks the release, not the build:
+the charter's sentence that imputation servers make the facets is the person's to change. Same builder rule as RM365.
+
+## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
+**State:** after RM355 · **Owner:** lead
+
+Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
+its last section
+
+Where a whole-genome VCF without reference blocks is silent at a base the assemblies differ at, `liftover` writes, when the
+caller asks for it, the row RM355 writes from a block: homozygous for the source's base at the contig's ploidy, with its own
+evidence value beside `ref_block` (inferred from silence), no `gq` or `dp`, a grade below a block's, kept through `write_vcf`
+and a reload, and never taken by `consensus` for an independent witness. Off by default: the lift then counts such sites in its
+report and one warning. Only where `absence_support` reads silence as (weak) reference; arrays, exomes, panels, filtered files
+and unknown silence are refused with the reason, `force` included. One base first (indels wait for RM356). Test before building:
+HG002's public plain VCF from a caller, GRCh37 to GRCh38, against GIAB's GRCh38 benchmark (recovered against invented inside the
+confident regions; written outside them counted apart; the same run's gVCF says which silences were no-calls), with a control
+VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
+hundred and the question returns to the person.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 

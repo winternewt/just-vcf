@@ -41,8 +41,8 @@ site is the target's base absent from the person's called genotype.
 
 ## Proposed, in order
 
-1. **A reference call where the references differ becomes a variant on the target.** **Waits on the person**: it goes beyond bcftools and
-   reverses RM335's choice. The largest gain: 342
+1. **A reference call where the references differ becomes a variant on the target.** **Decided, D9**: it goes beyond bcftools and
+   amends RM335's choice. The largest gain: 342
    homozygous variants on two small chromosomes (284 + 58), all in GIAB's GRCh38 benchmark, all lost today. A gVCF block says the person
    has the source's base; where the target's differs, they are homozygous for a variant there. Write it as a row: REF from the target
    (charter 10), ALT the source's base, the genotype at the block's own ploidy, `evidence_basis = ref_block`, `gq` and `dp` the block's. The mark needs work first:
@@ -61,7 +61,7 @@ site is the target's base absent from the person's called genotype.
    length; bcftools assumes 2 where it is not stated, and we should not.
 5. **Carry `*`** through a lift unchanged beside a sequence ALT, and never compare it with the target.
 
-2 is worth 0.3.0, and 1 with it if the person says yes; 3 to 5 can follow. Each changes values, so each bumps `LIFT_VERSION` and is named in the changelog.
+1 and 2 are worth 0.3.0; 3 to 5 can follow. The mark in 1 has to survive `write_vcf`, or a VCF's reader cannot tell the rows apart. Each changes values, so each bumps `LIFT_VERSION` and is named in the changelog.
 
 **Tests.** The table above as an opt-in count over HG002, with the equal gaps of 2 to 5 as the control that must stay unlifted; for 1, also a
 public HG002 gVCF, since the count here read "reference" from the benchmark's confident regions, not from real blocks.

@@ -24,8 +24,13 @@ which fixes it carries, and tell the lead the lock move retires their mitigation
 
 ## The triage part
 
-The inbox is the state: `docs/FEEDBACK.md` (empty, next id S11) and `docs/FEEDBACK_HISTORY.md` (S1–S10, all
-answered). Nothing pending, by triage's checklist; no reporter waits outside the inbox.
+The inbox is the state: `docs/FEEDBACK.md` (next id S13) and `docs/FEEDBACK_HISTORY.md` (S1–S11, all answered).
+Open: S12 (just-dna-lite: labels for non-human assemblies), on the person's desk as
+[#995](https://github.com/fogbank-isles/desk/issues/995), default "stay human-only"; just-dna-lite was told so through
+the secretaries (zulip 654694030). When #995 is answered: reply under S12, archive it, relay the answer the same way.
+S11 (mean-filled panel sites) went to the lead as RM346 (5292426); just-dna-lite was asked for its scripts, which arrive
+through the secretaries: read, never run, and handed to the lead. Reports from just-dna-lite reach this seat relayed by
+genie's secretary through ours, as another organisation's information, filed whole on their asking.
 
 ## The liaison part
 

@@ -174,6 +174,16 @@ Severity: low · Status: not started; RM339's residuals
    where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
+## RM345 — `###` header keys other than `reference` and `contig` go unread
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM340's residual 3
+
+RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry only those) into `facets.reference`, as
+the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
+and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
+read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

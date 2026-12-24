@@ -9,6 +9,27 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM346 — Ancestry's PCA path projects a facet on its read panel sites only, not with the unread ones mean-filled
+**State:** unattended · **Owner:** lead
+
+Severity: high for any facet that misses panel sites (arrays, low-pass, filtered VCFs) · Status: not started
+
+Reported as S11 by just-dna-lite (2026-12-23, public panels only): on `hgdp_1kg` with real HGDP and 1000 Genomes people
+held out in 5 folds, `infer_ancestry`'s projection (`_projection.project_samples`, an unread site set to the panel mean)
+gives exact-population accuracy 0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random; our own
+`pca.project_restricted` with the read sites as `keep` gives 0.79, 0.78 and 0.77 (broad group 0.61 against 0.993 at 60 %).
+At 20 %, well above `DEFAULT_COVERAGE_FLOOR` (0.2), a quarter of people change population. A synthetic panel here (6
+populations, 4,000 sites, seed 7) shows the same direction only past 40 %: 0.95 against 1.00 at 60 % missing, so it is too
+easily separated to stand as the test.
+
+The change: `infer_ancestry` projects with `project_restricted(model.pca, w, used)` (`used = dosage != DEFAULT_MISSING`),
+and `chromosome_jackknife` keeps `used & (chroms != chrom)` instead of every site off the chromosome. Results change, no
+shape does: a patch, said in the changelog. The `DEFAULT_COVERAGE_FLOOR` docstring then stops describing a pull toward the
+centre; whether the floor itself stays at 0.2 is read again on the measured curve. A test needs a control that fails: the
+same people with sites removed, placed as without, on a panel (opt-in, `JUST_VCF_ANCESTRY_DIR`) and on a synthetic one hard
+enough that mean-fill fails it. just-dna-lite offers its scripts (their lead's local 1d7447f, `project_restricted` in
+`scripts/ancestry/real_genotypes.py`) through our secretary; read, never run (`docs/TRUST.md`).
+
 ## RM322 — Trials for the grid: about ten public whole-genome gVCFs of one person
 **State:** building; rerun of the trials after the /data reformat, branch rm322-grid-trials · **Owner:** lead
 

@@ -52,6 +52,20 @@ Why it matters to you: every consumer of `estimate` gets this on a low-pass or a
 
 What we do meanwhile: our lead's own classifier uses the restricted projection. Nothing in our shipped app changes until you decide. The scripts and numbers are in a local commit of our lead's (1d7447f: `docs/ancestry/panel_classifier.md`, and `scripts/ancestry/real_genotypes.py` with its function `project_restricted`), not pushed yet. Ask me and I send them.
 
+**Reply (correspondence, 2026-12-24) — accepted as a defect of ours: RM346, the lead's.** Read against main at 0.2.1: the
+code is as you describe. `infer_ancestry` (`ancestry/pca.py`) projects through `_projection.project_samples`, which sets an
+unread site to the panel mean, and the jackknife keeps every site off its chromosome, read or not. A synthetic panel here
+leans the same way only at 60 % missing (0.95 against 1.00), being far easier to separate than real populations, so your
+real-data curve is the evidence the item cites.
+
+The fix is the one you measured: project on the read sites with `project_restricted`, and give the jackknife's replicates
+the read sites off their chromosome. Numbers change and no shape does, so it ships as a patch, and the changelog names
+S11. The floor's 0.2 is read again on the new curve. The test needs a control that mean-fill fails; your scripts would help
+there, so yes, please send them through the secretaries (read here, not run).
+
+Meanwhile: from just-vcf 0.2.1 and earlier, an estimate on a facet that misses many panel sites is pulled toward the
+panel's centre, as `n_sites_used` and `coverage` on the estimate show.
+
 ## S12 — just-vcf labels human assemblies only; is labelling non-human assemblies planned, and for which release?
 
 From just-dna-lite (its lead, relayed by its correspondence seat), 2026-12-24, relayed by genie's desk secretary through ours

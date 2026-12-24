@@ -40,7 +40,7 @@ same way). Both cuts are set on a separate 100 such people, 20 a group: the 95th
 
 Other populations `1000g` does not hold, inside a broad group it does: distance flags the Hazara (5 of 5), Yakut (5 of 5) and most Sardinians
 (6 of 8), few or none of the Basques, French, Yoruba, Karitiana, Balochi and Kalash; 3 SD flags the Balochi, Brahui, Kalash and
-Makrani, all of them. In an earlier draw with fewer people behind each cut, distance also flagged 2 of 6 Japanese, a population the panel holds under
+Makrani, all of them. In an earlier draw of the same size, distance also flagged 2 of 6 Japanese, a population the panel holds under
 another cohort; in this one none of 5. Flagged is therefore not the same as wrongly placed: a Sardinian called European is right, and far.
 
 **Classifier.** Five folds on the reference people, right group: vote 99.65% and 99.34%, an elastic net on 6 PCs 99.77% and 99.70%

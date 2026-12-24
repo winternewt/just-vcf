@@ -2045,3 +2045,17 @@ fixes, the haplotype comparison of step 2c and the cut of a `ref` block at a bas
 agreement tests on those cases are xfail "RM336"). Each is closed or stated as a difference
 the person accepts before the core's lift can leave.
 
+
+## RM340 — `assembly=` tags the known-reference words miss
+**Ended:** 2026-12-24 · done in f7c8ccc, residuals: RM345
+**State:** building; built at 9b02ec2 on branch rm340-assembly-words, merges with RM341 · **Owner:** lead
+
+Severity: low · Status: not started; RM331's residual
+
+RM331 runs a `##contig` line's `assembly=` through the rule `##reference=` already uses (a path cut to its base name,
+withheld as `<file>` unless every word is a known reference's). Some plain tags come out badly: `assembly=38` (written,
+we believe, from the Broad hg38 dictionary; unchecked on a real header) and `Homo sapiens` become `<file>`, and
+`GRCh38/hg38` becomes `hg38`, cut at the `/`. Read the tags real headers carry (PGP-HMS, GIAB, the sibling suites' public
+genomes; counts of each distinct tag only) and widen `_known_reference`'s words, or the path cut, where they are plain
+names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
+

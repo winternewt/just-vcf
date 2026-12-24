@@ -109,18 +109,6 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
 3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
    but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
-## RM340 — `assembly=` tags the known-reference words miss
-**State:** building; built at 9b02ec2 on branch rm340-assembly-words, merges with RM341 · **Owner:** lead
-
-Severity: low · Status: not started; RM331's residual
-
-RM331 runs a `##contig` line's `assembly=` through the rule `##reference=` already uses (a path cut to its base name,
-withheld as `<file>` unless every word is a known reference's). Some plain tags come out badly: `assembly=38` (written,
-we believe, from the Broad hg38 dictionary; unchecked on a real header) and `Homo sapiens` become `<file>`, and
-`GRCh38/hg38` becomes `hg38`, cut at the `/`. Read the tags real headers carry (PGP-HMS, GIAB, the sibling suites' public
-genomes; counts of each distinct tag only) and widen `_known_reference`'s words, or the path cut, where they are plain
-names. Also: `###contig` lines feed the build hints but not `method_chain`, as `###reference` does not.
-
 ## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
 **State:** building; merged with RM336 and RM340 on branch merge-rm336-rm341, full suite running · **Owner:** lead
 

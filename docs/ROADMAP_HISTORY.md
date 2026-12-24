@@ -2235,3 +2235,26 @@ it with `scan_vcf_zarr` / `read_vcf_zarr` (since 0.31, so in the lock's 0.37.0: 
 person's 2026-09-28 rule ("if it is here for free, let it be") the loader belongs here: the facet a VCF gets, and a round
 trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
 
+
+## RM323 — An N-way reading: consensus's per-facet states given out as rows
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM361
+**State:** building; built on branch rm323-nway-reading (357eb4a), merges with RM357, RM358 and RM359 · **Owner:** lead
+
+Severity: medium · Status: not started; item 3 of the facet grid
+
+`concordance` takes two facets (39 cells are 741 runs). `consensus` already reads every facet at every stated allele
+(`stated`, `site`, `ref_block`, `absence`, silent with a reason) but returns only counts. Give the reading out: one row
+per allele and facet, its state (carries it, called reference, called something else, no-call, filtered, not looked at),
+genotype and confidence; a summary counting agreement patterns by library, route and caller (RM320). No winner picked
+(charter 8), no state folded into a boolean (charter 7). Meets indels by VRS id, as `concordance` does, not by spelling
+as `consensus` does today; its test is agreement with `concordance` on every pair.
+
+The lead's calls, listed for veto: the frame is long (allele × facet), lazy, spilled to parquet in the cache under a key
+of the facets' ids and the library version, like `consensus`'s; computed on demand, never stored in the person's store.
+This amends RM280's rejection of per-facet rows as a second copy of the parents' calls: here they are the answer asked
+for, and not kept. Sized at about a day of a builder's time.
+
+The pm's survey (§ 1.3 of the findings above): `consensus` already builds one row per allele and facet internally, in
+seven states; RM323 publishes those rather than computing them again, each `ref_block` row with its grade (in the slice
+tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
+

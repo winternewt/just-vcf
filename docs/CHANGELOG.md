@@ -4,6 +4,22 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **PLINK 2 filesets load** (RM358, S14 from just-dna-lite). `load(path)` reads a `.pgen` (recognised by its magic
+  bytes `6c 1b` and a PLINK 2 storage mode, format `pgen`) with the `.pvar` and `.psam` beside it, through polars-bio's
+  `scan_pgen`, one sample at a time: `load(path, sample=…)` by IID, `just_vcf.pgen_samples(path)` listing them. The
+  `.pvar`'s REF is the row's `source_ref` only where the `.pgen` header states it is the reference's (control byte
+  bits 6-7); a provisional REF (a PLINK 1 import's A2, or a header that does not say) makes the row one of observed
+  letters, which `resolve_ref` reads as an array's, so an A1/A2 guess is never confirmed. The build comes from the
+  `.pvar` header (`##reference`, `##contig`), else is unknown; PLINK's codes 23 to 26 are X, Y, XY and MT, mapped in
+  the loader and only where the `.pvar` has no `##chrSet` line. Depth, quality, FILTER, blocks and caller are not
+  stated, so they stay null; a stored dosage is read, polars-bio's derived one is not. A `.pgen` inside an archive or
+  compression layer, a missing companion, or repeated IIDs are refused with `PgenFilesetError`, CLI exit 13 (new).
+  The CLI's no-sample refusal now reads for a `.psam` too. A `.pvar` ALT of `.` (PLINK 2's missing allele) is
+  refused whole by polars-bio 0.37.0, an upstream gap left as it is. PLINK 1 filesets stay unread; FORMATS.md, the
+  README and the refusal of a file not named `.pgen` give the lossless conversion, `plink2 --bfile <prefix>
+  --make-pgen --out <prefix>` (its REF provisional, so read as letters, unless plink2 gets `--ref-from-fa`). New: format `pgen`,
+  `pgen_samples`, `PgenFilesetError`, `ExitCode.PGEN_FILESET`; docs/SCHEMA.md "PLINK 2 filesets", FORMAT_REGISTRY.md
+  regenerated. Additive: minor.
 - **`liftover` reads a base in a one-base chain gap as aligned** (RM351, D8). A single-base row (REF and every ALT one
   base, a site record with no ALT included) on a base the chain leaves out as a gap of exactly one base on both sides
   (a `size 1 1` line) was left behind as `no_chain_block`. It is now placed at the offset of the blocks either side and

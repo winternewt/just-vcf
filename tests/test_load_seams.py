@@ -30,13 +30,16 @@ load path. Rejected: loading the plain file and excusing `member` everywhere, wh
 one column every loader copies from `sniff` unchecked. BCF has no text example: the `vcf` example is
 written as BCF by pysam, with a `##contig=<ID=1>` line added, since htslib refuses a record whose
 contig the header does not declare. The appended-export path (F3) has no spec example either; it is
-loaded from `test_load_rsid`'s two-export table.
+loaded from `test_load_rsid`'s two-export table. A PLINK 2 fileset (`pgen`) is three files read by their
+paths, never from an archive, so its committed example (`assets/pgen/example.*`) is copied and loaded as a
+plain `.pgen`, and its `member` is null.
 
 The same loads also check that every load path returns a `links` frame of the `LINKS` schema that
 agrees with the facets (`just_vcf.links.link_disagreements`), and that a `subject` passed to `load`
 reaches every facet.
 """
 
+import shutil
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -71,6 +74,10 @@ SINGLE_TABLES = (
     "rsid_result_csv", "rsid_table",
 )
 """Genotype-table formats whose load returns one facet (`rsid_table_headerless` can return two)."""
+TEXT_TABLES = (*SINGLE_TABLES, "rsid_table_headerless", APPENDED)
+"""The genotype tables that are text with no REF column: every genotype-table facet but a PLINK 2 fileset's
+(`pgen`), whose `.pvar` states REF, ALT and contigs."""
+PGEN_ASSET = Path(__file__).resolve().parent.parent / "assets" / "pgen"
 
 
 def _each(keys: tuple[str, ...], columns: tuple[str, ...], reason: str) -> dict[tuple[str, str], str]:
@@ -152,15 +159,16 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The RM2 source detector reads VCF header lines; a genotype table's loader names no calling program, and "
         "an array export states none."
     )),
-    **_each((GT,), ("ploidy_statements", "header_contigs", "vcf_version", "sample_meta"), _NOT_A_VCF),
+    **_each((GT,), ("ploidy_statements", "vcf_version", "sample_meta"), _NOT_A_VCF),
+    **_each(TEXT_TABLES, ("header_contigs",), _NOT_A_VCF),
     **_each(('23andme', '23andme_csv', 'ancestrydna', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good', 'genes_for_good_imputed', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table', 'rsid_table_headerless', 'selfdecode'), ("variant_classes",), _TABLE_CLASSES),
-    **_each((GT,), ("content_filter", "content_filter_basis"), (
+    **_each(TEXT_TABLES, ("content_filter", "content_filter_basis"), (
         "Its variant classes are not counted at load (no REF or ALT), so no class can be the one the rows were cut "
         "to; `resolve_ref`, which counts them (RM301), infers no filter for a table either, and no loader infers one "
         "for a facet whose callset type is an array (RM303: a chip's few indel probes are its design, not a cut)."
     )),
-    (GT, "split_marker"): "A genotype table has no INFO field to carry a split marker.",
-    (GT, "sorted_name_length_pairs_digest"): "Not a VCF: no `##contig` lines to take names and lengths from.",
+    **_each(TEXT_TABLES, ("split_marker",), "A genotype table has no INFO field to carry a split marker."),
+    **_each(TEXT_TABLES, ("sorted_name_length_pairs_digest",), "Not a VCF: no `##contig` lines to take names and lengths from."),
     **_each(SINGLE_TABLES, ("relation",), _ONE_FACET),
     ("rsid_table_headerless", "relation"): (
         "A load of one facet, or the first export of an appended pair, which the appended one links to and which "
@@ -244,6 +252,19 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The example's header declares neither GL nor PL with a genotype count, and its rows use neither, so `gl` is "
         "null on every row."
     )),
+    # A PLINK 2 fileset (RM358): what its three files state and what they do not.
+    **_each(("pgen",), ("method_steps", "phasing_method"), "A `.pvar` header records no command line or phasing step that is read: only a VCF's `source` lines are."),
+    ("pgen", "member"): "A fileset is three files read by their paths, never from an archive, so no member is read (the case loads the plain `.pgen`).",
+    ("pgen", "reference"): "The example's `.pvar` header has no `##reference=` line and no `##contig` `assembly=`.",
+    ("pgen", "callset_type"): (
+        "A fileset states no read evidence (no depth, quality or likelihood), so RM4 types it only where its `.pvar` "
+        "header names an imputation, which the example's does not."
+    ),
+    **_each(("pgen",), ("content_filter", "content_filter_basis"), _CONTENT_FILTER),
+    ("pgen", "split_marker"): "polars-bio reads no INFO from a `.pvar`, so no record is read as tagged split off a multi-allelic site.",
+    ("pgen", "chip"): _NO_CHIP_RULE,
+    ("pgen", "chip_basis"): _NO_CHIP_RULE,
+    ("pgen", "relation"): _ONE_FACET,
 }
 """(key, column) → why null is right for the facets the key covers."""
 
@@ -278,6 +299,12 @@ def _bcf_case(tmp_path: Path) -> Path:
     return _zipped(tmp_path, bcf.read_bytes(), "example.bcf")
 
 
+def _pgen_case(tmp_path: Path) -> Path:
+    for part in ("pgen", "pvar", "psam"):
+        shutil.copy(PGEN_ASSET / f"example.{part}", tmp_path / f"example.{part}")
+    return tmp_path / "example.pgen"
+
+
 def _appended_export_case(tmp_path: Path) -> Path:
     text, _, _ = _two_exports()
     return _zipped(tmp_path, text.encode())
@@ -286,6 +313,7 @@ def _appended_export_case(tmp_path: Path) -> Path:
 CASES: dict[str, Callable[[Path], Path]] = {
     **{spec.id: _example_case(spec.id) for spec in REGISTRY if spec.id in LOADABLE_FORMATS and spec.example is not None},
     "bcf": _bcf_case,
+    "pgen": _pgen_case,
     "appended_export": _appended_export_case,
 }
 """Case id → a builder writing the case's input under a directory and returning its path."""

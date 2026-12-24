@@ -4,12 +4,12 @@ import re
 
 import pytest
 
-from just_vcf.formats import BCF_FORMAT, FORMATS, REGISTRY, get_spec, validate_format
+from just_vcf.formats import BINARY_FORMATS, FORMATS, REGISTRY, get_spec, validate_format
 from just_vcf.formats.spec import HeaderMode
 from just_vcf.reference import CHR1_LENGTHS
 from just_vcf.sniff import SniffOutcome, sniff
 
-TEXT_SPECS = [spec for spec in REGISTRY if spec.id != BCF_FORMAT]
+TEXT_SPECS = [spec for spec in REGISTRY if spec.id not in BINARY_FORMATS]
 
 
 def test_ids_are_unique_and_match_the_vocabulary() -> None:

@@ -1,0 +1,129 @@
+"""PLINK 2 filesets written byte by byte, for the `pgen` loader's tests and its committed example (RM358).
+
+A test helper, not library API. No `plink2` here, and pgenlib is not a dependency, so the `.pgen` bytes
+follow PLINK 2's layout (pgenlib_misc.h, read 2026-12-24), checked by reading them back through polars-bio:
+
+- the magic `6c 1b`, the storage mode, then the variant and sample counts (u32 LE) and the control byte,
+  whose bits 6-7 say which REF alleles are provisional (00 not stored, 01 none, 10 all, 11 one flag each);
+- mode 0x02: with flags `11`, a bitarray of one flag per variant (least significant bit first), then one
+  record of `ceil(N / 4)` bytes per variant, two bits per sample from the low bits up: 0 hom REF, 1 het,
+  2 hom ALT, 3 missing;
+- mode 0x10 (`variable`): control bits 0-3 = 4 (one byte per record type and per record length), the
+  offset of the one variant block (u64), the record types, the record lengths, then the records. A record
+  is the hardcalls as in mode 0x02, then for type 0x10 the phase of each het (a leading 0 bit, all hets
+  phased, then one bit per het, 1 where the ALT is on the first haplotype), and for type 0x60 a bitarray
+  of the samples with a stored dosage and one u16 per such sample, the ALT dosage times 16384.
+
+The sites of `example_fileset` are real GRCh37 sites with their reference bases (rs3094315 G>A at
+1:752566, rs3131972 A>G at 1:752721, and A>G at 1:776546, the sites the VCF specs' examples use), under
+`##contig` lines with GRCh37's lengths. The genotypes are made up: no person's.
+"""
+
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HOM_REF, HET, HOM_ALT, MISSING = 0, 1, 2, 3
+"""PGEN's two-bit hardcall codes."""
+
+GRCH37_CONTIGS = ("##contig=<ID=1,length=249250621>", "##contig=<ID=2,length=243199373>", "##contig=<ID=3,length=198022430>")
+"""GRCh37's lengths for chromosomes 1 to 3 (`just_vcf.assembly.ASSEMBLY_LENGTHS`): three primary lengths, so
+the assembly is inferred from them."""
+
+
+@dataclass
+class Variant:
+    chrom: str
+    pos: int
+    id: str
+    ref: str
+    alt: str
+    codes: list[int]
+    """One hardcall code per sample."""
+    alt_first: list[bool] = field(default_factory=list)
+    """Mode 0x10: per het, in sample order, whether the ALT is on the first haplotype (a phased record)."""
+    dosages: dict[int, float] = field(default_factory=dict)
+    """Mode 0x10: sample index → stored ALT dosage (a dosage record)."""
+
+
+def _hardcalls(codes: list[int]) -> bytes:
+    record = bytearray((len(codes) + 3) // 4)
+    for index, code in enumerate(codes):
+        record[index // 4] |= code << (2 * (index % 4))
+    return bytes(record)
+
+
+def _bitarray(flags: list[bool]) -> bytes:
+    data = bytearray((len(flags) + 7) // 8)
+    for index, flag in enumerate(flags):
+        if flag:
+            data[index // 8] |= 1 << (index % 8)
+    return bytes(data)
+
+
+def _record(variant: Variant) -> tuple[int, bytes]:
+    """A mode 0x10 record and its type."""
+    body = _hardcalls(variant.codes)
+    if variant.alt_first:
+        return 0x10, body + _bitarray([False, *variant.alt_first])
+    if variant.dosages:
+        present = [index in variant.dosages for index in range(len(variant.codes))]
+        values = b"".join(struct.pack("<H", round(variant.dosages[index] * 16384)) for index in sorted(variant.dosages))
+        return 0x60, body + _bitarray(present) + values
+    return 0x00, body
+
+
+def pgen_bytes(variants: list[Variant], samples: int, *, provisional: int = 1, flags: list[bool] | None = None, variable: bool = False) -> bytes:
+    """A `.pgen`: mode 0x02, or mode 0x10 where `variable`. `provisional` is control bits 6-7; `flags` the
+    per-variant bitarray that `provisional=3` needs."""
+    counts = struct.pack("<II", len(variants), samples)
+    nonref = _bitarray(flags) if provisional == 3 else b""
+    if provisional == 3 and (flags is None or len(flags) != len(variants)):
+        raise ValueError("provisional=3 needs one flag per variant")
+    if not variable:
+        return b"\x6c\x1b\x02" + counts + bytes([provisional << 6]) + nonref + b"".join(_hardcalls(v.codes) for v in variants)
+    records = [_record(variant) for variant in variants]
+    first = 12 + 8 + 2 * len(variants) + len(nonref)
+    header = b"\x6c\x1b\x10" + counts + bytes([(provisional << 6) | 4]) + struct.pack("<Q", first)
+    header += bytes(kind for kind, _ in records) + bytes(len(body) for _, body in records) + nonref
+    return header + b"".join(body for _, body in records)
+
+
+def write_fileset(
+    directory: Path,
+    name: str,
+    variants: list[Variant],
+    samples: list[str],
+    *,
+    meta: tuple[str, ...] = (),
+    pvar_columns: tuple[str, ...] = ("CHROM", "POS", "ID", "REF", "ALT"),
+    psam: str | None = None,
+    **pgen: object,
+) -> Path:
+    """`<name>.pgen`, `.pvar` and `.psam` under `directory`; returns the `.pgen`. `pvar_columns` beyond the five
+    are written as `.`; `pvar_columns=()` writes a headerless `.pvar` in BIM order (CHROM ID CM POS ALT REF)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{name}.pgen"
+    path.write_bytes(pgen_bytes(variants, len(samples), **pgen))
+    if pvar_columns:
+        fields = {"CHROM": "chrom", "POS": "pos", "ID": "id", "REF": "ref", "ALT": "alt"}
+        lines = [*meta, "#" + "\t".join(pvar_columns)]
+        lines += ["\t".join(str(getattr(v, fields[c])) if c in fields else "." for c in pvar_columns) for v in variants]
+    else:
+        lines = [f"{v.chrom}\t{v.id}\t0\t{v.pos}\t{v.alt}\t{v.ref}" for v in variants]
+    (directory / f"{name}.pvar").write_text("\n".join(lines) + "\n")
+    text = psam if psam is not None else "#IID\tSEX\n" + "".join(f"{sample}\t2\n" for sample in samples)
+    (directory / f"{name}.psam").write_text(text)
+    return path
+
+
+EXAMPLE_VARIANTS = [
+    Variant("1", 752566, "rs3094315", "G", "A", [HET]),
+    Variant("1", 752721, "rs3131972", "A", "G", [HOM_ALT]),
+    Variant("1", 776546, ".", "A", "G", [HOM_REF]),
+]
+
+
+def example_fileset(directory: Path) -> Path:
+    """The committed example (`assets/pgen/example.*`): one sample, every REF known, GRCh37's lengths."""
+    return write_fileset(directory, "example", EXAMPLE_VARIANTS, ["SAMPLE1"], meta=GRCH37_CONTIGS)

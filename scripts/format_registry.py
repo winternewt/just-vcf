@@ -26,11 +26,12 @@ import polars as pl
 import typer
 
 from just_vcf import LOADABLE_FORMATS
-from just_vcf.formats import BCF_FORMAT, REGISTRY, cgi, other_tables, rsid_tables, vcf, vendor_csv
+from just_vcf.formats import BCF_FORMAT, PGEN_FORMAT, REGISTRY, cgi, other_tables, plink, rsid_tables, vcf, vendor_csv
 from just_vcf.formats.spec import Coordinates, Family, FormatSpec, HeaderMode
 from just_vcf.loaders import cgi as cgi_loader
 from just_vcf.loaders import keyvalue as keyvalue_loader
 from just_vcf.loaders import nirvana as nirvana_loader
+from just_vcf.loaders import pgen as pgen_loader
 from just_vcf.loaders import rsid_table as rsid_table_loader
 from just_vcf.loaders import site_tables as site_tables_loader
 from just_vcf.loaders import table as table_loader
@@ -46,6 +47,7 @@ from just_vcf.sniff import (
     MAX_DEPTH,
     MAX_MEMBERS,
     NESTED_ZIP_CAP,
+    PGEN_MODES,
     TAR_SCAN_CAP,
 )
 
@@ -86,9 +88,10 @@ LOADERS: tuple[tuple[str, frozenset[str]], ...] = (
     ("just_vcf.loaders.cgi", cgi_loader.FORMATS),
     ("just_vcf.loaders.site_tables", site_tables_loader.FORMATS),
     ("just_vcf.loaders.nirvana", nirvana_loader.FORMATS),
+    ("just_vcf.loaders.pgen", pgen_loader.FORMATS),
 )
 
-MODULES = (vcf, cgi, other_tables, vendor_csv, rsid_tables)
+MODULES = (vcf, plink, cgi, other_tables, vendor_csv, rsid_tables)
 """The family modules, to name where each spec is declared. Their order here is not the registry's."""
 
 # Constructs beyond POSIX extended regular expressions, with what they mean, so another tool can
@@ -1283,6 +1286,8 @@ def _loader_of(format_id: str) -> str | None:
 def _delimiter(spec: FormatSpec) -> str:
     if spec.id == BCF_FORMAT:
         return "none: binary records (BCF 2), read through polars-bio"
+    if spec.id == PGEN_FORMAT:
+        return "none: a binary genotype matrix beside a tab-separated `.pvar` and `.psam`, read through polars-bio"
     if spec.header is HeaderMode.VCF:
         return "VCF: tab-separated, read through polars-bio"
     if spec.delimiter is None:
@@ -1328,7 +1333,10 @@ def _render_algorithm() -> list[str]:
         f"{_code(_ZIP_JUNK.pattern)} are skipped. The rest are sniffed largest first, ties by name, at most "
         f"{MAX_MEMBERS}; the answer leads with the largest detected member and lists every member's answer. "
         f"Zip methods the reader cannot inflate are reported `unreadable` and named: {methods}.",
-        "3. **Binary payloads.** On the innermost layer, `42 43 46 02` (`BCF\\2`) is the format `bcf`. These "
+        "3. **Binary payloads.** On the innermost layer, `42 43 46 02` (`BCF\\2`) is the format `bcf`, and "
+        "`6c 1b` followed by a PLINK 2 storage mode byte ("
+        + ", ".join(f"`{mode:02x}`" for mode in sorted(PGEN_MODES))
+        + ") is the format `pgen`; `6c 1b 01`, a PLINK 1 `.bed`, is not declared. These "
         f"prefixes are `not_variant_data` of the named kind: {binary}.",
         f"4. **Read a head**: whole lines from the start, stopping once {HEAD_DATA_LINES} non-empty lines not "
         f"starting with `#` are complete, or at {HEAD_BYTE_CAP >> 20} MiB, cut back to the last line end "
@@ -1411,7 +1419,7 @@ def _render_index() -> list[str]:
 def _render_spec(position: int, spec: FormatSpec) -> list[str]:
     loader = _loader_of(spec.id)
     kind = "a fallback, tried after every signature" if _is_fallback(spec) else "a signature"
-    if spec.id == BCF_FORMAT:
+    if spec.id in (BCF_FORMAT, PGEN_FORMAT):
         kind = "a signature, though its magic bytes are checked before any text spec"
     lines = [f"### `{spec.id}`", "", spec.description, ""]
     lines.append(f"- **Family:** `{spec.family.value}`")
@@ -1449,6 +1457,11 @@ def _render_spec(position: int, spec: FormatSpec) -> list[str]:
             "- binary magic: after the compression layers are peeled, the payload starts with `42 43 46 02` "
             f"(`BCF\\2`). Its text detection {_code(spec.detection.patterns[0])} never matches."
         )
+    elif spec.id == PGEN_FORMAT:
+        lines.append(
+            "- binary magic: after the compression layers are peeled, the payload starts with `6c 1b` and a PLINK 2 "
+            f"storage mode byte. Its text detection {_code(spec.detection.patterns[0])} never matches."
+        )
     else:
         if spec.detection.patterns:
             lines.append("- every one of these is found in the head:")
@@ -1460,7 +1473,10 @@ def _render_spec(position: int, spec: FormatSpec) -> list[str]:
             lines.append(f"- one of the first {DATA_SHAPE_LINES} data lines matches in full:")
             lines.append(f"  - {_code(spec.detection.data_shape)}")
     lines.append("")
-    if spec.header is HeaderMode.VCF:
+    if spec.id == PGEN_FORMAT:
+        lines += ["**Columns:** the `.pvar`'s CHROM, POS, ID, REF and ALT (a header line names them, else BIM order), "
+                  "and one genotype per `.psam` sample.", ""]
+    elif spec.header is HeaderMode.VCF:
         lines += ["**Columns:** the VCF fixed columns, then FORMAT and one column per sample.", ""]
     elif spec.columns:
         lines += ["**Columns**", "", "| Name | Type | Other spellings | Meaning |", "|---|---|---|---|"]
@@ -1477,6 +1493,9 @@ def _render_spec(position: int, spec: FormatSpec) -> list[str]:
         lines.append("")
     if spec.example is not None:
         lines += ["**Example**", "", *_block(spec.example), ""]
+    elif spec.id == PGEN_FORMAT:
+        lines += ["**Example:** binary; a synthetic fileset is committed at `assets/pgen/example.*`, written by "
+                  "`tests/pgen_files.py`.", ""]
     else:
         lines += ["**Example:** none; the format is binary.", ""]
     return lines

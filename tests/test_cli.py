@@ -31,6 +31,7 @@ import test_write_gvcf
 from test_load_rsid import _two_exports
 from test_write_vcf import as_set
 from test_reference import LENGTHS, SEQ, base, contig_lines, other, write_fasta
+from pgen_files import HET, HOM_ALT, Variant, write_fileset
 
 runner = CliRunner()
 
@@ -178,6 +179,22 @@ def test_refusals_have_their_own_exit_codes(tmp_path: Path) -> None:
 
     assert run("load", tmp_path / "absent.vcf").exit_code == ExitCode.USAGE
     assert logging.root.manager.disable == logging.NOTSET
+
+
+def test_a_plink2_fileset_loads_by_sample_and_its_refusals_name_no_one(tmp_path: Path) -> None:
+    """RM358 through the CLI: `--sample` picks one; a fileset missing its `.psam` exits 13, without the path."""
+    other_person = "John_Doe"
+    variants = [Variant("1", 100, "rs1", "A", "G", [HET, HOM_ALT])]
+    path = write_fileset(tmp_path / PERSON, "set", variants, [PERSON, other_person])
+    several = run("load", path)
+    assert several.exit_code == ExitCode.MULTI_SAMPLE
+    chosen = run("load", path, "--sample", other_person, "--json")
+    assert report(chosen)["facets"][0]["rows"] == 1
+    assert_private(chosen, PERSON, other_person)
+    (tmp_path / PERSON / "set.psam").unlink()
+    missing = run("load", path, "--sample", other_person)
+    assert missing.exit_code == ExitCode.PGEN_FILESET and ".psam" in missing.stderr
+    assert_private(missing, PERSON, other_person, str(tmp_path))
 
 
 def test_a_crash_is_told_from_a_refusal_and_its_message_withheld(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

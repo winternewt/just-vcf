@@ -215,6 +215,20 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
+## RM360 — PLINK 2 filesets after RM358: real files, haploid calls, what is not read
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM358's residuals
+
+RM358's loader was built on filesets written byte by byte from pgenlib's headers and polars-bio's reader; no plink2-written
+fileset has been read. (1) Read just-dna-lite's public PLINK 2 filesets (S14; their URLs through the correspondence seat)
+and check which header control bytes plink2 writes and how it writes a haploid call. (2) If plink2 writes a haploid call
+as a homozygous pair, a male's X reads diploid: `karyotype` reads `gt` length as ploidy, so a PGEN facet's ploidy must be
+withheld from it, or read from the `.psam`'s SEX where stated, never inferred from pairs. (3) Not read: `.pvar` INFO (an
+SV's END, per-row R2), mode 0x11 phase sets, HDS, `PAR1`/`PAR2` names, multi-allelic genotypes over a second ALT (read by
+polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 refuse the whole fileset; the correspondence
+seat files it upstream once checked against PLINK 2's spec.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** after RM351 · **Owner:** lead
 

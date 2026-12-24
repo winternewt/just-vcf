@@ -121,7 +121,7 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
    from the manifest, though they are in the file (survey). The pm's reading: one changed condition in `_single_site`.
 
 ## RM334 — method_atlas's keys
-**State:** unattended · **Owner:** lead
+**State:** after RM327 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 4.2 to 4.4
 
@@ -150,7 +150,7 @@ agreement tests on those cases are xfail "RM336"). Each is closed or stated as a
 the person accepts before the core's lift can leave.
 
 ## RM337 — liftover: an indel whose room ends at a chain's edge
-**State:** unattended · **Owner:** lead
+**State:** building; measured genome-wide, none found, branch rm337-chain-edge merges with RM339 · **Owner:** lead
 
 Severity: medium · Status: not started; RM335's residual (docs/SCHEMA.md, "Lifting", step 2c, its "Not changed" bullet)
 
@@ -162,7 +162,7 @@ haplotypes over the room up to the edge, or leave the row behind with a reason w
 The rejected route stays rejected: the target's REF is never written in as a further allele (step 2c).
 
 ## RM339 — span_blocks: the grade, query, the cost
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm339-span-grade · **Owner:** lead
 
 Severity: low · Status: not started; RM329's residuals
 

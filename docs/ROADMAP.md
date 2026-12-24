@@ -205,6 +205,20 @@ the build hints already did. `###source` and every other `###` key are still unr
 and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
 read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
 
+## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM327's and RM334's residuals
+
+1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
+   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
+   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
+   say in docs/METHOD_ATLAS.md which counts are the right ones.
+2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
+   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
+3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
+   /data's reformat): rerun the documented plan once the region files are back.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

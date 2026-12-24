@@ -1984,3 +1984,17 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
 3. A Final Report with one plus-strand allele per column is refused, and the message says the alleles would have to come
    from the manifest, though they are in the file (survey). The pm's reading: one changed condition in `_single_site`.
 
+
+## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
+**Ended:** 2026-12-24 · done in df93e57, residuals: RM342, RM343
+**State:** building; on branch rm332-masked-spans · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.1 and 2.2 (survey, on made-up files)
+
+A plain whole-genome VCF called on a hard-masked reference (the no-alt analysis set, hs38DH, Ensembl 100 to 109's chrY
+PARs) reads as `reference` inside the mask, where its caller saw `N`: it should read unknown. Once a facet's reference is
+known to be masked (RM331, or the store's collection), its masked spans are `no_call`, from NCBI's own list of the 49
+spans, shipped as a small table with its source in docs/PROVENANCE.md. Also: the store records which edition (and Ensembl
+release) a collection came from, and RM322's trial notes say to read a grid against an unmasked edition (Ensembl 110 or
+later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
+

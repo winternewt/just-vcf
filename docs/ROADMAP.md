@@ -75,18 +75,6 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
-## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
-**State:** building; on branch rm332-masked-spans · **Owner:** lead
-
-Severity: medium · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.1 and 2.2 (survey, on made-up files)
-
-A plain whole-genome VCF called on a hard-masked reference (the no-alt analysis set, hs38DH, Ensembl 100 to 109's chrY
-PARs) reads as `reference` inside the mask, where its caller saw `N`: it should read unknown. Once a facet's reference is
-known to be masked (RM331, or the store's collection), its masked spans are `no_call`, from NCBI's own list of the 49
-spans, shipped as a small table with its source in docs/PROVENANCE.md. Also: the store records which edition (and Ensembl
-release) a collection came from, and RM322's trial notes say to read a grid against an unmasked edition (Ensembl 110 or
-later, GENCODE, UCSC hg38). What real gVCFs write there is RM322's first trial.
-
 ## RM334 — method_atlas's keys
 **State:** after RM327 · **Owner:** lead
 

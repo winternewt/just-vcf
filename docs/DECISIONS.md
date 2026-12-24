@@ -172,3 +172,18 @@ Why: today a group is always named. Of 40 Middle Eastern people simulated on `10
 vote of 0.95 or more.
 
 Rejected: GenoPred's own two rules, which did worse in the same trial, and its classifier, no better than ours by a useful margin.
+
+## D12 — GLIMPSE2 may be a dependency, Beagle only a program the user installs; phasing is what the extra is wanted for first (2026-12-24)
+
+The person, to the pm seat on 2026-12-24, asked whether both engines may go into `docs/TRUST.md` for a trial on public data: "I'm
+specifically interested in predictive phasing for NGP. Yes add both to registry. We can add glimpse to deps, beagle with its license can be a
+binary dep only".
+
+So the imputation extra (D10) may depend on GLIMPSE2 (MIT). Beagle 5.5 (GPL-3.0 or later) is only ever a separate program, found on the user's machine and
+run as a subprocess. Both have rows in the trust register, for public data. The first use the extra is measured for is phasing: saying which
+alleles of one person sit on the same chromosome copy, from a panel of phased people, with a confidence like the genotypes'.
+
+Read by the pm: "predictive phasing" as phasing predicted from a population panel, as against phase read off the sequencing reads.
+
+Known when written: GLIMPSE2 has no Python package (PyPI's `pyglimpse` is an unrelated tool for printing data frames), so a dependency on it means packaging
+its binaries ourselves; publishing that package is the person's step.

@@ -23,7 +23,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **GenoPred read 2026-12-24** on the person's word: `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`, sent to the lead to file; scripts in the overlay, `genopred-ancestry-2026-12-24/`.
-- **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Next, once the person adds TRUST rows for GLIMPSE2 and Beagle 5.5: the chr22 trial on public PGP pairs. The
+- **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Phasing first, for NGP (D12). TRUST rows are in, public data only. Next: the chr22 trial, step 0 (HG002) first; files in `/data/just-dna-cache/pm-trials/imputation/`. The
   charter's sentence on imputation servers is theirs to change; wording proposed there.
 - **D11, ancestry "fits no group":** accepted, RM363, the lead builds it after RM358. Still to pass to just-prs/lead: GenoPred's score scaling by PC position, and that RM346's fix needs
   a release plus their pin raised above 0.2.

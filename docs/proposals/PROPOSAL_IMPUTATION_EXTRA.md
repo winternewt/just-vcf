@@ -25,6 +25,22 @@ What exists already carries the result: `callset_type = imputed`, the lineage li
 4. **Filtering keeps the evidence.** A filter by minimum Q returns fewer rows; it never turns a doubtful genotype into reference. A dropped site is unknown.
    The stored facet keeps every row, so another level can be picked later.
 
+## Phasing first (D12)
+
+The first use is a deeply sequenced genome, already called, whose phase is wanted. It differs from filling in a chip:
+
+- **What a panel can phase.** Heterozygous sites the panel holds. A variant only this person carries is in no panel, so only the reads can
+  place it (WhatsHap, MIT, reads a BAM), or nothing. Such rows stay unphased, with that reason.
+- **Neither engine says how sure it is of a phase.** GLIMPSE2 writes a phased `GT`, `DS` and `GP`, and no phase field (*checked* in its
+  `genotype_writer.cpp`); for Beagle it is *unchecked*. `GP` cannot stand in: a het can be certain and its phase a coin toss. So this confidence is ours to make.
+- **What it is.** For each het and the one before it in the block: P(these two alleles sit on one copy), as PHRED, the same scale as VCF's `PQ`. A first way that
+  works with any engine: repeat the phasing with other seeds and parts of the panel left out, and count how often the pair stays together. The better
+  way is the model's own posterior, which an engine does not hand out. The count is then calibrated against truth, like the genotype's Q.
+- **Where the reads also phase the pair**, that is independent evidence: it checks the panel's answer, and the two can be combined by adding their
+  log-odds. Which said what stays on the row (charter 6 and 8).
+- **Filtering cuts a block.** Below the chosen confidence the chain breaks into two phase sets; no pair is left joined on a guess.
+- **What exists carries it**: `phased`, `phase_sets`, and VRS CisPhasedBlocks. `PQ` is read by nothing today and would need its column.
+
 ## The engine
 
 | Engine | Licence (*checked*) | Fit |
@@ -37,7 +53,8 @@ What exists already carries the result: `callset_type = imputed`, the lineage li
 | Our own model | ours | no outside program, the confidence in our hands; the most work, and slowest to trust |
 
 A GPL program may be run as a separate program the user installs, as somalier is, but none of its code may enter this MIT package or its
-wheel (the usual reading; a lawyer's point if we ever ship one inside). GLIMPSE2 could be shipped.
+wheel (the usual reading; a lawyer's point if we ever ship one inside). GLIMPSE2 may be a dependency (D12): it has no Python package, only static Linux binaries of 8 to 9 MB each
+and bioconda, so that means a small package of our own holding them.
 
 **The pm's pick until the trial says otherwise:** one interface with the engine behind it, GLIMPSE2 first, Beagle as the comparison. Our own
 model only if both fail, since the confidence can be calibrated whatever the engine.
@@ -50,15 +67,18 @@ never shipped, its digest kept in the facet's provenance. Its size, and a GRCh37
 
 ## The trial, before anything is built
 
-Neither engine has a row in `docs/TRUST.md`, so neither may be run here until the person adds one. Then: chromosome 22, public data only, one worker at low priority. PGP holds 77 people with both a 23andMe file and PGP's own sequencing
+Both engines have a row in `docs/TRUST.md` for public data. Chromosome 22, one worker at low priority, no network. PGP holds 77 people with both a 23andMe file and PGP's own sequencing
 (`docs/RESEARCH.md`), each pair checkable as one person: impute from the chip, compare with the genome.
 
+0. **Phasing first:** GIAB's HG002, whose benchmark is phased from the family (how much of it, to be counted) and who is not in the 1000 Genomes panel (to be checked).
+   Phase the unphased genotypes with each engine; count switch errors by distance and allele frequency; ask whether the confidence sorts right pairs from wrong.
+   Control: the panel's haplotypes shuffled must lose the phase.
 1. Both engines on the same 5 people: does each run on one sample, how long, how much memory, does it write genotype probabilities?
 2. How often is a genotype at Q10, Q20 and Q30 right, by allele frequency and by ancestry, non-reference genotypes counted apart? Most sites are
    reference in everyone, so an overall share would flatter any method.
 3. Controls that must fail: the answers compared with another person's genome, and the chip's genotypes shuffled between sites.
 
-**Go** if some level of Q holds its promise on non-reference genotypes at common sites and says how many are left. The numbers go into this file.
+**Go** if some level of Q, for phase and for genotypes each, holds its promise at common sites (non-reference genotypes only) and says how many are left. The numbers go into this file.
 
 ## Pieces, in order, if it passes
 

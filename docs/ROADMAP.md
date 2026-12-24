@@ -152,7 +152,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM350 — The `conversions` extra leaves the package; pyliftover becomes a test oracle
-**State:** building; on branch rm350-conversions-to-tests · **Owner:** lead
+**State:** building; merged on branch merge-rm350 (8c657c5), full suite running · **Owner:** lead
 
 Severity: medium (before 0.3.0 ships) · Status: not started; D8, the person 2026-12-24
 

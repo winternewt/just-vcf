@@ -848,7 +848,6 @@ def _lift_into(
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     calls_shape = calls_schema(source.collect_schema())
-    ploidies = _contig_ploidies(source)
     sources = _single(store, source_digest)
     counts: Counter[str] = Counter()
     lifted_parts: list[Path] = []
@@ -866,7 +865,7 @@ def _lift_into(
 
     blocks_parts, block_report, derived = _lift_blocks_into(
         spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources, gap_bases=isinstance(positions, _ChainPositions),
-        ploidies=ploidies, calls_shape=calls_shape,
+        calls_shape=calls_shape,
     )
     if derived.height:
         # The variants derived from `ref` blocks (RM355) go in with the lifted rows, sorted with them below.
@@ -887,19 +886,6 @@ def _lift_into(
         pl.DataFrame({"chrom": mate_contigs}, schema={"chrom": pl.String}).write_parquet(mate_parts[-1])
     groups = {"calls": calls_parts, "report": report_parts, "blocks": blocks_parts, "block_report": block_report_parts, "mate_contigs": mate_parts}
     return spill.commit(key, groups, warnings)
-
-
-def _contig_ploidies(calls: pl.LazyFrame) -> dict[str, int]:
-    """Per source contig, the one ploidy every called row on it was written with (the length of `gt`), where
-    there is one: the ploidy a `ref` block on that contig was written with when its own likelihoods do not say
-    (the frame keeps no block GT, `_block_ploidy`). A contig whose calls were written with several has none."""
-    found = (
-        calls.filter(pl.col("gt").is_not_null() & (pl.col("gt").list.len() > 0))
-        .group_by("chrom")
-        .agg(pl.col("gt").list.len().unique().alias("ploidies"))
-        .collect()
-    )
-    return {chrom: int(values[0]) for chrom, values in found.iter_rows() if chrom is not None and len(values) == 1}
 
 
 def _by_contig(source: pl.LazyFrame, batch: list[str]) -> dict[str, pl.DataFrame]:
@@ -981,16 +967,13 @@ def _lift_blocks_into(
     store: ReferenceStore,
     sources: dict[str, Contig],
     gap_bases: bool = True,
-    ploidies: dict[str, int] | None = None,
     calls_shape: pl.Schema = CALLS,
 ) -> tuple[list[Path], pl.DataFrame, pl.DataFrame]:
     """Lift the staged `blocks` a group of whole source contigs at a time, as `_lift_into` lifts the
     calls: the lifted blocks' files, in canonical order in parts of whole target contigs, the
     `BLOCK_REPORT` of what stayed behind, and the `calls` rows derived from `ref` blocks where the target
     writes another base (RM355), in `calls_shape`. `gap_bases` reads a one-base gap's base as aligned (RM351): the
-    chain's own positions do, another reading of them (pyliftover's) does not, as for the rows. `ploidies` is
-    each source contig's one ploidy of its calls (`_contig_ploidies`)."""
-    ploidies = ploidies or {}
+    chain's own positions do, another reading of them (pyliftover's) does not, as for the rows."""
     derived: list[pl.DataFrame] = []
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
@@ -1007,7 +990,7 @@ def _lift_blocks_into(
         for chrom in batch:
             if source_ok.get(chrom):
                 pieces_of, behind, derived_of = _lift_block_contig(
-                    rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases, ploidies.get(chrom)
+                    rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases
                 )
                 left.append(behind)
                 lifted.append(pieces_of)
@@ -1075,7 +1058,6 @@ def _lift_block_contig(
     store: ReferenceStore | None = None,
     source: Contig | None = None,
     gap_bases: bool = False,
-    ploidy: int | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """One source contig's blocks: (the lifted pieces as `blocks` rows, the pieces left behind as
     `lift_reason` and `_length` in bases, the bases a `ref` piece called where the target writes otherwise,
@@ -1088,8 +1070,7 @@ def _lift_block_contig(
     base) lifts by the offset of the blocks either side (RM351), and is compared as below.
     A `ref` piece is then cut again at each base the target writes otherwise than the source (RM335,
     `_reference_differs`): the block called the source's base there, which is not the target's REF, so that
-    base is the variant the call implies on the target (RM355), at the block's ploidy (`_block_ploidy`, with
-    `ploidy` the contig's calls' one ploidy where the block's likelihoods do not say).
+    base is the variant the call implies on the target (RM355), at the block's ploidy (`_block_ploidy`).
     """
     counts["blocks"] += rows.height
     start, end = _span(pl.col("pos"), pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64) + 1)
@@ -1146,7 +1127,7 @@ def _lift_block_contig(
     cut = cut.with_columns(reason.alias("lift_reason"), length.alias("_length"), target.alias("_q_chrom"), q0.alias("_q0"))
     derived = pl.DataFrame(schema=_DERIVED)
     if store is not None and source is not None:
-        cut, derived = _reference_differs(cut, store, source, targets, ploidy, counts)
+        cut, derived = _reference_differs(cut, store, source, targets, counts)
     ok = pl.col("lift_reason").is_null()
     per_block = cut.group_by("_b").agg(ok.sum().alias("lifted"), (~ok).sum().alias("left"))
     counts["blocks_whole"] += per_block.filter((pl.col("lifted") == 1) & (pl.col("left") == 0)).height
@@ -1187,17 +1168,20 @@ def _differing(a: str, b: str) -> list[int]:
     return sorted(found)
 
 
-def _block_ploidy(gl: list[float] | None, contig_ploidy: int | None) -> int | None:
-    """A `ref` block's ploidy: its likelihoods' (k + 1 values over `[REF, <*>]` for ploidy k), else the one ploidy
-    its source contig's calls were written with (`_contig_ploidies`), else unknown. The frame keeps no block GT,
-    and no ploidy is assumed: bcftools takes 2 where nothing says, which the proposal for RM353 rejects too."""
+def _block_ploidy(ploidy: int | None, gl: list[float] | None) -> int | None:
+    """A `ref` block's ploidy: the one its own GT was written with (`blocks.ploidy`, schema 0.0.29), else its
+    likelihoods' (k + 1 values over `[REF, <*>]` for ploidy k), else unknown. Never assumed: not 2, as bcftools
+    takes where nothing says (the proposal for RM353 rejects it too), and not the contig's calls' (the writer's
+    choice when it writes a block back), since a caller writes a male's X calls haploid beside diploid blocks."""
+    if ploidy:
+        return ploidy
     if gl is not None and len(gl) >= 2:
         return len(gl) - 1
-    return contig_ploidy
+    return None
 
 
 def _reference_differs(
-    cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig], ploidy: int | None = None, counts: Counter[str] | None = None
+    cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig], counts: Counter[str] | None = None
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """`_lift_block_contig`'s pieces, each lifted `ref` piece cut at every base where the target's base
     (complemented on a minus strand) is not the source's, and the bases so cut out as `_DERIVED` rows. The
@@ -1266,7 +1250,7 @@ def _reference_differs(
                 p0, p1 = left + 1, right
                 q0 = piece["_q0"] + (piece["_p1"] - p1 if piece["q_minus"] else p0 - piece["_p0"])
                 parts.append({**piece, "_p0": p0, "_p1": p1, "_length": p1 - p0, "_q0": q0})
-        k = _block_ploidy(piece["gl"], ploidy)
+        k = _block_ploidy(piece["ploidy"], piece["gl"])
         for base in hits[piece["_piece"]]:
             chrom, q, target_base, source_base = bases[base]
             if k is not None and target_base in "ACGT" and source_base in "ACGT":
@@ -2966,7 +2950,8 @@ def _warnings(
     if counts["derived_block_no_ploidy"]:
         lines.append(
             f"{counts['derived_block_no_ploidy']} ref block base(s) the target writes otherwise not derived: the block states no "
-            "likelihoods and its contig's calls no one ploidy, so the genotype it implies is unknown; left behind [ref_mismatch_after_lift]"
+            "ploidy (no GT kept, schema before 0.0.29, or none written) and no likelihoods, so the genotype it implies is unknown; "
+            "left behind [ref_mismatch_after_lift]"
         )
     if counts["derived_block_not_base"]:
         lines.append(

@@ -702,7 +702,7 @@ millions of them.
 | Option | Cost |
 |---|---|
 | A. Blocks as rows in the calls frame, with a `kind` column | Satisfies "one frame out" literally. Every variant query then scans the blocks too, and a block has no alts, no VRS id and no genotype in the usual sense |
-| **B. Two frames per facet: `calls` and `blocks`** (the Hail VDS layout) | A second frame to know about. `blocks` is small in columns: `facet_id, chrom, pos, end_pos, kind (ref / no_call), gq, dp_min, gl`. `gl` is the block's own likelihoods over `[REF, <*>]` (a gVCF block carries PL, e.g. `0,60,900`), because that *is* the graded reference evidence (charter 7). It is null only where the source gave none (CGI blocks) |
+| **B. Two frames per facet: `calls` and `blocks`** (the Hail VDS layout) | A second frame to know about. `blocks` is small in columns: `facet_id, chrom, pos, end_pos, kind (ref / no_call), gq, dp_min, gl, ploidy` (`ploidy`, the haplotypes the block's GT was written with, since 0.0.29). `gl` is the block's own likelihoods over `[REF, <*>]` (a gVCF block carries PL, e.g. `0,60,900`), because that *is* the graded reference evidence (charter 7). It is null only where the source gave none (CGI blocks) |
 | C. Expand blocks to one row per base | Billions of rows. Rejected |
 
 **Which VCF records are blocks:** a record goes to `blocks` only when every ALT is `<*>` (`<NON_REF>`
@@ -747,10 +747,11 @@ block record takes the base at `pos` from the collection `resolve_ref` read the 
 cannot vouch for (not in it, named twice, a stated length that differs) or past its end is counted
 `block_ref_unread`, never written with a made-up base. The record is `REF <*>` (or GATK's
 `<NON_REF>`), INFO `END = end_pos`, and FORMAT GT, GQ, MIN_DP (`dp_min`) and GL (`gl`) where the row
-has them. The frame keeps no block GT, only whether it called anything (`kind`), so GT is written
-`0/0` for `ref` and `./.` for `no_call`, at the ploidy the block's GL implies (k + 1 values for
-ploidy k), else the ploidy of the contig's calls, else of the facet's; that ploidy is the writer's
-choice, and `load` drops it again. Blocks and calls are merged by position one contig at a time,
+has them. The frame keeps whether a block called anything (`kind`) and the haplotypes its GT was written
+with (`ploidy`, since 0.0.29, RM355: null where the GT showed none, `.` on a haploid no-call, or on a store
+migrated from before it), so GT is written `0/0` for `ref` and `./.` for `no_call`, at the block's own
+`ploidy`, else the ploidy its GL implies (k + 1 values for ploidy k), else the ploidy of the contig's calls, else
+of the facet's; only those last two are the writer's choice, and `load` reads back the ploidy written. Blocks and calls are merged by position one contig at a time,
 calls first where both start at one position. `load` reads the file back to equal `blocks` and
 `calls` frames.
 
@@ -1564,15 +1565,22 @@ holding that collection and the target.
    a variant in the GRCh38 benchmark; read from confident regions, not from real blocks. The opt-in
    `tests/test_liftover_derived_hg002.py` repeats it through `liftover` (those 342 sites written as one-base
    blocks lift as 342 derived rows, every one GRCh38's genotype, while the reading D9 replaced agrees at none),
-   and lifts Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks, docs/PROVENANCE.md): no block base
-   derives there, its blocks stating no likelihoods and its contigs' calls both one and two copies (the blocks'
-   own `0/0` is dropped at load, RM355's residual), and of 31 rows derived from `0/0` records, GRCh38's benchmark
-   can judge 12 and agrees at 1; 10 of the others are heterozygous there, and GRCh37's benchmark says the caller's
-   `0/0` was itself wrong at 9 of the 10 it can judge. Its own `ref` blocks cover 344 of the bases where the
-   references differ and both benchmarks are confident: at 341 GIAB's GRCh37 benchmark has no record, and its
-   GRCh38 benchmark holds the source's base twice, so the rows those blocks imply would agree; at 3 it called a
-   variant the block missed. A derived row is as right as the reference call it restates; the record's own `filters` (19 of the 31 carry one) and `gq` come along. Decisions, each with what
-   was rejected:
+   and lifts Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks without PL, docs/PROVENANCE.md),
+   whose blocks' ploidy is their own GT's (`blocks.ploidy`, schema 0.0.29): 821 rows derive, 790 from block
+   bases and 31 from `0/0` records, and none stays behind.
+   - **From blocks** (790): 344 lie at the GIAB sites where the references differ by one base and both
+     benchmarks are confident. At 341 GIAB's GRCh37 benchmark is reference and every derived row agrees with
+     its GRCh38 benchmark; at 3 GIAB called a variant the block missed, and the derived row disagrees. Of the
+     other 446, GRCh38's benchmark judges 14 and agrees at 9; 432 lie outside its confident regions or beside
+     an indel.
+   - **From `0/0` records** (31), split by the record's FILTER: 12 PASS, of which GRCh38's benchmark judges 5
+     and agrees at 1 (GRCh37's says the caller's `0/0` itself was wrong at 3 of the 4 it judges); 19 filtered
+     (LowGQX, LowMQ), of which GRCh38's judges 7 and agrees at none (GRCh37's says the call was wrong at all 6
+     it judges). The record's `filters` and `gq` come along, so a reader can keep PASS rows only.
+
+   A derived row is as right as the reference call it restates: a block's base agrees where GIAB's own
+   reference call does, and a single `0/0` record, often a caller's low-quality reference call at a site it
+   could not resolve, agrees rarely. Decisions, each with what was rejected:
    - The row is written and marked. Rejected: leaving the base behind, RM335's choice (0.2.1), where every row
      traces to a caller's own row; the lift then lost true variants. The cost, named in D9: the output holds
      rows no caller wrote, and a tool that ignores the mark (INFO `JUST_VCF_EVIDENCE` in a written VCF) takes
@@ -1846,12 +1854,14 @@ of their own. **The base becomes a `calls` row** (2026-12-24, `LIFT_VERSION` 24,
 target's base, ALT the source's (complemented on a minus strand), every haplotype that ALT at the block's
 ploidy, `gq` the block's, `dp` its MIN_DP (the least depth over the block, so a floor at this base), no `gl`
 (the block's likelihoods are over the source's `[REF, <*>]`, no vector over these two alleles), no filter,
-`evidence_basis = ref_block`. The block's ploidy is its likelihoods' (k + 1 values for ploidy k), else the one
-ploidy its source contig's calls were written with (the frame keeps no block GT; Illumina's gvcftools blocks
-carry no PL); where the calls were written with several, or a base on either side is not A, C, G or T, the base
-stays behind as `ref_mismatch_after_lift`, counted in bases, as every such base did before. Rejected: assuming
-diploid where nothing says, as bcftools assumes 2 (the proposal's item 4 rejects it too). Such rows have no
-parent row in the report; the warnings count them. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
+`evidence_basis = ref_block`. The block's ploidy is the one its own GT was written with (`blocks.ploidy`,
+schema 0.0.29), else its likelihoods' (k + 1 values for ploidy k), else unknown: then, as where a base on either
+side is not A, C, G or T, the base stays behind as `ref_mismatch_after_lift`, counted in bases, as every such
+base did before. A store migrated from before 0.0.29 holds no block ploidy, so its gVCFs without PL derive no
+block rows until loaded again. Rejected: assuming diploid where nothing says, as bcftools assumes 2 (the
+proposal's item 4 rejects it too), and the contig's calls' ploidy, the writer's choice when it writes a block
+back, which a caller writing a male's X haploid beside diploid blocks would contradict. Such rows have no parent
+row in the report; the warnings count them. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
 23, RM351) is a piece of its own at the offset of the blocks either side, compared so too: kept where the target writes
 the source's base, a derived row where it does not. Found by comparing each lifted piece's
 source and target bases, so a base the two write alike stays in. RM335 rejected writing at that base the
@@ -1918,11 +1928,12 @@ placement are `liftover`'s code too, so what the agreement tests (`tests/test_py
 placement alone. They run in the ordinary suite: `liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and
 `test_liftover_repeats` run again with the oracle as the lift), `lift_positions` on its synthetic chains, and opt-in on
 synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693 rows, 7 carried across a
-gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419 bases left out where the
-assemblies differ) and on 20,000 random positions through each of the four UCSC chains, all alike. Since step 2a (RM351)
-the two differ by design at one-base gaps' bases: the agreement tests check that the difference is exactly those bases,
-counted from the chain's lines, each a lifted row, a one-base piece or `ref_mismatch_after_lift` in `liftover`'s lift and
-`no_chain_block` in the oracle's. The oracle's derived
+gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces; since RM355 (2026-12-25)
+the 419 bases the oracle's placement finds where the assemblies differ are each a derived row, the same 419 in both
+lifts, where they were left out) and on 20,000 random positions through each of the four UCSC chains, all alike. Since
+step 2a (RM351) the two differ by design at one-base gaps' bases: the agreement tests check that the difference is exactly
+those bases, counted from the chain's lines, each a lifted row, a one-base piece, a derived row (55 more in `liftover`'s
+lift of those blocks, 474 in all) or `ref_mismatch_after_lift` in `liftover`'s lift and `no_chain_block` in the oracle's. The oracle's derived
 facet digests its own `ORACLE_LIFT_VERSION` beside `LIFT_VERSION`, so its `facet_id` and spill are never the core's.
 
 Where the oracle differs from the core, by design, so the tests name the rows:
@@ -5004,6 +5015,12 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   is a load warning, both kept. A consensus carries each where its parents all state the same. A store of 0.0.27
   migrates with the three null, which is what a load stating nothing gives ("Store migration"). Minor: added columns.
 
+- **A block column, 0.0.29** (2026-12-25, RM355): `blocks.ploidy` (`u8`, after `gl`), the haplotypes the block's GT
+  was written with, which the VCF loader read only for `kind` before. `liftover` takes a `ref` block's ploidy from it
+  first, its likelihoods second, and derives nothing third ("Lifting blocks"); `write_vcf(..., blocks=True)` writes GT
+  at it. Every other loader's blocks hold null (CGI's and the masked spans' have no GT). A store of 0.0.28 migrates
+  with it null, named on its VCF facets holding `ref` blocks ("Store migration"). Minor: an added column.
+
 - **No version change** (2026-12-24, RM355, D9: a reference call over a base the target writes otherwise): no column
   changes. `liftover` writes the variant a `ref` block's base, or a single-base `0/0` record with no ALT, implies on
   the target ("Lifting", step 3a; `LIFT_VERSION` 24): REF the target's base, ALT the source's, every haplotype that
@@ -5784,6 +5801,9 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   the rule above is a minor bump, 0.0.10. Rule change in `resolve_ref`:
   in a `mixed` facet, array rows that are not strand-safe keep `ref` with `alts` and `gt` null
   (Decision 2), a new null combination on rows that were filled before.
+
+- **0.0.29** (2026-12-25, RM355): `blocks.ploidy` (`u8` or null), the haplotypes a block's own GT was written with
+  (the entry at the top of this list).
 
 - **0.0.28** (2026-12-23, RM320): `facets.stated_library`, `stated_aligner`, `stated_route` (`str` or null), the
   library, aligner and route the caller states (the entry at the top of this list).

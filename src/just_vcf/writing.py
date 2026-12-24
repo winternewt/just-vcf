@@ -79,9 +79,8 @@ What is written, and the rules it follows:
   hold: it is read from the collection `resolve_ref` read the facet's REF from, never made up, and a
   facet whose REF was not read is refused. Each block is `REF <*>` (or `<NON_REF>`), INFO `END`,
   FORMAT GT, GQ, MIN_DP and GL where the frame holds them (it holds no block DP). GT is `0/0` for a
-  `ref` block and `./.` for a `no_call` one, at the ploidy the block's own GL implies, else the
-  ploidy of the contig's calls (the frame keeps no block GT; `load` reads only whether it called
-  anything). Blocks and calls are merged one contig at a time, by position, calls first.
+  `ref` block and `./.` for a `no_call` one, at the block's own `ploidy` (its GT's, schema 0.0.29), else
+  the ploidy its GL implies, else the ploidy of the contig's calls; `load` reads the ploidy back. Blocks and calls are merged one contig at a time, by position, calls first.
 - **Contig names** are written as stored (the canonical `chrom`), with the `chr` prefix (`MT` becomes
   `chrM`), or as the source spelled them (`contig_map`). The header's `##contig` lines follow the same
   names and the rows' order. A breakend ALT's mate (`t[p[` and the other three forms, `p` being
@@ -1294,10 +1293,12 @@ def _block_lines(plan: _BlockPlan, chrom: str, mapping: dict[str, str]) -> pl.Da
     bases = plan.store.fetch(plan.contigs[chrom], [(pos - 1, pos) for pos in starts.to_list()])
     table = pl.DataFrame({"pos": starts, "_ref": [base.upper() for base in bases]})
     rows = rows.join(table, on="pos", how="left", maintain_order="left")
-    # GT is not in the frame: a `ref` block asserts reference, a `no_call` block nothing. Its ploidy is
-    # the block's own GL's (k + 1 genotypes over [REF, <*>] for ploidy k), else the contig's calls'.
+    # A `ref` block asserts reference, a `no_call` block nothing. Its ploidy is the one its GT was written with
+    # (`ploidy`, 0.0.29), else its own GL's (k + 1 genotypes over [REF, <*>] for ploidy k), else the contig's calls'.
     ploidy = (
-        pl.when(pl.col("gl").list.len() > 1)
+        pl.when(pl.col("ploidy").is_not_null())
+        .then(pl.col("ploidy").cast(pl.Int64))
+        .when(pl.col("gl").list.len() > 1)
         .then(pl.col("gl").list.len().cast(pl.Int64) - 1)
         .otherwise(pl.lit(plan.ploidy.get(chrom, plan.fallback_ploidy), dtype=pl.Int64))
     )

@@ -2280,6 +2280,8 @@ def to_rows(
         "gq",
         "dp_min",
         "gl",
+        # The haplotypes the block's GT was written with (RM355): the ploidy of the reference call it states.
+        pl.col("gt").list.len().cast(pl.UInt8).alias("ploidy"),
     )
     return calls, blocks, warnings
 

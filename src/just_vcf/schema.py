@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.28"
+SCHEMA_VERSION = "0.0.29"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -642,9 +642,12 @@ BLOCKS = pl.Schema(
         "gq": pl.UInt16,
         "dp_min": pl.UInt32,
         "gl": pl.List(pl.Float32),
+        "ploidy": pl.UInt8,
     }
 )
-"""Reference and no-call intervals, for formats that have them (SCHEMA.md Decision 4)."""
+"""Reference and no-call intervals, for formats that have them (SCHEMA.md Decision 4). `ploidy` is the number of
+haplotypes the block's own GT was written with (`0/0` two, `0` one, `./.` two), null where the source wrote no GT
+or a GT that shows none (schema 0.0.29, RM355)."""
 
 _DERIVATION_INPUTS = pl.List(pl.Struct({"role": pl.String, "name": pl.String, "sha256": pl.String}))
 

@@ -209,8 +209,9 @@ def one_base_gap_bases(blocks: pl.DataFrame) -> dict[str, set[int]]:
 def assert_gap_bases_are_the_cores_alone(resolved: Loaded, core: Lifted, other: Lifted, chain: Path) -> None:
     """`other` (a lift by pyliftover's positions) differs from `core` (`liftover`) in its blocks only at one-base
     gaps' bases: every piece of `other`'s is `core`'s, `core`'s others are one base each, and the bases `other`
-    leaves `no_chain_block` and `core` does not are exactly the one-base gaps' bases under the blocks, each lifted
-    or left behind as `ref_mismatch_after_lift` by `core`."""
+    leaves `no_chain_block` and `core` does not are exactly the one-base gaps' bases under the blocks, each lifted,
+    a row derived from the block where the target writes another base (RM355), or left behind as
+    `ref_mismatch_after_lift` by `core`."""
     ours, theirs = (Counter(lifted.loaded.blocks.select("chrom", "pos", "end_pos", "kind", "gq").collect().rows()) for lifted in (other, core))
     extra = theirs - ours
     assert not ours - theirs
@@ -222,7 +223,8 @@ def assert_gap_bases_are_the_cores_alone(resolved: Loaded, core: Lifted, other: 
     )
     a, b = other.block_reasons, core.block_reasons
     assert a.get("no_chain_block", 0) - b.get("no_chain_block", 0) == under
-    assert under == extra.total() + b.get("ref_mismatch_after_lift", 0) - a.get("ref_mismatch_after_lift", 0)
+    derived = [lifted.loaded.calls.filter(pl.col("evidence_basis") == "ref_block").select(pl.len()).collect().item() for lifted in (other, core)]
+    assert under == extra.total() + derived[1] - derived[0] + b.get("ref_mismatch_after_lift", 0) - a.get("ref_mismatch_after_lift", 0)
     assert {reason: n for reason, n in a.items() if reason not in ("no_chain_block", "ref_mismatch_after_lift")} == {
         reason: n for reason, n in b.items() if reason not in ("no_chain_block", "ref_mismatch_after_lift")
     }

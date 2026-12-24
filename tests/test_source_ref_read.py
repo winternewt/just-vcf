@@ -303,7 +303,7 @@ def test_derived_facets_migrated_to_0027_keep_the_marker_where_their_rows_prove_
     _old_store(root, "0.0.26", [normalized_color, normalized_vcf, lifted_array])
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.27", "0.0.28"]
+    assert [step.to_version for step in report.steps] == ["0.0.27", "0.0.28", "0.0.29"]
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.27", "calls", ("source_ref_read",), (color_id,))
     ]

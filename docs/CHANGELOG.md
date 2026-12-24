@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Schema 0.0.29: a block keeps its own GT's ploidy, `blocks.ploidy`** (RM355). The VCF loader read a block's GT only
+  for whether it called anything; it now keeps the haplotypes it was written with (`0/0` two, `0` one, `./.` two; null
+  where the GT shows none, and on every other loader's blocks). `liftover` takes a `ref` block's ploidy from it before
+  its likelihoods, so a gVCF whose blocks carry no PL (Illumina's gvcftools) derives its rows; `write_vcf(...,
+  blocks=True)` writes GT at it and `load` reads it back. A store of 0.0.28 migrates with the column null, named on its
+  VCF facets holding `ref` blocks: load the source again to keep it. Minor: an added column.
 - **The method-error atlas leaves out alleles read from a row derived from a reference call** (RM355). Such a row
   restates its facet's reference block or `0/0` record, so `method_atlas` (`pair_counts`) measures no error of the
   method there: the allele is left out of every count and counted apart, `derived_left_out` (in `COUNTS` and `ATLAS`,
@@ -14,20 +20,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   base was left behind as `ref_mismatch_after_lift` (RM335, 0.2.1), and the lift lost true variants. It is now a
   `calls` row: REF the target's base, ALT the source's (complemented on a minus strand), every haplotype that ALT at
   the call's ploidy, `evidence_basis = ref_block`. A block's row takes the block's `gq` and its MIN_DP as `dp` (a floor
-  at that base), no likelihoods, and the block is still cut around the base; its ploidy is its likelihoods', else the
-  one ploidy its contig's calls were written with, else the base stays behind as before, counted. A `0/0` record keeps
+  at that base), no likelihoods, and the block is still cut around the base; its ploidy is its own GT's
+  (`blocks.ploidy`, below), else its likelihoods', else the base stays behind as before, counted. A `0/0` record keeps
   its own fields and the report says `lift_derived`. A `no_call` block, a base nothing covers, a half-called `0/.`, a
   `0/0` naming an ALT, an array's letters and an `N` REF give nothing new. The cost D9 names: the output holds rows no
   caller wrote, and a tool that ignores the mark (`JUST_VCF_EVIDENCE` in a written VCF) takes them for calls. On
   public GIAB HG002 v4.2.1, chr21 and chr22, through hg19ToHg38, the 342 reference sites where the references differ
   (284 inside chain blocks, 58 in one-base gaps), written as one-base blocks, lift as 342 derived rows, all GIAB's
-  GRCh38 genotype. On Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks without PL, calls of mixed
-  ploidy) no block base derives (790 stay behind, their ploidy unknown) and 31 `0/0` records do: at 12 of them GIAB's
-  GRCh38 benchmark can say, and agrees at 1; GIAB's GRCh37 benchmark says the caller's `0/0` was itself wrong at 5 of
-  the 11 others (19 of the 31 records carry a filter). Its own `ref` blocks cover 344 of the bases where the
-  references differ and both benchmarks are confident: 341 are reference on GRCh37 by GIAB, so their rows would agree,
-  and 3 hold a variant the block missed; they derive once a block's own GT is kept at load (RM355's residual).
-  Opt-in `tests/test_liftover_derived_hg002.py`.
+  GRCh38 genotype. On Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks without PL) 821 rows derive, 790
+  from block bases and 31 from `0/0` records. Of the block rows, 344 lie at GIAB sites where the references differ and
+  both benchmarks are confident: 341 agree with GIAB's GRCh38 benchmark, and the 3 that do not are where GIAB called a
+  variant the block missed; of the other 446, GRCh38's benchmark judges 14 and agrees at 9. Of the `0/0` rows, 12 PASS
+  (GRCh38's benchmark judges 5, agrees at 1) and 19 filtered (judges 7, agrees at none); GRCh37's benchmark says the
+  caller's `0/0` was itself wrong at 9 of the 10 it judges. Opt-in `tests/test_liftover_derived_hg002.py`.
   **Values change**: `LIFT_VERSION` is 24, so every lifted facet's `facet_id` changes. Minor.
 - **`concordance` flags a row derived from a reference call, and `consensus` weighs it as its block** (RM355, D9).
   `Concordance.sites` gains `a_derived` and `b_derived`: True where the row a side was read from is one `liftover`

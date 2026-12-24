@@ -11,12 +11,13 @@ either strand. Every expected row is read off the two sequences here, never off 
 """
 
 import random
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
 import pytest
 
-from just_vcf import ReferenceStore, liftover, load, resolve_ref, write_vcf
+from just_vcf import Loaded, ReferenceStore, liftover, load, resolve_ref, write_vcf
 
 rng = random.Random(355)
 N = 300
@@ -69,7 +70,7 @@ def at(i: int) -> int:
     return i + 1
 
 
-def records(bare_ploidy_rows: bool = True) -> list[str]:
+def records() -> list[str]:
     s = SOURCE
     rows = [
         f"1\t101\tdiploid\t{s[100]}\t<NON_REF>\t.\t.\tEND=140\tGT:GQ:MIN_DP:PL\t0/0:30:12:0,30,300",
@@ -82,13 +83,11 @@ def records(bare_ploidy_rows: bool = True) -> list[str]:
         f"1\t{at(270)}\tsite_half\t{s[270]}\t.\t40\tPASS\t.\tGT:GQ:DP\t0/.:30:10",
         f"1\t{at(280)}\tsite_alt\t{s[280]}\t{'A' if s[280] != 'A' else 'C'}\t40\tPASS\t.\tGT:GQ:DP\t0/0:44:25",
     ]
-    if not bare_ploidy_rows:
-        # Every call written diploid: the bare block's ploidy is then the contig's.
-        rows = [r for r in rows if "\tsite_haploid\t" not in r and "\thaploid\t" not in r]
     return rows
 
 
-def lift(tmp_path: Path, minus: bool, rows: list[str], name: str = "one"):
+def lift(tmp_path: Path, minus: bool, rows: list[str], name: str = "one", blocks: Callable[[pl.LazyFrame], pl.LazyFrame] | None = None):
+    """The rows lifted; `blocks` changes the loaded facet's blocks first (a store migrated from before 0.0.29)."""
     store = ReferenceStore.open(tmp_path / "store")
     source = store.add_fasta(_fasta(tmp_path / "s.fa", SOURCE), assembly_label="GRCh37")
     target = store.add_fasta(_fasta(tmp_path / "t.fa", revcomp(TARGET_PLUS) if minus else TARGET_PLUS), assembly_label="GRCh38")
@@ -96,7 +95,10 @@ def lift(tmp_path: Path, minus: bool, rows: list[str], name: str = "one"):
     chain.write_text(f"chain 100 1 {N} + 0 {N} 1 {N} {'-' if minus else '+'} 0 {N} 1\n{N}\n\n")
     vcf = tmp_path / f"{name}.vcf"
     vcf.write_text("\n".join([HEADER[0], f"##contig=<ID=1,length={N}>", *HEADER[1:], *rows]) + "\n")
-    return store, liftover(resolve_ref(load(vcf), store, collection=source), chain, store, target=target)
+    loaded = resolve_ref(load(vcf), store, collection=source)
+    if blocks is not None:
+        loaded = Loaded(facets=loaded.facets, calls=loaded.calls, blocks=blocks(loaded.blocks), links=loaded.links)
+    return store, liftover(loaded, chain, store, target=target)
 
 
 def _fasta(path: Path, seq: str) -> Path:
@@ -125,7 +127,7 @@ def by_position(lifted) -> dict[int, dict]:
 def test_a_reference_call_over_a_base_the_target_writes_otherwise_becomes_a_derived_variant(tmp_path: Path, minus: bool) -> None:
     _, lifted = lift(tmp_path, minus, records())
     rows = by_position(lifted)
-    cases = {"diploid_block": (2, 30, 12), "haploid_block": (1, 25, 9), "site": (2, 41, 22), "site_haploid": (1, 42, 23)}
+    cases = {"diploid_block": (2, 30, 12), "haploid_block": (1, 25, 9), "bare_block": (2, 20, 7), "site": (2, 41, 22), "site_haploid": (1, 42, 23)}
     for case, (ploidy, gq, dp) in cases.items():
         pos, ref, alt = expected(DIFFER[case], minus)
         row = rows.get(pos)
@@ -142,10 +144,10 @@ def test_a_reference_call_over_a_base_the_target_writes_otherwise_becomes_a_deri
     assert report["site_same"]["lift_derived"] is False
     # The block is cut around the base, as RM335 cut it; the base is not left behind any more.
     blocks = lifted.loaded.blocks.collect()
-    for case in ("diploid_block", "haploid_block"):
+    for case in ("diploid_block", "haploid_block", "bare_block"):
         pos = expected(DIFFER[case], minus)[0]
         assert blocks.filter((pl.col("pos") <= pos) & (pl.col("end_pos") >= pos)).is_empty(), case
-    assert "ref_mismatch_after_lift" not in lifted.block_reasons or lifted.block_reasons["ref_mismatch_after_lift"] == 1, "only the bare block's base"
+    assert lifted.block_reasons == {}
     assert any("derived from a reference call" in w for w in lifted.loaded.warnings)
 
 
@@ -163,22 +165,24 @@ def test_no_call_absence_and_agreement_give_no_derived_row(tmp_path: Path, minus
     same = rows[N - SAME["site_same"] if minus else SAME["site_same"] + 1]
     assert (same["alts"], same["gt"], same["evidence_basis"]) == ([], [0, 0], "assay")
     derived = {pos for pos, row in rows.items() if row["evidence_basis"] == "ref_block"}
-    assert derived == {expected(DIFFER[c], minus)[0] for c in ("diploid_block", "haploid_block", "site", "site_haploid")}
+    assert derived == {expected(DIFFER[c], minus)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid")}
 
 
-def test_a_block_without_likelihoods_takes_its_contigs_one_ploidy_or_stays_behind(tmp_path: Path) -> None:
-    """The frame keeps no block GT, so a block's ploidy is its likelihoods' (k + 1 values for ploidy k). A block
-    with none takes the ploidy every call on its source contig was written with; where they were written with
-    several, nothing says the block's, and its base stays behind as before, counted."""
-    _, mixed = lift(tmp_path / "mixed", False, records())
-    assert expected(DIFFER["bare_block"], False)[0] not in by_position(mixed)
-    assert mixed.block_reasons == {"ref_mismatch_after_lift": 1}
-    assert any("ploidy" in w and "derived" in w for w in mixed.loaded.warnings)
-    _, diploid = lift(tmp_path / "diploid", False, records(bare_ploidy_rows=False))
-    pos, ref, alt = expected(DIFFER["bare_block"], False)
-    row = by_position(diploid)[pos]
-    assert (row["ref"], row["alts"], row["gt"], row["gq"], row["dp"]) == (ref, [alt], [1, 1], 20, 7)
-    assert diploid.block_reasons == {}
+def test_a_blocks_ploidy_is_its_gts_then_its_likelihoods_then_none(tmp_path: Path) -> None:
+    """A block's ploidy is the one its GT was written with (`blocks.ploidy`, schema 0.0.29): the bare block, GT
+    `0/0` and no likelihoods, derives a diploid row (above). Without it (a store migrated from before 0.0.29) the
+    likelihoods' length says (the haploid block's two values), and with neither nothing says: the base stays
+    behind, counted, never given the contig's calls' ploidy or a diploid guess. The control keeps both."""
+    _, kept = lift(tmp_path / "kept", False, records())
+    _, migrated = lift(tmp_path / "migrated", False, records(), blocks=lambda frame: frame.with_columns(pl.lit(None, dtype=pl.UInt8).alias("ploidy")))
+    for case, lifted in (("kept", kept), ("migrated", migrated)):
+        rows = by_position(lifted)
+        assert rows[expected(DIFFER["haploid_block"], False)[0]]["gt"] == [1], case
+        assert rows[expected(DIFFER["diploid_block"], False)[0]]["gt"] == [1, 1], case
+    assert expected(DIFFER["bare_block"], False)[0] in by_position(kept)
+    assert expected(DIFFER["bare_block"], False)[0] not in by_position(migrated)
+    assert (kept.block_reasons, migrated.block_reasons) == ({}, {"ref_mismatch_after_lift": 1})
+    assert any("states no ploidy" in w for w in migrated.loaded.warnings)
 
 
 def test_the_mark_survives_a_write_and_a_reload(tmp_path: Path) -> None:
@@ -186,4 +190,4 @@ def test_the_mark_survives_a_write_and_a_reload(tmp_path: Path) -> None:
     written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf.gz")
     back = load(written.path).calls.collect()
     derived = sorted(back.filter(pl.col("evidence_basis") == "ref_block")["pos"].to_list())
-    assert derived == sorted(expected(DIFFER[c], False)[0] for c in ("diploid_block", "haploid_block", "site", "site_haploid"))
+    assert derived == sorted(expected(DIFFER[c], False)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid"))

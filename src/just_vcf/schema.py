@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.28"
+SCHEMA_VERSION = "0.0.29"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -376,6 +376,7 @@ CALLS = pl.Schema(
         "phase_set_kinds": pl.List(enum_dtype(PhaseSetKind)),
         "phase_set_ordinals": pl.List(pl.UInt32),
         "phase_set_qualities": pl.List(pl.UInt16),
+        "phase_quality": pl.UInt16,
         "gl": pl.List(pl.Float32),
         "gp": pl.List(pl.Float32),
         "dosage": pl.Float32,

@@ -224,3 +224,18 @@ makes none.
 The cost, named in the question: the charter promises something not built yet, and is taken back if the extra is dropped.
 
 Rejected: changing it only when the extra is ready to release.
+
+## D15 — Imputation: a test on PGP-HMS pairs alone decides go or no-go; the full test comes once all is built (2026-12-25)
+
+The person, to the session building the imputation extra on 2026-12-25: everything is to be built, "5-7 after tests on PGP-HMS", and "Narrow test to that for
+go/no-go, full test + adjustments when all built".
+
+So the array part (RM366) is tested first on PGP-HMS people who have both a chip file and a genome, and that result alone decides whether resuming, the X
+chromosome, the filter, the per-person check and list counts are built. The plan's full go-or-stop test on simulated chips, with everything fitted from
+it, runs after those are built, and the numbers fitted there replace the provisional ones.
+
+Amends the plan RM366 names, whose full test came before those parts.
+
+The cost: parts whose limits only the full test can set are built with provisional limits, and may change or go when it runs.
+
+Rejected: the full test first (thousands of runs before any more is built), and stopping at the phasing gate before any array work.

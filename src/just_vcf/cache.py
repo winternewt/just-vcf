@@ -89,12 +89,16 @@ RESOLVE_SPILL = "resolve_spill"
 VRS_SPILL = "vrs_spill"
 NORMALIZE_SPILL = "normalize_spill"
 LIFT_SPILL = "lift_spill"
+PHASE_SPILL = "phase_spill"
 WORK_COPY = "work_copy"
 COVERAGE_SPILL = "coverage_spill"
 SCAN_STATS = "scan_stats"
 READINGS_SPILL = "readings_spill"
 CACHE_KINDS: frozenset[str] = frozenset(
-    {REWRITE_COPY, FRAMES_SPILL, REJOIN_SPILL, RESOLVE_SPILL, VRS_SPILL, NORMALIZE_SPILL, LIFT_SPILL, WORK_COPY, COVERAGE_SPILL, SCAN_STATS, READINGS_SPILL}
+    {
+        REWRITE_COPY, FRAMES_SPILL, REJOIN_SPILL, RESOLVE_SPILL, VRS_SPILL, NORMALIZE_SPILL, LIFT_SPILL, PHASE_SPILL, WORK_COPY,
+        COVERAGE_SPILL, SCAN_STATS, READINGS_SPILL,
+    }
 )
 """What a cache entry can be. Grows as derived-facet steps that spill land."""
 

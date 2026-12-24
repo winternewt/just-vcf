@@ -46,6 +46,12 @@ ancestry = [
     "numpy>=2.5,<3",
     "threadpoolctl>=3.8,<4",
 ]
+# The imputation extra (RM365, RM366): numpy for the probabilities, pysam for its bcftools and tabix, which cut and
+# index the reference panel. The engines are programs the user installs and are never in this package (D12).
+imputation = [
+    "numpy>=2.5,<3",
+    "pysam>=0.24.0 ; sys_platform != 'win32'",
+]
 
 [build-system]
 requires = ["hatchling"]

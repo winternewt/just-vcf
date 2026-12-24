@@ -1,0 +1,72 @@
+# The imputation extra
+
+`just-vcf[imputation]` (RM365, RM366; D10, D12, D14). **Being built on the branch `imputation-extra`; nothing here is public yet**, and nothing of it is in
+`just_vcf.__all__`. It does two things with a reference panel of phased people, on the user's own machine and without network:
+
+- **phase** a sequenced person's heterozygous places, each join between neighbours with a measured confidence;
+- **impute** a chip file: every place comes back measured, imputed with the chance of each genotype, or not visible.
+
+It calls no variants. An engine does the modelling and is a separate program the user installs: Beagle 5.5 (GPL, a jar) and GLIMPSE2 (MIT, static binaries).
+Neither is in this package. `docs/TRUST.md` allows both on public data only.
+
+## Modules
+
+The core imports `just_vcf.imputation` for `state_imputed_from` alone. Every other module of the package is imported by name, and one that needs numpy or
+pysam raises an `ImportError` naming the extra. Shared types are in `just_vcf.imputation.contract`; requirement ids are its docstring's.
+
+| Module | Holds |
+|---|---|
+| `contract` | vocabularies, frame schemas, `Panel`, `EngineJob`, `EngineResult`, `Engine`, `RunRecord`, `EngineError` |
+| `panel` | `fetch_contig(chrom, folder) -> Path`; `build_panel(sources, people, folder, *, name, release, exclude=(), min_ac=2, threads=1) -> Panel`; `open_panel(folder) -> Panel`; `subset_panel(panel, folder, *, exclude=None, keep=None, relatives=True, threads=1) -> Panel`; `scramble_panel(panel, folder, *, seed) -> Panel` (the control: each place's haplotypes shuffled among people); `relatives_of(people, samples) -> frozenset[str]`; `read_people(population_file, pedigree_file) -> DataFrame` |
+| `genetic_map` | `GeneticMap.from_plink(path)`, `.cm(chrom, positions: Series) -> Series`, `.length_cm(chrom)`, `.write(path, chrom, map_format, contig_name)`; `x_region(pos) -> Expr`; `test_chromosomes(map, *, seed, share=0.25) -> tuple[str, ...]` |
+| `runner` | `job_folder(root=None)` (context manager, removed on success and on failure); `offline_prefix() -> list[str]`; `run_program(argv, *, folder, env=None, timeout_s=None) -> ProgramRun` (raises `EngineError`); `program_digest(path) -> str` |
+| `engine_io` | `write_target(target, path, *, contig_name, likelihoods=False) -> Path` (BGZF and `.tbi`, sample `sample`); `check_target(target, sites) -> None`; `read_engine_rows(path, target, *, chrom) -> tuple[DataFrame, int \| None]`; `check_engine_rows(rows, sites, decimals, *, need_haplotypes) -> None` |
+| `beagle` | `Beagle(jar=None, java="java")`, an `Engine` |
+| `glimpse` | `Glimpse2(folder=None)`, an `Engine` that phases |
+| `phase` | `phase_from_panel(loaded, panel, engine, *, genetic_map, seed, repeats=12, contigs=None, silence_as_reference=False, calibration=None, reads=None, threads=1, memory_gb=8.0, folder=None) -> Phased` (`loaded`, `sites`, `joins`, `record`); `cut_weak_joins(phased, min_quality) -> Phased`; `fit_join_calibration(joins_with_truth) -> DataFrame` |
+| `markers` | `fit_markers(loaded, sites, *, tested=None, one_copy=None) -> MarkerFit` (`report`, `target`, `counts`); `tested_alleles(loaded) -> DataFrame \| None` |
+| `view` | `impute_chip(loaded, panel, engine, *, genetic_map, seed, contigs=None, threads=1, memory_gb=8.0, folder=None) -> Imputed` (`fit`, `rows`, `haplotypes`, `failed`, `record`); `joined_view(imputed, sites, *, asked=None) -> DataFrame`; `imputed_facet(imputed, chip) -> Loaded` |
+| `quality` | `phred(p0, p1, p2, decimals) -> tuple[Expr, Expr]` (value, at-least flag); `chance_of(p0, p1, p2) -> tuple[Expr, Expr]`; `frequency_band(ac, an) -> Expr` |
+| `marks` | the honesty gap, information and their intervals over people |
+
+An engine sees the panel's own contig name and allele spelling. A frame of this package holds just-vcf's canonical `chrom`.
+
+## Rules every module keeps
+
+- No genotype in a log, an exception, a program argument, or a file outside the job folder. No network in any run.
+- The person's facet is never changed; a phased or imputed result is a facet of its own, linked to it.
+- What a file does not say is unknown: silence is sent to an engine as reference only where the caller asked.
+- An engine's probabilities are kept as printed. A Q is computed from them, capped by the printed decimals.
+
+## What the engines were seen to do
+
+Measured on 2026-12-25 on public data (HG002, 1000 Genomes, chr22).
+
+| | Beagle 5.5 (27Feb25.75f) | GLIMPSE2 2.1.0 |
+|---|---|---|
+| Takes | called genotypes (`GT`); likelihoods are ignored | likelihoods only (`PL`): a called genotype goes in as 0 for itself and 255 for the others |
+| 7,627 genotypes sent, returned as another | 0 | 4 (1 base change, 3 indels), with or without `--use-gl-indels` |
+| Places sent but not in the panel | dropped from the output | not sent |
+| Panel places not sent, phasing | absent with `impute=false` | absent without `--impute-reference-only-variants` |
+| Panel places not sent, imputing | present, INFO flag `IMP`; a sent place has no flag | present, with nothing marking them |
+| Phasing output | `GT` alone, every genotype written with `\|` | `GT:DS:GP`, every genotype written with `\|` |
+| Probabilities | `GP`, `AP1`, `AP2`, `DS` with `gp=true ap=true`; at most 2 decimals, trailing zeros dropped | `GP`, `DS`; at most 3 decimals; no per-haplotype ones |
+| Site quality | INFO `DR2` | INFO `INFO` |
+| Header | declares no contig; the file has no index | contig declared, `.csi` beside it |
+| 5 million bases, 130,036 panel places, 2 threads, machine at load 90 to 180 | phasing 113 s; imputing from 650 places 65 s | 2 to 3 min |
+
+Cutting those 5 million bases out of the publisher's chr22 file with pysam's bcftools (filters, allele count recomputed) took 331 s, once; a BCF copy is what later steps read.
+
+## Outside sources consulted
+
+| Date | Source | Taken from it | Terms |
+|---|---|---|---|
+| 2026-12-25 | Beagle 5.5 manual, https://faculty.washington.edu/browning/beagle/beagle_5.5_17Dec24.pdf, its page and release notes, and the program's own usage text | arguments, input rules, output fields; no source read | the program is GPL-3.0 or later; run, never copied |
+| 2026-12-25 | GRCh38 genetic maps, https://bochet.gcc.biostat.washington.edu/beagle/genetic_maps/plink.GRCh38.map.zip (sha256 `521549889b9c…`) | the map | no terms stated in the archive's README; fetched by the user, not shipped |
+| 2026-12-25 | GLIMPSE2 documentation, https://odelaneau.github.io/GLIMPSE/, its changelog, the program's `--help`, and `maps/genetic_maps.b38` of https://github.com/odelaneau/GLIMPSE | arguments, map format | MIT |
+| 2026-12-25 | 1000 Genomes 30x phased panel, release of 2022-04-22, https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV/, with its README, manifest, change log and the two sample tables | panel, digests, how one-copy men are written on X, families | public; reuse terms to confirm before release |
+| 2026-12-25 | Zenodo record 18156285 (HGDP and 1000 Genomes, phased) | file list and contents only; not downloaded | CC BY 4.0 |
+| 2026-12-25 | GIAB v4.2.1 README and file lists, https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/ | which phased keys exist | public |
+| 2026-12-25 | Human Pangenome Reference Consortium, https://github.com/human-pangenomics/hpp_pangenome_resources and hprc_intermediate_assembly | that multi-sample GRCh38 VCFs and a sample table exist; not used | not used |
+
+Seen in passing, 2026-12-25: a listing of running programs showed another session's engine command lines (file names, seeds, threads). Nothing here rests on it.

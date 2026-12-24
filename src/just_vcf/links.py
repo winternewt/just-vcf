@@ -33,13 +33,19 @@ IMPUTED_FROM = "imputed_from"
 facet, the chip or low-pass genome that went in (RM287). The one lineage relation a caller states,
 for a step that ran outside the library (`just_vcf.imputation.state_imputed_from`); no step writes it
 and nothing infers it. The link's provenance names the tool and the reference panel."""
+PHASED_FROM = "phased_from"
+"""just-vcf's: the `to` facet is the `from` facet with phase predicted from a reference panel written onto its
+heterozygous rows (RM365, `just_vcf.imputation.phase`). No genotype differs; the provenance names the engine and the
+panel. Written by that step, never stated by a caller."""
 CALLER_SPLIT = "caller_split"
 """just-vcf's: facets holding one caller's rows each of a file merging several callers (Decision 8)."""
 APPENDED_EXPORT = "appended_export"
 """just-vcf's: an export appended to a file after another one, read as its own facet (F3). GA4GH has
 no term for two exports in one file."""
 
-LINEAGE_RELATIONS: frozenset[str] = frozenset({LIFTOVER_TO, NORMALIZED, SPLIT_REJOINED, MERGE, CONSENSUS, IMPUTED_FROM})
+LINEAGE_RELATIONS: frozenset[str] = frozenset(
+    {LIFTOVER_TO, NORMALIZED, SPLIT_REJOINED, MERGE, CONSENSUS, IMPUTED_FROM, PHASED_FROM}
+)
 """Relations where the `to` facet was made from the `from` facet."""
 MULTI_PARENT_RELATIONS: frozenset[str] = frozenset({MERGE, CONSENSUS})
 """Lineage relations a facet holds with two or more parents, so `facets.derived_from` stays null."""

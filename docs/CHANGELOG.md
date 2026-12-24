@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A `##contig` `assembly=` of names joined by `/` gives the build its names agree on** (RM340). `facets.reference`
+  now keeps `GRCh38/hg38` whole, but the build hint read only a single name, so such a header named no build. Each
+  `assembly=` hint now also reads names joined by `/`, one of them its build's and every other one a name some hint
+  reads (rCRS included, which names no build): `GRCh38/hg38` names GRCh38 and `GRCh37/Mito:rCRS` GRCh37, while
+  `GRCh38/hg19` names both and is the conflict any two builds are (build unknown, with the warning). A part no hint
+  reads (`GRCh38/plantedlab`) or a leading `/` names nothing, as before; a `chm13` or `t2t` name no longer runs on
+  past a `/`. FORMAT_REGISTRY.md regenerated. No public header (272 read) carries such a tag. **Values change**: the
+  build of such a header is named where it was unknown. Patch.
 - **`###reference=` and `###contig` lines fill `facets.reference`, as they fill the build** (RM340). Veritas's SV and
   CNV uploads (F7, two public headers) put a third `#` on `##reference` and on every `##contig` line. The build hints
   already read those two keys' text; the method chain did not, so `reference` came back null beside a build of

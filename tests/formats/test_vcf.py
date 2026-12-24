@@ -195,6 +195,27 @@ def test_build_comes_only_from_header_statements(meta: str, build: str | None, t
     assert result.warnings == ()
 
 
+@pytest.mark.parametrize(
+    "assembly, build, conflict",
+    [
+        ("GRCh38/hg38", "GRCh38", False),
+        ("b37/hg19", "GRCh37", False),
+        ("GRCh37/Mito:rCRS", "GRCh37", False),  # rCRS names no build of its own: GRCh37 and GRCh38 both carry it
+        ("GRCh38/hg19", None, True),
+        ("GRCh38/plantedlab", None, False),
+        ("/refs/GRCh38/hg38", None, False),  # a path, as before: no statement
+    ],
+)
+def test_a_contig_assembly_of_names_joined_by_a_slash_gives_the_build_they_agree_on(
+    assembly: str, build: str | None, conflict: bool, tmp_path: Path
+) -> None:
+    """RM340: `source` keeps `GRCh38/hg38` whole as one reference, so the hint reads it as the build its
+    parts name; parts naming two builds conflict, and any part the hints do not know states nothing."""
+    result = _sniff_text(tmp_path, _vcf(f"##contig=<ID=chr1,length=248956422,assembly={assembly}>\n"))
+    assert result.build == build
+    assert any("GRCh37" in w and "GRCh38" in w for w in result.warnings) is conflict
+
+
 def test_conflicting_build_statements_withhold_the_build(tmp_path: Path) -> None:
     meta = "##reference=file:///ref/ucsc.hg19.fasta\n##contig=<ID=chr1,length=248956422,assembly=hg38>\n"
     result = _sniff_text(tmp_path, _vcf(meta, ROW_38))

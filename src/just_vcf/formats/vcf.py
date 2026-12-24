@@ -16,6 +16,22 @@ import polars as pl
 
 from just_vcf.formats.spec import BuildHint, ColumnSpec, Coordinates, Detection, Family, FormatSpec, HeaderMode
 
+_ASSEMBLY_37 = r"b37|hg19|grch37"
+_ASSEMBLY_38 = r"b38|hg38|grch38"
+_ASSEMBLY_36 = r"b36|hg18|ncbi36|grch36"
+_ASSEMBLY_T2T = r"hs1|chm13[^,>\s/]*|t2t[^,>\s/]*"
+_ASSEMBLY_NAMES = rf"{_ASSEMBLY_37}|{_ASSEMBLY_38}|{_ASSEMBLY_36}|{_ASSEMBLY_T2T}|(?:mito:)?rcrs"
+"""Every name a `##contig` `assembly=` hint reads, and rCRS, which GRCh37 and GRCh38 both carry and names no build."""
+
+
+def _contig_assembly(build_names: str) -> str:
+    """A `##contig` line whose `assembly=` is one of `build_names`, or names joined by `/` (RM340: `source`
+    keeps `GRCh38/hg38` whole) of which one is and every other is a name some hint reads. Parts naming two
+    builds match two hints, and two builds are a conflict (`sniff.build_from_hints`); a part no hint reads
+    (`GRCh38/plantedlab`) or a leading `/` (a path) matches none."""
+    return rf"^###?contig=<[^>\n]*assembly=(?i:(?:(?:{_ASSEMBLY_NAMES})/)*(?:{build_names})(?:/(?:{_ASSEMBLY_NAMES}))*)[,>]"
+
+
 # Header statements only; a file whose header names no build stays unknown (contig-length voting is the
 # loader's job). `###` covers hand-edited headers with an extra `#`. `b37` is bounded so it cannot match inside ids.
 _VCF_BUILD_HINTS: tuple[BuildHint, ...] = (
@@ -27,10 +43,10 @@ _VCF_BUILD_HINTS: tuple[BuildHint, ...] = (
     BuildHint(r"^###?reference=.*(?i:grch36|hg18|ncbi ?36|build ?36)", "GRCh36"),
     # `hs1` is UCSC's name for T2T-CHM13v2.0; bounded so `hs1` inside `hs37d5` or `hs38` cannot match.
     BuildHint(r"^###?reference=.*(?i:chm13|t2t|(?<![a-z0-9])hs1(?![0-9])|GCA_009914755|GCF_009914755)", "T2T-CHM13"),
-    BuildHint(r"^###?contig=<[^>\n]*assembly=(?i:b37|hg19|grch37)[,>]", "GRCh37"),
-    BuildHint(r"^###?contig=<[^>\n]*assembly=(?i:b38|hg38|grch38)[,>]", "GRCh38"),
-    BuildHint(r"^###?contig=<[^>\n]*assembly=(?i:b36|hg18|ncbi36|grch36)[,>]", "GRCh36"),
-    BuildHint(r"^###?contig=<[^>\n]*assembly=(?i:hs1|chm13[^,>\s]*|t2t[^,>\s]*)[,>]", "T2T-CHM13"),
+    BuildHint(_contig_assembly(_ASSEMBLY_37), "GRCh37"),
+    BuildHint(_contig_assembly(_ASSEMBLY_38), "GRCh38"),
+    BuildHint(_contig_assembly(_ASSEMBLY_36), "GRCh36"),
+    BuildHint(_contig_assembly(_ASSEMBLY_T2T), "T2T-CHM13"),
     BuildHint(r"^##source_GENOME_REFERENCE=NCBI build 37$", "GRCh37"),
     BuildHint(r"^##source_GENOME_REFERENCE=NCBI build 36$", "GRCh36"),
     BuildHint(r"^##genomemap=.*(?i:ncbi ?37)", "GRCh37"),

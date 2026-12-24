@@ -66,6 +66,7 @@ Patterns are written in Python's `re` dialect. Besides POSIX extended syntax the
 - `\s`: whitespace
 - `\S`: anything but whitespace
 - `\w`: a letter, digit or underscore
+- `(?:`: a group that captures nothing
 
 ## Vocabulary
 
@@ -158,10 +159,10 @@ Complete Genomics `vcfBeta-*.vcf.bz2` (CGAPipeline 2.x through cgatools mkvcf).
   - `^###?reference=.*(?i:grch38|hg38|hs38|GCA_000001405\.15|ncbi ?38|build ?38)` names GRCh38
   - `^###?reference=.*(?i:grch36|hg18|ncbi ?36|build ?36)` names GRCh36
   - `^###?reference=.*(?i:chm13|t2t|(?<![a-z0-9])hs1(?![0-9])|GCA_009914755|GCF_009914755)` names T2T-CHM13
-  - `^###?contig=<[^>\n]*assembly=(?i:b37|hg19|grch37)[,>]` names GRCh37
-  - `^###?contig=<[^>\n]*assembly=(?i:b38|hg38|grch38)[,>]` names GRCh38
-  - `^###?contig=<[^>\n]*assembly=(?i:b36|hg18|ncbi36|grch36)[,>]` names GRCh36
-  - `^###?contig=<[^>\n]*assembly=(?i:hs1|chm13[^,>\s]*|t2t[^,>\s]*)[,>]` names T2T-CHM13
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b37|hg19|grch37)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh37
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b38|hg38|grch38)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh38
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b36|hg18|ncbi36|grch36)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh36
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:hs1|chm13[^,>\s/]*|t2t[^,>\s/]*)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names T2T-CHM13
   - `^##source_GENOME_REFERENCE=NCBI build 37$` names GRCh37
   - `^##source_GENOME_REFERENCE=NCBI build 36$` names GRCh36
   - `^##genomemap=.*(?i:ncbi ?37)` names GRCh37
@@ -229,10 +230,10 @@ PGP-HMS's hg19 callsets: freeBayes and VarScan2 run per chromosome and joined by
   - `^###?reference=.*(?i:grch38|hg38|hs38|GCA_000001405\.15|ncbi ?38|build ?38)` names GRCh38
   - `^###?reference=.*(?i:grch36|hg18|ncbi ?36|build ?36)` names GRCh36
   - `^###?reference=.*(?i:chm13|t2t|(?<![a-z0-9])hs1(?![0-9])|GCA_009914755|GCF_009914755)` names T2T-CHM13
-  - `^###?contig=<[^>\n]*assembly=(?i:b37|hg19|grch37)[,>]` names GRCh37
-  - `^###?contig=<[^>\n]*assembly=(?i:b38|hg38|grch38)[,>]` names GRCh38
-  - `^###?contig=<[^>\n]*assembly=(?i:b36|hg18|ncbi36|grch36)[,>]` names GRCh36
-  - `^###?contig=<[^>\n]*assembly=(?i:hs1|chm13[^,>\s]*|t2t[^,>\s]*)[,>]` names T2T-CHM13
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b37|hg19|grch37)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh37
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b38|hg38|grch38)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh38
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b36|hg18|ncbi36|grch36)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh36
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:hs1|chm13[^,>\s/]*|t2t[^,>\s/]*)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names T2T-CHM13
   - `^##source_GENOME_REFERENCE=NCBI build 37$` names GRCh37
   - `^##source_GENOME_REFERENCE=NCBI build 36$` names GRCh36
   - `^##genomemap=.*(?i:ncbi ?37)` names GRCh37
@@ -296,10 +297,10 @@ VCF with a `##fileformat=VCF` line, first or not.
   - `^###?reference=.*(?i:grch38|hg38|hs38|GCA_000001405\.15|ncbi ?38|build ?38)` names GRCh38
   - `^###?reference=.*(?i:grch36|hg18|ncbi ?36|build ?36)` names GRCh36
   - `^###?reference=.*(?i:chm13|t2t|(?<![a-z0-9])hs1(?![0-9])|GCA_009914755|GCF_009914755)` names T2T-CHM13
-  - `^###?contig=<[^>\n]*assembly=(?i:b37|hg19|grch37)[,>]` names GRCh37
-  - `^###?contig=<[^>\n]*assembly=(?i:b38|hg38|grch38)[,>]` names GRCh38
-  - `^###?contig=<[^>\n]*assembly=(?i:b36|hg18|ncbi36|grch36)[,>]` names GRCh36
-  - `^###?contig=<[^>\n]*assembly=(?i:hs1|chm13[^,>\s]*|t2t[^,>\s]*)[,>]` names T2T-CHM13
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b37|hg19|grch37)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh37
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b38|hg38|grch38)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh38
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:b36|hg18|ncbi36|grch36)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names GRCh36
+  - `^###?contig=<[^>\n]*assembly=(?i:(?:(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs)/)*(?:hs1|chm13[^,>\s/]*|t2t[^,>\s/]*)(?:/(?:b37|hg19|grch37|b38|hg38|grch38|b36|hg18|ncbi36|grch36|hs1|chm13[^,>\s/]*|t2t[^,>\s/]*|(?:mito:)?rcrs))*)[,>]` names T2T-CHM13
   - `^##source_GENOME_REFERENCE=NCBI build 37$` names GRCh37
   - `^##source_GENOME_REFERENCE=NCBI build 36$` names GRCh36
   - `^##genomemap=.*(?i:ncbi ?37)` names GRCh37

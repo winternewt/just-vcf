@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load` reads a VCF Zarr store** (RM359, asked as S15 by just-dna-lite). A directory whose root attributes
+  name a `vcf_zarr_version` sniffs as the new format `vcf_zarr`, whatever it is called; polars-bio reads it
+  (Zarr format 2, version 0.4), and the rows are made by the VCF loader's rules, so a store gets a VCF's facet.
+  A store `write_vcf_zarr` wrote loads back with every carried `calls` column as written, except what the store
+  cannot hold, which is said: `source_gt` null (the genotypes are integers), a row with no GT back as `./.`,
+  FILTER `PASS` withheld where polars-bio's rendering cannot tell it from FILTER `.` (it renders a row with no
+  flag as PASS), and `absence_means` unknown where the store's root counts blocks it left out. `sample_meta` is
+  null (the spec has no place for `##SAMPLE` lines); `vcf_version` is the store's. `source_sha256` is a digest of
+  the store's files. Contig lengths are read where the codec is none, gzip or zlib; a Blosc store's (bio2zarr's)
+  are unknown. Another version or Zarr format 3 is refused with the new `VcfZarrStoreError`; `keep_fields` is
+  refused for a store for now, its other arrays listed in `dropped_fields`. `vcf_samples` lists a store's
+  samples. `loaders.vcf.shape_records` is `read_records`' shaping, split out for the store's records. The
+  example store is `assets/vcf_zarr/example.vcz`; FORMAT_REGISTRY.md regenerated. Additive: minor.
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's
   `liftover` extra named pyliftover, which no code imported; it is removed, and no extra takes its place, so
   `pip install "just-vcf[liftover]"` now installs the core alone with a warning that the extra does not exist (uv's checked on the built wheel). `liftover` and

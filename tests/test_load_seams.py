@@ -30,13 +30,16 @@ load path. Rejected: loading the plain file and excusing `member` everywhere, wh
 one column every loader copies from `sniff` unchecked. BCF has no text example: the `vcf` example is
 written as BCF by pysam, with a `##contig=<ID=1>` line added, since htslib refuses a record whose
 contig the header does not declare. The appended-export path (F3) has no spec example either; it is
-loaded from `test_load_rsid`'s two-export table.
+loaded from `test_load_rsid`'s two-export table. A VCF Zarr store is a directory, neither a text nor a
+member of a zip: its case copies the committed `assets/vcf_zarr/example.vcz` and loads it in place, so
+`member` is excused for it alone.
 
 The same loads also check that every load path returns a `links` frame of the `LINKS` schema that
 agrees with the facets (`just_vcf.links.link_disagreements`), and that a `subject` passed to `load`
 reaches every facet.
 """
 
+import shutil
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -244,6 +247,22 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The example's header declares neither GL nor PL with a genotype count, and its rows use neither, so `gl` is "
         "null on every row."
     )),
+    # The VCF Zarr store (RM359): `assets/vcf_zarr/example.vcz`, the `vcf` example written by `write_vcf_zarr`.
+    ("vcf_zarr", "member"): "A store is a directory, read in place by polars-bio, never a member of an archive.",
+    ("vcf_zarr", "relation"): _ONE_FACET,
+    **_each(("vcf_zarr",), ("vendor", "caller", "caller_version", "reference", "phasing_method"), (
+        "The store's `vcf_meta_information` holds only `fileformat`: `write_vcf_zarr` writes no `##source`, "
+        "`##reference` or command line, so nothing names a vendor, a caller, a reference or a phasing step."
+    )),
+    **_each(("vcf_zarr",), ("assembly_label", "assembly_label_basis"), (
+        "The store states no build: the `vcf` example's `##reference` is not written into it, and its one contig has "
+        "no `contig_length`."
+    )),
+    ("vcf_zarr", "sample_meta"): (
+        "VCF Zarr 0.4 has no place for `##SAMPLE` or `##PEDIGREE` lines, so whether the source had any is unknown "
+        "(null, not `[]`)."
+    ),
+    ("vcf_zarr", "gl_source"): "The store has no `call_GL` or `call_PL` array, so `gl` is null on every row.",
 }
 """(key, column) → why null is right for the facets the key covers."""
 
@@ -283,10 +302,20 @@ def _appended_export_case(tmp_path: Path) -> Path:
     return _zipped(tmp_path, text.encode())
 
 
+VCF_ZARR_EXAMPLE = Path(__file__).resolve().parent.parent / "assets" / "vcf_zarr" / "example.vcz"
+
+
+def _vcf_zarr_case(tmp_path: Path) -> Path:
+    """A directory store has no text example and is never zipped: its example is a committed store
+    (`scripts/vcf_zarr_example.py`), copied so the load reads it where the other cases' inputs are."""
+    return Path(shutil.copytree(VCF_ZARR_EXAMPLE, tmp_path / "example.vcz"))
+
+
 CASES: dict[str, Callable[[Path], Path]] = {
     **{spec.id: _example_case(spec.id) for spec in REGISTRY if spec.id in LOADABLE_FORMATS and spec.example is not None},
     "bcf": _bcf_case,
     "appended_export": _appended_export_case,
+    "vcf_zarr": _vcf_zarr_case,
 }
 """Case id → a builder writing the case's input under a directory and returning its path."""
 

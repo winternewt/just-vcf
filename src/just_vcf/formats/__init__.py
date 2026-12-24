@@ -24,9 +24,14 @@ FORMATS: frozenset[str] = frozenset(spec.id for spec in REGISTRY)
 BCF_FORMAT = "bcf"
 """The one format recognised by binary magic (`BCF\\2`) rather than by a text head."""
 
+VCF_ZARR_FORMAT = "vcf_zarr"
+"""The one format recognised as a directory, a VCF Zarr store, by its root attributes rather than by a head (RM359)."""
+
 _duplicates = sorted({s.id for s in REGISTRY if sum(t.id == s.id for t in REGISTRY) > 1})
 if _duplicates:
     raise RuntimeError(f"format ids registered twice: {', '.join(_duplicates)}")
+if VCF_ZARR_FORMAT not in FORMATS:
+    raise RuntimeError(f"the registry must define {VCF_ZARR_FORMAT!r}")
 if BCF_FORMAT not in FORMATS:
     raise RuntimeError(f"the registry must define {BCF_FORMAT!r}")
 

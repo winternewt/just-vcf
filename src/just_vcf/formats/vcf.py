@@ -3,7 +3,8 @@
 polars-bio reads these; the specs carry detection and the notes a loader needs. A separate id exists
 only where the loader must parse differently from a plain VCF read: Complete Genomics' record classes,
 PGP's merged freeBayes+VarScan2 calls, a `#CHROM` line with no meta lines above it, and the headerless
-key=value export PGP kept beside its merged VCFs. Everything else (vendor, array or imputed content,
+key=value export PGP kept beside its merged VCFs, and a VCF Zarr store, which is a directory of arrays and
+not a text at all. Everything else (vendor, array or imputed content,
 gVCF blocks, damaged headers) is a note on `vcf`: the parse is the same, the meaning is inferred later.
 
 gVCF is deliberately not a format id. Its header marks lie both ways: `##ALT=<ID=NON_REF>` and
@@ -290,6 +291,31 @@ BCF = FormatSpec(
     ),
 )
 
+VCF_ZARR = FormatSpec(
+    id="vcf_zarr",
+    family=Family.VARIANT_CALLS,
+    vendor="generic",
+    description=(
+        "A VCF Zarr store (the VCF Zarr specification, version 0.4, in Zarr format 2): a directory of arrays, "
+        "recognised by its root attributes naming a `vcf_zarr_version`, not by a text head or a `.vcz` name."
+    ),
+    detection=Detection(patterns=(r"\A(?!)",)),
+    comment_prefix=None,
+    delimiter=None,
+    header=HeaderMode.VCF,
+    genotype_encoding="call_genotype: allele indices, -1 an uncalled allele, -2 past the call's ploidy; call_genotype_phased",
+    notes=(
+        "polars-bio reads a local directory store (`scan_vcf_zarr`), only of Zarr format 2 and vcf_zarr_version 0.4; "
+        "another version, or Zarr format 3, is recognised and refused at load (`VcfZarrStoreError`).",
+        "The store holds no VCF header text: the loader writes one from its arrays and attributes, so what a header "
+        "line alone says (`##SAMPLE`, `##ALT`, a command line) is unknown.",
+        "Missing and padding are sentinels (-1 and -2, the NaNs 0x7F800001 and 0x7F800002, `.` and an empty string), "
+        "which polars-bio returns as values; the loader reads them as nulls.",
+        "polars-bio renders a row with no filter flag set as PASS, as it renders PASS itself.",
+        "`write_vcf_zarr` writes these stores; bio2zarr's vcf2zarr is the reference writer.",
+    ),
+)
+
 _FBVS_KV_COLUMNS: tuple[ColumnSpec, ...] = (
     {"name": "chromosome", "dtype": pl.String, "description": "chr1-chr22, chrX, chrY; `chr` prefix kept"},
     {"name": "position", "dtype": pl.Int64, "description": "1-based position, the VCF POS of the sibling merge"},
@@ -354,5 +380,5 @@ FREEBAYES_VARSCAN2_KEYVALUE = FormatSpec(
     ),
 )
 
-SPECS: tuple[FormatSpec, ...] = (VCF_CGI, VCF_FREEBAYES_VARSCAN2, VCF, VCF_NO_META, BCF)
+SPECS: tuple[FormatSpec, ...] = (VCF_CGI, VCF_FREEBAYES_VARSCAN2, VCF, VCF_NO_META, BCF, VCF_ZARR)
 FALLBACKS: tuple[FormatSpec, ...] = (FREEBAYES_VARSCAN2_KEYVALUE,)

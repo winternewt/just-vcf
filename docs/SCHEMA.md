@@ -3725,6 +3725,57 @@ beside it and renamed into place.
   store, which polars-bio counts back in 2.4 s. The same person's 11 facets (60 M calls, 27 M
   blocks) make a 1.26 GB parquet store, each add taking seconds after its load.
 
+### Loading a VCF Zarr store (RM359)
+
+`load(store)` reads a VCF Zarr 0.4 store in Zarr format 2 (format id `vcf_zarr`), the one polars-bio reads,
+whoever wrote it. polars-bio returns its records; `loaders.vcf_zarr` turns them into the records the VCF
+loader reads, so `calls` and `blocks` come out by the VCF rules, and the facet is a VCF's. A store of
+another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`. A
+sites-only store is refused with `NoSampleError`, and several samples need `sample=`, as a VCF does
+(`vcf_samples` lists a store's). `keep_fields` is refused for now: the store's other INFO and FORMAT
+arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
+
+- **The facet's identity** is the store's own: `source_sha256` is a digest over every file in the store
+  (its relative path and its sha256, sorted by path), so a copy is the same facet and a changed chunk or
+  attribute is another; `member` is null, since a store is read in place. The root's `just_vcf`
+  attributes describe the facet the store was written from and fill nothing here: not `facet_id`, not
+  `source_sha256`, not `derived_from`. A loaded store is a source, with no parent.
+- **The header is the store's**: `vcf_meta_information` as written (`write_vcf_zarr` writes only
+  `fileformat`, so `vcf_version` is the version it states, 4.3 or 4.5, not the source's), a contig per
+  `contig_id` with its `contig_length`, a FILTER per `filter_id`, and an INFO or FORMAT key per array,
+  Number from its last dimension. `sample_meta` is null: the spec has no place for `##SAMPLE` or
+  `##PEDIGREE` lines, so whether the source had any is unknown. A vendor, caller, reference or method
+  is read only from what `vcf_meta_information` states; from `write_vcf_zarr`'s stores, none is.
+- **Contigs** are read by the standard library from `contig_id` and `contig_length`, since polars-bio
+  does not return them; it reads a store with no compressor, gzip or zlib (what `write_vcf_zarr`
+  writes). A store compressed otherwise (bio2zarr's Blosc) has `header_contigs` null, the lengths'
+  build evidence unknown, with a warning.
+- **What the round trip keeps.** Every `calls` column except the four below comes back as `write_vcf_zarr`
+  wrote it (`tests/test_load_vcf_zarr.py` compares column by column): positions, `end_pos` (from
+  `variant_length`, so a symbolic allele keeps its span; the store has no INFO END), REF in `source_ref`
+  (never `ref`), ALTs, ids, QUAL, GT with its phase, GQ, HQ, DP, AD, GL, GP, DS, PS, FT, CN, SVTYPE,
+  CIPOS, CIEND, per-ALT CN and SVLEN, and the split flag (as a `marker` signal, as a `write_vcf` round
+  trip reads it). The facet's sample, contigs, contig map, classes, callset type, content filter, build
+  label from lengths and split marker come back too. `gl_source` is what the store holds: `gl`, where
+  the source's was `gl_over_pl`.
+- **What it loses, said so.** `source_gt` is null, as for a BCF: the store holds integer genotypes, and
+  the text is polars-bio's rendering. A row the source had no GT for was written as missing alleles and
+  comes back `./.` at the store's ploidy. A first haplotype's phase a VCF 4.4+ source withheld comes back
+  as the store's VCF 4.3 says it. FILTER: polars-bio renders a row with no filter flag set as `PASS`, as
+  it renders the PASS flag; the loader counts the flags (where the codec is one it reads), and when no
+  row lacks a flag `PASS` is PASS, when no row has the PASS flag it is FILTER `.`, and when both occur,
+  or the flags cannot be read, every `PASS` is withheld (`filters` null) with a warning, never read as
+  either. Blocks are not in a store: where the root's `blocks_not_written` counts any, `absence_means`
+  is `unknown`, with a warning, whatever the rows would say. Rows `write_vcf_zarr` left out under
+  `resolved_only=True` are recorded nowhere in the store, so their absence cannot be told.
+- **Values the spec writes as sentinels** are read as nulls: an integer -1 or -2, a float NaN (its
+  missing and padding NaNs read alike through polars-bio, so a list is cut to its row's count by its
+  Number: alleles, ALTs, or genotypes of a haploid or diploid GT), a string `.` or `""`. A list of
+  nothing but missing values is null, as the writer writes a null list.
+- **Registration.** polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, so two
+  stores named alike would read each other's rows; the loader registers each under a name of its own
+  (`loaders.vcf_zarr._register`), as the VCF loader does.
+
 ## What an imputation server checks (RM287)
 
 A chip export's way to an imputation server is `load` → `resolve_ref` → `liftover` → `write_vcf`.

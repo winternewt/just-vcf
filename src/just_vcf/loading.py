@@ -26,7 +26,7 @@ from just_vcf.cache import cache_dir, file_sha256
 from just_vcf.formats import get_spec
 from just_vcf.formats.spec import Family
 from just_vcf.links import APPENDED_EXPORT, CALLER_SPLIT, kin_links
-from just_vcf.loaders import cgi, keyvalue, nirvana, rsid_table, site_tables, table, vcf
+from just_vcf.loaders import cgi, keyvalue, nirvana, rsid_table, site_tables, table, vcf, vcf_zarr
 from just_vcf.loaders.vcf import KeepFieldsError, MultiSampleError, NoSampleError
 from just_vcf.schema import (
     BLOCKS,
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 LOADABLE_FORMATS: frozenset[str] = (
     rsid_table.FORMATS | table.FORMATS | vcf.FORMATS | keyvalue.FORMATS | cgi.FORMATS | site_tables.FORMATS
-    | nirvana.FORMATS
+    | nirvana.FORMATS | vcf_zarr.FORMATS
 )
 """Format ids `load` can read. Grows as loaders land."""
 
@@ -257,6 +257,11 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         raise DamagedBgzfError(damage, None, file_sha256(sniffed.path))
     if not sniffed or sniffed.format not in LOADABLE_FORMATS:
         raise UnsupportedFormatError(sniffed)
+    if keep and sniffed.format in vcf_zarr.FORMATS:
+        raise vcf.KeepFieldsError(
+            f"keep_fields does not read a VCF Zarr store's own arrays yet: its INFO and FORMAT arrays other than the "
+            f"carried ones are listed in dropped_fields ({', '.join(keep)})"
+        )
     if keep and sniffed.format not in vcf.FORMATS:
         # A table's own extra columns are another matter (not built): a format without INFO or FORMAT has no key to keep.
         raise vcf.KeepFieldsError(
@@ -276,6 +281,8 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
             return _load_site_table(sniffed)
         if sniffed.format in nirvana.FORMATS:
             return _load_nirvana(sniffed, sample)
+        if sniffed.format in vcf_zarr.FORMATS:
+            return _load_vcf_zarr(sniffed, sample)
         return _load_rsid_table(sniffed)
 
 
@@ -787,8 +794,11 @@ def _facet_frame(facet: dict) -> pl.LazyFrame:
 
 
 def vcf_samples(source: Path | str | Sniffed) -> list[str]:
-    """The sample names of a VCF, in file order. They can be real names: treat them as identifying."""
+    """The sample names of a VCF (or a VCF Zarr store), in file order. They can be real names: treat them
+    as identifying."""
     sniffed = source if isinstance(source, Sniffed) else sniff(Path(source))
+    if sniffed and sniffed.format in vcf_zarr.FORMATS:
+        return vcf_zarr.samples(vcf_zarr.open_store(sniffed.path))
     if not sniffed or sniffed.format not in vcf.FORMATS:
         raise UnsupportedFormatError(sniffed)
     if sniffed.format == vcf.BCF:
@@ -1125,6 +1135,130 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         warnings=tuple(warnings),
         # Sorted by name, as `extra`'s fields are; a key no part read has none.
         extra_declarations=tuple(declared[name] for name in sorted(declared)),
+    )
+
+
+def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
+    """A VCF Zarr store (RM359), read by polars-bio and turned into `calls` and `blocks` by the VCF
+    loader's rules (`loaders.vcf_zarr`). The facet is a VCF's, from what the store says; what a store
+    cannot say (the header lines it has no place for, the blocks `write_vcf_zarr` leaves out, the GT text)
+    is unknown, never filled from the store's `just_vcf` attributes, which describe another facet."""
+    store = vcf_zarr.open_store(sniffed.path)
+    sample_ids = vcf_zarr.samples(store)
+    if len(sample_ids) > 1 and sample is None:
+        raise vcf.MultiSampleError(f"{sniffed.path}: {len(sample_ids)} samples; pass sample= to load one (just_vcf.vcf_samples lists them)")
+    if sample is not None and sample not in sample_ids:
+        raise vcf.MultiSampleError(f"{sniffed.path}: the requested sample is not in the store")
+    if not sample_ids:
+        raise vcf.NoSampleError(f"{sniffed.path}: a sites-only VCF Zarr store, with no sample to load")
+    chosen = sample if sample is not None else sample_ids[0]
+    store_contigs = vcf_zarr.contigs(store)
+    header = vcf_zarr.header(store, sample_ids, store_contigs)
+    warnings: list[str] = []
+    if store_contigs is None:
+        warnings.append(
+            "contigs: the store's contig_id and contig_length arrays are in a codec just-vcf does not read, and polars-bio "
+            "does not return them: header_contigs and the lengths' assembly evidence are unknown"
+        )
+    if "GT" not in header.format:
+        warnings.append("no GT: the store has no call_genotype array, so no row's genotype is read (gt is null, unknown, on every row)")
+    blocks_left_out = store.just_vcf.get("blocks_not_written")
+    if isinstance(blocks_left_out, int) and blocks_left_out > 0:
+        warnings.append(
+            f"{blocks_left_out} reference/no-call block(s) of the facet this store was written from were left out by write_vcf_zarr "
+            "(VCF Zarr has no blocks): absence is unknown, not read from blocks the store does not hold"
+        )
+    source_sha256 = vcf_zarr.store_sha256(sniffed.path)
+    facet_id = _facet_id(source_sha256, None, sniffed.format, options={"sample_index": sample_ids.index(chosen)})
+    origin = cache.Origin(source_sha256=source_sha256, source_path=str(sniffed.path.resolve()), member=None)
+    source = detect_source(header.meta)
+    warnings += source.warnings
+    stated, _, hint_warnings = build_from_hints(get_spec("vcf"), "\n".join(header.meta))
+    warnings += list(hint_warnings)
+    label, basis, label_warnings = _assembly_label(stated, header.contigs)
+    warnings += label_warnings
+    masks = masked.masking(
+        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+    )
+    warnings += masks.warnings
+
+    read = vcf_zarr.records(store, header, chosen)
+    warnings += read.warnings
+    stats = vcf.scan_stats(read.frame)
+    calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False)
+    warnings += row_warnings
+    calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
+    masked_here = bool(masks.contigs) and not stats["any_block"] and source.callset_type in (None, CallsetType.WGS)
+    if masked_here:
+        blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
+    calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
+    spilled = pl.scan_parquet(calls_paths)
+    if masked_here:
+        warnings.append(
+            f"{masks.spans} hard-masked span(s) of the {masked.EDITION} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
+            "where the caller saw N, read as no_call blocks"
+        )
+    flagged, marker_rows = vcf.split_groups(spilled, stats["ploidy_max"] or 1)
+    warnings += vcf.split_warnings(flagged, marker_rows, header)
+    classes, class_warnings = _variant_classes(
+        facet_id,
+        spilled,
+        callset.stated_content_filters(header.meta),
+        callset.named_content_filter(sniffed.path.name),
+        infer_filter=source.callset_type is not CallsetType.ARRAY,
+    )
+    warnings += class_warnings
+    if source.callset_type:
+        kind = source.callset_type
+    else:
+        inference = callset.classify(spilled, list(header.format), callset.imputation_marker(header.meta, list(header.info)), _content_filter(classes))
+        logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
+        kind = inference.callset_type if inference else None
+    absence = AbsenceMeans.UNKNOWN if blocks_left_out else callset.absence_means(kind, stats["any_block"])
+    likelihoods = vcf.gl_source(header)
+    facet = {
+        "facet_id": facet_id,
+        "source_sha256": source_sha256,
+        "source_path": str(sniffed.path),
+        "member": None,
+        "format_id": sniffed.format,
+        "family": sniffed.family.value if sniffed.family else None,
+        "vendor": source.vendor,
+        "caller": source.caller,
+        "caller_version": source.caller_version,
+        "ploidy_statements": source.ploidy_statements,
+        "callset_type": kind.value if kind else None,
+        "phasing_method": source.phasing_method,
+        "reference": source.reference,
+        "aligner": source.aligner,
+        "aligner_version": source.aligner_version,
+        "method_steps": [step.as_row() for step in source.steps],
+        "relation": None,
+        "sample": chosen,
+        "assembly_label": label,
+        "assembly_label_basis": basis.value if basis else None,
+        "sorted_name_length_pairs_digest": sorted_name_length_pairs_digest(header.contigs),
+        "absence_means": absence.value,
+        **classes,
+        "contig_map": contig_map(stats["chroms"]),
+        "header_contigs": header.contigs if store_contigs is not None else None,
+        "vcf_version": vcf_zarr.stated_version(store),
+        # VCF Zarr 0.4 has no place for `##SAMPLE` or `##PEDIGREE` lines: whether the source had any is unknown.
+        "sample_meta": None,
+        "dropped_fields": vcf.dropped_fields(header),
+        "split_marker": ",".join(sorted(header.split_markers)) if marker_rows else None,
+        "gl_source": likelihoods.value if likelihoods else None,
+    }
+    frame = pl.LazyFrame([facet], schema={name: FACETS[name] for name in facet}).select(
+        [pl.col(name) if name in facet else pl.lit(None, dtype=dtype).alias(name) for name, dtype in FACETS.items()]
+    )
+    for warning in warnings:
+        logger.warning("%s: %s", facet_id, warning)
+    return Loaded(
+        facets=frame,
+        calls=vcf.with_split_groups(spilled, flagged),
+        blocks=pl.scan_parquet(blocks_paths),
+        warnings=tuple(warnings),
     )
 
 

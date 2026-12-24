@@ -26,7 +26,7 @@ import polars as pl
 import typer
 
 from just_vcf import LOADABLE_FORMATS
-from just_vcf.formats import BCF_FORMAT, REGISTRY, cgi, other_tables, rsid_tables, vcf, vendor_csv
+from just_vcf.formats import BCF_FORMAT, REGISTRY, VCF_ZARR_FORMAT, cgi, other_tables, rsid_tables, vcf, vendor_csv
 from just_vcf.formats.spec import Coordinates, Family, FormatSpec, HeaderMode
 from just_vcf.loaders import cgi as cgi_loader
 from just_vcf.loaders import keyvalue as keyvalue_loader
@@ -35,6 +35,7 @@ from just_vcf.loaders import rsid_table as rsid_table_loader
 from just_vcf.loaders import site_tables as site_tables_loader
 from just_vcf.loaders import table as table_loader
 from just_vcf.loaders import vcf as vcf_loader
+from just_vcf.loaders import vcf_zarr as vcf_zarr_loader
 from just_vcf.sniff import (
     _BINARY_KINDS,
     _TEXT_KINDS,
@@ -86,6 +87,7 @@ LOADERS: tuple[tuple[str, frozenset[str]], ...] = (
     ("just_vcf.loaders.cgi", cgi_loader.FORMATS),
     ("just_vcf.loaders.site_tables", site_tables_loader.FORMATS),
     ("just_vcf.loaders.nirvana", nirvana_loader.FORMATS),
+    ("just_vcf.loaders.vcf_zarr", vcf_zarr_loader.FORMATS),
 )
 
 MODULES = (vcf, cgi, other_tables, vendor_csv, rsid_tables)
@@ -1283,6 +1285,8 @@ def _loader_of(format_id: str) -> str | None:
 def _delimiter(spec: FormatSpec) -> str:
     if spec.id == BCF_FORMAT:
         return "none: binary records (BCF 2), read through polars-bio"
+    if spec.id == VCF_ZARR_FORMAT:
+        return "none: a directory of Zarr arrays, read through polars-bio"
     if spec.header is HeaderMode.VCF:
         return "VCF: tab-separated, read through polars-bio"
     if spec.delimiter is None:
@@ -1315,6 +1319,9 @@ def _render_algorithm() -> list[str]:
         "",
         "Content decides, never a name, extension or upload label. The steps, in order:",
         "",
+        "0. **A directory** is a VCF Zarr store (`vcf_zarr`) when its root attributes (`.zattrs`, or "
+        "`zarr.json`'s `attributes`) hold a string `vcf_zarr_version`; any other directory is `unreadable`, "
+        "not a file. Nothing below applies to a directory.",
         "1. **Peel layers by magic bytes**, reading the first 512 bytes of each layer:",
         "   - `1f 8b`: gzip; it is **BGZF** when the FLG byte (offset 3) has FEXTRA (`0x04`) set and bytes "
         "12-13 are `BC`.",
@@ -1413,6 +1420,8 @@ def _render_spec(position: int, spec: FormatSpec) -> list[str]:
     kind = "a fallback, tried after every signature" if _is_fallback(spec) else "a signature"
     if spec.id == BCF_FORMAT:
         kind = "a signature, though its magic bytes are checked before any text spec"
+    if spec.id == VCF_ZARR_FORMAT:
+        kind = "a signature, though a directory is checked for it before any file is opened"
     lines = [f"### `{spec.id}`", "", spec.description, ""]
     lines.append(f"- **Family:** `{spec.family.value}`")
     lines.append(f"- **Vendor:** {spec.vendor}")
@@ -1449,6 +1458,12 @@ def _render_spec(position: int, spec: FormatSpec) -> list[str]:
             "- binary magic: after the compression layers are peeled, the payload starts with `42 43 46 02` "
             f"(`BCF\\2`). Its text detection {_code(spec.detection.patterns[0])} never matches."
         )
+    elif spec.id == VCF_ZARR_FORMAT:
+        lines.append(
+            "- a directory whose root attributes (`.zattrs`, or `zarr.json`'s `attributes`) hold a string "
+            f"`vcf_zarr_version`, whatever the directory is named. Its text detection {_code(spec.detection.patterns[0])} "
+            "never matches."
+        )
     else:
         if spec.detection.patterns:
             lines.append("- every one of these is found in the head:")
@@ -1477,6 +1492,9 @@ def _render_spec(position: int, spec: FormatSpec) -> list[str]:
         lines.append("")
     if spec.example is not None:
         lines += ["**Example**", "", *_block(spec.example), ""]
+    elif spec.id == VCF_ZARR_FORMAT:
+        lines += ["**Example:** a directory, so not a text head: `assets/vcf_zarr/example.vcz`, the `vcf` example "
+                  "written by `write_vcf_zarr` (`scripts/vcf_zarr_example.py`).", ""]
     else:
         lines += ["**Example:** none; the format is binary.", ""]
     return lines

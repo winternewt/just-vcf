@@ -9,6 +9,7 @@ recognised, and otherwise saying which kind of negative it is.
 import bz2
 import gzip
 import io
+import json
 import logging
 import lzma
 import re
@@ -22,7 +23,7 @@ from typing import BinaryIO
 
 from pydantic import BaseModel, ConfigDict
 
-from just_vcf.formats import BCF_FORMAT, REGISTRY
+from just_vcf.formats import BCF_FORMAT, REGISTRY, VCF_ZARR_FORMAT
 from just_vcf.formats.spec import Family, FormatSpec
 
 logger = logging.getLogger(__name__)
@@ -138,20 +139,42 @@ Opener = Callable[[ExitStack], BinaryIO]
 
 
 def sniff(path: Path | str) -> Sniffed:
-    """Recognise the format of `path` from its content."""
+    """Recognise the format of `path` from its content: a file, or a directory that is a VCF Zarr store."""
     path = Path(path)
-    if not path.is_file():
+    if path.is_dir() and (attributes := vcf_zarr_attributes(path)) is not None:
+        spec = next(s for s in REGISTRY if s.id == VCF_ZARR_FORMAT)
+        evidence = f"vcf_zarr_version {attributes['vcf_zarr_version']}"
+        result = Sniffed(path=path, outcome=SniffOutcome.DETECTED, format=spec.id, family=spec.family, evidence=(evidence,))
+    elif not path.is_file():
         return Sniffed(path=path, outcome=SniffOutcome.UNREADABLE, reason="not a file")
+    else:
 
-    def open_raw(stack: ExitStack) -> BinaryIO:
-        return stack.enter_context(path.open("rb"))
+        def open_raw(stack: ExitStack) -> BinaryIO:
+            return stack.enter_context(path.open("rb"))
 
-    try:
-        result = _sniff_layer(path, open_raw, (), None, 0)
-    except OSError as err:
-        result = Sniffed(path=path, outcome=SniffOutcome.UNREADABLE, reason=f"{type(err).__name__}: {err}")
+        try:
+            result = _sniff_layer(path, open_raw, (), None, 0)
+        except OSError as err:
+            result = Sniffed(path=path, outcome=SniffOutcome.UNREADABLE, reason=f"{type(err).__name__}: {err}")
     logger.debug("sniffed %s: %s %s", path, result.outcome.value, result.format or result.kind or result.reason)
     return result
+
+
+def vcf_zarr_attributes(path: Path) -> dict | None:
+    """The root attributes of the Zarr store at directory `path` when they name a `vcf_zarr_version` (a
+    string): `.zattrs` for Zarr format 2, `zarr.json`'s `attributes` for format 3. None for any other
+    directory, whatever its name or extension: a `.vcz` name is not evidence (RM359)."""
+    for name, attributes_of in ((".zattrs", lambda value: value), ("zarr.json", lambda value: value.get("attributes"))):
+        candidate = path / name
+        if not candidate.is_file():
+            continue
+        try:
+            value = attributes_of(json.loads(candidate.read_text(encoding="utf-8")))
+        except (OSError, ValueError, UnicodeDecodeError, AttributeError):
+            continue
+        if isinstance(value, dict) and isinstance(value.get("vcf_zarr_version"), str):
+            return value
+    return None
 
 
 @contextmanager

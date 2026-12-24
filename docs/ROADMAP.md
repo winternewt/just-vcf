@@ -105,7 +105,7 @@ agreement tests on those cases are xfail "RM336"). Each is closed or stated as a
 the person accepts before the core's lift can leave.
 
 ## RM340 — `assembly=` tags the known-reference words miss
-**State:** building; on branch rm340-assembly-words · **Owner:** lead
+**State:** building; built at 9b02ec2 on branch rm340-assembly-words, merges with RM341 · **Owner:** lead
 
 Severity: low · Status: not started; RM331's residual
 

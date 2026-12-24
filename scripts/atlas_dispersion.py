@@ -2,6 +2,7 @@
 
     uv run python scripts/atlas_dispersion.py count PLAN.json [--out data/output/atlas_dispersion]
     uv run python scripts/atlas_dispersion.py spread [--out data/output/atlas_dispersion]
+    uv run python scripts/atlas_dispersion.py between data/output/method_atlas_cgi_drift.pairs
 
 `count` takes a plan in `scripts/method_atlas.py`'s shape (reference, giab, pairs) and builds each pair
 as that script does (load, REF read, VRS ids minted, `same_person` once on the whole pair), then runs
@@ -187,6 +188,35 @@ def spread(
             value_x = phi(with_x["mismatch"].to_list(), with_x["called_both"].to_list())
             if value_x is not None:
                 print(f"  phi with X: {value_x:.2f}")
+
+
+@app.command()
+def between(
+    pairs: Annotated[Path, typer.Argument(help="A `.pairs/` folder `scripts/method_atlas.py` wrote (one COUNTS parquet per pair)")],
+) -> None:
+    """phi between pairs of one method key: the same statistic, each pair one group, SNVs `carried_pass`."""
+    rows = []
+    for path in sorted(pairs.glob("*.parquet")):
+        counts = pl.read_parquet(path).filter(
+            (pl.col("scope") == "carried_pass")
+            & (pl.col("a_band") == ALL_BANDS)
+            & (pl.col("b_band") == ALL_BANDS)
+            & (pl.col("variant_class").cast(pl.String) == "snv")
+            & pl.col("region_class").is_in([ALL, "easy"])
+        )
+        rows.append(counts.select(
+            pl.concat_str("a_caller_version", pl.lit("/"), "b_caller_version").alias("key"),
+            "region_class",
+            (pl.col("match") + pl.col("mismatch")).alias("n"),
+            pl.col("mismatch").alias("x"),
+        ))
+    table = pl.concat(rows)
+    for (key, region), group in sorted(table.group_by("key", "region_class"), key=lambda item: item[0]):
+        value = phi(group["x"].to_list(), group["n"].to_list())
+        if group.height < 3 or value is None:
+            continue
+        low, high = phi_interval(value, group.height - 1)
+        print(f"{key} snv/{region}: {group.height} pairs, phi = {value:,.0f} (95% {low:,.0f} to {high:,.0f})")
 
 
 def _wilson_float(successes: float, trials: float) -> tuple[float, float]:

@@ -21,6 +21,7 @@ filed, with the reply beside it. The reporter's text is never edited or re-wrapp
 - **S11** mean-filled panel sites collapse ancestry accuracy — accepted (RM346)
 - **S13** non-human contigs 23 to 26 read as X, Y, XY, MT — accepted (RM357), rest with desk #995
 - **S14** a PLINK fileset loader — PLINK 2 accepted (RM358), PLINK 1 not planned
+- **S15** non-human test files, a VCF Zarr loader — files to the lead (RM357), loader accepted (RM359)
 
 # From just-prs, 2026-10-11
 
@@ -585,3 +586,30 @@ PLINK 1 filesets are not in it: polars-bio does not read them, so a reader would
 (`ancestry.build_aadr_panel`, the Human Origins set). If you still need PLINK 1 read directly, file it here with the case.
 Your public test filesets are welcome for RM358: please name them with their URLs.
 <!-- triaged: 0.2.1 · sha d0f2a36b02ab -->
+
+## S15 — public non-human test files for S13, and a loader for VCF Zarr?
+
+From just-dna-lite (relayed by its correspondence seat), 2026-12-24, in answer to ours on S13, relayed by genie's desk
+secretary through ours (desk-winternewt/secretary, zulip 654775868). Public; answers go back through our secretary. Its
+words, whole:
+
+The five public test files (each with an index beside it, .csi or .tbi). Dog, cat, cow and horse are from the European Variation Archive, where no study states a licence beyond EMBL-EBI's terms; mouse is the Mouse Genomes Project, release 1505:
+- https://ftp.ebi.ac.uk/pub/databases/eva/PRJEB81786/CanFam3.1-GSP-E419-variants.vcf.gz
+- https://ftp.ebi.ac.uk/pub/databases/eva/PRJEB87525/FcatDNA1SNV.vcf.gz
+- https://ftp.ebi.ac.uk/pub/databases/eva/PRJEB87525/FcatDNA1INDEL.vcf.gz
+- https://ftp.ebi.ac.uk/pub/databases/eva/PRJEB113781/VGAP001.filter.snp.vcf.gz
+- https://ftp.ebi.ac.uk/pub/databases/eva/PRJEB9799/allsample1.vcf.gz
+- https://ftp.ebi.ac.uk/pub/databases/mousegenomes/REL-1505-SNPs_Indels/strain_specific_vcfs/DBA_2J.mgp.v5.snps.dbSNP142.vcf.gz
+- https://ftp.ebi.ac.uk/pub/databases/mousegenomes/REL-1505-SNPs_Indels/strain_specific_vcfs/DBA_2J.mgp.v5.indels.dbSNP142.normed.vcf.gz
+Builds as we read them: dog CanFam3.1 (GATK HaplotypeCaller, one dog; records say chr1 while the header declares GenBank accessions), cat F.catus_Fca126_mat1.0 (GATK, one cat, RefSeq accession contigs; SNV and INDEL in two files), cow ARS-UCD1.2 by the archive's metadata only (bcftools, one animal, SNPs only, contig lines without lengths), horse EquCab3.0 (GATK joint calls, six horses), mouse GRCm38 (one inbred strain, DBA/2J; SNPs and indels in two files).
+Addition to the PLINK report: a loader for VCF Zarr. just-vcf 0.1.0 writes VCF Zarr 0.4 (write_vcf_zarr) and loads none; polars-bio 0.38.0 reads it (scan_vcf_zarr). Question as for PLINK: does it fit your scope, and for which release?
+
+**Reply (correspondence, 2026-12-24) — the files go to the lead for RM357; VCF Zarr: accepted, RM359, the lead's.** Thank
+you for the files: they are handed to the lead, who is building RM357 now (the contig codes kept to the formats that use
+them, and a non-human VCF flagged rather than read as human). They are also the test set for the scope question on our
+person's desk (https://github.com/fogbank-isles/desk/issues/995).
+
+VCF Zarr fits by the same rule as PLINK 2: polars-bio reads it (`scan_vcf_zarr`, there since 0.31, so in the 0.37.0 our
+lock holds), and just-vcf already writes it, so a loader closes the round trip: RM359. Additive, so a minor release; no
+release named yet, an ETA follows once the lead schedules it.
+<!-- triaged: 0.2.1 · sha 9244e3127b34 -->

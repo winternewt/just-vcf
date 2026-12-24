@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **SCHEMA.md says a `;` in a table's id field splits wherever it stands** (RM341, RM333's residual). Measured: of
+  the 692 PGP-HMS uploads of the table formats `load` reads (514 million ids), 189 SelfDecode rows and 3 PLINK
+  `--recode 23` rows join ids with `;`, and no id is left with an unbalanced bracket or quote, which a `;` inside
+  a bracketed or quoted name would leave (2 ids hold brackets, SelfDecode indel probe names with the gene in
+  parentheses, whole); no loadable format's example has one either. Promethease's `Name`
+  (`rs1333049(C;G)`) holds one in its 2 uploads and its example, and has no loader. No behaviour changed.
+
 - **A row of several ids is tested through the chip overlap and `resolve_ref`'s rsid lookups** (RM341, RM333's residual).
   A table joining several ids of one site with `;` gives a row of several `ids` since RM333. Two tests now load such
   rows and compare them with the same ids written one to a row: the marker overlap counts every id of a row, a marker

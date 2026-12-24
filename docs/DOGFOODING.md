@@ -242,8 +242,8 @@ analysis set with `ID` and `length` only: no `md5`, no `assembly=`, no `##refere
 `collection=` refused both it was asked about ("3 collections fit equally"), with Ensembl's primary assembly,
 the analysis set and Broad's hg38 v0 in the store. The rows cannot settle it either: no caller writes a row in
 the 49 masked spans, so the masks never reach a REF check, and the one IUPAC site clair3_ont wrote a row over
-matched Ensembl's `N` and mismatched the analysis set's code (5,307,501 of 5,307,502 against the analysis set,
-all against Ensembl). So the content leans to the unmasked edition, the wrong one.
+matched Ensembl's `N` and mismatched the analysis set's code (a 5-base REF where the file has `N` and the
+analysis set an IUPAC code: 5,307,501 of 5,307,502 rows match the analysis set, all match Ensembl). So the content leans to the unmasked edition, the wrong one.
 
 RM332 makes a facet's masked spans `no_call` once its reference is known to be masked; on files like these it
 is known only when the caller names the collection. What the library could do, each with why it is not
@@ -275,7 +275,8 @@ Three questions the trials had to answer by reading the frames by hand:
   counting letters.
 
 The first two are one capability, a facet's evidence over an interval, graded as `reference_support` grades a
-position; RM329's rule and RM332's masked spans both need it inside the library.
+position. Since these trials ran (on 319a358), `main` has `intervals.span_blocks` for RM329's span read inside
+`concordance` and `consensus`; it is internal, and no public call answers either question.
 
 ## F42 — `concordance` holds 11 to 23 GB for two whole-genome facets
 
@@ -288,15 +289,20 @@ parents' list columns, and the one-sided reads collect again per side. On a 62 G
 pairs cannot run at once, and a grid of 66 pairs runs one at a time. RM323's N-way reading must not be built as
 pairwise eager collects; `consensus` over ten of the same facets peaked at 7.6 GB, half of one pair.
 
-## F43 — A gVCF load reads its file nine to ten times over
+## F43 — A gVCF load reads 5.5 to 6.8 times its file's size
 
 Severity: low · Found 2026-12-24 running RM322's grid trials on a shared, slow disk.
 
-The loads that recorded their process I/O read 9.3 to 10 times the gzipped file's size from disk (558 MB:
-5.6 GB; 1,013 MB: 9.3 GB; 1,889 MB: 17.6 GB), and the DRAGEN gVCFs 5.8 times (3.8 GB: 22 GB). The spill and its
-re-read for the canonical sort account for about twice the spill's size; the rest is passes over the source
-(sniffing, the header, the warning counts, the sink). On an idle disk the page cache hides it; on a busy one the
-loads sat in uninterruptible disk wait for minutes at a time, and the wall time was three to ten times the CPU
-time. A reload of the same file (as `resolve_ref` in another process needs) costs about 42% of the first load's
-CPU by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from
-the file pays it again each time; starting from the store does not.
+Five loads recorded their process I/O. Through `read` calls (`rchar`) they read 5.5 to 6.8 times the gzipped
+file's size: 558 MB, 3.8 GB; 1,013 MB, 6.7 GB; 1,889 MB, 12.3 GB; each 3.8 GB DRAGEN file, 20.7 GB. They wrote
+twice the spill (`write_bytes`: the unsorted sink and the sorted parts), and the re-read of the unsorted sink for
+the sort is about one spill of the reads; the rest, four to five times the file, are passes over the source
+(sniffing, the header, the warning counts, the sink). The disk counter (`read_bytes`) was higher than `rchar`
+on the DeepVariant files (9.2 to 10 times the file), since pages evicted on this memory-starved machine were
+read again, so on an idle machine the page cache would hide part of it. On a busy disk the loads sat in
+uninterruptible disk wait for minutes at a time, and the wall time was three to ten times the CPU time. Which
+passes could share one read was not traced.
+
+A reload of the same file (as `resolve_ref` in another process needs) costs about 42% of the first load's CPU
+by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
+file pays it again each time; starting from the store does not.

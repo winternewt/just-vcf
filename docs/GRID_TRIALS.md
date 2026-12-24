@@ -23,7 +23,7 @@ finished (below).
 All are GRCh38. Ten were read against NCBI's no-alt analysis set, two (DRAGEN) against Broad's hg38 v0, by
 `resolve_ref(collection=...)` (the reference section says why it had to be named).
 
-| Name | Source | Caller, version (as the facet records it) | Sequencing | Kind | Size |
+| Name | Source | Caller, version (as the facet records it) | Sequencing (read off the source's path) | Kind | Size |
 |---|---|---|---|---|---|
 | clair3_ont | `ont-open-data.s3.amazonaws.com/giab_2023.05/analysis/variant_calling/hg002_sup_60x/hg002.wf_snp.vcf.gz` | Clair3 1.0.0 | ONT, 60x | VCF | 67 MB |
 | dt110_wgs_vcf | `storage.googleapis.com/deepvariant/case-study-outputs/1.10.0/deeptrio/wgs/HG002.child.vcf.gz` | DeepVariant 1.10.0 (DeepTrio) | Illumina | VCF | 171 MB |
@@ -74,10 +74,12 @@ What the table says:
 - **A reload costs about 42% of the first load** (0.95 CPU seconds per MB). The rows are read and sunk again
   and only the sort is skipped, as `loading._spill_files` documents (reuse by `facet_id` was rejected so a
   loader fix never hands back old rows). Every step that starts from the file, not from the store, pays it.
-- **Reading the file is most of a load's I/O.** The four loads that recorded their I/O read 9 to 10 times the
-  file's size from disk (dv100_pacbio 5.6 GB for 558 MB, coolmps30 17.6 GB for 1.9 GB), spill writes and
-  their re-read for the sort included. On a busy disk that, not the CPU, set the wall time: several loads sat
-  in uninterruptible disk wait for minutes at a time (F43).
+- **A load reads several times its file's size.** The five loads that recorded their process I/O read 5.5 to
+  6.8 times the gzipped file's size through `read` calls (`rchar`: dv100_pacbio 3.8 GB for 558 MB, coolmps30
+  12.3 GB for 1.9 GB, each DRAGEN file 20.7 GB for 3.8 GB), its spill's re-read for the sort included, and wrote
+  twice the spill. The disk counter (`read_bytes`) is higher still, 5.8 to 10 times, since pages evicted on this
+  memory-starved machine were read again. On a busy disk that, not the CPU, set the wall time: several loads
+  sat in uninterruptible disk wait for minutes at a time (F43).
 - **`resolve_ref` itself is cheap**: 60 to 140 CPU seconds and under 3 GB at any size, since it reads REF
   only for `calls`, never for blocks.
 - **The store holds a facet in 0.5 to 1.1 times its gzipped size** (DeepVariant 0.85 to 0.95, DRAGEN 0.5):
@@ -113,7 +115,8 @@ free on this 62 GB machine, two pairs never ran side by side.
 
 **All pairs, extrapolated.** 12 facets make 66 pairs: 45 among the ten facets on the analysis set (measured 172
 to 422 CPU seconds, about 300 on average), 20 of a DRAGEN facet against one of them (453 and 480) and the one
-DRAGEN pair (512). That is about 23,400 CPU seconds, 6.5 CPU hours, and since memory allows one pair at a time,
+DRAGEN pair (512). No pair with coolmps30 was run, and its 189 million blocks are DRAGEN's order, so its nine
+pairs may sit nearer DRAGEN's cost and memory than DeepVariant's. That is about 23,400 CPU seconds, 6.5 CPU hours, and since memory allows one pair at a time,
 6.5 hours or more of wall time on an idle machine of this size; on this one, at the load the trials met, about a
 day.
 
@@ -162,9 +165,11 @@ v0 (3,366). Compared contig by contig (`ReferenceStore.contigs_by_chrom`, by dig
     traced.
   - **Hard masks**: the analysis set and hg38 have `N` over exactly NCBI's 49 masked spans, 14,245,431
     bases (chr5 2,282,185; chr14 2,050,048; chr19 2,674,361; chr21 2,050,048; chr22 2,087,797; chrY
-    3,100,992), where Ensembl has sequence. On chrY the local Ensembl copy is itself `N` over 322,304 bases
-    of those spans, about the size of PAR2, so it is not the fully unmasked edition the pm's survey describes
-    for release 110 and later; its release was not recorded when it was fetched.
+    3,100,992), where Ensembl has sequence. The local Ensembl copy's chrY equals its chrX base for base over
+    both PARs, 322,304 `N` included, and chrX holds the same `N` over the PAR cognates in all three editions
+    (322,299 in the analysis set, whose chrX keeps 5 IUPAC codes there): those are assembly gaps, not a mask.
+    So the local copy is an unmasked edition, as the pm's survey says of release 110 and later; its release
+    was not recorded when it was fetched.
 
 **`resolve_ref` cannot choose.** Asked without `collection=`, it refused clair3_ont and hprc21 alike: "3
 collections fit equally (…); pass collection= to choose". With lengths only, all three fit every non-DRAGEN
@@ -174,8 +179,8 @@ all 5,530,353 rows' REF with no mismatch: a contig only one collection holds set
 **The rows cannot choose either.** REF checks see only where a facet wrote a row. clair3_ont against the
 analysis set: 5,307,501 match, 1 mismatch (on chr3); against Ensembl: all 5,307,502 match. hprc21 matches all
 8,008,337 rows against both. No facet writes a row inside a masked span (next section), so the masks never
-show in a REF check, and the one IUPAC site a caller wrote a row over fits Ensembl's `N` better than the
-analysis set's code. On these files the content points, weakly, at the wrong edition (F40).
+show in a REF check. The one mismatch is a 5-base REF in which clair3 wrote `N` where the analysis set has an
+IUPAC code, so it fits Ensembl's `N`. On these files the content points, weakly, at the wrong edition (F40).
 
 **Every facet was therefore read against the edition its contig layout names**, by hand: the analysis set for
 the ten 195-contig files, hg38 v0 for DRAGEN. All twelve resolved with every row's REF read and no mismatch
@@ -231,7 +236,7 @@ the chrX PARs are left out, since a male's X there is not comparable).
   all 14,275 positions: 14.2 Mb the caller never saw are reported as hom-ref, without a number. This is RM332's
   case on real files. dt110_wgs_vcf is the VCF of the same run as dt110_wgs, whose gVCF says nothing there.
 - **`concordance` never meets the masks on these files.** Since no facet states an allele inside them, no
-  concordance site falls there (zero in every pair), and `absence` there cannot be observed. A plain VCF would
+  concordance site falls there (zero in each of the five pairs whose sites were counted), and `absence` there cannot be observed. A plain VCF would
   still read as `reference` against an allele another facet carried inside a span, if a facet called on an
   unmasked edition were in the grid; none is.
 - **What RM332 has to work from.** On these files nothing tells the library a facet was called on a masked
@@ -256,19 +261,27 @@ span (F41).
 | dt110_wgs | dv100_wgs | 112,389 | 67,754 | 10,766 | 15.9% | 9,357 / 1,715 / 0 | 0 |
 | dragen_graph | dt110_wgs | 62,277 | 18,575 | 5,457 | 29.4% | 3,470 / 3,167 / 0 | 0 |
 | dt110_wgs | dragen_graph | 330,031 | 279,934 | 13,466 | 4.8% | 13,465 / 0 / 3 | 155,845 (55.7%) |
-
-(The share is RM329's case over the deletions read as `ref_block`. The one-sided counts include alleles the
-caller filtered, as `concordance` keeps them; DeepVariant's `RefCall` rows make up much of a DeepVariant facet's
-one-sided alleles.)
+| cgt7_pdv, carried and PASS | dv100_pacbio | 36,563 | 14,436 | 1,267 | 8.8% | 303 / 1,025 / 0 | 0 |
+| dv100_pacbio, carried and PASS | cgt7_pdv | 35,401 | 16,785 | 3,055 | 18.2% | 1,591 / 1,836 / 0 | 0 |
+| dragen_graph, carried and PASS | dt110_wgs | 34,647 | 13,047 | 4,167 | 31.9% | 2,631 / 2,533 / 0 | 0 |
+| dt110_wgs, carried and PASS | dragen_graph | 24,773 | 7,999 | 674 | 8.4% | 673 / 0 / 2 | 4,593 (57.4%) |
+(The share is RM329's case over the deletions read as `ref_block`. The first six rows count every one-sided
+deletion row, the carrier's filtered candidates included, as `concordance` keeps them; DeepVariant's `RefCall`
+rows are most of them. The "carried and PASS" rows count only deletions the carrier states with at least one
+copy in a passing row, the population `consensus(pass_only=True)` and the atlas's `carried_pass` read; they were
+run again for that, on one DeepVariant pair and the DRAGEN pair.)
 
 **How often.** Among the DeepVariant pairs, 5.8 to 15.9% of the one-sided deletions that `concordance` reads as
-`ref_block` have a no-call later in the REF span: 34,395 alleles over four directions. RM329's rule would move
-each from `ref_block` to unknown. Against DRAGEN the plain count is lower (4.8%), because DRAGEN often covers
+`ref_block` have a no-call later in the REF span: 34,395 alleles over four directions. Counted over the deletions
+the carrier calls and passes, the share is higher, 8.8 and 18.2% on the PacBio / Complete Genomics pair (4,322
+alleles), since a called deletion is likelier than a `RefCall` candidate to sit where the other caller saw little.
+RM329's rule moves each from `ref_block` to unknown. Against DRAGEN the plain count is lower (4.8%), because DRAGEN often covers
 the bases a deletion removes with **ref blocks of GQ 0** where DeepVariant writes a no-call: for 155,845 of the
-279,934 DeepTrio deletions DRAGEN read as `ref_block` (55.7%), some later base of the span sits in a GQ-0 ref
-block and none in a no-call. No DeepVariant facet had such a span in any pair. Whether a GQ-0 ref block over
+279,934 DeepTrio deletions DRAGEN read as `ref_block` (55.7%; 57.4% of the called, passing ones), some later
+base of the span sits in a GQ-0 ref block and none in a no-call. DRAGEN's ref blocks carry a GQ on every row
+(7,324,171 of dragen_graph's 184,773,230 have GQ 0, none null), so these are stated zeros, not lost values. No DeepVariant facet had such a span in any pair. Whether a GQ-0 ref block over
 the deleted bases should withhold `ref_block` as a no-call does is a question RM329's rule, as written, does not
-answer; on DRAGEN facets it decides whether RM329 touches 5% of such readings or 60%. No case fell inside a
+answer; on DRAGEN facets it decides whether RM329 touches 5 to 8% of such readings or 60 to 66%. No case fell inside a
 masked span. The two pairs with dragen_linear were not counted (the read was stopped at 24 GB, above).
 
 Neither plain VCF has blocks, so the clair3_ont / dt110_wgs_vcf pair has no such case: its one-sided
@@ -287,7 +300,7 @@ Filed in docs/DOGFOODING.md:
   what it holds over a deletion's REF span past its first base, both done here on the frames by hand; and no
   call that says how two collections differ.
 - **F42** — `concordance` peaks at 11.6 to 23.4 GB on two WGS facets whose sites frame is under 1 GB.
-- **F43** — A gVCF load reads its file nine to ten times over from disk.
+- **F43** — A gVCF load reads 5.5 to 6.8 times its file's size.
 
 Also seen, not filed: a `concordance` run under a systemd memory limit (`MemoryMax=22G`, swap off) stopped
 using CPU after 3 minutes 46 seconds with every thread waiting, its Polars streaming engine having spilled
@@ -295,6 +308,10 @@ to `/var/tmp` on the root disk; killed after 25 minutes, the same pair without t
 once, not reproduced, and more likely Polars' memory manager meeting the cgroup than anything in just-vcf.
 
 ## What RM323 should take from it
+
+These trials ran on 319a358. Since then RM329, RM330, RM331 and RM332 have landed on `main` (b64ccd4, c8fe7af,
+df93e57), and RM339 grades a deletion's span reading by its weakest block; the items below say what the trials
+measured before them, and what each landed change still leaves to RM323.
 
 1. **The long frame is feasible if it is built per contig and sunk, never collected whole.** Ten facets on one
    collection gave 7.1 million alleles some facet states in a passing row, so 71 million allele × facet rows;
@@ -309,16 +326,21 @@ once, not reproduced, and more likely Polars' memory manager meeting the cgroup 
 3. **There is no spill to copy.** The brief says the frame is spilled to parquet in the cache "like
    `consensus`'s"; `consensus` spills nothing and returns its result from memory. RM323 needs its own sink,
    keyed by the facets' ids and the library version, written per contig.
-4. **It waits on RM330 to see the real grid.** DeepVariant and Clair3 cells are read against the analysis set,
-   DRAGEN against hg38 v0, with the same primaries. `consensus`, and so RM323 built on it, refuses the twelve
-   together today; `concordance` compares them. Without RM330 every DRAGEN cell is out.
-5. **It waits on RM332 for every plain VCF.** A plain VCF's silence over the 14.2 Mb of masked spans reads as
-   reference (14,275 of 14,275 positions in both plain VCFs here). In an N-way frame those readings would become
-   rows saying "called reference" where the caller saw `N`. And the edition has to be stated by the caller (F40),
-   since nothing in these files says it.
-6. **Settle RM329 before publishing `ref_block` states**, and decide GQ-0 ref blocks with it: RM329's no-call rule
-   moves 5.8 to 15.9% of the one-sided deletions read as `ref_block` among DeepVariant pairs; a rule that also
-   treats DRAGEN's GQ-0 ref blocks as unseen would move 60% of DeepTrio's against DRAGEN.
+4. **The real grid needs RM330.** DeepVariant and Clair3 cells are read against the analysis set, DRAGEN against
+   hg38 v0, with the same primaries. At 319a358 `consensus` refused the twelve together and `concordance` compared
+   them; RM330 (landed) makes `consensus` compare contigs too. The twelve were not run again on it.
+5. **Every plain VCF needs RM332, and RM332 needs the edition stated.** At 319a358 a plain VCF's silence over the
+   14.2 Mb of masked spans read as reference (14,275 of 14,275 positions in both plain VCFs here); in an N-way
+   frame those would be rows saying "called reference" where the caller saw `N`. RM332 (landed) reads them as
+   no-call once the facet's reference is known to be masked, by RM331's header tag or the store's collection.
+   Nothing in these files says it (F40), so the grid's builder must name the collection, as was done here.
+6. **RM329's `ref_block` states are settled; GQ-0 ref blocks are not.** RM329's no-call rule moves 5.8 to 15.9%
+   of the one-sided deletions read as `ref_block` among DeepVariant pairs (8.8 to 18.2% of the called, passing
+   ones). Against DRAGEN, 55.7% more (57.4% of the called, passing ones) have a GQ-0 ref block over a later base and
+no no-call. On `main`, RM339 grades
+   such a reading by its weakest block, so they would read `ref_block` at GQ 0 rather than unknown; whether a
+   GQ-0 ref block over deleted bases should withhold the reading instead is still open, and decides whether a
+   DRAGEN cell's `ref_block` rows mean anything.
 7. **The summary by library means nothing until libraries are stated.** Two facets of one run (the DeepTrio gVCF
    and VCF) were weighed as independent with no warning; RM320's stated library and RM324's warning are what
    tell them apart.

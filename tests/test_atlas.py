@@ -5,6 +5,7 @@ are checked against textbook Wilson intervals and against `concordance(..., regi
 """
 
 import gzip
+import importlib
 import random
 from pathlib import Path
 
@@ -12,19 +13,24 @@ import polars as pl
 import pytest
 
 from just_vcf import ReferenceStore, genotype_evidence, load, mint_vrs_ids, resolve_ref
+import just_vcf.atlas as atlas_module
 from just_vcf.atlas import (
     ALL,
     ALL_BANDS,
     ATLAS,
+    CONTIG_GROUPS,
+    COUNTING_RULES,
     COUNTS,
     GIAB_V36_FILES,
     RegionSet,
     confidence_band,
+    contig_group,
     giab_stratifications,
     method_atlas,
     pair_counts,
     pool_counts,
     read_bed,
+    wilson_bounds,
     wilson_interval,
 )
 from just_vcf.concordance import concordance
@@ -199,8 +205,12 @@ def test_counting_contig_by_contig_gives_the_same_counts(tmp_path: Path, store: 
     whole = pair_counts(a, b, regions)
     chunked = pair_counts(a, b, regions, by_contig=True)
     assert chunked.equals(whole)
-    row = whole.filter((pl.col("region_class") == ALL) & (pl.col("variant_class") == "snv") & (pl.col("scope") == "carried")).row(0, named=True)
-    assert (row["alleles"], row["match"], row["mismatch"], row["only_a"] + row["only_b"]) == (5, 1, 1, 3)
+    rows = whole.filter((pl.col("region_class") == ALL) & (pl.col("variant_class") == "snv") & (pl.col("scope") == "carried"))
+    # One row per contig: on 1 a match and two one-sided, on 2 a mismatch and one one-sided.
+    per_chrom = {r["chrom"]: (r["alleles"], r["match"], r["mismatch"], r["only_a"] + r["only_b"]) for r in rows.iter_rows(named=True)}
+    assert per_chrom == {"1": (3, 1, 0, 2), "2": (2, 0, 1, 1)}
+    row = pool_counts([whole]).filter((pl.col("region_class") == ALL) & (pl.col("variant_class") == "snv") & (pl.col("scope") == "carried")).row(0, named=True)
+    assert (row["alleles"], row["match"], row["mismatch"], row["only_a"] + row["only_b"], row["pairs"]) == (5, 1, 1, 3, 1)
 
 
 def test_wilson_intervals_are_the_textbook_ones() -> None:
@@ -400,3 +410,225 @@ def test_counts_written_before_the_bands_pool_as_the_pooled_rows(pair: tuple[Loa
     old = pool_counts([one.filter(pooled_only).drop("a_band", "b_band")])
     assert old.schema == ATLAS
     assert old.equals(pool_counts([one]).filter(pooled_only))
+
+
+# --- RM327: block intervals over the autosomes; RM334: the keys and the filtered 0/0 count ---
+
+AUTOSOME_NAMES = [str(n) for n in range(1, 23)]
+
+
+def counts_frame(per_chrom: dict[str, tuple[int, int]], *, region_set: str = "test set", digest: str = "d1", one_sided: int = 0) -> pl.DataFrame:
+    """A `COUNTS` frame of one pair: per contig, `(called both, mismatches)` of SNVs, region `all`,
+    scope `carried`, pooled bands, and `one_sided` alleles only side a carries on each contig."""
+    rows = []
+    for chrom, (n, x) in per_chrom.items():
+        group = "autosomes" if chrom in AUTOSOME_NAMES else chrom if chrom in ("X", "Y", "MT") else "other"
+        rows.append({
+            "region_set": region_set, "region_set_digest": digest, "assembly_label": "GRCh38", "counting_rules": 1,
+            "a_caller": "A", "a_caller_version": "1", "b_caller": "B", "b_caller_version": "1", "region_class": ALL,
+            "variant_class": "snv", "scope": "carried", "contigs": group, "a_band": ALL_BANDS, "b_band": ALL_BANDS, "chrom": chrom,
+            "pairs": 1, "alleles": n + one_sided, "match": n - x, "mismatch": x, "ploidy_differs": 0, "uncalled": 0, "unreadable": 0,
+            "only_a": one_sided, "only_b": 0, "one_sided_reference": 0, "filtered_reference_miss": 0, "graded_gl": 0,
+            "p_same_gl_sum": 0.0, "graded_gp": 0, "p_same_gp_sum": 0.0,
+        })  # fmt: skip
+    return pl.DataFrame(rows).select(COUNTS.names()).cast(dict(COUNTS))
+
+
+def textbook_jackknife_size(x: list[int], n: list[int]) -> float:
+    """The ordinary delete-one jackknife on blocks of equal size: variance `(g - 1) / g * sum (r_j - mean)^2`,
+    effective size `p (1 - p)` over it. Written from the textbook, not from `weighted_block_jackknife`."""
+    g, total_x, total_n = len(n), sum(x), sum(n)
+    replicates = [(total_x - xi) / (total_n - ni) for xi, ni in zip(x, n)]
+    mean = sum(replicates) / g
+    variance = (g - 1) / g * sum((r - mean) ** 2 for r in replicates)
+    p = total_x / total_n
+    return p * (1 - p) / variance
+
+
+def test_the_block_interval_is_wilson_at_the_jackknife_s_effective_size() -> None:
+    # Equal blocks whose rates differ (chromosome j has 40 + 3 j mismatches in 20,000): overdispersed.
+    x = [40 + 3 * j for j in range(22)]
+    n = [20_000] * 22
+    atlas = pool_counts([counts_frame(dict(zip(AUTOSOME_NAMES, zip(n, x))))])
+    row = atlas.row(0, named=True)
+    assert atlas.height == 1 and row["contigs"] == "autosomes"
+    size = textbook_jackknife_size(x, n)
+    assert size < sum(n)  # the blocks spread more than a binomial: fewer effective alleles than alleles
+    assert row["discordance_block_n"] == pytest.approx(size, rel=1e-9)
+    assert (row["discordance_block_ci_low"], row["discordance_block_ci_high"]) == pytest.approx(wilson_bounds(sum(x) / sum(n) * size, size), rel=1e-9)
+    assert row["discordance_block_withheld"] is None
+    # The plain interval is unchanged beside it, and narrower.
+    assert (row["discordance_ci_low"], row["discordance_ci_high"]) == pytest.approx(wilson_interval(sum(x), sum(n)))
+    assert row["discordance_block_ci_low"] < row["discordance_ci_low"] < row["discordance_ci_high"] < row["discordance_block_ci_high"]
+    # The one-sided rate has no events here: withheld, its plain interval still given.
+    assert row["one_sided_block_withheld"] == "too_few_events" and row["one_sided_block_n"] is None and row["one_sided_ci_high"] is not None
+
+
+def test_equal_rates_on_every_autosome_leave_the_plain_interval() -> None:
+    # No spread at all: the jackknife's error is zero and the effective size is capped at the trials.
+    atlas = pool_counts([counts_frame({chrom: (10_000, 50) for chrom in AUTOSOME_NAMES})])
+    row = atlas.row(0, named=True)
+    assert row["discordance_block_n"] == row["called_both"] == 220_000
+    assert (row["discordance_block_ci_low"], row["discordance_block_ci_high"]) == pytest.approx((row["discordance_ci_low"], row["discordance_ci_high"]))
+
+
+def _coverage(cluster: int, seed: int, reps: int = 300) -> tuple[float, float]:
+    """Of `reps` simulated pairs, how often the block interval and the plain interval hold the true rate:
+    22 autosomes of 50,000 alleles at 0.1% (1,100 errors expected), errors arriving in clusters of
+    `cluster` adjacent alleles."""
+    rng = random.Random(seed)
+    p, n = 0.001, [50_000] * 22
+    block = plain = 0
+    for _ in range(reps):
+        x = [cluster * rng.binomialvariate(ni // cluster, p) for ni in n]
+        _, low, high, withheld = atlas_module._block_interval("autosomes", AUTOSOME_NAMES, x, n)
+        assert withheld is None
+        block += low <= p <= high
+        low, high = wilson_interval(sum(x), sum(n))
+        plain += low <= p <= high
+    return block / reps, plain / reps
+
+
+def test_the_block_interval_holds_clustered_errors_where_the_plain_one_fails() -> None:
+    block, plain = _coverage(cluster=20, seed=327)
+    # The control: the plain interval, which treats alleles as independent, must miss clustered errors.
+    assert plain < 0.6
+    assert block >= 0.88
+    # Without clusters the block interval still holds (capped, it is never narrower than the plain one).
+    block, plain = _coverage(cluster=1, seed=328)
+    assert block >= 0.9 and plain >= 0.9
+
+
+def test_a_block_interval_is_withheld_for_its_reasons() -> None:
+    spread = {chrom: (20_000, 40 + 3 * j) for j, chrom in enumerate(AUTOSOME_NAMES)}
+
+    def withheld(frame: pl.DataFrame, contigs: str = "autosomes") -> str | None:
+        return pool_counts([frame]).filter(pl.col("contigs") == contigs)["discordance_block_withheld"].item()
+
+    # X and Y get rows of their own, never a block interval; the autosomes' row is unchanged by them.
+    with_sex = counts_frame(spread | {"X": (9_000, 400), "Y": (500, 40)})
+    atlas = pool_counts([with_sex])
+    assert atlas["contigs"].to_list() == ["autosomes", "X", "Y"]
+    assert atlas.filter(pl.col("contigs") == "X")["discordant"].item() == 400
+    assert withheld(with_sex, "X") == withheld(with_sex, "Y") == "not_autosomal"
+    assert atlas.filter(pl.col("contigs") == "autosomes").drop(pl.selectors.starts_with("one_sided")).equals(
+        pool_counts([counts_frame(spread)]).drop(pl.selectors.starts_with("one_sided"))
+    )
+    # Thirty events or fewer: none. Thirty-one: given. The same at the other end (thirty non-events).
+    few = {chrom: (1_000, 1) for chrom in AUTOSOME_NAMES[:22]}
+    few["1"] = (1_000, 9)
+    assert sum(x for _, x in few.values()) == 30 and withheld(counts_frame(few)) == "too_few_events"
+    few["1"] = (1_000, 10)
+    assert withheld(counts_frame(few)) is None
+    almost_all = {chrom: (1_000, 1_000 - (2 if chrom == "1" else 1)) for chrom in AUTOSOME_NAMES[:22]}
+    assert sum(n - x for n, x in almost_all.values()) == 23 and withheld(counts_frame(almost_all)) == "too_few_events"
+    # Fewer than ten autosomes holding trials.
+    assert withheld(counts_frame(dict(list(spread.items())[:9]))) == "too_few_blocks"
+    assert withheld(counts_frame(dict(list(spread.items())[:10]))) is None
+    # Counts written before the contigs: one row, no blocks to take.
+    old = counts_frame(spread).group_by([c for c in COUNTS.names() if c not in ("chrom", *COUNTS_SUMMED)]).agg(pl.col(COUNTS_SUMMED).sum())
+    old = old.drop("contigs")
+    pooled_old = pool_counts([old])
+    assert pooled_old.height == 1 and pooled_old["discordance_block_withheld"].item() == "no_contigs" and pooled_old["contigs"].item() is None
+
+
+COUNTS_SUMMED = [c for c in COUNTS.names() if c not in ("region_set", "region_set_digest", "assembly_label", "counting_rules", "a_caller",
+                 "a_caller_version", "b_caller", "b_caller_version", "region_class", "variant_class", "scope", "contigs", "a_band", "b_band", "chrom")]  # fmt: skip
+
+
+def test_contig_groups() -> None:
+    names = ["1", "22", "X", "Y", "MT", "23", "GL000192.1", "hs37d5", "chr1"]
+    got = pl.DataFrame({"chrom": names}).select(contig_group(pl.col("chrom")).alias("group"))["group"].to_list()
+    assert got == ["autosomes", "autosomes", "X", "Y", "MT", "other", "other", "other", "other"]
+    assert set(got) <= CONTIG_GROUPS
+
+
+def test_a_pair_counts_per_contig_and_its_pool_carries_the_set_s_digest(pair: tuple[Loaded, Loaded]) -> None:
+    regions = RegionSet.from_frames("test set", "GRCh38", REGIONS)
+    counts = pair_counts(*pair, regions)
+    assert set(counts["chrom"].to_list()) == {"1"} and set(counts["contigs"].to_list()) == {"autosomes"}
+    assert set(counts["region_set_digest"].to_list()) == {regions.digest} and set(counts["counting_rules"].to_list()) == {COUNTING_RULES}
+    atlas = pool_counts([counts])
+    # One autosome: no block interval, plain ones as before.
+    snv = atlas.filter((pl.col("variant_class") == "snv") & (pl.col("called_both") > 30))
+    assert snv.is_empty() or set(snv["discordance_block_withheld"].to_list()) == {"too_few_blocks"}
+    assert set(atlas.filter(pl.col("variant_class") == "snv")["discordance_block_withheld"].to_list()) == {"too_few_events"}
+
+
+def test_two_region_sets_of_one_name_never_pool_together(pair: tuple[Loaded, Loaded], caplog: pytest.LogCaptureFixture) -> None:
+    same = RegionSet.from_frames("test set", "GRCh38", REGIONS)
+    again = RegionSet.from_frames("test set", "GRCh38", {label: frame.clone() for label, frame in REGIONS.items()})
+    moved = dict(REGIONS) | {"early": REGIONS["early"].with_columns(pl.col("end_pos") + 1)}
+    other_set = RegionSet.from_frames("test set", "GRCh38", moved)
+    # The digest is of the content: the same intervals give the same one, a base moved another.
+    assert same.digest == again.digest != other_set.digest
+    # Spelled `chr1` or `1`, the merged intervals are the same, so is the digest.
+    respelled = RegionSet.from_frames("test set", "GRCh38", dict(REGIONS) | {"early": REGIONS["early"].with_columns(pl.lit("1").alias("chrom"))})
+    assert respelled.digest == same.digest
+    together = pool_counts([pair_counts(*pair, same), pair_counts(*pair, again)])
+    assert set(together["pairs"].to_list()) == {2}
+    apart = pool_counts([pair_counts(*pair, same), pair_counts(*pair, other_set)])
+    assert set(apart["pairs"].to_list()) == {1} and apart.height == 2 * together.height
+    assert "has 2 different contents" in caplog.text
+    # Counts written before the digest and the rules pool as rows of their own, never into today's.
+    old = pair_counts(*pair, same).drop("region_set_digest", "counting_rules")
+    mixed = pool_counts([pair_counts(*pair, same), old])
+    assert mixed.height == 2 * together.height
+    assert mixed.filter(pl.col("region_set_digest").is_null())["counting_rules"].null_count() == together.height
+    assert mixed.filter(pl.col("region_set_digest").is_null())["filtered_reference_miss"].null_count() == 0
+
+
+# (a's genotype, a's FILTER, b's genotype, b's FILTER, a filtered 0/0's miss?)
+MISS_CASES = [
+    ("0/0", "LowQual", "0/1", "PASS", True),  # the caller said absent, on a row that failed: the miss
+    ("0/0", "LowQual", "1/1", "PASS", True),
+    ("0/0", "PASS", "0/1", "PASS", False),  # a passing 0/0 stays in carried_pass, a mismatch
+    ("0/1", "LowQual", "0/1", "PASS", False),  # a filtered row that carries the allele did not miss it
+    ("./.", "LowQual", "0/1", "PASS", False),  # no genotype called: not a stated absence
+    ("0/0", "LowQual", "0/1", "LowQual", False),  # the carrier failed too: out of carried_pass on its own account
+    ("0/0", "LowQual", "0/0", "PASS", False),  # nobody carries it
+    (None, "PASS", "0/1", "PASS", False),  # silence, not a row
+]
+
+
+def test_a_filtered_0_0_s_miss_is_counted_beside_carried_pass(tmp_path: Path, store: ReferenceStore) -> None:
+    positions = [100 + 50 * i for i in range(len(MISS_CASES))]
+
+    def rows(side: int) -> list[tuple]:
+        out = []
+        for pos, case in zip(positions, MISS_CASES):
+            gt, filt = case[2 * side], case[2 * side + 1]
+            if gt is not None:
+                ref = base("1", pos)
+                out.append(("1", pos, ref, other(ref), gt, filt, {}))
+        return out
+
+    # Method order puts GATK first; the count looks both ways, so which side is which does not matter.
+    first = facet(tmp_path, "first", "freeBayes v1.3.6", rows(0), store)
+    second = facet(tmp_path, "second", "HaplotypeCaller", rows(1), store)
+    atlas = method_atlas([(first, second)], RegionSet.from_frames("test set", "GRCh38", {}))
+    snv = {r["scope"]: r for r in atlas.filter(pl.col("variant_class") == "snv").iter_rows(named=True)}
+    want = sum(case[4] for case in MISS_CASES)
+    assert want == 2
+    assert snv["carried"]["filtered_reference_miss"] == snv["carried_pass"]["filtered_reference_miss"] == want
+    # Inside carried's counts (as mismatches), outside carried_pass's: the rule itself is unchanged.
+    carried_pass_cases = [c for c in MISS_CASES if c[1] == "PASS" and c[3] == "PASS" and ("1" in (c[0] or "") or "1" in c[2])]
+    assert snv["carried_pass"]["alleles"] == len(carried_pass_cases)
+    assert snv["carried"]["mismatch"] - snv["carried_pass"]["mismatch"] >= want
+
+
+def test_the_atlas_script_counts_a_pair_again_when_what_it_was_counted_from_changed() -> None:
+    """RM334: saved counts are reused by their place in the plan only where both facets, the region
+    set's content, the counting rules, the contigs and minting are all as this run would count them."""
+    script = importlib.import_module("method_atlas")
+    digests = {"GRCh38": "set-1"}
+    made = {"a_facet_id": "fa", "b_facet_id": "fb", "counting_rules": COUNTING_RULES, "contigs": None, "mint": True}
+    saved = made | {"assembly_label": "GRCh38", "regions_digest": "set-1", "assembly_check": "content", "pairing": "vrs"}
+    assert script.stale_fields(saved, made, digests.__getitem__) == []
+    # The control: each change alone is caught, and only it.
+    for name, value in (("a_facet_id", "fx"), ("b_facet_id", "fy"), ("counting_rules", COUNTING_RULES + 1), ("contigs", ["22"]), ("mint", False)):
+        assert script.stale_fields(saved, made | {name: value}, digests.__getitem__) == [name]
+    assert script.stale_fields(saved, made, {"GRCh38": "set-2"}.__getitem__) == ["regions_digest"]
+    # A sidecar from before the identity was written (or none at all) is stale in every field.
+    assert script.stale_fields({"assembly_check": "content", "pairing": "vrs"}, made, digests.__getitem__) == list(script.IDENTITY)
+    assert script.stale_fields({}, made, digests.__getitem__) == list(script.IDENTITY)

@@ -566,5 +566,14 @@ handful of autosomes holding any, gets its rate and no interval, marked as too s
 keeps the pair as an outer block, or reports the between-pair spread on its own, as desk #101 decides.
 That is step 2, a schema change (new columns, additive) with its own tests.
 
+**Built (step 2, 2026-12-24).** `method_atlas` now does this: each row's `discordance_block_*` and
+`one_sided_block_*` columns, X, Y, MT and other contigs in rows of their own (`contigs`), and the reason
+where the block interval is withheld (docs/SCHEMA.md, "The block interval"). The intervals quoted in the
+sections above are the plain ones of their builds; an atlas rebuilt now carries both. A row needs at least
+ten autosomes holding trials, a choice of this build: below that the jackknife's own error is too large
+to state an interval from. The simulation the threshold of 30 rests on is the pm's; the suite holds a
+smaller one (`test_the_block_interval_holds_clustered_errors_where_the_plain_one_fails`: clusters of 20
+at 1,100 expected errors, the block interval covering at least 88% where the plain one covers under 60%).
+
 Re-run with `scripts/atlas_dispersion.py count PLAN.json --out <fresh dir>` and then `spread --out <dir>`.
 A rerun reuses a pair's counts by its place in the plan, so a changed plan needs a fresh folder.

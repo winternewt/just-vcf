@@ -4352,7 +4352,9 @@ its class out:
 
 `all` is the class with no region: every allele the pair compared. Classes overlap (a homopolymer is
 also `difficult`), so rows of one pair never sum across classes. A pair whose facets' `assembly_label`
-is not the set's is refused: lift one first.
+is not the set's is refused: lift one first. A set's `digest` is the SHA-256 of its content (each
+class's name and merged intervals, in name order), so two sets of one name and other intervals have
+two digests, and the same intervals spelled `chr1` or `1` have one (RM334).
 
 **One comparison per pair.** `concordance(a, b)` runs once and each allele is placed in every class
 whose intervals hold its `pos` (the spelling of the facet that states it, `a` first). Cutting each
@@ -4384,11 +4386,25 @@ alleles to rest on.
 and `only_b` follow them, so a pair counts the same whichever facet comes first and pairs of the same
 two methods pool.
 
-**`atlas`**, one row per (`region_set`, `assembly_label`, `a_caller`, `a_caller_version`,
-`b_caller`, `b_caller_version`, `region_class`, `variant_class`, `scope`, `a_band`, `b_band`), sorted
-by them (region classes in the table's order, bands in `CONFIDENCE_BANDS`' order after `all`). The
-pooled rows have `a_band = b_band = all`, and every variant class but `sv` has one in every class, zero
-counts included. Beside them, one row per cell of the two sides' **confidence bands** where alleles
+**`atlas`**, one row per (`region_set`, `region_set_digest`, `assembly_label`, `counting_rules`,
+`a_caller`, `a_caller_version`, `b_caller`, `b_caller_version`, `region_class`, `variant_class`,
+`scope`, `contigs`, `a_band`, `b_band`), sorted by them (region classes in the table's order, contig
+groups as `CONTIG_GROUPS` lists them below, bands in `CONFIDENCE_BANDS`' order after `all`). The
+pooled rows have `a_band = b_band = all`, and every variant class but `sv` has one in every class and
+every contig group the pair has a carried allele in, zero counts included.
+
+**Keys that keep unlike counts apart** (RM334). `region_set_digest` is the set's `digest`, so two
+region sets that share a name never pool into one row; `pool_counts` warns when one name carries two
+digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
+with any change to `concordance` or the atlas that changes what an allele counts as. Counts written
+before these columns pool with them null, as rows of their own.
+
+**Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
+row per contig), and the atlas reports `contigs`: `autosomes` (1 to 22), `X`, `Y`, `MT` and `other`
+(unplaced contigs, decoys), each its own row. X and Y are kept off the autosomes because a male's
+haploid calls make their rates a difference of kind (docs/METHOD_ATLAS.md: on one pair X's SNV
+discordance is 3.7% against 0.96% on the autosomes). Counts written before the column pool as a row
+with `contigs` null. Beside them, one row per cell of the two sides' **confidence bands** where alleles
 fall: each side's band is that of `genotype_evidence`'s `confidence` of its row at the allele (the
 lowest where it wrote several rows at the position), `0-10`, `10-20`, `20-30`, `30-40`, `40-60`,
 `60-100` or `100+` phred, `none` where the row states no confidence or the side wrote no row. A
@@ -4406,8 +4422,12 @@ one PGP pair, a CGI row at 100 phred or more errs on 0.05% of SNVs, against CGI'
 | `called_both` | `u64` | `match + mismatch`: both sides called a genotype |
 | `discordant` | `u64` | `mismatch` |
 | `discordance_rate`, `discordance_ci_low`, `discordance_ci_high` | `f64` | `discordant / called_both` and its 95% Wilson score interval |
+| `discordance_block_n`, `discordance_block_ci_low`, `discordance_block_ci_high` | `f64` | the effective number of alleles behind the rate (the block jackknife, below) and the Wilson interval at it; null where withheld |
+| `discordance_block_withheld` | `str` | why there is no block interval (`BLOCK_WITHHELD`): `not_autosomal`, `too_few_events`, `too_few_blocks`, `no_contigs`; null where it is given |
 | `one_sided_rate`, `one_sided_ci_low`, `one_sided_ci_high` | `f64` | `(only_a + only_b) / alleles` and its interval |
+| `one_sided_block_n`, `one_sided_block_ci_low`, `one_sided_block_ci_high`, `one_sided_block_withheld` | `f64`, `str` | the same for the one-sided rate |
 | `one_sided_reference` | `u64` | one-sided alleles the silent side reads as reference (`absence` `reference` or `ref_block`): a stated disagreement, where the rest are silence |
+| `filtered_reference_miss` | `u64` | alleles one side carries on rows that pass, where the other side wrote a row that failed its filters and whose called genotype holds no copy (a filtered `0/0`). The same count in both scopes: inside `carried`'s counts, outside `carried_pass`'s, whose rule is unchanged. Null where pooled counts include some made before the column |
 | `graded_gl`, `p_same_gl_mean` | `u64`, `f64` | alleles with `basis = gl_flat_prior` and their mean `p_same` |
 | `graded_gp`, `p_same_gp_mean` | `u64`, `f64` | the same for `basis = gp` |
 
@@ -4418,12 +4438,33 @@ Wilson score interval without continuity correction (Newcombe 1998, method 3), w
 compared, not the error of treating a few pairs as a method's whole behaviour, so `pairs` says how
 far a row generalizes.
 
-`pair_counts(a, b, regions)` returns one pair's counts (the `COUNTS` columns: the keys, `pairs`, and
-the summed counts with `p_same_gl_sum`, `p_same_gp_sum`), and `pool_counts(frames)` sums them per key
-and computes the rates from the sums; `method_atlas` is the two together. Counts written per pair can
-be pooled later and in any grouping. `scripts/method_atlas.py` builds an atlas from a plan of pairs,
-skipping a pair `same_person` does not answer True for; docs/METHOD_ATLAS.md holds the first one's
-headline rates.
+**The block interval** (RM327). The plain interval treats every allele as independent, and errors
+cluster: on two public pairs the chromosomes' discordance rates spread 4 to 43 times as far as a
+binomial at the same counts (docs/METHOD_ATLAS.md, "Do errors cluster by chromosome?"). The block
+interval takes each autosome as a block weighted by its trials, pooled over the row's pairs, and runs
+the delete-one-block jackknife (`weighted_block_jackknife`, Busing et al. 1999) on the rate. The
+effective number of alleles is `p (1 - p)` over the jackknife's squared standard error, capped at the
+trials so the interval is never narrower than the plain one, and the block interval is the Wilson
+interval at it. Blocks the size of a chromosome hold any cluster shorter than a chromosome. It is
+withheld, with its reason: on a row of X, Y, MT or other contigs (`not_autosomal`, they are no blocks);
+at `MIN_BLOCK_EVENTS` (30) events or fewer, or 30 non-events or fewer (`too_few_events`: a simulation
+found no interval reaching 95% coverage at about 30 clustered errors); on fewer than `MIN_BLOCKS` (10)
+autosomes holding trials (`too_few_blocks`); on counts written before the contigs (`no_contigs`). The
+plain interval stays beside it, unchanged, so a reader sees what the clustering costs. Like the plain
+one it is sampling error within the row's pairs: the spread between people is far larger (a
+between-pair φ near 11,700 for one CGI key) and is not in it (desk #101). Rejected: one factor φ for
+the whole atlas, since φ differs fourfold between two pairs on one cell and falls from SNVs to indels.
+
+`pair_counts(a, b, regions)` returns one pair's counts (the `COUNTS` columns: the keys, `chrom`,
+`pairs`, and the summed counts with `p_same_gl_sum`, `p_same_gp_sum`), one row per contig, and
+`pool_counts(frames)` sums them per key and contig, computes the rates from the sums and the block
+intervals from the per-contig sums; `method_atlas` is the two together. A pair with no carried allele
+has no rows. Counts written per pair can be pooled later and in any grouping; `pairs` counts a frame
+once per key however many contigs it has rows on. `scripts/method_atlas.py` builds an atlas from a
+plan of pairs, skipping a pair `same_person` does not answer True for, and reuses a pair's saved counts
+only where both facet ids, the region set's digest, the counting rules, the contigs and minting match
+the sidecar beside them; otherwise it counts the pair again (RM334). docs/METHOD_ATLAS.md holds the
+first one's headline rates.
 
 ## A consensus posterior (RM280)
 

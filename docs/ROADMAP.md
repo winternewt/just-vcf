@@ -20,7 +20,7 @@ person's 2026-09-28 rule ("if it is here for free, let it be") the loader belong
 trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
 
 ## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
-**State:** building; on branch rm357-plink-codes-scoped · **Owner:** lead
+**State:** building; built on branch rm357-plink-codes-scoped (9f8f26f), merging with RM358, RM359 and RM323 · **Owner:** lead
 
 Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
 
@@ -246,7 +246,7 @@ Severity: low · Status: not started; RM359's residuals
    returns them (the correspondence seat's ledger names the upstream gaps).
 
 ## RM363 — An ancestry estimate says when the person fits none of the panel's groups
-**State:** after RM358: built with RM348's first item, on held-out HGDP+1kGP genotypes read through the PLINK 2 loader · **Owner:** lead
+**State:** after RM358: decided (D11); built with RM348 item 1 on held-out HGDP+1kGP genotypes through the PLINK 2 loader · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
 the idea only, no code)
@@ -260,6 +260,66 @@ default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel 
 /data/just-dna-cache), which is also RM348's first item, so the two are built together. Also the long-range LD and distance
 checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
 Size: a builder's day plus the download.
+
+## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM357's residuals
+
+1. A VCF PLINK wrote (`plink --recode vcf`, `plink2 --export vcf`) may name X, Y, XY and MT as 23 to 26 unless told
+   otherwise (`--output-chr`). Since RM357 such a human VCF keeps `23` and gets the past-22 warning. Check what PLINK 1.9 and 2
+   write by default (their docs; no binary is run without a TRUST.md row) and, if they write codes, apply them to a VCF whose
+   `##source` names PLINK and whose header has no `##chrSet` line (the rule RM358's loader uses), with a test each way.
+2. An array facet written with `contig_names=source` declares `##contig` 23 to 26 and reloads with them kept: write such a
+   facet's sex contigs by name, or state the round trip's loss.
+3. `query` and the other scalar callers take "23" against an array facet as contig 23, no longer X: say so in their
+   docstrings, or map a coded name where the facet itself was read with the codes.
+4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
+   other items are desk #995's scope question).
+
+## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
+**State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
+
+Severity: medium · Status: not started; D10, D12; the pm's plan on the private overlay (branch `pm/surveys`,
+`imputation-branch-2026-12-24/PROPOSAL.md`, sections 4 and 7), not public yet
+
+The first part of the `[imputation]` extra, for NGP: a person's called genotypes go in, heterozygous places the panel holds
+come back phased, no genotype changes, and every other place keeps a reason. Each join in a phase set carries a confidence
+measured on people whose phase is known, and filtering by it cuts the set at a weak join, never joins on a guess. Steps 1
+(reference panel), 1a (the adapter's core: a program run without network, its output checked, a run record) and 1b (the
+phasing itself), with gate C2 (the measured error at each stated confidence, on more than one person) before anything is
+public. Built by a fresh session that has read no array-imputation pipeline (the plan's section 2); the lead plans and
+merges. Engines only as `docs/TRUST.md` allows them (Beagle 5.5, GLIMPSE2; public data, no network).
+
+## RM366 — The imputation extra, parts A and B: array genotypes to probabilities, with a PHRED-like confidence
+**State:** after RM365 · **Owner:** the person
+
+Severity: medium · Status: not started; D10; the pm's plan (as RM365), sections 1, 3, 5 and 7, over the clean-room
+specification it names
+
+Every place of a chip file comes back measured, imputed with the chance of each genotype, or not visible; each imputed
+place carries a PHRED-like confidence from those chances, capped by what the engine prints; a filter by it never deletes and
+never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, with its go-or-stop test (the added marks at
+99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
+before the full test starts; weeks on this machine go back to the person with the figure. Blocks the release, not the build:
+the charter's sentence that imputation servers make the facets is the person's to change. Same builder rule as RM365.
+
+## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
+**State:** after RM355 · **Owner:** lead
+
+Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
+its last section
+
+Where a whole-genome VCF without reference blocks is silent at a base the assemblies differ at, `liftover` writes, when the
+caller asks for it, the row RM355 writes from a block: homozygous for the source's base at the contig's ploidy, with its own
+evidence value beside `ref_block` (inferred from silence), no `gq` or `dp`, a grade below a block's, kept through `write_vcf`
+and a reload, and never taken by `consensus` for an independent witness. Off by default: the lift then counts such sites in its
+report and one warning. Only where `absence_support` reads silence as (weak) reference; arrays, exomes, panels, filtered files
+and unknown silence are refused with the reason, `force` included. One base first (indels wait for RM356). Test before building:
+HG002's public plain VCF from a caller, GRCh37 to GRCh38, against GIAB's GRCh38 benchmark (recovered against invented inside the
+confident regions; written outside them counted apart; the same run's gVCF says which silences were no-calls), with a control
+VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
+hundred and the question returns to the person.
 
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; on branch rm352-354-lift-recovery · **Owner:** lead

@@ -53,8 +53,10 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
 - Desk #355 (who runs a weekly dependency bump) closed on its default 2026-12-18: the seat bumps nothing.
 - This repository's issues: #6 (PLINK 2 loader, RM358) and #7 (VCF Zarr loader, RM359), Anton's, answered 2026-12-24;
   they close in the release that carries each (the lead knows). #6 promises the loader's docs carry the PLINK 1 conversion
-  step. A plink2-written single-sample male PGEN was asked of just-dna-lite for RM360 (zulip 654793185): when it
-  arrives, hand it to the lead.
+  step. A plink2-written single-sample male PGEN was asked of just-dna-lite for RM360 (zulip 654793185): answered
+  2026-12-24 as a recipe on the public antonkulaga.vcf (654803172), handed to the lead whole (hand-0820485f…); its (c),
+  male X read as `[[1, 1]]`, is not filed (the lead agrees: RM360 reads ploidy from SEX). plink2 has no TRUST.md row,
+  so we do not build it: asked just-dna-lite to host the fileset (via the secretary, 2026-12-24); the link goes to the lead.
 - P29 (2026-12-24, the lead's ask from RM358/RM360): a `.pvar` REF or ALT of `.` refuses a PLINK 2 fileset; real bug at
   datafusion-bio-formats, synthetic only, so held behind dbf #298 #300 #303 (desk #848's rule) unless a real fileset shows it.
 - P7 / polars-bio #537: spec approved and PR #557 opened by the maintainer (2026-12-24, 👍 given); watch it. When a release
@@ -63,6 +65,6 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   0.12.1 on PyPI, polars 2.2.0. Desk: only #995 is this seat's, unanswered.
 - P30–P33 (2026-12-24, the lead's five VCF Zarr gaps from RM359): all datafusion-bio-formats, synthetic only, held
   behind dbf #298 #300 #303 with P29 (desk #848's rule). The fifth (same-name stores) is P6(a)'s race, a note in P6.
-  Repro scripts were scratch only; the entries carry the steps. Asked the lead (zulip 654802411) for watchers on dbf,
-  dbfn and gtars issues and PR #557 in polars-bio's skip.
+  Repro and output: `docs/upstream_drafts/VCF_ZARR_REPRO.md`. Watchers on dbf, dbfn and gtars issues and #557 are on
+  main (89c169b), so those reports need no hand read at start any more.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

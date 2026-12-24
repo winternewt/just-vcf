@@ -588,8 +588,11 @@ decide **legality before severity** → route → reply → archive.
 
 Natural, human prose. Avoid AI tells — em-dash pile-ups, filler transitions, marketing voice.
 Never hallucinate documentation or overpromise an unimplemented feature. **just-vcf must never be
-described as calling variants, as imputing genotypes, or as producing clinical-grade output.** It
-converts and normalizes what another tool already called, and says how sure it is.
+described as calling variants, or as producing clinical-grade output.** It converts and normalizes
+what another tool already called, and says how sure it is. Imputation comes into scope as an optional
+extra (D10, 2026-12-24): until that extra ships, never describe just-vcf as imputing genotypes; once it
+does, describe only the extra so, its output a facet of its own marked `imputed`, each genotype with its
+confidence.
 
 ---
 

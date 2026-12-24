@@ -23,6 +23,16 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **GenoPred read 2026-12-24** on the person's word: `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`, sent to the lead to file; scripts in the overlay, `genopred-ancestry-2026-12-24/`.
+- **The person builds the imputation branch with an agent of their own** (2026-12-25: "keep lead forces focussed on other planned items and release expedition"); RM365 and RM366 are not the lead's to build, only to review. The
+  agent starts from `BRIEF.md` beside the plan. Gate C1 passed, all 28 runs in the plan's section 6.
+- **The imputation branch's full plan** is private: the overlay, `imputation-branch-2026-12-24/PROPOSAL.md`, on the person's clean-room specification. This pm session has read GenoPred's
+  ancestry code, so it writes no code for the branch; a builder must be a fresh session. Phasing (part C, NGP) goes first.
+- **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Phasing first, for NGP (D12). TRUST rows are in, public data only. The HG002 trial is done; files in `/data/just-dna-cache/pm-trials/imputation/`. The
+  charter's sentence on imputation servers is theirs to change; wording proposed there.
+- **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
+- **D11, ancestry "fits no group":** accepted, RM363, the lead builds it after RM358. Still to pass to just-prs/lead: GenoPred's score scaling by PC position, and that RM346's fix needs
+  a release plus their pin raised above 0.2.
+- **Asked 2026-12-24, no answer yet:** a 0.2.2 with RM346's fix alone, or wait for 0.3.0 (the pm's pick: 0.2.2).
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with

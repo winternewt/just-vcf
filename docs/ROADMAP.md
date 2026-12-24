@@ -220,6 +220,22 @@ disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The 
 bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
 HG002 count.
 
+## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
+**State:** after RM351 · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
+
+Where a `ref` block, or a single `0/0` row with no ALT, covers a base the target assembly has otherwise, `liftover` writes a
+row there: REF from the target (charter 10), ALT the source's base, the genotype the reference call implies at the block's
+own ploidy, `gq` and `dp` the block's, marked as derived from it (`evidence_basis = ref_block`). A `no_call` block and
+absence without a block still give nothing. On HG002 chr21/22, GRCh37 to GRCh38, 342 such sites (confident in both
+benchmarks) are all variants in GIAB's GRCh38 benchmark; all are lost today. Amends RM335 (0.2.1). Three readers to fix
+first: `reference_support` (`evidence.py`, about line 698) takes any row marked `ref_block` for a block;
+`karyotype.measure` counts `assay` rows only; the mark must survive `write_vcf` and a reload. Uses RM351's per-base read.
+Test on a public HG002 gVCF, since the proposal's count read "reference" from confident regions, not real blocks, plus a
+control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
+day.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** after RM351 · **Owner:** lead
 

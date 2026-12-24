@@ -20,7 +20,7 @@ person's 2026-09-28 rule ("if it is here for free, let it be") the loader belong
 trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
 
 ## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
-**State:** building; on branch rm357-plink-codes-scoped · **Owner:** lead
+**State:** building; built on branch rm357-plink-codes-scoped (9f8f26f), merging with RM358, RM359 and RM323 · **Owner:** lead
 
 Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
 

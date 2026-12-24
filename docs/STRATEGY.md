@@ -16,10 +16,13 @@ The order settles a clash; it does not drop anyone. Read by the pm, not said by 
   typed interface, and breaks only where the changelog says so.
 - A consumer layout nobody among the siblings needs is built when nothing above it waits.
 
+## When the interface is promised stable (D7, 2026-12-24)
+
+Version 1.0 comes once VRS 2.1 (RM316) and the `conversions` liftover (D4, RM336) are in, not at 0.3.0. Until then each breaking
+change is named in the changelog. Asked again if VRS 2.1 has shipped nothing by 2027-01-15.
+
 ## Open
 
-- When the interface is promised stable (1.0). Asked 2026-12-23, on the desk as #962; default: once VRS 2.1 (RM316) and the new
-  liftover (RM328) are in.
 - The name and the README's first line say "into VCF"; the charter says the tables are the product.
 - Whether an application ever stands in front of the library.
 - Whether the table layout is offered as a standard for others to write.

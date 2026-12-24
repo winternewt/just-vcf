@@ -84,3 +84,15 @@ Why: not stated. The question recommended it because just-prs waits for two of i
 new names are public from now on.
 
 Rejected: skipping 0.2.0 and releasing everything as one version when the 0.3.0 work is done.
+
+## D7 — No promise of a stable interface before VRS 2.1 and the new liftover are in (2026-12-24)
+
+The person, to the pm seat on 2026-12-24, of desk #962 and its default: "default sounds about right". So 1.0 comes only
+once both known changes have landed: VRS 2.1's identifiers (RM316), and the `conversions` liftover replacing the shipped one
+(D4, RM336). Until then versions start with 0, and each breaking change is named in the change notes.
+
+Why: not stated. The question recommended it because the siblings (D5) can live with announced changes, and a promise broken
+within months is worth less than a later one. The cost it named: the date hangs on another project's release, and outside
+developers wait longer or choose something else.
+
+Rejected: 1.0 right after 0.3.0. If VRS 2.1 has shipped nothing by 2027-01-15, the pm asks again with what is known then.

@@ -8,13 +8,12 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D4:** a `conversions` extra from pyliftover, the shipped lift staying until the extra agrees with it. Built: RM328 is on `main` (807c05e), its gaps are RM336. Desk
   #950 stays open with that as its default; an answer there that differs amends D4.
-- **Strategy interview running:** D5 settled the order (siblings, developers, people with files). The second, when the interface
-  is promised stable, is desk #962. Default: not before RM316 and D4's extra are in. The rest: `docs/STRATEGY.md`, "Open".
-- **0.2.0 (2bb92cb) and 0.2.1 (39d9c00, branch `release-0.2.1`) are tagged** (D6), not on PyPI: the upload is the person's move, desk #967. The
-  wheels and sdists match their tags (checked 2026-12-23). When PyPI lists both: the state post, a milestones post, #967 `Done`.
+- **Strategy interview:** D5 settled the order (siblings, developers, people with files), D7 the stable interface (1.0 only after
+  RM316 and D4's extra; asked again 2027-01-15 if VRS 2.1 has not shipped). The rest: `docs/STRATEGY.md`, "Open".
+- **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.
 - **The five surveys are rerun**, each by its own `competitor-survey` contractor, in `<target>-2026-12-23/contractor/` of the
   overlay; they win over the pm's inline reports. What they found in our code: `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md`, filed as RM329 to
-  RM334; its section 5 (liftover's wrong indels) was RM335, fixed in 0.2.1; its merge into `main` is the lead's, under way.
+  RM334; its section 5 (liftover's wrong indels) was RM335, fixed in 0.2.1 and on `main`.
   The inline DuckHTS report said "nothing to build": wrong.
 - **The dream of 2026-10-18** is triaged, desk #953; its research items are in `docs/RESEARCH.md`. For strategy: the name against
   the charter's "the frame is the product", an application, the schema as an open standard.

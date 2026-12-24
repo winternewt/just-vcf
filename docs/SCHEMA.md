@@ -4784,8 +4784,10 @@ no genotype; as `concordance`'s `a_copies`); `ploidy`; `grade_basis` and `confid
 `genotype_evidence` grades it; a `ref` block by the block rule, a phred of hom-ref, the weakest block's over
 a REF span, RM339; an absence `absent_reference` with no number); `copy_probabilities`, the distribution
 over 0..ploidy copies where the reading states one (a row's likelihoods or posterior, a block's
-likelihoods or its GQ spread at a known ploidy); `block_gq`. Canonical order: contig, `pos`, `ref`, `alt`,
-then the facets in `facet_id` order.
+likelihoods or its GQ spread at a known ploidy); `block_gq`, the GQ of the `ref` block read, and over a
+longer REF span the least GQ of the blocks over its bases, which need not be the block `confidence` grades by
+(the weakest by the block rule; under the default, by its likelihoods). Canonical order: contig, `pos`,
+`ref`, `alt`, then the facets in `facet_id` order.
 
 **A `ref` block of GQ 0 reads `reference`**, with `block_gq` 0 and its grade (decided for RM323, 2026-12-24).
 RM322 found DRAGEN covers the bases a deletion removes with such blocks where DeepVariant writes a no-call.

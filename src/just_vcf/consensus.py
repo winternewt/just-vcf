@@ -606,7 +606,9 @@ def _facet_rates(facets: list[dict], atlas: pl.DataFrame | None, classes: tuple[
 # Inputs
 
 
-def _parents(person: Person | Loaded | Iterable[Loaded], *, refuse_lineage: bool = True, what: str = "a consensus") -> tuple[list[Loaded], pl.LazyFrame, list[str]]:
+def _parents(
+    person: Person | Loaded | Iterable[Loaded], *, refuse_lineage: bool = True, what: str = "a consensus", one: str = "one consensus"
+) -> tuple[list[Loaded], pl.LazyFrame, list[str]]:
     """One `Loaded` per parent facet, sorted by `facet_id`, the links they carried, and warnings.
     `refuse_lineage` refuses two facets whose lineages meet (`_lineage_meetings`); otherwise each
     meeting is a warning (the N-way reading, which weighs nothing)."""
@@ -630,7 +632,7 @@ def _parents(person: Person | Loaded | Iterable[Loaded], *, refuse_lineage: bool
         raise ValueError(f"{what} needs two facets or more; {len(pieces)} given")
     subjects = sorted({row["subject"] for row in rows if row["subject"] is not None})
     if len(subjects) > 1:
-        raise SubjectError(f"facets under {len(subjects)} different subjects cannot make {what}")
+        raise SubjectError(f"facets under {len(subjects)} different subjects cannot make {one}")
     already = sorted(row["facet_id"] for row in rows if row["relation"] == CONSENSUS)
     if already:
         raise ValueError(f"facet(s) {', '.join(already)} are consensus facets; their parents' evidence would count twice")
@@ -887,7 +889,8 @@ the three readings answered (`stated`, `site`, `absence`, the last also for a bl
 row stating the allele: its own spelling `_fpos`, `_fref`, `_falt` and VRS id `_vid`; the one row at the
 position, its `_fpos`), its genotype `_gt` and `filters`, whatever its filters say, and its grade
 (`_conf`, `_basis`, `genotype_evidence`'s); of a block, its grade by the block rule (`_conf`, `_basis`) and
-its GQ (`_bgq`), the weakest block's over a REF span (RM339)."""
+its GQ (`_bgq`), over a REF span the least GQ of the blocks tiling it, which need not be the weakest
+block's by the block rule (RM339) that `_conf` grades."""
 
 
 def _readings(
@@ -1068,12 +1071,13 @@ def _readings(
         longer.select("_site", pl.lit(chrom).alias("chrom"), "_at", (pl.col("_at") + pl.col("_ref_key").str.len_chars().cast(pl.Int64) - 1).alias("_last")),
         blocks, key="_site", at="_at", last="_last", start="_bstart", end="_bend", kind="_kind", one_base_ref_silent=blocks_per_probe(facet),
         then=_BLOCK_TIES, weakest=_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade),
-        carry={"_gl": "_span_gl", "_gq": "_span_gq"},
+        carry={"_gl": "_span_gl", "_gq": "_span_gq"}, least={"_gq": "_span_least_gq"} if detail else None,
     )  # fmt: skip
     whole = (pl.col(SPAN) == SpanReading.REF.value).fill_null(False)
     probe = probe.join(span_reads, on="_site", how="left", maintain_order="left").with_columns(
         pl.when(whole).then(pl.col("_span_gl")).otherwise(pl.col("_gl")).alias("_gl"),
         pl.when(whole).then(pl.col("_span_gq")).otherwise(pl.col("_gq")).alias("_gq"),
+        *([pl.when(whole).then(pl.col("_span_least_gq")).otherwise(pl.col("_gq")).alias("_least_gq")] if detail else []),
     )
     part = (pl.col(SPAN).is_not_null() & (pl.col(SPAN) != SpanReading.REF.value)).fill_null(False)
     part_spans[facet["facet_id"]] += probe.filter(part).height
@@ -1086,7 +1090,7 @@ def _readings(
     absent_reference = pl.col("_kind").is_null() & pl.col("variant_class").cast(pl.String).is_in(reads_reference)
     absence_detail = [
         pl.lit("absence").alias("_part"),
-        pl.when(~pl.col("_covered") & is_ref).then(pl.col("_gq")).alias("_bgq"),
+        pl.when(~pl.col("_covered") & is_ref).then(pl.col("_least_gq")).alias("_bgq"),
         pl.when(pl.col("_covered")).then(None)
         .when(is_ref).then(pl.coalesce(rule, pl.lit(GradeBasis.BLOCK.value)))
         .when(probe_block).then(None)

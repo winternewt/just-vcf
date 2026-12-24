@@ -7,6 +7,7 @@ its control meets alleles by spelling, as `consensus` does, and must fail there.
 """
 
 import itertools
+import math
 import random
 from pathlib import Path
 
@@ -153,6 +154,8 @@ def grid(tmp_path: Path, store: ReferenceStore, *, mint: bool = True) -> dict[st
         ("1", 1100, base("1", 1100), base("1", 1100) + "GT", "0/1", "PASS", {}),  # d's 0/0 row at the anchor: class_not_carried
         snv("1", COMPLEX_AT, "0/1", alt=y),  # b's complex row holds another allele over its span: unreadable
         snv("2", 50, "0/1"),  # b, d: unknown
+        snv("2", 120, "1/."),  # b 0/0: concordance's mismatch, from a partial call
+        snv("2", 180, "1"),  # b 1/1: a haploid call against the homozygote, concordance's match (F22)
     ]
     b = [
         snv("1", 100, "0/1"),
@@ -164,6 +167,8 @@ def grid(tmp_path: Path, store: ReferenceStore, *, mint: bool = True) -> dict[st
         ("1", 600, base("1", 600), ".", "0/0", "PASS", {}),
         ("1", COMPLEX_AT, seq_complex, f"{y}{seq_complex[1:]},{z}", "0/2", "PASS", {}),
         snv("1", 900, "0/1"),  # a: absence reads reference; c: ref block; d: nothing
+        ("2", 120, base("2", 120), ".", "0/0", "PASS", {}),
+        snv("2", 180, "1/1"),
     ]
     c = [
         block(90, 120, GQ="40"),
@@ -241,11 +246,36 @@ def test_each_state_is_read_with_its_inputs_beside_it(tmp_path: Path, store: Ref
     assert unreadable["facet_ref"] == base("1", COMPLEX_AT, 3)
     assert state(50, "b", "2") == ("not_looked", "unknown") and state(50, "c", "2") == ("not_looked", "unknown")
     assert state(900, "a") == ("reference", "absence") and state(900, "d") == ("not_looked", "unknown")
+    partial = at(rows, "2", 120, "a")
+    assert (partial["state"], partial["copies"], partial["gt_alleles"][1]) == ("carries", None, None)
+    assert state(120, "b", "2") == ("reference", "site")
+    haploid = at(rows, "2", 180, "a")
+    assert (haploid["copies"], haploid["ploidy"], at(rows, "2", 180, "b")["copies"], at(rows, "2", 180, "b")["ploidy"]) == (1, 1, 2, 2)
     assert at(rows, "1", 900, "a")["grade_basis"] == "absent_reference" and at(rows, "1", 900, "a")["confidence"] is None
     # Every state of the vocabulary was met, so none is a dead name.
     assert set(frame["state"].to_list()) == {state.value for state in ReadingState}
     # A GQ-0 block's reading is counted in a warning, by facet id.
     assert any(line.startswith(f"facet {fid(facets['c'])}: 1 allele(s) read as reference from a ref block of GQ 0") for line in result.warnings)
+
+
+def test_block_gq_is_the_least_gq_over_a_tiled_span(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM322's case: a deletion whose REF span two `ref` blocks tile, the later one of GQ 0 (DRAGEN's block
+    over deleted bases). The reading is `reference` (`ref_block`) and `block_gq` is 0, the least GQ over the
+    span, whichever block grades it: without likelihoods both rank alike and the first base's block (GQ 40)
+    grades it; with them, the GQ-40 block's are the weaker, and it still grades it."""
+    x = facet(tmp_path, "x", [deletion(300, 4), deletion(400, 4)], store)
+    tiled = [
+        block(290, 301, GQ="40"), block(302, 320, GQ="0"),
+        block(390, 401, GQ="40", PL="0,3,30"), block(402, 420, GQ="0", PL="0,30,300"),
+    ]  # fmt: skip
+    y = facet(tmp_path, "y", tiled, store)
+    result = readings([x, y])
+    read = {row["pos"]: row for row in result.rows.filter(pl.col("facet_id") == fid(y)).collect().iter_rows(named=True)}
+    assert {pos: (row["state"], row["reading"], row["block_gq"]) for pos, row in read.items()} == {300: ("reference", "ref_block", 0), 400: ("reference", "ref_block", 0)}
+    # The grade is the block rule's (the weakest block's likelihoods, a phred of hom-ref), not the GQ.
+    assert read[300]["grade_basis"] == "block" and read[300]["confidence"] is None
+    assert read[400]["grade_basis"] == "gl" and read[400]["confidence"] == pytest.approx(-10 * math.log10(1 - 1 / (1 + 10**-0.3 + 10**-3)), rel=1e-6)  # gl is Float32
+    assert any(line.startswith(f"facet {fid(y)}: 2 allele(s) read as reference from a ref block of GQ 0") for line in result.warnings)
 
 
 def test_the_frame_is_spilled_in_canonical_order_and_deterministic(tmp_path: Path, store: ReferenceStore, isolated_cache: Path) -> None:
@@ -315,12 +345,15 @@ def concordance_mismatches(result, facets: dict[str, Loaded]) -> list[tuple]:
             if (ra["reading"], rb["reading"]) != expect or (ra["copies"], rb["copies"]) != (site["a_copies"], site["b_copies"]):
                 found.append((na, nb, vid, site["key"], agreement, ra["reading"], rb["reading"], ra["copies"], rb["copies"], site["a_copies"], site["b_copies"]))
                 continue
-            derived = (
-                ("match" if ra["copies"] == rb["copies"] else "mismatch") if None not in (ra["copies"], rb["copies"])
-                else "unreadable" if "unreadable" in (ra["state"], rb["state"]) else "uncalled"
-            )  # fmt: skip
-            if derived != agreement:
-                found.append((na, nb, vid, "agreement", agreement, derived))
+            # Where both copies are known on one ploidy the agreement is their equality; elsewhere (a partial
+            # call, a haploid call against a diploid one, F22) it rests on more than copies, which were
+            # compared above, and the states say what each genotype held.
+            if None not in (ra["copies"], rb["copies"]) and ra["ploidy"] == rb["ploidy"]:
+                derived = "match" if ra["copies"] == rb["copies"] else "mismatch"
+                if derived != agreement:
+                    found.append((na, nb, vid, "agreement", agreement, derived))
+            elif agreement == "unreadable" and "unreadable" not in (ra["state"], rb["state"]):
+                found.append((na, nb, vid, "agreement", agreement, ra["state"], rb["state"]))
         # Both directions: an allele either facet states is a concordance site, and nothing else is.
         found += [(na, nb, vid, "not a concordance site") for vid in stated_by_either - seen]
     return found

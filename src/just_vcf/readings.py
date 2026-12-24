@@ -45,7 +45,7 @@ from just_vcf import cache
 from just_vcf.cache import cache_dir
 from just_vcf.concordance import _declared_contigs
 from just_vcf.concordance import _read as _read_genotype
-from just_vcf.consensus import _assembly, _evidence, _parents, _passes, _readings, _shared_libraries, _stated_alleles, GpReading
+from just_vcf.consensus import CONSENSUS_VERSION, _assembly, _evidence, _parents, _passes, _readings, _shared_libraries, _stated_alleles, GpReading
 from just_vcf.evidence import BlockGrade, GradeBasis
 from just_vcf.loading import SPILL_PART_ROWS, Loaded
 from just_vcf.person import Person
@@ -162,7 +162,8 @@ phred of hom-ref; the weakest block's over a REF span, RM339), and an absence as
 no number. `copy_probabilities` is the distribution over 0..ploidy copies of the allele where the
 reading states one (a row's likelihoods or posterior, a block's likelihoods, or its GQ spread evenly
 over the other copies where its ploidy is known), else null. `block_gq` is the GQ of the `ref` block
-read."""
+read; over a longer REF span, the least GQ of the `ref` blocks over its bases, which need not be the block
+`confidence` grades by (the weakest by the block rule: under the default, its likelihoods)."""
 
 READING_FACETS = pl.Schema(
     {
@@ -250,10 +251,12 @@ def readings(
     return _read_all(person, meet="vrs", gq_on_reference=gq_on_reference, block_grade=BlockGrade(block_grade), force=force, reference=reference)
 
 
-def _read_all(person, *, meet: str, gq_on_reference: bool, block_grade: BlockGrade, force: bool, reference) -> Readings:
+def _read_all(
+    person: Person | Loaded | Iterable[Loaded], *, meet: str, gq_on_reference: bool, block_grade: BlockGrade, force: bool, reference: "ReferenceStore | Path | str | None"
+) -> Readings:
     """`readings`, with how alleles meet: `vrs` (the rule), or `spelling` (as `consensus` meets them; the
     tests' control, where two spellings of one indel are two alleles)."""
-    pieces, _links, warnings = _parents(person, refuse_lineage=False, what="an N-way reading")
+    pieces, _links, warnings = _parents(person, refuse_lineage=False, what="an N-way reading", one="one N-way reading")
     rows = [piece.facets.collect().row(0, named=True) for piece in pieces]
     ids = [row["facet_id"] for row in rows]
     warnings += _shared_libraries(rows)
@@ -277,7 +280,8 @@ def _read_all(person, *, meet: str, gq_on_reference: bool, block_grade: BlockGra
     groups = reading_groups(facets, SUMMARY_BY)
 
     options = {"meet": meet, "gq_on_reference": gq_on_reference, "block_grade": block_grade.value, "force": force}
-    versions = {"READINGS_VERSION": READINGS_VERSION, "SCHEMA_VERSION": SCHEMA_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT}
+    # The reading rule is `consensus`'s (`_readings`), so its version is the spill's too.
+    versions = {"READINGS_VERSION": READINGS_VERSION, "CONSENSUS_VERSION": CONSENSUS_VERSION, "SCHEMA_VERSION": SCHEMA_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT}
     cache.sweep_stale(cache.READINGS_SPILL, versions)
     entry = hashlib.sha256(json.dumps({"facets": ids, "options": options}, sort_keys=True).encode()).hexdigest()[:32]
     origin = cache.Origin(

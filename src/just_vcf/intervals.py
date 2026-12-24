@@ -142,6 +142,7 @@ def span_blocks(
     carry: Mapping[str, str] | None = None,
     no_call_reaching: bool = False,
     alone: Mapping[str, str] | None = None,
+    least: Mapping[str, str] | None = None,
 ) -> pl.DataFrame:
     """One row per `key` of `probes` (`chrom`, and the closed span `at..last`, Int64): `SPAN`, how
     `blocks` read over every base of it (RM329). Each base is read as a position is, by the one block
@@ -165,18 +166,22 @@ def span_blocks(
     (RM339): with `no_call_reaching`, `NO_CALL_REACHES`; with `alone`, the columns (`{column: alias}`)
     of the one `ref` block that covers every base of the span by itself, null where none or several do.
 
+    With `least` (`{column: alias}`), the least value of each column over the `ref` blocks picked over the
+    span's bases, nulls aside: the N-way reading's `block_gq`, the lowest GQ a block over the span states,
+    which the weakest block by the block rule need not hold (RM323).
+
     One base per row, so the cost is the spans' summed length, read through `covering` like the
     positions themselves."""
-    carry, alone = dict(carry or {}), dict(alone or {})
+    carry, alone, least = dict(carry or {}), dict(alone or {}), dict(least or {})
     out_schema = {key: probes.schema[key], SPAN: pl.String, **({NO_CALL_REACHES: pl.Boolean} if no_call_reaching else {})}
     kinds = pl.col(kind).cast(pl.String)
-    keep = [*carry, *alone, *[name for item in then if isinstance(item, pl.Expr) for name in item.meta.root_names()], *[item for item in then if isinstance(item, str)]]
+    keep = [*carry, *alone, *least, *[name for item in then if isinstance(item, pl.Expr) for name in item.meta.root_names()], *[item for item in then if isinstance(item, str)]]
     if weakest is not None:
         keep += weakest.meta.root_names()
     keep = [name for name in dict.fromkeys(keep) if name not in ("chrom", start, end, kind)]
     if probes.is_empty():
         schema = blocks.collect_schema()
-        return pl.DataFrame(schema={**out_schema, **{alias: schema[column] for column, alias in (carry | alone).items()}})
+        return pl.DataFrame(schema={**out_schema, **{alias: schema[column] for named in (carry, alone, least) for column, alias in named.items()}})
     bases = probes.select(key, "chrom", *([at, last] if alone else []), pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
     if one_base_ref_silent:
         blocks = blocks.filter(~((kinds == BlockKind.REF.value) & (pl.col(start) == pl.col(end))))
@@ -207,6 +212,9 @@ def span_blocks(
         read = read.join(whole, on=key, how="left", maintain_order="left").with_columns(
             *[pl.when(pl.col("_alone") == 1).then(pl.col(alias)).alias(alias) for alias in alone.values()]
         ).drop("_alone")
+    if least:
+        lowest = chosen.filter(kinds == BlockKind.REF.value).group_by(key).agg(*[pl.col(column).min().alias(alias) for column, alias in least.items()])
+        read = read.join(lowest, on=key, how="left", maintain_order="left")
     if weakest is None or not carry:
         return read
     graded = (

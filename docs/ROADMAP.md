@@ -109,18 +109,6 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
 3. `carried_pass` leaves out a variant the caller missed at a filtered `0/0` row (survey): it follows the documented rule,
    but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
-## RM341 — Multi-id rows and the plus-strand allele pair: paths no test covers
-**State:** building; merged with RM336 and RM340 on branch merge-rm336-rm341, full suite running · **Owner:** lead
-
-Severity: low · Status: not started; RM333's residuals
-
-1. Rows now carry several ids where a table joined them with `;`. `chip.py`'s marker-overlap count and `resolve_ref`'s
-   rsid lookups explode or deduplicate the list, checked only by reading the code: a test for each with a multi-id row.
-2. The Final Report's `Allele1 - Plus` / `Allele2 - Plus` spelling follows the Forward/Design columns and the spec's text;
-   no real file with it has been seen. The opt-in real-upload test (`tests/test_load_tables.py`, `upload_formats`) picks
-   only `Alleles - Plus` reports: look for a PGP-HMS upload with the pair and add it there.
-3. An id holding `;` inside one name (a bracketed HGVS probe name, say) would now be split; none seen in any format here.
-
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
 **State:** unattended · **Owner:** lead
 

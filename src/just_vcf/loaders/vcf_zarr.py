@@ -389,10 +389,10 @@ def stated_version(store: Store) -> str | None:
 def _register(store: Store, info: list[str], fmt: list[str], sample: str | None) -> str:
     """The store registered with polars-bio under a name of its own, once per store path, files (their
     sizes and modification times), fields and sample: `scan_vcf_zarr` registers under the directory's
-    stem, so two stores named alike (`out.vcz` in two folders), or one store scanned from several threads,
-    race on that one table name and fail with "table already exists" or "No table named" (P6(a)); each
-    still reads its own rows. A key of the path alone would read an earlier store's schema for one
-    rewritten in its place."""
+    stem, so two stores named alike (`out.vcz` in two folders), scanned from several threads, race on that
+    one table name and fail with "table already exists" or "No table named" (P6(a)), though each still
+    reads its own rows. A key of the path alone would read an earlier store's schema for one rewritten in
+    its place."""
     key = f"{store.path.resolve()}:{store.signature}:{sorted(info)}:{sorted(fmt)}:{sample}"
     name = f"just_vcf_zarr_{hashlib.sha256(key.encode()).hexdigest()[:24]}"
     with _REGISTRATION_LOCK:

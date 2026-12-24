@@ -25,7 +25,7 @@ patch; the changelog names S13. A test needs a VCF that declares contigs past 22
 PLINK text table.
 
 ## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm358-pgen-loader · **Owner:** lead
 
 Severity: medium · Status: not started
 

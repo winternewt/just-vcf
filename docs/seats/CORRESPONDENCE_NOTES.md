@@ -57,4 +57,8 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   arrives, hand it to the lead.
 - P29 (2026-12-24, the lead's ask from RM358/RM360): a `.pvar` REF or ALT of `.` refuses a PLINK 2 fileset; real bug at
   datafusion-bio-formats, synthetic only, so held behind dbf #298 #300 #303 (desk #848's rule) unless a real fileset shows it.
+- P7 / polars-bio #537: spec approved and PR #557 opened by the maintainer (2026-12-24, 👍 given); watch it. When a release
+  carries it, tell the lead `loaders/vcf.py` can move off the private `SQL._register_variant` onto the public keywords.
+- Start check of 2026-12-24 20:35Z: every other report as on 2026-12-22; no polars-bio release after 0.38.0, gtars still
+  0.12.1 on PyPI, polars 2.2.0. Desk: only #995 is this seat's, unanswered.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

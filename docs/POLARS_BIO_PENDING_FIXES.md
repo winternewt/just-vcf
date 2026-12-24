@@ -144,7 +144,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P5 `fmt_DP` vs `DP` | intended (dbf #160, pb #354), undocumented for users; related open: pb #394, dbf #258 | polars-bio (docs) |
 | P6a "table already exists" | narrowed in 0.37.0: each collect now takes its own lease; concurrent scans still race, the scan-time lease covers Cool/MSA only (`io.py:5340`) | polars-bio |
 | P6b (new) | `register_vcf` returns 0-based despite 1-based docstring + global; reproduced 99 vs 100 | polars-bio |
-| P7 no `format_fields`/`samples` | never existed; `register_bcf` got them in #435 — ask parity | polars-bio |
+| P7 no `format_fields`/`samples` | never existed; `register_bcf` got them in #435 — ask parity; filed #537, spec approved, PR #557 (2026-12-24) | polars-bio |
 | P8 backslash in header | spec-correct strictness | low priority, don't file |
 | P9 POS 0 | noodles `None` by design (noodles #343); dbf turns it into the failure | datafusion-bio-formats |
 | P10 FORMAT `Number=LA/LR/LG/P/M` | spec-legal 4.5 header refuses the file; pinned noodles fork parses none; zaeleus master parses only `P` (since 0.91.0) | zaeleus/noodles (LA/LR/LG/M); dbf fork bump (P) |
@@ -427,7 +427,7 @@ Draft, for polars-bio: `docs/upstream_drafts/P7.md`, which cites #334.
 convenience and parity request, not a missing capability; the draft says so.
 
 Gates: docs 2026-12-16 amended, trackers 2026-12-16 amended
-Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-19, open: polars-bio's triage bot confirmed it missing on 0.38.0 and master, an enhancement of size L (2026-12-19); no person has commented
+Filed: https://github.com/biodatageeks/polars-bio/issues/537 (2026-12-16, on the person's "Post all") · Last checked: 2026-12-24, open: polars-bio's triage bot confirmed it missing on 0.38.0 and master, an enhancement of size L (2026-12-19); the maintainer (mwiewior) labelled it `approved:spec` and opened PR #557 (2026-12-24), an openspec proposal: keyword-only `format_fields` and `samples` on `register_vcf`, defaults `None` (all), selection as `scan_vcf`'s; implementation waits on their `approved:implementation`. 👍 given. When a release carries it, the lead's `loaders/vcf.py` can drop the private `_register_variant` call
 
 ## P8 — A backslash inside a quoted header value refuses the whole file
 

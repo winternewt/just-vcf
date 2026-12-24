@@ -19,7 +19,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   GRCh38 genotype. On Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks without PL, calls of mixed
   ploidy) no block base derives (790 stay behind, their ploidy unknown) and 31 `0/0` records do: at 12 of them GIAB's
   GRCh38 benchmark can say, and agrees at 1; GIAB's GRCh37 benchmark says the caller's `0/0` was itself wrong at 5 of
-  the 11 others (19 of the 31 records carry a filter). Opt-in `tests/test_liftover_derived_hg002.py`.
+  the 11 others (19 of the 31 records carry a filter). Its own `ref` blocks cover 344 of the bases where the
+  references differ and both benchmarks are confident: 341 are reference on GRCh37 by GIAB, so their rows would agree,
+  and 3 hold a variant the block missed; they derive once a block's own GT is kept at load (RM355's residual).
+  Opt-in `tests/test_liftover_derived_hg002.py`.
   **Values change**: `LIFT_VERSION` is 24, so every lifted facet's `facet_id` changes. Minor.
 - **`concordance` flags a row derived from a reference call, and `consensus` weighs it as its block** (RM355, D9).
   `Concordance.sites` gains `a_derived` and `b_derived`: True where the row a side was read from is one `liftover`

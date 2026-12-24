@@ -14,10 +14,16 @@ store holding GRCh37 and GRCh38 (`JUST_VCF_TEST_REFERENCE_DIR`), UCSC's hg19ToHg
    `HG002*.g.vcf.gz`, any cut: docs/PROVENANCE.md names Illumina's 2014 run, GATK 1.6 with gvcftools blocks, cut to
    chr21 and chr22), it is lifted and every derived row read against both benchmarks: where GRCh37's says the
    caller's reference call was right, GRCh38's must agree with the derived row. Where it says the call was wrong,
-   the derived row inherits the caller's error; those are counted, never asserted away.
+   the derived row inherits the caller's error; those are counted, never asserted away. The file's own blocks are
+   measured too, though none derives where its calls mix ploidies: of the bases where the references differ under
+   one of its `ref` blocks, how many GIAB's benchmarks confirm as the source's base twice (the reference call
+   right, so a derived row would agree), and how many they show called otherwise. A measurement, printed; the
+   assertions are the first part's and the confirmed reference calls'.
 """
 
+from bisect import bisect_right
 from collections import Counter
+from itertools import accumulate
 from pathlib import Path
 
 import polars as pl
@@ -66,7 +72,23 @@ def _gvcf(directory: Path) -> Path:
 
 def test_a_real_hg002_gvcfs_derived_rows_agree_with_grch38_where_its_reference_calls_were_right(inputs: Inputs, giab_dir: Path) -> None:
     gvcf = _gvcf(giab_dir)
-    lifted = liftover(resolve_ref(load(gvcf), inputs.store, collection=inputs.source), inputs.chain, inputs.store, target=inputs.target)
+    resolved = resolve_ref(load(gvcf), inputs.store, collection=inputs.source)
+    lifted = liftover(resolved, inputs.chain, inputs.store, target=inputs.target)
+    # The file's own `ref` blocks over the bases where the references differ, read against both benchmarks.
+    blocks = resolved.blocks.filter(pl.col("kind") == "ref").select("chrom", "pos", "end_pos").collect()
+    spans = {chrom: sorted(zip(part["pos"].to_list(), part["end_pos"].to_list())) for (chrom,), part in blocks.partition_by("chrom", as_dict=True).items()}
+
+    starts = {chrom: [start for start, _ in pairs] for chrom, pairs in spans.items()}
+    reach = {chrom: list(accumulate((end for _, end in pairs), max)) for chrom, pairs in spans.items()}
+
+    def under_block(chrom: str, g: int) -> bool:
+        """Whether a block starting at or before the 1-based base reaches it (blocks sorted by start)."""
+        index = bisect_right(starts.get(chrom, []), g + 1) - 1
+        return index >= 0 and reach[chrom][index] >= g + 1
+
+    in_blocks = Counter(
+        (one.kind, one.agree) for one in compare(inputs, sites(inputs)) if one.site.case in ("block", "gap1") and under_block(one.site.chrom, one.site.g)
+    )
     calls = lifted.loaded.calls.filter(pl.col("chrom").is_in(inputs.contigs) & (pl.col("evidence_basis") == "ref_block")).collect()
     derived = {(r["chrom"], r["pos"]): r for r in calls.iter_rows(named=True)}
     parents = lifted.report.filter(pl.col("lift_derived").fill_null(False)).collect()
@@ -86,5 +108,7 @@ def test_a_real_hg002_gvcfs_derived_rows_agree_with_grch38_where_its_reference_c
     print(f"\nRM355 HG002 gVCF ({gvcf.name}): {calls.height} derived rows, {parents.height} from 0/0 records; "
           f"(GRCh37 says the 0/0 call was, GRCh38 says the derived row): {dict(sorted(outcome.items()))}; from blocks: {sum(blocks.values())}")  # fmt: skip
     print(f"RM355 HG002 gVCF warnings: {[w for w in lifted.loaded.warnings if 'derived' in w]}")
+    print(f"RM355 HG002 gVCF ref blocks over bases where the references differ, confident in both benchmarks, by GRCh37's "
+          f"(kind, carried base agrees on GRCh38): {dict(sorted(in_blocks.items()))}")  # fmt: skip
     assert outcome[("call_right", "disagree")] == 0, outcome
     assert outcome[("call_right", "agree")] > 0, "some reference call GRCh37's benchmark confirms, read on GRCh38"

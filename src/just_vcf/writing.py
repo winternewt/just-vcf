@@ -868,8 +868,9 @@ def _scan(calls: pl.LazyFrame) -> dict:
 
 
 def _derived() -> pl.Expr:
-    """A row whose evidence is not the caller's own record: `liftover` derived it from a reference call (RM355)."""
-    return (pl.col("evidence_basis").cast(pl.String) != "assay").fill_null(False)
+    """A row `liftover` derived from a reference call (`evidence_basis = ref_block` on a `calls` row, RM355): the one
+    value `load` reads back from `EVIDENCE_INFO_KEY`."""
+    return (pl.col("evidence_basis").cast(pl.String) == "ref_block").fill_null(False)
 
 
 def _bracketed(alt: pl.Expr) -> pl.Expr:

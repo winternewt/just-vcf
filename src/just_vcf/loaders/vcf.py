@@ -167,8 +167,8 @@ per-site quality (RM287), which VCF does not reserve, with the Number and Type t
 `liftover` derived from a reference call, read back into `evidence_basis` (RM355)."""
 
 EVIDENCE_INFO_KEY = "JUST_VCF_EVIDENCE"
-"""The INFO key `write_vcf` puts on a row whose `evidence_basis` is not `assay`: a row `liftover` derived from a
-reference call (`ref_block`, RM355, D9). Its value is the `evidence_basis`; `load` reads it back there. A reader
+"""The INFO key `write_vcf` puts on a row `liftover` derived from a reference call (`evidence_basis = ref_block`,
+RM355, D9). Its value is the `evidence_basis`; `load` reads it back there. A reader
 that ignores the key still reads a valid record, which no caller called a variant."""
 
 IMPUTATION_QUALITY: dict[str, str] = {"R2": "imputation_r2", "DR2": "imputation_r2", "ER2": "imputation_empirical_r2"}

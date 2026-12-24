@@ -1340,8 +1340,9 @@ Rows the loader flagged as one record of a pre-split site (RM270) pass through a
 (`relation = liftover_to`, the Cat-VRS term verbatim; `derived_from` the parent, which is never
 changed; its `facet_id` digests the parent's, the chain's sha256, the target collection and the rule's
 version), and a `report` with one row per parent row, in the parent's order: the parent's `calls`
-columns, then `lift_chrom`, `lift_pos` (1-based), `lift_strand`, `lift_swapped` and `lift_reason` (null
-when lifted). The report is CrossMap's `.unmap` and bcftools' `--write-src` in one frame; it is a
+columns, then `lift_chrom`, `lift_pos` (1-based), `lift_strand`, `lift_swapped`, `lift_reason` (null
+when lifted) and `lift_derived` (step 3a: True where the lifted row is the variant derived from the parent's
+reference call). The report is CrossMap's `.unmap` and bcftools' `--write-src` in one frame; it is a
 result beside the facet, not a stored column. It takes a facet `resolve_ref` has read and a store
 holding that collection and the target.
 
@@ -1556,8 +1557,18 @@ holding that collection and the target.
    before. A `no_call` block, and a base nothing covers, give nothing. Measured first by the pm on public GIAB
    HG002 v4.2.1, chr21 and chr22, GRCh37 to GRCh38: 342 sites confident in both benchmarks where HG002 is
    reference on GRCh37 and the two references differ (284 inside chain blocks, 58 in one-base gaps), every one
-   a variant in the GRCh38 benchmark; read from confident regions, not from real blocks, which the opt-in
-   `tests/test_liftover_derived_hg002.py` adds. Decisions, each with what was rejected:
+   a variant in the GRCh38 benchmark; read from confident regions, not from real blocks. The opt-in
+   `tests/test_liftover_derived_hg002.py` repeats it through `liftover` (those 342 sites written as one-base
+   blocks lift as 342 derived rows, every one GRCh38's genotype, while the reading D9 replaced agrees at none),
+   and lifts Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks, docs/PROVENANCE.md): no block base
+   derives there, its blocks stating no likelihoods and its contigs' calls both one and two copies (the blocks'
+   own `0/0` is dropped at load, RM355's residual), and of 31 rows derived from `0/0` records, GRCh38's benchmark
+   can judge 12 and agrees at 1; 10 of the others are heterozygous there, and GRCh37's benchmark says the caller's
+   `0/0` was itself wrong at 9 of the 10 it can judge. Its own `ref` blocks cover 344 of the bases where the
+   references differ and both benchmarks are confident: at 341 GIAB's GRCh37 benchmark has no record, and its
+   GRCh38 benchmark holds the source's base twice, so the rows those blocks imply would agree; at 3 it called a
+   variant the block missed. A derived row is as right as the reference call it restates; the record's own `filters` (19 of the 31 carry one) and `gq` come along. Decisions, each with what
+   was rejected:
    - The row is written and marked. Rejected: leaving the base behind, RM335's choice (0.2.1), where every row
      traces to a caller's own row; the lift then lost true variants. The cost, named in D9: the output holds
      rows no caller wrote, and a tool that ignores the mark (INFO `JUST_VCF_EVIDENCE` in a written VCF) takes

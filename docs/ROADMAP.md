@@ -152,7 +152,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM351 — liftover: a base in a one-base chain gap on both sides reads as aligned
-**State:** building; built on branch rm351-one-base-gap (9dbff86), merges after RM350 · **Owner:** lead
+**State:** building; on branch rm351-one-base-gap, taking RM350 in before its merge · **Owner:** lead
 
 Severity: medium (for 0.3.0) · Status: not started; the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md, item 2 (D8)
 

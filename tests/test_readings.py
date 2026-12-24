@@ -1,0 +1,464 @@
+"""The N-way reading (RM323): synthetic multi-facet sets on a small refget store.
+
+Every facet is written as a one-sample VCF over the same sequence, REF read and VRS ids minted. The
+expected states come from the genotypes and blocks the fixture writes. The agreement test runs
+`concordance` on every pair of a set and compares its per-allele classes with the two facets' N-way rows;
+its control meets alleles by spelling, as `consensus` does, and must fail there.
+"""
+
+import itertools
+import math
+import random
+from pathlib import Path
+
+import polars as pl
+import pytest
+from test_spill_streams import fallback_nodes
+
+from just_vcf import ReferenceStore, clear_cache, load, mint_vrs_ids, normalize, resolve_ref
+from just_vcf.concordance import concordance
+from just_vcf.evidence import BlockGrade
+from just_vcf.loading import Loaded
+from just_vcf.readings import (
+    READING_FACETS,
+    READING_PAIRS,
+    READING_PATTERNS,
+    READINGS,
+    SUMMARY_BY,
+    ReadingState,
+    _pattern_plan,
+    _read_all,
+    reading_groups,
+    readings,
+    summarize_readings,
+)
+
+RNG = random.Random(323)
+REPEAT_AT = 501
+"""1-based start of a `CACACACACA` run on contig 1, where one deletion can be written at several positions."""
+
+
+def _contig_one() -> str:
+    def rnd(n: int) -> str:
+        return "".join(RNG.choice("ACGT") for _ in range(n))
+
+    head = rnd(REPEAT_AT - 1)
+    return head[:-1] + "G" + "CACACACACA" + "T" + rnd(1488)
+
+
+SEQ = {"1": _contig_one(), "2": "".join(RNG.choice("ACGT") for _ in range(600))}
+
+
+def base(chrom: str, pos: int, length: int = 1) -> str:
+    return SEQ[chrom][pos - 1 : pos - 1 + length]
+
+
+def other(b: str, skip: str = "") -> str:
+    return next(x for x in "ACGT" if x != b and x not in skip)
+
+
+Record = tuple[str, int, str, str, str, str, dict[str, str]]
+"""`(chrom, pos, ref, alt, gt, filter, extra FORMAT fields)`; INFO `END` goes in extra as `END`."""
+
+
+def write_vcf(path: Path, records: list[Record]) -> Path:
+    keys = sorted({key for *_, extra in records for key in extra if key != "END"})
+    meta = ["##fileformat=VCFv4.3", f"##test_facet={path.stem}", *(f"##contig=<ID={c},length={len(s)}>" for c, s in SEQ.items())]
+    meta += [
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
+        '##FILTER=<ID=LowQual,Description="Low quality">',
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">',
+        '##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Phred likelihoods">',
+    ]
+    body = []
+    for chrom, pos, ref, alt, gt, filt, extra in sorted(records, key=lambda r: (r[0], r[1])):
+        info = f"END={extra['END']}" if "END" in extra else "."
+        values = [gt, *(extra.get(key, ".") for key in keys)]
+        body.append(f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\t{filt}\t{info}\t{':'.join(['GT', *keys])}\t{':'.join(values)}")
+    header = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
+    path.write_text("\n".join([*meta, header, *body]) + "\n")
+    return path
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> ReferenceStore:
+    fasta = tmp_path / "ref.fa"
+    fasta.write_text("".join(f">{name}\n{seq}\n" for name, seq in SEQ.items()))
+    s = ReferenceStore.open(tmp_path / "store")
+    s.add_fasta(fasta)
+    return s
+
+
+def facet(tmp_path: Path, name: str, records: list[Record], store: ReferenceStore, *, mint: bool = True, **columns: object) -> Loaded:
+    """A facet with REF read (and VRS ids minted), labelled GRCh38, any other `facets` column as given."""
+    loaded = resolve_ref(load(write_vcf(tmp_path / f"{name}.vcf", records)), store)
+    loaded = mint_vrs_ids(loaded, store) if mint else loaded
+    schema = loaded.facets.collect_schema()
+    values = {"assembly_label": "GRCh38", **columns}
+    return Loaded(
+        facets=loaded.facets.with_columns(*[pl.lit(value, dtype=schema[key]).alias(key) for key, value in values.items()]),
+        calls=loaded.calls,
+        blocks=loaded.blocks,
+        links=loaded.links,
+    )
+
+
+def snv(chrom: str, pos: int, gt: str, filt: str = "PASS", alt: str | None = None, **extra: str) -> Record:
+    ref = base(chrom, pos)
+    return (chrom, pos, ref, alt or other(ref), gt, filt, extra)
+
+
+def block(start: int, end: int, gt: str = "0/0", **extra: str) -> Record:
+    return ("1", start, base("1", start), "<*>", gt, ".", {"END": str(end), **extra})
+
+
+def deletion(pos: int, length: int, gt: str = "0/1") -> Record:
+    ref = base("1", pos, length + 1)
+    return ("1", pos, ref, ref[0], gt, "PASS", {})
+
+
+def fid(loaded: Loaded) -> str:
+    return loaded.facets.collect()["facet_id"][0]
+
+
+LEFT, RIGHT = REPEAT_AT - 1, REPEAT_AT + 7
+"""One CA unit deleted from the repeat, written left-aligned and at the repeat's right end."""
+COMPLEX_AT = 1200
+WGS = {"absence_means": "weak_reference", "variant_classes": [{"variant_class": "snv", "alleles": 1}, {"variant_class": "indel", "alleles": 1}]}
+
+
+def grid(tmp_path: Path, store: ReferenceStore, *, mint: bool = True) -> dict[str, Loaded]:
+    """Four facets whose readings cover every state and kind:
+
+    - `a`, a whole-genome VCF (silence reads as reference for SNVs and indels);
+    - `b`, a VCF whose silence says nothing, spelling the repeat deletion at its right end and writing one
+      haplotype caller's complex row;
+    - `c`, a gVCF with `ref` and `no_call` blocks, one of GQ 0, and a deletion that covers `a`'s SNV;
+    - `d`, an SNV-only facet whose row at an insertion's anchor says nothing of it.
+    """
+    seq_complex = base("1", COMPLEX_AT, 3)
+    y = other(seq_complex[0])
+    z = other(seq_complex[0], skip=y)
+    a = [
+        snv("1", 100, "0/1"),  # b carries, c ref block, d carries
+        snv("1", 200, "1/1"),  # b 0/1: copies differ; c carries 1/1
+        snv("1", 300, "0/1", filt="LowQual"),  # filtered here
+        deletion(LEFT, 2),  # b spells it at the right end; one allele by VRS id
+        snv("1", 400, "0/1"),  # b ./.: stated, no-call
+        snv("1", 450, "0/1"),  # b states another ALT there: other
+        snv("1", 600, "0/1"),  # b 0/0 row with no ALT: site, reference
+        snv("1", 700, "0/1"),  # c no-call block
+        snv("1", 802, "0/1"),  # inside c's deletion at 800: covered
+        snv("1", 980, "0/1"),  # c ref block of GQ 0
+        ("1", 1100, base("1", 1100), base("1", 1100) + "GT", "0/1", "PASS", {}),  # d's 0/0 row at the anchor: class_not_carried
+        snv("1", COMPLEX_AT, "0/1", alt=y),  # b's complex row holds another allele over its span: unreadable
+        snv("2", 50, "0/1"),  # b, d: unknown
+        snv("2", 120, "1/."),  # b 0/0: concordance's mismatch, from a partial call
+        snv("2", 180, "1"),  # b 1/1: a haploid call against the homozygote, concordance's match (F22)
+    ]
+    b = [
+        snv("1", 100, "0/1"),
+        snv("1", 200, "0/1"),
+        snv("1", 300, "0/1"),
+        deletion(RIGHT, 2),
+        snv("1", 400, "./."),
+        snv("1", 450, "0/1", alt=other(base("1", 450), skip=other(base("1", 450)))),
+        ("1", 600, base("1", 600), ".", "0/0", "PASS", {}),
+        ("1", COMPLEX_AT, seq_complex, f"{y}{seq_complex[1:]},{z}", "0/2", "PASS", {}),
+        snv("1", 900, "0/1"),  # a: absence reads reference; c: ref block; d: nothing
+        ("2", 120, base("2", 120), ".", "0/0", "PASS", {}),
+        snv("2", 180, "1/1"),
+    ]
+    c = [
+        block(90, 120, GQ="40"),
+        snv("1", 200, "1/1"),
+        block(290, 310, GQ="40"),
+        block(480, 520, GQ="50"),  # both spellings of the repeat deletion, every base
+        block(690, 710, "./."),
+        deletion(800, 4),  # 800..804: covers a's SNV at 802
+        block(880, 920, GQ="30"),
+        block(970, 990, GQ="0"),
+        block(1090, 1110, GQ="20"),
+        block(1190, 1210, GQ="20"),
+    ]
+    d = [snv("1", 100, "0/1"), ("1", 1100, base("1", 1100), ".", "0/0", "PASS", {})]
+    return {
+        "a": facet(tmp_path, "a", a, store, mint=mint, **WGS),
+        "b": facet(tmp_path, "b", b, store, mint=mint),
+        "c": facet(tmp_path, "c", c, store, mint=mint),
+        "d": facet(tmp_path, "d", d, store, mint=mint, variant_classes=[{"variant_class": "snv", "alleles": 2}]),
+    }
+
+
+def by_allele(result, facets: dict[str, Loaded]) -> dict[tuple[int, str], dict[str, dict]]:
+    """`{(pos, facet name): row}` of an N-way reading, read from its spill."""
+    names = {fid(loaded): name for name, loaded in facets.items()}
+    rows = result.rows.collect()
+    return {(row["chrom"], row["pos"], row["alt"], names[row["facet_id"]]): row for row in rows.iter_rows(named=True)}
+
+
+def at(rows: dict, chrom: str, pos: int, name: str, alt: str | None = None) -> dict:
+    """The row of facet `name` at the allele at `pos` (of `alt` where several alleles start there)."""
+    found = [row for (c, p, a, n), row in rows.items() if (c, p, n) == (chrom, pos, name) and alt in (None, a)]
+    assert len(found) == 1, (chrom, pos, name, len(found))
+    return found[0]
+
+
+def test_each_state_is_read_with_its_inputs_beside_it(tmp_path: Path, store: ReferenceStore) -> None:
+    facets = grid(tmp_path, store)
+    result = readings(list(facets.values()))
+    frame = result.rows.collect()
+    assert frame.schema == READINGS
+    # One row per allele and facet: every allele any facet states, each read in all four.
+    alleles = frame.select("chrom", "pos", "ref", "alt").unique()
+    assert frame.height == alleles.height * len(facets)
+    assert frame.group_by("chrom", "pos", "ref", "alt").len()["len"].to_list() == [len(facets)] * alleles.height
+    rows = by_allele(result, facets)
+
+    def state(pos: int, name: str, chrom: str = "1") -> tuple[str, str]:
+        row = at(rows, chrom, pos, name, other(base(chrom, pos)) if pos == 450 else None)
+        return row["state"], row["reading"]
+
+    assert state(100, "a") == ("carries", "stated") and state(100, "c") == ("reference", "ref_block")
+    assert state(200, "a") == ("carries", "stated") and at(rows, "1", 200, "a")["copies"] == 2 and at(rows, "1", 200, "b")["copies"] == 1
+    # Filtered: the state says so, and the genotype, copies and filters are all there.
+    filtered = at(rows, "1", 300, "a")
+    assert (filtered["state"], filtered["reading"], filtered["copies"], filtered["filters"]) == ("filtered", "stated", 1, ["LowQual"])
+    assert state(300, "b") == ("carries", "stated")
+    # One deletion spelled two ways is one allele, read at the left spelling; each facet's own is kept.
+    left = at(rows, "1", LEFT, "b")
+    assert (left["state"], left["reading"], left["facet_pos"]) == ("carries", "stated", RIGHT)
+    assert at(rows, "1", LEFT, "a")["facet_pos"] == LEFT and left["vrs_allele_id"] is not None
+    assert not [key for key in rows if key[1] == RIGHT]
+    assert state(LEFT, "c") == ("reference", "ref_block")
+    assert state(400, "b") == ("no_call", "stated") and at(rows, "1", 400, "b")["copies"] is None
+    assert state(450, "b") == ("other", "site")
+    assert state(600, "b") == ("reference", "site")
+    assert state(700, "c") == ("no_call", "no_call_block")
+    assert state(802, "c") == ("other", "covered")
+    gq0 = at(rows, "1", 980, "c")
+    assert (gq0["state"], gq0["reading"], gq0["block_gq"]) == ("reference", "ref_block", 0)
+    assert at(rows, "1", 100, "c")["block_gq"] == 40
+    assert state(1100, "d") == ("not_looked", "class_not_carried")
+    unreadable = at(rows, "1", COMPLEX_AT, "b", other(base("1", COMPLEX_AT)))
+    assert (unreadable["state"], unreadable["reading"], unreadable["copies"]) == ("unreadable", "stated", None)
+    assert unreadable["facet_ref"] == base("1", COMPLEX_AT, 3)
+    assert state(50, "b", "2") == ("not_looked", "unknown") and state(50, "c", "2") == ("not_looked", "unknown")
+    assert state(900, "a") == ("reference", "absence") and state(900, "d") == ("not_looked", "unknown")
+    partial = at(rows, "2", 120, "a")
+    assert (partial["state"], partial["copies"], partial["gt_alleles"][1]) == ("carries", None, None)
+    assert state(120, "b", "2") == ("reference", "site")
+    haploid = at(rows, "2", 180, "a")
+    assert (haploid["copies"], haploid["ploidy"], at(rows, "2", 180, "b")["copies"], at(rows, "2", 180, "b")["ploidy"]) == (1, 1, 2, 2)
+    assert at(rows, "1", 900, "a")["grade_basis"] == "absent_reference" and at(rows, "1", 900, "a")["confidence"] is None
+    # Every state of the vocabulary was met, so none is a dead name.
+    assert set(frame["state"].to_list()) == {state.value for state in ReadingState}
+    # A GQ-0 block's reading is counted in a warning, by facet id.
+    assert any(line.startswith(f"facet {fid(facets['c'])}: 1 allele(s) read as reference from a ref block of GQ 0") for line in result.warnings)
+
+
+def test_block_gq_is_the_least_gq_over_a_tiled_span(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM322's case: a deletion whose REF span two `ref` blocks tile, the later one of GQ 0 (DRAGEN's block
+    over deleted bases). The reading is `reference` (`ref_block`) and `block_gq` is 0, the least GQ over the
+    span, whichever block grades it: without likelihoods both rank alike and the first base's block (GQ 40)
+    grades it; with them, the GQ-40 block's are the weaker, and it still grades it."""
+    x = facet(tmp_path, "x", [deletion(300, 4), deletion(400, 4)], store)
+    tiled = [
+        block(290, 301, GQ="40"), block(302, 320, GQ="0"),
+        block(390, 401, GQ="40", PL="0,3,30"), block(402, 420, GQ="0", PL="0,30,300"),
+    ]  # fmt: skip
+    y = facet(tmp_path, "y", tiled, store)
+    result = readings([x, y])
+    read = {row["pos"]: row for row in result.rows.filter(pl.col("facet_id") == fid(y)).collect().iter_rows(named=True)}
+    assert {pos: (row["state"], row["reading"], row["block_gq"]) for pos, row in read.items()} == {300: ("reference", "ref_block", 0), 400: ("reference", "ref_block", 0)}
+    # The grade is the block rule's (the weakest block's likelihoods, a phred of hom-ref), not the GQ.
+    assert read[300]["grade_basis"] == "block" and read[300]["confidence"] is None
+    assert read[400]["grade_basis"] == "gl" and read[400]["confidence"] == pytest.approx(-10 * math.log10(1 - 1 / (1 + 10**-0.3 + 10**-3)), rel=1e-6)  # gl is Float32
+    assert any(line.startswith(f"facet {fid(y)}: 2 allele(s) read as reference from a ref block of GQ 0") for line in result.warnings)
+
+
+def test_the_frame_is_spilled_in_canonical_order_and_deterministic(tmp_path: Path, store: ReferenceStore, isolated_cache: Path) -> None:
+    facets = grid(tmp_path, store)
+    first = readings(list(facets.values()))
+    again = readings(list(reversed(facets.values())))
+    assert first.rows.collect().equals(again.rows.collect())
+    assert first.summary.equals(again.summary) and first.pairs.equals(again.pairs)
+    frame = first.rows.collect()
+    ordered = frame.with_row_index("_i").sort("chrom", "pos", "ref", "alt", "facet_id")["_i"].to_list()
+    assert ordered == list(range(frame.height))
+    # The spill: one entry under readings/, its manifest naming every parent's source; reused generation.
+    entries = [path for path in (isolated_cache / "readings").iterdir() if path.is_dir()]
+    assert len(entries) == 1 and len([g for g in entries[0].iterdir() if g.is_dir()]) == 1
+    manifest = (isolated_cache / "readings" / f"{entries[0].name}.json").read_text()
+    assert '"kind": "readings_spill"' in manifest
+    assert all(str((tmp_path / f"{name}.vcf").resolve()) in manifest for name in facets)
+    # A genome's derived spills go with it: clearing any one parent's source removes the reading.
+    report = clear_cache(source=tmp_path / "b.vcf")
+    assert any(info.kind == "readings_spill" for info in report.removed)
+    assert not any(path.is_dir() for path in (isolated_cache / "readings").iterdir())
+
+
+def concordance_mismatches(result, facets: dict[str, Loaded]) -> list[tuple]:
+    """Every disagreement between `concordance` on each pair and the pair's two N-way rows, as tuples
+    naming the pair, the allele and what differed. The rows are matched by VRS id (every facet minted),
+    so a spelling difference between the two sides never decides a match."""
+    rows = result.rows.collect()
+    ids = {name: fid(loaded) for name, loaded in facets.items()}
+    # How each reason a facet is silent shows in `concordance` (its `absence`). `covered` is `consensus`'s
+    # own: `concordance` reads the blocks or the absence rule of a facet at a position inside one of its
+    # records, here a gVCF's, whose silence there says nothing.
+    absence_of = {
+        "ref_block": "ref_block", "no_call_block": "no_call_block", "absence": "reference", "unknown": "unknown",
+        "class_not_carried": "class_not_carried", "several_rows": "other_alleles", "other_span": "other_alleles",
+        "ref_unstated": "other_alleles", "covered": "unknown",
+    }  # fmt: skip
+    found = []
+    for (na, a), (nb, b) in itertools.combinations(facets.items(), 2):
+        sites = concordance(a, b).sites.collect()
+        assert sites["vrs_allele_id"].null_count() == 0
+        pair = rows.filter(pl.col("facet_id").is_in([ids[na], ids[nb]]))
+        read: dict[tuple[str, str], list[dict]] = {}
+        for row in pair.iter_rows(named=True):
+            read.setdefault((row["vrs_allele_id"], row["facet_id"]), []).append(row)
+        split = sorted({vid for (vid, _f), found_rows in read.items() if len(found_rows) > 1})
+        found += [(na, nb, vid, "one allele read as several") for vid in split]
+        read_one = {key: found_rows[0] for key, found_rows in read.items() if len(found_rows) == 1}
+        stated_by_either = {vid for (vid, _f), row in read_one.items() if row["reading"] == "stated"}
+        seen = set()
+        for site in sites.iter_rows(named=True):
+            vid = site["vrs_allele_id"]
+            seen.add(vid)
+            if vid in split:
+                continue
+            ra, rb = read_one.get((vid, ids[na])), read_one.get((vid, ids[nb]))
+            if ra is None or rb is None:
+                found.append((na, nb, vid, "not in the N-way frame"))
+                continue
+            agreement = site["agreement"]
+            if agreement in ("only_a", "only_b"):
+                lone, silent = (ra, rb) if agreement == "only_a" else (rb, ra)
+                if lone["reading"] != "stated" or absence_of.get(silent["reading"]) != site["absence"]:
+                    found.append((na, nb, vid, agreement, site["absence"], lone["reading"], silent["reading"]))
+                continue
+            expect = ("stated", "stated") if site["key"] in ("vrs", "position") else ("stated", "site") if ra["reading"] == "stated" else ("site", "stated")
+            if (ra["reading"], rb["reading"]) != expect or (ra["copies"], rb["copies"]) != (site["a_copies"], site["b_copies"]):
+                found.append((na, nb, vid, site["key"], agreement, ra["reading"], rb["reading"], ra["copies"], rb["copies"], site["a_copies"], site["b_copies"]))
+                continue
+            # Where both copies are known on one ploidy the agreement is their equality; elsewhere (a partial
+            # call, a haploid call against a diploid one, F22) it rests on more than copies, which were
+            # compared above, and the states say what each genotype held.
+            if None not in (ra["copies"], rb["copies"]) and ra["ploidy"] == rb["ploidy"]:
+                derived = "match" if ra["copies"] == rb["copies"] else "mismatch"
+                if derived != agreement:
+                    found.append((na, nb, vid, "agreement", agreement, derived))
+            elif agreement == "unreadable" and "unreadable" not in (ra["state"], rb["state"]):
+                found.append((na, nb, vid, "agreement", agreement, ra["state"], rb["state"]))
+        # Both directions: an allele either facet states is a concordance site, and nothing else is.
+        found += [(na, nb, vid, "not a concordance site") for vid in stated_by_either - seen]
+    return found
+
+
+def test_the_n_way_rows_agree_with_concordance_on_every_pair(tmp_path: Path, store: ReferenceStore) -> None:
+    facets = grid(tmp_path, store)
+    result = readings(list(facets.values()))
+    assert concordance_mismatches(result, facets) == []
+    # Every kind the table maps was met on some pair, so no row of it is untried.
+    met = set(result.rows.collect()["reading"].to_list())
+    assert {"stated", "site", "ref_block", "absence", "no_call_block", "covered", "class_not_carried", "unknown"} <= met
+
+
+def test_the_control_meeting_alleles_by_spelling_disagrees_with_concordance(tmp_path: Path, store: ReferenceStore) -> None:
+    """The check above, run on the reading as `consensus` meets alleles (by spelling): the deletion two
+    facets spell differently is two alleles, each one-sided, where `concordance` met it by VRS id."""
+    facets = grid(tmp_path, store)
+    spelled = _read_all(list(facets.values()), meet="spelling", gq_on_reference=False, block_grade=BlockGrade.LIKELIHOODS, force=False, reference=None)
+    positions = set(spelled.rows.collect()["pos"].to_list())
+    assert {LEFT, RIGHT} <= positions
+    wrong = concordance_mismatches(spelled, facets)
+    # The alleles two facets spell differently, read off the rule's own rows: the repeat deletion, and
+    # the SNV that b writes inside its complex row. Exactly those break, and nothing else.
+    by_id = readings(list(facets.values())).rows.filter(pl.col("reading") == "stated").collect()
+    spelt_twice = set(by_id.group_by("vrs_allele_id").agg(pl.struct("facet_pos", "facet_ref", "facet_alt").n_unique().alias("n")).filter(pl.col("n") > 1)["vrs_allele_id"].to_list())
+    assert len(spelt_twice) == 2
+    assert wrong and {entry[2] for entry in wrong} == spelt_twice
+    # Unminted facets meet by spelling under the rule too, with a warning that says so.
+    (tmp_path / "plain").mkdir()
+    plain = grid(tmp_path / "plain", store, mint=False)
+    unminted = readings(list(plain.values()))
+    assert {LEFT, RIGHT} <= set(unminted.rows.collect()["pos"].to_list())
+    assert any(line.startswith("no facet carries VRS ids") for line in unminted.warnings)
+
+
+def test_a_minted_facet_beside_unminted_ones_is_warned(tmp_path: Path, store: ReferenceStore) -> None:
+    x = facet(tmp_path, "x", [deletion(LEFT, 2), snv("1", 100, "0/1")], store)
+    y = facet(tmp_path, "y", [deletion(RIGHT, 2), snv("1", 100, "0/1")], store, mint=False)
+    result = readings([x, y])
+    frame = result.rows.collect()
+    # The SNV meets by spelling (the unminted row takes the minted one's id); the deletion cannot.
+    assert frame.filter(pl.col("pos") == 100)["state"].to_list() == ["carries", "carries"]
+    assert {LEFT, RIGHT} <= set(frame["pos"].to_list())
+    assert any("carry no VRS ids" in line and fid(y) in line for line in result.warnings)
+
+
+def test_a_pair_that_states_the_same_alleles_alike_is_flagged(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM322's control: a DeepTrio gVCF and its own VCF state the same alleles with the same genotypes, and
+    neither states a library, so nothing told them apart. The pairs table does, from the rows."""
+    rows = [snv("1", 100, "0/1"), snv("1", 200, "1/1"), deletion(LEFT, 2), snv("1", 300, "0/1", filt="LowQual")]
+    gvcf = facet(tmp_path, "run_g", [*rows, block(90, 99, GQ="30"), block(101, 199, GQ="30")], store)
+    vcf = facet(tmp_path, "run_v", rows, store)
+    third = facet(tmp_path, "third", [snv("1", 100, "1/1"), snv("1", 250, "0/1")], store)
+    result = readings([gvcf, vcf, third])
+    assert result.pairs.schema == READING_PAIRS and result.facets.schema == READING_FACETS
+    pairs = {(row["a_facet_id"], row["b_facet_id"]): row for row in result.pairs.iter_rows(named=True)}
+    alike = pairs[tuple(sorted([fid(gvcf), fid(vcf)]))]
+    assert (alike["both_state"], alike["only_a"], alike["only_b"], alike["copies_differ"]) == (4, 0, 0, 0)
+    facets = {row["facet_id"]: row["reads_alike"] for row in result.facets.iter_rows(named=True)}
+    assert facets[fid(gvcf)] == [fid(vcf)] and facets[fid(vcf)] == [fid(gvcf)] and facets[fid(third)] == []
+    assert any("state the same 4 allele(s) with the same copies" in line and fid(gvcf) in line and fid(vcf) in line for line in result.warnings)
+    assert any(line.startswith("none of the 3 facets states a library") for line in result.warnings)
+    # The third disagrees with both: no flag on its pairs.
+    differ = pairs[tuple(sorted([fid(gvcf), fid(third)]))]
+    assert (differ["both_state"], differ["copies_differ"]) == (1, 1)
+
+
+def test_the_summary_counts_patterns_by_library_route_and_caller(tmp_path: Path, store: ReferenceStore) -> None:
+    lib = {"stated_library": "L1", "stated_route": "linear", "caller": "DeepVariant"}
+    one = facet(tmp_path, "one", [snv("1", 100, "0/1"), snv("1", 200, "0/1")], store, **lib)
+    two = facet(tmp_path, "two", [snv("1", 100, "0/1")], store, **lib)
+    three = facet(tmp_path, "three", [snv("1", 100, "1/1"), snv("1", 200, "0/1")], store, caller="DRAGEN")
+    result = readings([one, two, three])
+    assert result.summary.schema == READING_PATTERNS
+    groups = result.groups
+    assert groups["facet_ids"].to_list() == [sorted([fid(one), fid(two)]), [fid(three)]]
+    assert set(groups.columns) == {"group", *SUMMARY_BY, "facet_ids"}
+    patterns = {tuple(row["pattern"]): row["alleles"] for row in result.summary.iter_rows(named=True)}
+    # 100: all three carry; 200: one of the library's two carries, the other says nothing there.
+    assert patterns == {("carries=2", "carries=1"): 1, ("carries=1,not_looked=1", "carries=1"): 1}
+    assert result.summary.equals(summarize_readings(result))
+    exact = summarize_readings(result, by=("facet_id",))
+    assert int(exact["alleles"].sum()) == 2 and all(len(p) == 3 for p in exact["pattern"].to_list())
+    # A library is stated: the facets that state none are counted, never named by their label.
+    assert any("1 of 3 facet(s) state no library" in line for line in result.warnings)
+    assert not any("L1" in line for line in result.warnings)
+    with pytest.raises(ValueError, match="by names one or more"):
+        reading_groups(result, ("subject",))
+
+
+def test_the_summary_streams_from_the_spill(tmp_path: Path, store: ReferenceStore) -> None:
+    facets = grid(tmp_path, store)
+    result = readings(list(facets.values()))
+    assert fallback_nodes(_pattern_plan(result.rows, result.groups)) == []
+    assert fallback_nodes(_pattern_plan(result.rows, reading_groups(result, ("facet_id",)))) == []
+    assert fallback_nodes(result.rows.filter(pl.col("state") == "carries").select("chrom", "pos", "facet_id")) == []
+
+
+def test_facets_made_from_one_another_are_read_with_a_warning(tmp_path: Path, store: ReferenceStore) -> None:
+    x = facet(tmp_path, "x", [snv("1", 100, "0/1"), deletion(RIGHT, 2)], store)
+    child = mint_vrs_ids(normalize(x, store), store)
+    result = readings([x, child])
+    assert any("was made from facet(s)" in line and "not refused" in line for line in result.warnings)
+    frame = result.rows.collect()
+    assert set(frame["state"].to_list()) == {"carries"}
+    with pytest.raises(ValueError, match="two facets or more"):
+        readings([x])

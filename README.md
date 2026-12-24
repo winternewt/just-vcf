@@ -40,7 +40,8 @@ break is recorded in the changelog.
 - **Mints VRS allele ids** (`mint_vrs_ids`) with [gtars](https://github.com/databio/gtars).
 - **Writes** VCF 4.3, or 4.5 where a row holds a phase set (`write_vcf`, BGZF with a tabix index),
   gVCF with the reference blocks (`blocks=True`), and VCF Zarr (`write_vcf_zarr`).
-- **Compares** facets: `concordance` allele by allele, `relatedness` (KING-robust) and `same_person`,
+- **Compares** facets: `concordance` allele by allele, `readings` for every facet of a person at once (what
+  each says at every allele, one row per allele and facet), `relatedness` (KING-robust) and `same_person`,
   and `people` to group one person's files and check they agree. Structural variants take part: each
   allele's stated length is kept, and a symbolic `<DEL>`, `<DUP>` or `<INV>` meets the breakends
   another caller wrote for the same junction, as truvari's `decompose` does. `query` answers counts

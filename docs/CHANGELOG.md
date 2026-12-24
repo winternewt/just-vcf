@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`readings`: what each facet says at every allele, one row per allele and facet** (RM323, the facet grid's item
+  3). `concordance` takes two facets; `readings(person)` reads all of them at every allele any states, by
+  `consensus`'s own reading code, and gives each reading out with a state (`carries`, `reference`, `other`,
+  `no_call`, `unreadable`, `filtered`, `not_looked`), where it came from (`stated`, `site`, `ref_block`, `absence`
+  or why the facet says nothing), the genotype, its copies of the allele, the filters and the grade. Indels meet by
+  VRS id. The long frame is spilled per contig under the cache (`readings/`) and scanned lazily, never collected
+  whole. `Readings.summary` counts agreement patterns by stated library, route and caller (`summarize_readings`
+  takes any grouping); `Readings.pairs` counts what each pair of facets states, and a pair that states the same
+  alleles with the same copies throughout (one run read twice) is warned of. A `ref` block of GQ 0 reads
+  `reference` with `block_gq` 0, counted in a warning. Its test is agreement with `concordance` on every pair of a
+  synthetic set. `consensus` is unchanged. Cache manifests gain `source_sha256s` and `source_paths` for an entry
+  read from several sources, so `clear_cache(source=...)` removes a reading with any of its genomes. Minor: added.
+
 - **`load` reads a VCF Zarr store** (RM359, asked as S15 by just-dna-lite). A directory whose root attributes
   name a `vcf_zarr_version` sniffs as the new format `vcf_zarr`, whatever it is called; polars-bio reads it
   (Zarr format 2, version 0.4), and the rows are made by the VCF loader's rules, so a store gets a VCF's facet.

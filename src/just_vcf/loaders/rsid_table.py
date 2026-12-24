@@ -160,7 +160,7 @@ def read_calls(data: bytes, spec: FormatSpec) -> tuple[pl.DataFrame, list[str], 
         )
 
     calls = rows.select(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=True),
         pl.col("pos"),
         single_position_end("gt_alleles", "pos").alias("end_pos"),
         ids_expr("rsid").alias("ids"),
@@ -219,7 +219,7 @@ def _read_appended(tail: pl.DataFrame, after_rows: int) -> Appended:
             "the two fields in source_gt"
         )
     calls = rows.select(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=True),
         pl.col("pos"),
         single_position_end("gt_alleles", "pos").alias("end_pos"),
         ids_expr("rsid").alias("ids"),

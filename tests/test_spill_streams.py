@@ -24,7 +24,7 @@ from test_spill_order import decoy_vcf
 
 from just_vcf import load
 from just_vcf import loading as loading_module
-from just_vcf.schema import CONTIG_ALIASES, canonical_chrom, canonical_chrom_expr
+from just_vcf.schema import CONTIG_ALIASES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr
 
 FALLBACK_COLOUR = '"0.0 0.3 1.0"'
 """The fill colour polars' physical graph gives a node its legend calls "in-memory engine fallback"."""
@@ -63,24 +63,29 @@ def test_every_spilled_plan_streams_without_an_in_memory_fallback(name: str, tmp
     assert {frame: nodes for frame, plan in plans if (nodes := fallback_nodes(plan))} == {}
 
 
-NAMES = [*CONTIG_ALIASES, *CONTIG_ALIASES.values(), "chrUn_KI270302v1", "GL000192.1", "chr1_KI270706v1_random", "", "chrm", "M "]
+NAMES = [*CONTIG_ALIASES, *CONTIG_ALIASES.values(), *PLINK_CONTIG_CODES, "chrUn_KI270302v1", "GL000192.1", "chr1_KI270706v1_random", "", "chrm", "M "]
 
 
+@pytest.mark.parametrize("plink_codes", [False, True])
 @pytest.mark.parametrize("engine", ["streaming", "in-memory"])
-def test_the_canonical_chrom_is_the_mapping_row_for_row(engine: str) -> None:
-    """Every listed spelling, every canonical name, names the list leaves alone, and nulls: the same
-    value `canonical_chrom` gives, and the value `replace` over the whole column gave."""
+def test_the_canonical_chrom_is_the_mapping_row_for_row(engine: str, plink_codes: bool) -> None:
+    """Every listed spelling, every canonical name, PLINK's codes, names the list leaves alone, and nulls:
+    the same value `canonical_chrom` gives, and the value `replace` over the whole column gave, with and
+    without the codes (RM357)."""
     names = pl.LazyFrame({"chrom": [*NAMES, None, *reversed(NAMES)]}, schema={"chrom": pl.String})
-    got = names.select(canonical_chrom_expr("chrom")).collect(engine=engine)["chrom"]
-    expected = [None if name is None else canonical_chrom(name) for name in names.collect()["chrom"]]
+    got = names.select(canonical_chrom_expr("chrom", plink_codes=plink_codes)).collect(engine=engine)["chrom"]
+    expected = [None if name is None else canonical_chrom(name, plink_codes=plink_codes) for name in names.collect()["chrom"]]
+    table = {**CONTIG_ALIASES, **PLINK_CONTIG_CODES} if plink_codes else CONTIG_ALIASES
     assert got.dtype == pl.String
     assert got.to_list() == expected
-    assert got.equals(names.select(pl.col("chrom").replace(CONTIG_ALIASES)).collect()["chrom"])
+    assert got.equals(names.select(pl.col("chrom").replace(table)).collect()["chrom"])
 
 
 def test_the_canonical_chrom_streams_beside_other_columns() -> None:
     frame = pl.LazyFrame({"chrom": ["chr1", "2"], "pos": [1, 2]}).select(canonical_chrom_expr("chrom"), "pos")
     assert fallback_nodes(frame) == []
+    coded = pl.LazyFrame({"chrom": ["23", "2"], "pos": [1, 2]}).select(canonical_chrom_expr("chrom", plink_codes=True), "pos")
+    assert fallback_nodes(coded) == [], "the coded read streams as the plain one does"
     assert fallback_nodes(pl.LazyFrame({"chrom": ["chr1"], "pos": [1]}).select(pl.col("chrom").replace(CONTIG_ALIASES), "pos")) == [
         "columnar-function"
     ], "polars streams `replace` now: canonical_chrom_expr can be the plain expression again"

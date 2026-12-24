@@ -64,7 +64,7 @@ def _expected_rows(text: str, layout: Layout) -> list[dict]:
         rows.append(
             {
                 "id": fields[layout.rsid],
-                "chrom": canonical_chrom(fields[layout.chrom]),
+                "chrom": canonical_chrom(fields[layout.chrom], plink_codes=True),
                 "pos": begin + offset,
                 "source_gt": "".join(fields[i] for i in layout.genotype),
             }
@@ -520,7 +520,7 @@ def test_final_report_with_one_plus_strand_allele_per_column_loads(tmp_path: Pat
     placed = [row for row in PLUS_PAIR_ROWS if row[1] != "0"]
     got = {k: (v["chrom"], v["pos"], v["gt_alleles"], v["source_gt"]) for k, v in _by_id(loaded).items()}
     assert got == {
-        rsid: (canonical_chrom(chrom), int(pos), [None if a == "-" else a for a in (a1, a2)], a1 + a2)
+        rsid: (canonical_chrom(chrom, plink_codes=True), int(pos), [None if a == "-" else a for a in (a1, a2)], a1 + a2)
         for rsid, chrom, pos, a1, a2 in placed
     }
     calls = loaded.calls.collect()

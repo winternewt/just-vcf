@@ -152,9 +152,12 @@ def drop_unplaced(frame: pl.DataFrame, column: str, warnings: list[str]) -> pl.D
     return frame.filter(~unplaced)
 
 
-def chrom_columns(column: str) -> list[pl.Expr]:
-    """The canonical `chrom` and the source spelling (kept for the facet's `contig_map`)."""
-    return [canonical_chrom_expr(column).alias("chrom"), pl.col(column).alias("source_chrom")]
+def chrom_columns(column: str, *, plink_codes: bool) -> list[pl.Expr]:
+    """The canonical `chrom` and the source spelling (kept for the facet's `contig_map`). `plink_codes` reads
+    PLINK's 23 to 26 as X, Y, XY and MT (`schema.PLINK_CONTIG_CODES`): an array export's and PLINK's tables'
+    numbering, never a sequencing table's, which names its contigs as its pipeline's reference does (RM357).
+    Every caller states which its format is."""
+    return [canonical_chrom_expr(column, plink_codes=plink_codes).alias("chrom"), pl.col(column).alias("source_chrom")]
 
 
 READABLE_GT = r"^(\d+|\.)([/|](\d+|\.))*$"

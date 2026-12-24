@@ -405,7 +405,7 @@ def _single_site(frame: pl.DataFrame, spec: FormatSpec, table: Table) -> pl.Data
         frame = _plus_strand(frame, table)
     rsid = "snp_name" if spec.id == "illumina_final_report" else "rsid"
     return frame.with_columns(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=True),
         single_position_end("gt_alleles", "pos").alias("end_pos"),
         ids_expr(rsid).alias("ids"),
     )
@@ -464,7 +464,7 @@ def _genos(frame: pl.DataFrame, table: Table) -> pl.DataFrame:
         .otherwise(None)
         .alias("gt_alleles"),
         pl.col("genotype").alias("source_gt"),
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=True),
         ids_expr("rsid").alias("ids"),
     )
     sites = frame.filter(insertion).height

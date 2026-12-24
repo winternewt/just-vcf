@@ -17,6 +17,7 @@ OPT_IN = (
     "JUST_VCF_T2T_1KGP_DIR",
     "JUST_VCF_PUBLIC_GENOMES_DIR",
     "JUST_VCF_GIAB_DIR",
+    "JUST_VCF_NONHUMAN_DIR",
 )
 """The variables that point tests at private genomes and real reference data. Each is empty unless the
 shell running pytest sets it: a repo `.env` never opts a run in (the CLI's `load_dotenv` keeps a value
@@ -130,6 +131,13 @@ def public_genomes_dir() -> Path:
 def giab_dir() -> Path:
     """`JUST_VCF_GIAB_DIR`, GIAB's public HG002 benchmark VCFs (v4.2.1, or a cut of one), read like `samples_dir`."""
     return _opt_in_dir("JUST_VCF_GIAB_DIR")
+
+
+@pytest.fixture(scope="session")
+def nonhuman_dir() -> Path:
+    """`JUST_VCF_NONHUMAN_DIR`, the cut of a public non-human VCF that `scripts/nonhuman_vcfs.py` writes (RM357),
+    read like `samples_dir`."""
+    return _opt_in_dir("JUST_VCF_NONHUMAN_DIR")
 
 
 @pytest.fixture(scope="session")

@@ -55,7 +55,8 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   they close in the release that carries each (the lead knows). #6 promises the loader's docs carry the PLINK 1 conversion
   step. A plink2-written single-sample male PGEN was asked of just-dna-lite for RM360 (zulip 654793185): answered
   2026-12-24 as a recipe on the public antonkulaga.vcf (654803172), handed to the lead whole (hand-0820485f…); its (c),
-  male X read as `[[1, 1]]`, is not filed: the lead sends it back if polars-bio promises ploidy.
+  male X read as `[[1, 1]]`, is not filed (the lead agrees: RM360 reads ploidy from SEX). plink2 has no TRUST.md row,
+  so we do not build it: asked just-dna-lite to host the fileset (via the secretary, 2026-12-24); the link goes to the lead.
 - P29 (2026-12-24, the lead's ask from RM358/RM360): a `.pvar` REF or ALT of `.` refuses a PLINK 2 fileset; real bug at
   datafusion-bio-formats, synthetic only, so held behind dbf #298 #300 #303 (desk #848's rule) unless a real fileset shows it.
 - P7 / polars-bio #537: spec approved and PR #557 opened by the maintainer (2026-12-24, 👍 given); watch it. When a release

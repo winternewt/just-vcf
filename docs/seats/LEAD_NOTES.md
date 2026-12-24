@@ -707,3 +707,10 @@ worktree before the suite, and compare the passed count with the last merge's.
 **Merge suites (2026-12-24):** give each run `--basetemp=$PWD/data/interim/pytest-tmp`. With several pytest sessions on the
 machine, pytest's rotation of `/tmp/pytest-of-mau` deleted a running suite's folder (2418 errors, `FileNotFoundError ...
 popen-gw3`); the run was otherwise sound.
+**2026-12-24 ~17:45 UTC:** on main and taken out today: RM336/RM340/RM341 (f7c8ccc, 3545 both majors), RM327 step 2 +
+RM334 + RM346 (25d09b4, 3558 both majors). D8 (our liftover stays in the core): RM349 canceled, RM350 building (the
+`conversions` extra leaves the package, pyliftover to dev, oracle beside the tests). D9 (a lifted ref call over a differing
+base becomes a derived row): RM355, after RM351. Filed today: RM342–RM348, RM350–RM355 (RM351 the one-base chain gap,
+building; RM352 target base as REF, RM353 dosage, RM354 `*`, all after RM351). Building: RM350, RM351, RM322 (rerun;
+resumed after the 05:39 restart). Desk #994 taken (answered by D8). Data: /data/just-dna-cache/rm327 holds RM327's refget
+store and GIAB BEDs; rm337 holds HG002 GIAB and GRCh37/38 references.

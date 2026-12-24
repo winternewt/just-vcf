@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`###reference=` and `###contig` lines fill `facets.reference`, as they fill the build** (RM340). Veritas's SV and
+  CNV uploads (F7, two public headers) put a third `#` on `##reference` and on every `##contig` line. The build hints
+  already read those two keys' text; the method chain did not, so `reference` came back null beside a build of
+  GRCh37. Now the chain reads the two keys as it reads `##reference=` and `##contig`'s `assembly=` (a third `#`
+  counted in the same lines, so a tag only some of them state is still partial). A `###contig` line still declares
+  no contig, and no other `###` key is read. **Values change**: such files' `reference` is `hg19.fasta` where it was
+  null. Minor: a field filled where it was null.
 - **A `##reference=` or `assembly=` naming only the species states no reference** (RM340). `Homo sapiens` (or
   `Homo_sapiens`, `human`) says which organism, not which edition: Broad's hg38 dictionary carries it as `SP:` beside
   `AS:38`. It was written `<file>`, which says a reference's name was withheld; now it states none, as an empty value

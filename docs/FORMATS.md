@@ -229,7 +229,9 @@ entry says how.
   most meta lines (`###contig`, `###FORMAT`). *Closed in the loader:* where no `#CHROM` line exists, a
   meta line that is VCF's fixed column line with one `#` too many is read as the column line, and the
   file is read through a rewritten copy. A `###` line stays what VCF makes of it, a meta line whose key
-  starts with `#`: no contig or FORMAT is declared from it (the build hints still read its text).
+  starts with `#`: no contig or FORMAT is declared from it. The build hints still read the text of
+  `###reference=` and `###contig`, and so does `facets.reference` (RM340): the reference, else the one
+  `assembly=` every contig line states, whichever of `##` or `###` it is written with.
 - **A VCF re-saved by a spreadsheet.** CSV quoting on a tab file (quoted fields, doubled quotes),
   meta lines padded with tabs, bare-CR line ends. *Closed in the loader, under the `vcf` id:* a payload
   whose first 64 KiB has a line starting `"##`, or CRs and no LF, is read through `csv` with universal

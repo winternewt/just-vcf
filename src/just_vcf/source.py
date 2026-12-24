@@ -540,6 +540,10 @@ _SHAPEIT = re.compile(r"^shapeit(\d)\.(\S+)$")
 _HAPCUT2 = "##INFO=<ID=hapcut2,"
 """The INFO key HapCUT2 tags the records it phased with (HapCUT2 hapcut2-src/output_phasedvcf.c)."""
 _HEADER_VERSIONS = ("SnpEffVersion", "OriginalSnpEffVersion", "gvcftools_version", "eagleVersion")
+_HASHED_KEYS = frozenset({"#reference", "#contig"})
+"""`###reference=` and `###contig` (F7's Veritas uploads put a third `#` on them): the build hints read
+these two keys' text (`formats.vcf`), so `reference` reads them alike. The loader still declares no
+contig from a `###contig` line, and no other `###` key is read."""
 
 
 def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, int] | None = None) -> MethodChain:
@@ -557,7 +561,8 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
 
     `reference` is `##reference=`'s base name (DRAGEN's `reference.bin` gives its directory's); with
     none, the one reference the call steps name; with neither, the one `assembly=` every `##contig`
-    line states (`_assembly_reference`). Two of them leave it null with a warning; a `##reference=`
+    line states (`_assembly_reference`); `###reference=` and `###contig` lines count as these
+    (`_HASHED_KEYS`). Two of them leave it null with a warning; a `##reference=`
     that differs from the caller's with no `lift` step recorded is kept, with a warning. The names are
     compared as written and only then withheld (`<file>`), so two different unknown files never
     agree; the warnings name no file.
@@ -598,6 +603,8 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
             ]
             continue
         key, value = _meta_pair(line)
+        if key in _HASHED_KEYS:
+            key = key[1:]
         if key == "contig":
             # Each line's `assembly=`, quotes trimmed, as a base name like `##reference=`'s; None when absent, empty or the species.
             assemblies.append(_edition_name(_attr(value, "assembly") or "") or None)

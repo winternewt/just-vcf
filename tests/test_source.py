@@ -696,6 +696,27 @@ def test_a_species_beside_an_edition_or_another_word_is_not_only_the_species() -
     assert detect_source(["##reference=Homo sapiens planted"]).reference == "<file>"
 
 
+VERITAS = ["##fileformat=VCFv4.1", "###reference=hg19.fasta", "###contig=<ID=chrM,length=16571,assembly=hg19>",
+           "###contig=<ID=chr1,length=249250621,assembly=hg19>"]  # fmt: skip
+"""The shape of the two Veritas SV and CNV uploads among the public headers (F7): a third `#` on `##reference`
+and on all 93 `##contig` lines, no `##contig` line written right."""
+
+
+def test_triple_hash_reference_and_contig_lines_give_the_reference_as_they_give_the_build() -> None:
+    """RM340: the build hints read `###reference=` and `###contig` lines' text (`formats.vcf`), so the
+    method chain reads the same two keys: the reference, then the `assembly=` every contig line states.
+    Neither declares a contig (the loader's rule) and no other `###` key is read."""
+    source = detect_source(VERITAS)
+    assert (source.reference, source.warnings) == ("hg19.fasta", [])
+    contigs_only = detect_source([line for line in VERITAS if not line.startswith("###reference")])
+    assert (contigs_only.reference, contigs_only.warnings) == ("hg19", [])
+    # The two spellings are one set of contig lines: a tag only some of them state is still partial.
+    mixed = detect_source([*VERITAS[2:], "##contig=<ID=chr2,length=243199373>"])
+    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+    # Four `#` is not the hints' shape either.
+    assert detect_source(["####reference=hg19.fasta", "####contig=<ID=chr1,length=249250621,assembly=hg19>"]).reference is None
+
+
 def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> None:
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
     meta = ["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT), '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']

@@ -22,6 +22,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   worth building and RM281 keeps waiting; `docs/RESEARCH.md`. Rules, scripts and totals in the overlay, `pgp-v4-codes-2026-12-24/`. The older
   `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
+- reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
   `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones.

@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`concordance` flags a row derived from a reference call, and `consensus` weighs it as its block** (RM355, D9).
+  `Concordance.sites` gains `a_derived` and `b_derived`: True where the row a side was read from is one `liftover`
+  derived from a reference call (`evidence_basis = ref_block` on a `calls` row), False for the side's own record,
+  null where it has no row; the agreement is computed as before, and the warnings count such alleles. In `consensus`
+  such a row speaks with its method's silence error, as the block it restates would, never its genotype error or a
+  confidence band, and `Consensus.support` gains `derived`, the speaking facets read through one. `CONSENSUS_VERSION`
+  is 13, so every consensus facet's `facet_id` changes; values change only where a parent holds such rows. Minor:
+  added columns.
 - **`write_vcf` marks a row derived from a reference call, and `load` reads the mark back** (RM355, D9). A `calls` row
   whose `evidence_basis` is `ref_block` (a variant `liftover` derives where a reference call covers a base the target
   writes otherwise) is written with INFO `JUST_VCF_EVIDENCE=ref_block`, declared in the header only where such a row

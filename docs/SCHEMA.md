@@ -4087,6 +4087,7 @@ unread, `unknown`.
 | `a_end_pos`, `b_end_pos` | `u32` | an SV allele's `end_pos` on each side stating it (a breakend's own position); null on a sequence allele |
 | `size_similarity`, `reciprocal_overlap` | `f64` | truvari's measures of an `extent` pair (below); `size_similarity` null where either size is unknown; null on a `breakend` or `decomposed` pair |
 | `ci_needed` | `bool` | on an `extent`, `breakend` or `decomposed` pair, True where the two met only once CIPOS/CIEND widened them; null otherwise |
+| `a_derived`, `b_derived` | `bool` | True where the row that side was read from is one `liftover` derived from a reference call (`evidence_basis = ref_block` on a `calls` row, RM355): the source caller's reference block or `0/0` record re-spelled against the target, not a variant call, so a match there is that reference call agreeing; False for the side's own record; null where the side has no row there. Counted in the warnings. The agreement is computed as for any row |
 
 The last seven columns came with RM282 (2026-10-26), after the rest: added, nothing redefined. The
 key `decomposed` came with it on 2026-11-05: a value added to `key`'s Enum, nothing redefined. The
@@ -4751,7 +4752,11 @@ every row `gp`. `blocks` is empty.
 the log-space posterior: `gp` is Float32 and rounds a remainder below about 1e-45 to zero, which
 `genotype_evidence` then reads as infinite), `facets`, `supported`, `contradicted`, `silent` (they
 sum to `facets`), `defaulted`, `gp_as_likelihood` and `banded` (the speaking facets read with a
-default rate, with a posterior multiplied in, and with their row's band rate), and `prior` (`flat`, or
+default rate, with a posterior multiplied in, and with their row's band rate), `derived` (the speaking facets
+read through a row `liftover` derived from a reference call, `evidence_basis = ref_block` on a `calls` row,
+RM355: such a row restates the source's reference block or `0/0` record against the target, so it speaks with
+its method's silence error, as that block would, never its genotype error or a band rate; `CONSENSUS_VERSION`
+13), and `prior` (`flat`, or
 the population prior's name where its table held the allele). A sidecar, not `calls` columns: Decision 6's columns hold what a
 source states about a site, and these say how the consensus came about. Rejected: columns in `calls`,
 which every other facet would carry null and which would bump `SCHEMA_VERSION`; and the

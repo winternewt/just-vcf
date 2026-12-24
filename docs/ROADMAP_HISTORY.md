@@ -1959,3 +1959,14 @@ contig by contig. Two GRCh38 editions with the same primary chromosomes are refu
 survey: all 78 edition pairs refused, 30 of them with equal primaries). The same contig check in both, shared, not written
 twice; RM326's hint goes with it.
 
+
+## RM331 — A header's `assembly=` tag fills `reference`
+**Ended:** 2026-12-24 · done in c8fe7af, residuals: RM340
+**State:** building; on branch rm331-assembly-tag · **Owner:** lead
+
+Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.3 (survey, not checked here)
+
+GIAB's HG002 header names the no-alt analysis set in a `##contig` line's `assembly=` tag, and the facet's `reference` came
+back null. Where `##reference` is absent and every contig line agrees on one `assembly=`, it fills `reference`, recorded as
+read from the header; disagreeing tags leave it null with a counted warning. The facet guard's table moves with it.
+

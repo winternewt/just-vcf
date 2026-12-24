@@ -87,15 +87,6 @@ spread between chromosomes first, since errors cluster; if ours cluster too, our
 measured before any change: the same rate per chromosome on a public pair from `docs/METHOD_ATLAS.md`. genokeeper is
 AGPL, so the method only, never its code (`docs/PROVENANCE.md`).
 
-## RM331 — A header's `assembly=` tag fills `reference`
-**State:** building; on branch rm331-assembly-tag · **Owner:** lead
-
-Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md` (33a9e8c), 2026-12-23, § 2.3 (survey, not checked here)
-
-GIAB's HG002 header names the no-alt analysis set in a `##contig` line's `assembly=` tag, and the facet's `reference` came
-back null. Where `##reference` is absent and every contig line agrees on one `assembly=`, it fills `reference`, recorded as
-read from the header; disagreeing tags leave it null with a counted warning. The facet guard's table moves with it.
-
 ## RM332 — A facet called on a masked GRCh38 edition reads its masked spans as no-call
 **State:** after RM331 · **Owner:** lead
 

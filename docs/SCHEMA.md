@@ -769,7 +769,7 @@ as a row always does before a block; the load's warning counts such rows. Stated
 `reference` (from `##reference=`, the caller's command line or every `##contig`'s `assembly=`) names an
 edition built from those sets (`masked.names_masked_edition`: NCBI's set names, UCSC's `hg38.analysisSet`,
 GIAB's and ENCODE's renamings, the 1000 Genomes' `GRCh38_full_analysis_set_plus_decoy_hla`, bwakit's
-`hs38`/`hs38a`/`hs38DH`, the GATK bundle's `Homo_sapiens_assembly38`), or a `##contig` md5 equals the
+`hs38`/`hs38a`/`hs38DH`, the GATK bundle's `Homo_sapiens_assembly38`; of names joined by `/`, `GRCh38/hs38DH`, any one), or a `##contig` md5 equals the
 masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name says. Never assumed: a
 reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
 nothing (Ensembl 100 to 109 masked chrY's PARs; a stated md5 is the only way such a file is told). Where

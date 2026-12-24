@@ -115,9 +115,13 @@ def names_masked_edition(reference: str | None) -> bool:
     NCBI's analysis sets. A name with `analysis` `set` (or UCSC's `analysisSet`) and a GRCh38 word
     (`GRCh38`, `hg38`, or the accession `GCA_000001405.15`), one of bwakit's names, or the GATK bundle's
     `Homo_sapiens_assembly38` with nothing but extensions after it. Anything else, `<file>` included, is
-    not known to be masked: `False` here means "not stated", never "unmasked"."""
+    not known to be masked: `False` here means "not stated", never "unmasked". Names joined by `/` (kept
+    whole by `source._joined_names`, `GRCh38/hs38DH`) are each read so, and one masked edition among them
+    states the mask."""
     if not reference:
         return False
+    if "/" in reference:
+        return any(names_masked_edition(part) for part in reference.split("/") if part)
     words = [word for word in _WORD.split(reference.lower()) if word]
     if any(word in _BWAKIT for word in words):
         return True

@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A reference of names joined by `/` states the GRCh38 mask where one of them does** (RM340). `GRCh38/hs38DH`, now
+  kept whole as `facets.reference`, read as one word and so stated no masked edition. `masked.names_masked_edition`
+  now reads each joined name on its own, and one masked edition among them states the mask (`hg38` beside it says
+  nothing either way). No public header carries such a name. **Values change**: a facet with such a reference gets
+  the analysis sets' masked spans as `no_call` blocks, as RM332 describes. Patch.
 - **A `##contig` `assembly=` of names joined by `/` gives the build its names agree on** (RM340). `facets.reference`
   now keeps `GRCh38/hg38` whole, but the build hint read only a single name, so such a header named no build. Each
   `assembly=` hint now also reads names joined by `/`, one of them its build's and every other one a name some hint

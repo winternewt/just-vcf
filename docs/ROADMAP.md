@@ -101,7 +101,7 @@ Severity: low · Status: not started; the pm's `docs/proposals/PROPOSAL_SURVEY_F
    but the rate then reads lower than the caller's full miss rate. A count of such alleles beside it, the rule unchanged.
 
 ## RM336 — The pyliftover lift's gaps
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm336-pyliftover-gaps · **Owner:** lead
 
 Severity: medium · Status: not started; RM328's residuals (D4: the shipped `liftover` and `lift_positions` leave the core
 only once the extra gives the same answers on the same tests)

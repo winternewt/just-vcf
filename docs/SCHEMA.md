@@ -3883,8 +3883,15 @@ anchor base reference looked for an insertion there. An insertion written with a
 trimmed) has its whole REF read like any other span. Measured by the pm on made-up gVCFs (facet `a`
 `ACGTA>A`, facet `b` a `ref` block over the first two bases and `./.` or nothing over the rest):
 before, `b`'s silence read `ref_block`, which the atlas counts as a one-sided reference, while `query`
-already answered unknown. `query` is unchanged: it labels a span that blocks reach only in part
-`ref_block` with carried unknown, and answers carried unknown for every allele but an SNV anyway.
+already answered unknown. `query`'s `carries` reads the span through `span_blocks` too (RM339), and
+its answers are what they were: it labels a span that blocks reach only in part `ref_block` with
+carried unknown, and answers carried unknown for every allele but an SNV anyway. Two of its readings
+are its own, asked of `span_blocks` as facts beside the span's reading and mapped onto answers in
+`query._presence`: a `no_call` block reaching any base of the span answers `no_call_block` even where
+the position rule picks a `ref` block over that base (blocks that overlap, a lifted facet's), where
+`concordance` and `consensus` read that base `ref`; and its `gq` is a block's only where one `ref`
+block covers the whole span by itself, null over a span several blocks tile, where `consensus` grades
+by the weakest of them.
 
 **The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
 that states the least confidence in hom-ref grades the whole span, where the block over the first base

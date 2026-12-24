@@ -411,7 +411,8 @@ def test_a_lifted_reference_block_leaves_out_a_base_the_assemblies_differ_at(tmp
 REPEAT_TESTS = [
     *[(rep.test_an_insertion_in_a_run_the_target_has_longer_spells_the_persons_run, {"where": w, "gt": g, "minus": m}) for w in rep.GAP_AT for g in ("1/1", "0/1") for m in (False, True)],
     *[(rep.test_a_deletion_in_a_run_the_target_has_shorter_spells_the_persons_run, {"where": w, "minus": m}) for w in rep.GAP_AT for m in (False, True)],
-    *[(rep.test_an_allele_the_target_matches_by_no_haplotype_stays_behind, {"where": w}) for w in rep.GAP_AT],
+    *[(rep.test_an_allele_the_target_matches_by_no_haplotype_takes_the_targets_run_as_ref, {"where": w, "minus": m}) for w in rep.GAP_AT for m in (False, True)],
+    *[(rep.test_a_target_run_holding_an_n_is_no_allele_to_add, {"where": w}) for w in rep.GAP_AT],
     (rep.test_indels_away_from_the_runs_difference_lift_as_before, {}),
     (rep.test_a_lifted_repeat_row_normalizes_to_the_targets_spelling, {}),
     *[(rep.test_indels_in_a_chain_nested_in_another_chains_gap_lift_as_before, {"outer": o}) for o in ("two_sided", "large")],

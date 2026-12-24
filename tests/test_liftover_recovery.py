@@ -9,6 +9,8 @@ strings.
 
 - RM353: a swapped row's dosage is ploidy minus dosage, for one ALT and a ploidy the genotype shows.
 - RM354: a `*` beside a sequence ALT is carried as it is, and never compared with the target.
+- RM352: where the target's REF is none of a row's alleles, it is added as REF and every allele kept as an ALT;
+  `gl`, `gp` and `ad` stay over `source_alleles`, and `write_vcf` writes the added allele's slots as missing.
 """
 
 import random
@@ -81,10 +83,9 @@ def record(name: str, chrom: str, pos: int, ref: str, alt: str, sample: str, fmt
     return f"{chrom}\t{pos}\t{name}\t{ref}\t{alt}\t50\tPASS\t{info}\t{fmt}\t{sample}"
 
 
-def lift(tmp_path: Path, records: list[str], edits: dict[tuple[str, int], str], extra=None) -> tuple[dict, Lifted]:
-    """Lift `records` to a target holding the source's bases with `edits` ((chrom, 1-based source pos) → base on
-    the source's strand; contig 2's target stores it reverse-complemented). `extra` may change the resolved
-    calls before the lift. Returns the source rows by id and the lift."""
+def assemblies(tmp_path: Path, edits: dict[tuple[str, int], str]) -> tuple[ReferenceStore, str, str, Path]:
+    """The store holding the source and a target with the source's bases and `edits` ((chrom, 1-based source pos)
+    → base on the source's strand; contig 2's target stores it reverse-complemented), and the chain."""
     t1, t2 = list(S1), list(S2)
     for (chrom, pos), base in edits.items():
         (t1 if chrom == "1" else t2)[pos - 1] = base
@@ -97,6 +98,13 @@ def lift(tmp_path: Path, records: list[str], edits: dict[tuple[str, int], str], 
     target = store.add_fasta(fasta, assembly_label="GRCh38")
     chain = tmp_path / "s_to_t.chain"
     chain.write_text(CHAIN)
+    return store, source, target, chain
+
+
+def lift(tmp_path: Path, records: list[str], edits: dict[tuple[str, int], str], extra=None) -> tuple[dict, Lifted]:
+    """Lift `records` to the target `assemblies` builds with `edits`. `extra` may change the resolved calls before
+    the lift. Returns the source rows by id and the lift."""
+    store, source, target, chain = assemblies(tmp_path, edits)
     vcf = tmp_path / "s.vcf"
     ordered = sorted(records, key=lambda line: (line.split("\t")[0], int(line.split("\t")[1])))
     vcf.write_text("\n".join([*HEADER, *ordered]) + "\n")
@@ -244,3 +252,138 @@ def test_a_star_beside_a_sequence_alt_is_carried_and_never_compared(tmp_path: Pa
     write_vcf(lifted.loaded, out)
     back = by_id(load(out).calls.collect())
     assert {name: back[name]["alts"] for name in calls} == {name: calls[name]["alts"] for name in calls}
+
+
+# RM352 --------------------------------------------------------------------------------------------------------
+
+
+def third(*bases: str) -> str:
+    """A base that is none of `bases` (the target's, where it matches no allele of the row)."""
+    return other(*bases)
+
+
+def added_records() -> tuple[list[str], dict[tuple[str, int], str]]:
+    records, edits = [], {}
+
+    def snv(name: str, chrom: str, pos: int, gt: str, fmt: str = "GT", values: str = "", info: str = ".") -> None:
+        ref = s(chrom, pos)
+        alt = other(ref)
+        sample = gt if fmt == "GT" else f"{gt}:{values}"
+        records.append(record(name, chrom, pos, ref, alt, sample, fmt, info))
+        edits[(chrom, pos)] = third(ref, alt)
+
+    snv("het", "1", 200, "0/1", "GT:AD:PL:GP:DS", "7,5:30,0,50:0.01,0.9,0.09:0.9", "CN=3")
+    snv("hom", "1", 210, "1/1")
+    snv("haploid", "1", 220, "1", "GT:AD:PL", "0,9:40,0")
+    snv("minus", "2", 60, "0/1")
+    # `*` beside the ALT keeps its slot after the two the row names (RM354).
+    ref = s("1", 230)
+    records.append(record("star", "1", 230, ref, f"{other(ref)},*", "1/2"))
+    edits[("1", 230)] = third(ref, other(ref))
+    # A minus-strand deletion: re-anchored, and the base it deletes on the source written otherwise on the target.
+    records.append(record("deletion_minus", "2", 80, s("2", 80, 2), s("2", 80), "0/1"))
+    edits[("2", 81)] = third(s("2", 81))
+    # Controls: a target base of N is no allele to add, and a row with no ALT is D9's, not this rule's.
+    ref = s("1", 240)
+    records.append(record("target_n", "1", 240, ref, other(ref), "0/1"))
+    edits[("1", 240)] = "N"
+    records.append(record("no_alt", "1", 250, s("1", 250), ".", "0/0"))
+    edits[("1", 250)] = third(s("1", 250))
+    return records, edits
+
+
+def test_the_targets_base_is_added_as_ref_where_it_matches_no_allele(tmp_path: Path) -> None:
+    """`G>C` 0/1 on a target `A` is `A>G,C` 1/2: the same two bases, the genotype naming no allele the caller did
+    not weigh. REF is the target's (charter 10); every allele the row had is kept, in its order, after it. The
+    vectors stay over `source_alleles`, so nothing is invented for the added allele, and a dosage counting one ALT of
+    what are now two is withheld; INFO CN, one per ALT, gains a missing slot for the old REF."""
+    records, edits = added_records()
+    source, lifted = lift(tmp_path, records, edits)
+    calls, report = by_id(lifted.loaded.calls.collect()), by_id(lifted.report.collect())
+    assert {name: r["lift_reason"] for name, r in report.items()} == {
+        **{name: None for name in ("het", "hom", "haploid", "minus", "star", "deletion_minus")},
+        "target_n": "ref_mismatch_after_lift",
+        "no_alt": "ref_mismatch_after_lift",
+    }
+    for name, row in calls.items():
+        parent = source[name]
+        assert report[name]["lift_swapped"] is False and report[name]["lift_ref_added"] is True, name
+        # The target's REF, then the parent's REF and ALTs as the target's strand reads them (the re-anchored
+        # deletion is checked on its own below).
+        if name != "deletion_minus":
+            minus = report[name]["lift_strand"] == "-"
+            assert row["alts"] == [revcomp(a) if minus and a != "*" else a for a in [parent["ref"], *parent["alts"]]], name
+        assert row["gt"] == [g + 1 for g in parent["gt"]], name
+        alleles = [row["ref"], *row["alts"]]
+        assert [alleles[g] for g in row["gt"]] == row["gt_alleles"], name
+        assert row["ref"] not in row["gt_alleles"], name
+        for column in ("gl", "gp", "ad", "source_alleles"):
+            expected = parent[column]
+            if column == "source_alleles" and expected is not None and report[name]["lift_strand"] == "-":
+                expected = [revcomp(allele) for allele in expected]
+            assert row[column] == expected, (name, column)
+    het = calls["het"]
+    assert (het["ref"], het["alts"], het["gt"]) == (edits[("1", 200)], [s("1", 200), source["het"]["alts"][0]], [1, 2])
+    assert het["dosage"] is None and source["het"]["dosage"] is not None
+    assert het["alt_copy_numbers"] == [None, *source["het"]["alt_copy_numbers"]]
+    assert calls["haploid"]["gt"] == [2]
+    minus = calls["minus"]
+    assert (minus["ref"], minus["alts"]) == (revcomp(edits[("2", 60)]), [revcomp(s("2", 60)), revcomp(source["minus"]["alts"][0])])
+    assert calls["star"]["alts"][2] == "*" and calls["star"]["gt"] == [2, 3]
+    # Re-anchored on the base before the image of the deleted base: REF is the target's two bases there.
+    deletion = calls["deletion_minus"]
+    stored = revcomp("".join(edits.get(("2", i + 1), b) for i, b in enumerate(S2)))
+    anchor_pos = len(S2) - 81
+    assert deletion["pos"] == anchor_pos and deletion["ref"] == stored[anchor_pos - 1 : anchor_pos + 1]
+    anchor = deletion["ref"][0]
+    assert deletion["alts"] == [anchor + revcomp(s("2", 81)), anchor]
+    warnings = lifted.loaded.warnings
+    assert any(w.startswith("6 lifted row(s) had a target REF that is none of their alleles") for w in warnings), warnings
+
+
+def test_write_vcf_writes_the_added_alleles_slots_as_missing(tmp_path: Path) -> None:
+    """The vectors are indexed over `source_alleles`, which are the written ALTs on an added row: AD gains a
+    missing value for the added REF, and GL and GP are re-placed into VCF's genotype order over one more allele, every
+    genotype holding the added allele missing. Read back, each value is where its genotype now is."""
+    records, edits = added_records()
+    _, lifted = lift(tmp_path, records, edits)
+    calls = by_id(lifted.loaded.calls.collect())
+    written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf")
+    back = by_id(load(written.path).calls.collect())
+    het, haploid = calls["het"], calls["haploid"]
+    # Diploid over three alleles: 0/0, 0/1, 1/1, 0/2, 1/2, 2/2; the source's G/G, G/C, C/C are 1/1, 1/2, 2/2.
+    assert back["het"]["ad"] == [None, *het["ad"]]
+    assert len(back["het"]["gl"]) == 6 and len(back["het"]["gp"]) == 6
+    assert [back["het"]["gl"][i] for i in (0, 1, 3)] == [None, None, None]
+    assert [back["het"]["gl"][i] for i in (2, 4, 5)] == pytest.approx(het["gl"])
+    assert [back["het"]["gp"][i] for i in (0, 1, 3)] == [None, None, None]
+    assert [back["het"]["gp"][i] for i in (2, 4, 5)] == pytest.approx(het["gp"])
+    # Haploid over three alleles: 0, 1, 2.
+    assert back["haploid"]["ad"] == [None, *haploid["ad"]]
+    assert back["haploid"]["gl"][0] is None and back["haploid"]["gl"][1:] == pytest.approx(haploid["gl"])
+    assert back["het"]["source_alleles"] == [het["ref"], *het["alts"]]
+    assert not any("GL/GP/AD indexed over another allele list" in w for w in written.warnings), written.warnings
+
+
+def test_an_array_rows_alts_are_derived_again_against_the_added_ref(tmp_path: Path) -> None:
+    """An array row states no REF, so its ALTs are the genotype's alleles other than REF, sorted, as `resolve_ref`
+    derives them. Where the target's base is neither of a genotype's alleles, they are derived again against it,
+    as on a swap: `GC` on a target `A` is `A>C,G`. Its old REF is no allele of the genotype, so it is no ALT."""
+    het, hom = 300, 310
+    het_gt, hom_gt = s("1", het) + other(s("1", het)), other(s("1", hom)) * 2
+    edits = {("1", het): third(*het_gt), ("1", hom): third(s("1", hom), hom_gt[0])}
+    store, source, target, chain = assemblies(tmp_path, edits)
+    path = tmp_path / "genome.txt"
+    path.write_text(
+        "# This data file generated by 23andMe at: Wed Apr 11 08:10:59 2018\n"
+        "# We are using reference human assembly build 37 (also known as Annotation Release 104).\n"
+        f"# rsid\tchromosome\tposition\tgenotype\nrs{het}\t1\t{het}\t{het_gt}\nrs{hom}\t1\t{hom}\t{hom_gt}\n"
+    )
+    lifted = liftover(resolve_ref(load(path), store, collection=source), chain, store, target=target)
+    report, calls = by_id(lifted.report.collect()), by_id(lifted.loaded.calls.collect())
+    assert {name: (r["lift_reason"], r["lift_ref_added"]) for name, r in report.items()} == {f"rs{het}": (None, True), f"rs{hom}": (None, True)}
+    for name, row in calls.items():
+        assert row["ref"] == edits[("1", int(name[2:]))]
+        assert row["alts"] == sorted(set(row["gt_alleles"]) - {row["ref"]}), name
+        assert [[row["ref"], *row["alts"]][g] for g in row["gt"]] == row["gt_alleles"], name
+    assert calls[f"rs{hom}"]["alts"] == [hom_gt[0]] and calls[f"rs{hom}"]["gt"] == [1, 1]

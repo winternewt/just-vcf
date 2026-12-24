@@ -4,6 +4,20 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` adds the target's REF where it matches none of a row's alleles** (RM352, D8). `G>C` 0/1 on a target
+  `A` was left behind as `ref_mismatch_after_lift`; it now lifts as `A>G,C` 1/2, the same two bases: the target's
+  REF is REF, the row's own REF and ALTs follow as ALTs, every genotype index one higher, and the report's new
+  `lift_ref_added` column says so. It applies inside a block, in a one-base gap, across a gap (a flank base the
+  target writes otherwise) and to an indel in a repeat the assemblies differ in whose haplotypes none is the target's
+  (the pm's survey counted 27 of 378 on HG002), which stayed behind as `gap_in_change`; there it never overrides a
+  reason step 2 finds in the REF span itself. A minus-strand re-anchored indel and a `*` beside the ALT are handled
+  as on any row; an array row's ALTs are derived again against the new REF. `gl`, `gp` and `ad` stay over
+  `source_alleles`, so nothing is invented for the added allele; `write_vcf` writes them with its slots missing
+  (AD `.,7,5`; GL and GP re-placed over one more allele), where it would have left them out. Per-ALT INFO lists gain a
+  missing first slot, a kept `extra` list is shifted alike, and the dosage is withheld. Still left behind: a target
+  REF holding an `N`, and a row with no ALT, a reference call (D9's). bcftools +liftover's `SWAP=-1` is the idea
+  (docs/PROVENANCE.md). **Values change**: such rows lift, `LIFT_VERSION` 24. Minor: rows lifted that were not, a
+  report column added.
 - **`liftover` carries a `*` allele beside a sequence ALT** (RM354, D8). A row such as `G>C,*` (the `*` an allele a
   deletion upstream spans) was left behind as `allele_not_sequence`. The `*` is now carried in its slot as it is,
   the genotype indexing it as before: never complemented, re-anchored or compared with the target, and the row's

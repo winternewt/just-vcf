@@ -19,21 +19,6 @@ it with `scan_vcf_zarr` / `read_vcf_zarr` (since 0.31, so in the lock's 0.37.0: 
 person's 2026-09-28 rule ("if it is here for free, let it be") the loader belongs here: the facet a VCF gets, and a round
 trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
 
-## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
-**State:** building; built on branch rm357-plink-codes-scoped (9f8f26f), merging with RM358, RM359 and RM323 · **Owner:** lead
-
-Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
-
-Reported as S13 item 1 by just-dna-lite (2026-12-24): a VCF declaring contigs 1 to 38 and X, and a real cow VCF, load with
-contig 23's calls on X, 24's on Y, 25's on XY and 26's on MT, silently. Read against main: `schema.CONTIG_ALIASES` holds
-PLINK's array codes (`"23": "X"` to `"26": "MT"`) beside the spellings, and every reader that canonicalises a contig name
-applies the whole table (`canonical_chrom_expr`, `site_genotypes`, `breakends`, `coverage`), so the codes reach VCF, BAM and
-coverage reads too. The codes belong to the formats that use them (PLINK's text tables, the array exports); a VCF or BAM
-names its contigs in its own header. A file whose contigs then stay as written is no human file, and whatever S12's desk
-question ([#995](https://github.com/fogbank-isles/desk/issues/995)) decides, it must not be read as one silently. Ships as a
-patch; the changelog names S13. A test needs a VCF that declares contigs past 22 and a control that the codes still map in a
-PLINK text table.
-
 ## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
 **State:** building; built on branch rm358-pgen-loader (2b88b02), merges with RM357 and RM359 · **Owner:** lead
 

@@ -4727,7 +4727,14 @@ rates of 1 to 30%, docs/METHOD_ATLAS.md) weigh like a stated genotype (0.05 to 3
 ## The PCA path's uncertainty: a leave-one-chromosome-out jackknife (RM5)
 
 `infer_ancestry` (`method = pca_knn`) projects a facet onto a reference PCA by OADP, votes among the k
-nearest reference samples and fits centroid proportions. Its vote and margin say how the neighbours
+nearest reference samples and fits centroid proportions. Since RM346 (S11) the projection reads the sites the
+facet read alone (`pca.project_dosage`): the reference's SVD is recomputed on those sites from the panel's
+stored factors, as a replicate's is below, and a site the facet did not read is in neither the SVD nor the
+target. FRAPOSA's projection set an unread site to the panel's mean instead, which keeps the full SVD while
+the target carries only the read sites' share of its signal, so a facet was pulled toward the panel's
+centre in proportion to the sites it missed: on `hgdp_1kg`, with real people held out, just-dna-lite
+measured exact-population accuracy 0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at
+random, against 0.79, 0.78 and 0.77 on the read sites alone. Its vote and margin say how the neighbours
 split, not how much the placement rests on the sites read. A site bootstrap as `prive_qp` runs does not
 carry over: Privé's projection is a sum over sites, so a resample is a reweighted sum, while OADP
 augments an SVD and fits a Procrustes transform, which a reweighting does not reach. Since 2026-11-06
@@ -4739,7 +4746,9 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
   autosomes (X, a panel's other contigs) stay in every replicate. The replicates run in the canonical
   contig order (`CONTIG_RANK`), never the panel's row order.
 - **Each replicate** leaves one autosome out, every panel site on it, and projects the facet again on
-  the rest. Recomputed per replicate: the reference's SVD on the kept sites, from the panel's stored
+  the sites it read on the rest (RM346; until then a replicate kept every site off its chromosome, read
+  or not, an unread one at the panel's mean): a replicate is the facet placed as though it had never
+  read that chromosome. Recomputed per replicate: the reference's SVD on the kept sites, from the panel's stored
   rank-`dim_online` factors (the panel holds `U diag(s) V^T`, not the genotypes: the eigendecomposition
   of `diag(s) U_kept^T U_kept diag(s)` gives the kept sites' singular values, orthonormal loadings and
   sample eigenvectors), then OADP's online augmentation with the facet and its Procrustes fit. Not
@@ -4765,18 +4774,17 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
   `1 / sqrt(2 (g - 1))`: 0.35 at five, 0.5 at three. Below five the uncertainty is withheld
   (`jackknife_reason = too_few_blocks`, the blocks found still counted). A genome or an array covers
   all 22 autosomes. A choice, not a calibration.
-- **More kept sites than online loadings** (2026-11-07, audit 16). A replicate keeps every panel site
-  off its chromosome, read or not, and OADP augments the kept sites' `dim_online` loadings with the
-  target. When a replicate keeps p sites and p is no more than `dim_online`, those loadings span all of
+- **More kept sites than online loadings** (2026-11-07, audit 16). A replicate keeps the sites read
+  off its chromosome (every panel site there, read or not, until RM346), and OADP augments the kept
+  sites' `dim_online` loadings with the target. When a replicate keeps p sites and p is no more than `dim_online`, those loadings span all of
   R^p, the target has no residual outside them, and the augmentation divided 0 by 0 (or normalised
   rounding noise into a direction): the replicate, and the standard errors after it, meant nothing. So
   the jackknife is withheld (`jackknife_reason = too_few_sites_per_block`, the blocks still counted)
-  when any replicate would keep no more panel sites than `dim_online`, decided from the sites per
+  when any replicate would keep no more sites read than `dim_online`, decided from the sites read per
   autosome before any replicate is projected; one site above the bound it runs. Only a panel of a few
-  dozen sites meets it (`dim_online` is 40 at FRAPOSA's defaults); a real panel keeps thousands. The
-  count is of panel sites, not of sites read: a facet reading few sites of a large panel still has a
-  residual (its target vector is sparse, the loadings' span is not R^p), and is the coverage floor's
-  case. Beside it, `_projection.svd_online` no longer divides by zero: a residual below
+  dozen sites, or a facet reading as few, meets it (`dim_online` is 40 at FRAPOSA's defaults); a real
+  panel keeps thousands, and the coverage floor refuses a facet reading less than a fifth of them. The
+  count was of panel sites until RM346, when a replicate kept every site off its chromosome. Beside it, `_projection.svd_online` no longer divides by zero: a residual below
   `RESIDUAL_TOLERANCE` (the square root of float64's epsilon, about 1.5e-8) of the target's norm reads
   as the target lying in the loadings' span, and the update adds no direction (just-vcf's change to the
   vendored file, docs/PROVENANCE.md). Above it the code is FRAPOSA's, unchanged. Rejected: dropping the

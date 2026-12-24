@@ -91,6 +91,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   reuses a pair's saved counts only where both facet ids, the region set's digest, the counting rules, the contigs and
   minting match the sidecar it now writes, and pools only the plan's own pairs; saved counts from before count again once.
   Columns added and rows split by a new key: a break for a reader that takes one row per old key (pre-1.0, said here).
+- **Ancestry's PCA path projects a facet on the panel sites it read, not with the unread ones at the panel's mean**
+  (RM346, S11 from just-dna-lite). `infer_ancestry` projected through FRAPOSA's `project_samples`, which sets an
+  unread site to the panel's mean, so a facet that missed sites was pulled toward the panel's centre in proportion
+  to what it missed: just-dna-lite measured exact-population accuracy on `hgdp_1kg` with real people held out at
+  0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random. Now it projects on the sites read
+  alone (`pca.project_dosage`, through `project_restricted`, which recomputes the reference's SVD on those sites
+  from the panel's factors), and each leave-one-chromosome-out replicate keeps the sites read off its chromosome
+  instead of every site there, read or not, so a replicate is the facet placed as though it had never read that
+  chromosome. Measured here on `hgdp_1kg` with 217 people drawn from the panel's factors (not held-out genotypes):
+  fine population 0.62, 0.52, 0.27 and 0.08 at 0, 20, 40 and 60 % removed before, 0.62, 0.62, 0.62 and 0.62
+  after; broad group 0.98, 0.98, 0.85 and 0.51 before, 0.98 throughout after. The jackknife's
+  `too_few_sites_per_block` now counts the sites read a replicate keeps. `DEFAULT_COVERAGE_FLOOR` stays 0.2, read
+  again on the new curve (its docstring no longer describes a pull toward the centre);
+  `scripts/ancestry_missing_sites.py` re-derives the curve on a panel. **Values change**:
+  `pc_coords`, the vote, `proportions` and the jackknife's fields of any facet that misses panel sites (arrays,
+  low-pass, filtered VCFs); a facet reading every site moves only within the Procrustes fit's tolerance (under 1e-4 in
+  the tests). No field or shape changes. Patch: a wrong value corrected.
 
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all

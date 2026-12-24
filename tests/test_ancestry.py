@@ -561,7 +561,8 @@ def test_the_replicates_run_at_one_blas_thread_and_the_callers_setting_comes_bac
 ) -> None:
     """RM307: every replicate runs at one BLAS thread, and the caller's own setting, neither one nor the
     default here, is what it was before the call and after it. The replicates' BLAS threads are read
-    inside each one, through the real `project_restricted`."""
+    inside each one, through the real `project_restricted`; its first call is the placement itself
+    (RM346), outside the cap, at the caller's setting."""
     if not _blas_threads():
         pytest.skip("no BLAS library loaded for threadpoolctl to read")
     panel_dir, sites, freqs = autosome_panel
@@ -581,8 +582,8 @@ def test_the_replicates_run_at_one_blas_thread_and_the_callers_setting_comes_bac
         assert set(_blas_threads()) == {2}
     assert _blas_threads() == outside
     assert result.n_jackknife_blocks == len(AUTOSOME_LAYOUT) and result.pc_errors is not None
-    assert len(inside) == len(AUTOSOME_LAYOUT)
-    assert all(set(threads) == {1} for threads in inside), inside
+    assert len(inside) == len(AUTOSOME_LAYOUT) + 1 and set(inside[0]) == {2}
+    assert all(set(threads) == {1} for threads in inside[1:]), inside
 
 
 def test_a_replicate_that_keeps_every_site_is_the_full_projection(autosome_panel) -> None:
@@ -773,6 +774,25 @@ def test_a_replicate_with_no_more_sites_than_the_online_loadings_withholds_the_j
         assert all(getattr(result, field) is None for field in JACKKNIFE_FIELDS - {"jackknife_reason", "n_jackknife_blocks"})
 
 
+def test_the_jackknife_counts_the_sites_read_a_replicate_keeps(tmp_path: Path) -> None:
+    """RM346: a replicate keeps the sites read off its chromosome, so the bound is on those. The `above`
+    panel's replicates keep 41 panel sites at the fewest (chromosome 1 left out), one more than
+    `DIM_ONLINE`, and a facet reading every site gets its jackknife (the test above). With one site on
+    chromosome 3 unread, still 22 blocks, leaving chromosome 1 out keeps 40 sites read: withheld."""
+    sites, freqs, genotypes, labels = synthetic_panel(SEED + 31, SMALL_LAYOUTS["above"], n_per_population=15)
+    panel_dir = tmp_path / "panels"
+    build_pca_panel(genotypes, sites, labels, panel="small", assembly="GRCh37", panel_dir=panel_dir)
+    read = np.ones(sites.height, dtype=bool)
+    read[int(np.flatnonzero(sites["chrom"].to_numpy() == "3")[0])] = False
+    dosage = person(freqs, "EUR", seed=31)
+    loaded = load(write_vcf(tmp_path / "p.vcf", sites.filter(pl.Series(read)), dosage[read], header_contigs=AUTOSOME_CONTIGS))
+    result = infer_ancestry(loaded, panel_dir, "small")
+    assert result and result.n_sites_used == sites.height - 1 and result.n_jackknife_blocks == len(AUTOSOME_CONTIGS)
+    assert result.n_sites_used - SMALL_LAYOUTS["above"]["1"] == DIM_ONLINE
+    assert result.jackknife_reason == "too_few_sites_per_block"
+    assert all(getattr(result, field) is None for field in JACKKNIFE_FIELDS - {"jackknife_reason", "n_jackknife_blocks"})
+
+
 @pytest.mark.parametrize("target", ["in_span", "zero"])
 def test_online_svd_of_a_target_in_the_loadings_span_is_finite(target: str) -> None:
     """`svd_online` with `b` in U1's span (here U1 = I, spanning all of R^p, so the residual is exactly
@@ -792,6 +812,147 @@ def test_online_svd_of_a_target_in_the_loadings_span_is_finite(target: str) -> N
     augmented = np.hstack([np.diag(d1) @ V1.T, U1.T @ b])
     assert scores @ scores.T == pytest.approx(augmented.T @ augmented, abs=1e-9)
     assert np.linalg.norm(scores[-1]) == pytest.approx(np.linalg.norm(U1.T @ b), abs=1e-9)
+
+
+CLINE_LAYOUT = {str(c): 120 + 8 * (23 - c) for c in range(1, 23)}
+"""4,664 sites over the 22 autosomes, fewer on the higher numbers, so the jackknife runs on every one."""
+CLINE_SOURCES = ("North", "East", "West")
+CLINE_DRIFT = 0.1
+"""Each source's Balding-Nichols drift from the shared base frequencies (an F_ST of 0.1)."""
+CLINE_INNER = 0.6
+"""Where an inner population sits on the line from the base frequencies to its source's."""
+CLINE_PEOPLE = 6
+"""People drawn per population, none of them in the panel."""
+CLINE_LEVELS = (0.2, 0.3, 0.4)
+"""Shares of the panel's sites left unread. Mean-fill shrinks a person toward the centre by about the share
+missed, so a source's people reach their inner population, 0.6 of the way out, between 0.3 and 0.4."""
+
+
+def cline_panel(seed: int) -> tuple[pl.DataFrame, dict[str, np.ndarray], np.ndarray, pl.DataFrame]:
+    """Sites, ALT frequencies, the reference genotypes and labels of six populations along three clines.
+
+    Three sources drift apart from shared base frequencies, and each has an inner population 0.6 of the
+    way from the base to it, so on the panel's PCs it lies between the panel's centre and its source,
+    as an admixed group lies between its parents. Anything that pulls a person toward the centre moves
+    a source's people onto its inner population. 40 reference samples a population. Checked on three
+    other seeds (2026-12-24): every person drawn is placed in their own population, and with the sites
+    read alone none moves at 20, 30 or 40 % unread; mean-filled, 0 to 1 of 36 move at 20 %, 9 to 13 at
+    30 % and 18 (every source's person) at 40 %. The fixture's seed: none read alone, and 1, 7 and 18
+    mean-filled."""
+    rng = np.random.default_rng(seed)
+    n = sum(CLINE_LAYOUT.values())
+    pairs = [ALLELE_PAIRS[i] for i in rng.integers(0, len(ALLELE_PAIRS), n)]
+    sites = pl.DataFrame(
+        {
+            "chrom": [c for c, count in CLINE_LAYOUT.items() for _ in range(count)],
+            "pos": [10_000 + 1_000 * i for count in CLINE_LAYOUT.values() for i in range(count)],
+            "ref": [r for r, _ in pairs],
+            "alt": [a for _, a in pairs],
+        }
+    )
+    base = rng.uniform(0.05, 0.5, n)
+    scale = (1 - CLINE_DRIFT) / CLINE_DRIFT
+    freqs: dict[str, np.ndarray] = {}
+    for source in CLINE_SOURCES:
+        freqs[source] = rng.beta(base * scale, (1 - base) * scale)
+        freqs[f"{source}_inner"] = base + CLINE_INNER * (freqs[source] - base)
+    groups = list(freqs)
+    genotypes = np.hstack([rng.binomial(2, freqs[group][:, None] * np.ones((1, 40))) for group in groups]).astype(np.int8)
+    labels = pl.DataFrame(
+        {
+            "iid": [f"{group}{i}" for group in groups for i in range(40)],
+            "superpop": [group for group in groups for _ in range(40)],
+            "population": [group for group in groups for _ in range(40)],
+        }
+    )
+    return sites, freqs, genotypes, labels
+
+
+@pytest.fixture(scope="module")
+def clines(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, pl.DataFrame, dict[str, np.ndarray]]:
+    """Panel `clines` on GRCh37 (`cline_panel`), four PCs."""
+    panel_dir = tmp_path_factory.mktemp("clines")
+    sites, freqs, genotypes, labels = cline_panel(SEED + 346)
+    build_pca_panel(genotypes, sites, labels, panel="clines", assembly="GRCh37", panel_dir=panel_dir, dim_ref=4)
+    return panel_dir, sites, freqs
+
+
+def _array_rows(sites: pl.DataFrame, dosage: np.ndarray, read: np.ndarray) -> Loaded:
+    """An array facet holding the letters of `dosage` at the sites `read`, and no row elsewhere."""
+    letters = [[ref] * (2 - int(d)) + [alt] * int(d) for (_, _, ref, alt), d in zip(sites.iter_rows(), dosage.tolist(), strict=True)]
+    rows = sites.select("chrom", "pos").with_columns(gt_alleles=pl.Series(letters)).filter(pl.Series(read))
+    return load_rows(rows, assembly="GRCh37", callset_type="array")
+
+
+def test_people_missing_sites_are_placed_as_with_every_site(clines) -> None:
+    """RM346 (S11): the same people, held out of the panel, with 20, 30 and 40 % of its sites unread
+    (each person's draw nested: a site unread at 20 % is unread at 40 %), are placed by `infer_ancestry`
+    where they are placed reading every site, all but at most one in twenty. The control that must
+    fail: those people projected with an unread site set to the panel's mean (`project_samples`, what
+    `infer_ancestry` did until RM346) are pulled toward the centre, a source's people onto its inner
+    population: a third of them or more move at 40 % (at 30 % some do, at 20 % one or none)."""
+    panel_dir, sites, freqs = clines
+    model = load_pca_panel(panel_dir, "clines", "GRCh37")
+    rng = np.random.default_rng(SEED + 3461)
+    people = [(group, rng.binomial(2, freqs[group]), rng.random(sites.height)) for group in freqs for _ in range(CLINE_PEOPLE)]
+    everything = np.ones(sites.height, dtype=bool)
+    full = [infer_ancestry(_array_rows(sites, dosage, everything), panel_dir, "clines", jackknife=False).estimate for _, dosage, _ in people]
+    assert sum(placed == group for placed, (group, _, _) in zip(full, people, strict=True)) >= 0.9 * len(people)
+    moved, mean_filled_moved = {}, {}
+    for level in CLINE_LEVELS:
+        moved[level] = mean_filled_moved[level] = 0
+        for (_, dosage, draw), placed in zip(people, full, strict=True):
+            read = draw >= level
+            result = infer_ancestry(_array_rows(sites, dosage, read), panel_dir, "clines", jackknife=False)
+            assert result.n_sites_used == int(read.sum())
+            moved[level] += result.estimate != placed
+            mean_filled = project_samples(model.pca, np.where(read, dosage, DEFAULT_MISSING).reshape((-1, 1)).astype(np.float64))[0]
+            mean_filled_moved[level] += pca_module.knn_vote(model.pca.pcs_ref, model.superpops, mean_filled, model.knn_k)[0] != placed
+    assert all(count <= len(people) // 20 for count in moved.values()), (moved, mean_filled_moved)
+    assert mean_filled_moved[0.4] >= len(people) / 3, mean_filled_moved
+
+
+def test_a_replicate_is_the_facet_placed_as_though_it_never_read_that_chromosome(clines, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM346: with 40 % of the panel's sites unread, each jackknife replicate is the facet's projection
+    with that chromosome's sites unread too, and the full placement is its projection on the sites read.
+    The control: a replicate keeping every site off its chromosome, read or not (the mask until RM346),
+    is not that projection, and the jackknife then reads the gap as a bias of its own."""
+    panel_dir, sites, freqs = clines
+    model = load_pca_panel(panel_dir, "clines", "GRCh37")
+    rng = np.random.default_rng(SEED + 3462)
+    dosage = rng.binomial(2, freqs["North"])
+    read = rng.random(sites.height) >= 0.4
+    calls = []
+    real = pca_module.project_restricted
+
+    def recorded(pca, w, keep, sums=None):
+        calls.append(real(pca, w, keep, sums))
+        return calls[-1]
+
+    monkeypatch.setattr(pca_module, "project_restricted", recorded)
+    result = infer_ancestry(_array_rows(sites, dosage, read), panel_dir, "clines")
+    monkeypatch.undo()
+    target = np.where(read, dosage, DEFAULT_MISSING).astype(np.float64)
+    chroms = model.sites["chrom"].cast(pl.String).to_numpy()
+    blocks = jackknife_blocks(chroms, read)
+    assert result.n_jackknife_blocks == len(blocks) == len(CLINE_LAYOUT) and len(calls) == len(blocks) + 1
+    np.testing.assert_allclose(calls[0], pca_module.project_dosage(model.pca, target), rtol=REPLICATE_TOLERANCE, atol=REPLICATE_TOLERANCE)
+    np.testing.assert_allclose(result.pc_coords, calls[0])
+    w = _standardised(model, target)
+    sizes = [size for _, size in blocks]
+    old = []
+    for (chrom, _), replicate in zip(blocks, calls[1:], strict=True):
+        unread = np.where(chroms == chrom, DEFAULT_MISSING, target)
+        np.testing.assert_allclose(replicate, pca_module.project_dosage(model.pca, unread), rtol=1e-7, atol=1e-7)
+        old.append(project_restricted(model.pca, w, chroms != chrom))
+        assert not np.allclose(old[-1], replicate, rtol=1e-3, atol=1e-3), chrom
+    biased = 0
+    for pc in range(model.pca.dim_ref):
+        estimate, se = weighted_block_jackknife(float(calls[0][pc]), [float(r[pc]) for r in calls[1:]], sizes)
+        assert abs(estimate - calls[0][pc]) <= 3 * se, (pc, estimate, float(calls[0][pc]), se)
+        estimate, se = weighted_block_jackknife(float(calls[0][pc]), [float(r[pc]) for r in old], sizes)
+        biased += abs(estimate - calls[0][pc]) > 3 * se
+    assert biased > 0
 
 
 def _readings(*estimates: AncestryEstimate) -> list[dict[str, float]]:

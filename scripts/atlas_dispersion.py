@@ -194,7 +194,8 @@ def spread(
 def between(
     pairs: Annotated[Path, typer.Argument(help="A `.pairs/` folder `scripts/method_atlas.py` wrote (one COUNTS parquet per pair)")],
 ) -> None:
-    """phi between pairs of one method key: the same statistic, each pair one group, SNVs `carried_pass`."""
+    """phi between pairs of one method key: the same statistic, each pair one group, SNVs `carried_pass`.
+    Per-contig counts (since RM327) are summed over the autosomes first; older ones are taken as they are."""
     rows = []
     for path in sorted(pairs.glob("*.parquet")):
         counts = pl.read_parquet(path).filter(
@@ -204,12 +205,13 @@ def between(
             & (pl.col("variant_class").cast(pl.String) == "snv")
             & pl.col("region_class").is_in([ALL, "easy"])
         )
-        rows.append(counts.select(
-            pl.concat_str("a_caller_version", pl.lit("/"), "b_caller_version").alias("key"),
-            "region_class",
-            (pl.col("match") + pl.col("mismatch")).alias("n"),
-            pl.col("mismatch").alias("x"),
-        ))
+        if "contigs" in counts.columns:  # counts made per contig since RM327: the autosomes, summed over them
+            counts = counts.filter(pl.col("contigs") == "autosomes")
+        rows.append(
+            counts.group_by("a_caller_version", "b_caller_version", "region_class").agg(
+                (pl.col("match") + pl.col("mismatch")).sum().alias("n"), pl.col("mismatch").sum().alias("x")
+            ).select(pl.concat_str("a_caller_version", pl.lit("/"), "b_caller_version").alias("key"), "region_class", "n", "x")
+        )  # fmt: skip
     table = pl.concat(rows)
     for (key, region), group in sorted(table.group_by("key", "region_class"), key=lambda item: item[0]):
         value = phi(group["x"].to_list(), group["n"].to_list())

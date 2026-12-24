@@ -6,11 +6,13 @@ are checked against textbook Wilson intervals and against `concordance(..., regi
 
 import gzip
 import importlib
+import json
 import random
 from pathlib import Path
 
 import polars as pl
 import pytest
+from typer.testing import CliRunner
 
 from just_vcf import ReferenceStore, genotype_evidence, load, mint_vrs_ids, resolve_ref
 import just_vcf.atlas as atlas_module
@@ -562,6 +564,9 @@ def test_two_region_sets_of_one_name_never_pool_together(pair: tuple[Loaded, Loa
     other_set = RegionSet.from_frames("test set", "GRCh38", moved)
     # The digest is of the content: the same intervals give the same one, a base moved another.
     assert same.digest == again.digest != other_set.digest
+    # Pinned: the digest is of bytes `write_csv` makes, and counts made elsewhere (another polars major,
+    # just-prs) must pool with ours. Checked on polars 2.1.0 and 1.44.2.
+    assert same.digest == "958700ec300a02502c913dfa9e265f6470601c75118f87e931685f9038534dbd"
     # Spelled `chr1` or `1`, the merged intervals are the same, so is the digest.
     respelled = RegionSet.from_frames("test set", "GRCh38", dict(REGIONS) | {"early": REGIONS["early"].with_columns(pl.lit("1").alias("chrom"))})
     assert respelled.digest == same.digest
@@ -576,6 +581,10 @@ def test_two_region_sets_of_one_name_never_pool_together(pair: tuple[Loaded, Loa
     assert mixed.height == 2 * together.height
     assert mixed.filter(pl.col("region_set_digest").is_null())["counting_rules"].null_count() == together.height
     assert mixed.filter(pl.col("region_set_digest").is_null())["filtered_reference_miss"].null_count() == 0
+    # Counts made before the miss count was: unknown, never zero, and unknown once pooled with today's.
+    older = old.drop("filtered_reference_miss")
+    assert pool_counts([older])["filtered_reference_miss"].null_count() == together.height
+    assert pool_counts([older.with_columns(pl.lit(same.digest).alias("region_set_digest"), pl.lit(COUNTING_RULES).alias("counting_rules")), pair_counts(*pair, same)])["filtered_reference_miss"].null_count() == together.height
 
 
 # (a's genotype, a's FILTER, b's genotype, b's FILTER, a filtered 0/0's miss?)
@@ -632,3 +641,53 @@ def test_the_atlas_script_counts_a_pair_again_when_what_it_was_counted_from_chan
     # A sidecar from before the identity was written (or none at all) is stale in every field.
     assert script.stale_fields({"assembly_check": "content", "pairing": "vrs"}, made, digests.__getitem__) == list(script.IDENTITY)
     assert script.stale_fields({}, made, digests.__getitem__) == list(script.IDENTITY)
+
+
+def test_the_atlas_script_reuses_counts_only_for_the_pair_they_were_made_from(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM334 end to end: run the script, change the plan's pair at index 0, run again into the same folder.
+    The second atlas must be the new pair's, as a fresh folder gives it, not the first pair's counts reused.
+    `load` hands the script the synthetic facets, `same_person` passes them and the region set is the
+    synthetic one: the reuse, recount and pooling under test are the script's own."""
+    script = importlib.import_module("method_atlas")
+
+    def unresolved(name: str, source: str, rows: list[tuple]) -> tuple[str, Loaded]:
+        loaded = load(write_vcf(tmp_path / f"{name}.vcf", source, rows))
+        label = pl.lit("GRCh38").cast(loaded.facets.collect_schema()["assembly_label"]).alias("assembly_label")
+        return str(tmp_path / f"{name}.vcf"), Loaded(facets=loaded.facets.with_columns(label), calls=loaded.calls, blocks=loaded.blocks)
+
+    def snv(pos: int, gt: str) -> tuple:
+        ref = base("1", pos)
+        return ("1", pos, ref, other(ref), gt, "PASS", {})
+
+    a_path, a = unresolved("a", "freeBayes v1.3.6", [snv(100, "0/1"), snv(200, "0/1"), snv(300, "1/1")])
+    b_path, b = unresolved("b", "HaplotypeCaller", [snv(100, "0/1"), snv(200, "0/1"), snv(300, "1/1")])
+    c_path, c = unresolved("c", "HaplotypeCaller", [snv(100, "1/1"), snv(200, "1/1"), snv(400, "0/1")])
+    facets = {a_path: a, b_path: b, c_path: c}
+    monkeypatch.setattr(script, "load", lambda path: facets[str(path)])
+    monkeypatch.setattr(script, "same_person", lambda one, two: True)
+    monkeypatch.setattr(script, "giab_stratifications", lambda directory, label: RegionSet.from_frames("test set", label, REGIONS))
+
+    def run(pairs: list[tuple[str, str]], out: Path) -> pl.DataFrame:
+        plan = tmp_path / f"plan-{out.name}-{len(list(tmp_path.glob('plan-*')))}.json"
+        plan.write_text(json.dumps({"reference": str(tmp_path / "store"), "giab": str(tmp_path), "pairs": [{"group": "g", "a": x, "b": y} for x, y in pairs]}))
+        result = CliRunner().invoke(script.app, [str(plan), "--out", str(out), "--no-mint"])
+        assert result.exit_code == 0, result.output
+        atlas = pl.read_parquet(out.with_suffix(".parquet"))
+        return atlas.filter((pl.col("region_class") == ALL) & (pl.col("variant_class") == "snv") & (pl.col("scope") == "carried") & (pl.col("a_band") == ALL_BANDS))
+
+    out = tmp_path / "atlas"
+    first = run([(a_path, b_path)], out)
+    assert (first["match"].sum(), first["mismatch"].sum()) == (3, 0)
+    changed = run([(a_path, c_path)], out)
+    fresh = run([(a_path, c_path)], tmp_path / "fresh")
+    assert changed.drop("pairs").equals(fresh.drop("pairs"))
+    assert (changed["match"].sum(), changed["mismatch"].sum()) == (0, 2)  # 100 and 200 disagree; 300 only in a, 400 only in c
+    # Unchanged, it is reused: the counts file is not rewritten.
+    saved = out.with_name("atlas.pairs") / "000.parquet"
+    before = saved.stat().st_mtime_ns
+    again = run([(a_path, c_path)], out)
+    assert saved.stat().st_mtime_ns == before and again.equals(changed)
+    # A plan that shrank pools only its own pairs, never a file a longer plan left.
+    run([(a_path, b_path), (a_path, c_path)], out)
+    alone = run([(a_path, b_path)], out)
+    assert (alone["match"].sum(), alone["mismatch"].sum()) == (3, 0)

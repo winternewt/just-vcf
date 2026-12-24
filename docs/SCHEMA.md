@@ -4449,7 +4449,11 @@ interval at it. Blocks the size of a chromosome hold any cluster shorter than a 
 withheld, with its reason: on a row of X, Y, MT or other contigs (`not_autosomal`, they are no blocks);
 at `MIN_BLOCK_EVENTS` (30) events or fewer, or 30 non-events or fewer (`too_few_events`: a simulation
 found no interval reaching 95% coverage at about 30 clustered errors); on fewer than `MIN_BLOCKS` (10)
-autosomes holding trials (`too_few_blocks`); on counts written before the contigs (`no_contigs`). The
+autosomes holding trials (`too_few_blocks`); on counts written before the contigs (`no_contigs`). It
+is a 95% interval in name: simulated at 0.1% over 110,000 alleles a block (600 runs each), it held the
+true rate 91 to 95% of the time on ten blocks and 93 to 97% on 22, with errors in clusters of 20, of 5
+or independent, where the plain interval held 31 to 63% under clusters. The blocks pool the row's
+pairs, each autosome summed over them, so one block holds that chromosome of several people. The
 plain interval stays beside it, unchanged, so a reader sees what the clustering costs. Like the plain
 one it is sampling error within the row's pairs: the spread between people is far larger (a
 between-pair φ near 11,700 for one CGI key) and is not in it (desk #101). Rejected: one factor φ for

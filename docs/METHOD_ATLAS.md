@@ -569,9 +569,13 @@ That is step 2, a schema change (new columns, additive) with its own tests.
 **Built (step 2, 2026-12-24).** `method_atlas` now does this: each row's `discordance_block_*` and
 `one_sided_block_*` columns, X, Y, MT and other contigs in rows of their own (`contigs`), and the reason
 where the block interval is withheld (docs/SCHEMA.md, "The block interval"). The intervals quoted in the
-sections above are the plain ones of their builds; an atlas rebuilt now carries both. A row needs at least
-ten autosomes holding trials, a choice of this build: below that the jackknife's own error is too large
-to state an interval from. The simulation the threshold of 30 rests on is the pm's; the suite holds a
+sections above are the plain ones of their builds; an atlas rebuilt now carries both. On the step 1 counts the built
+function gives the numbers above: an effective size of 74,484 for hu1B2689's autosomal SNVs (0.477 to
+0.581%) and 306,253 for huF06AD0's (0.922 to 0.991%), with X in a row of its own and its block interval
+withheld (`not_autosomal`); the October counts, which have no contigs, pool to the same totals as before
+with `no_contigs`. A row needs at least ten autosomes holding trials, a choice of this build: below that
+the jackknife's own error is too large to state an interval from (simulated, ten blocks held the rate 91
+to 95% of the time, docs/SCHEMA.md). The simulation the threshold of 30 rests on is the pm's; the suite holds a
 smaller one (`test_the_block_interval_holds_clustered_errors_where_the_plain_one_fails`: clusters of 20
 at 1,100 expected errors, the block interval covering at least 88% where the plain one covers under 60%).
 

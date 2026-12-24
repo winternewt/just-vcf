@@ -1436,9 +1436,9 @@ holding that collection and the target.
      REF span; the nearest two REF spans are within 100 bases of a chain's end, their rooms inside it. The
      count's control, an insertion duplicating each chain's first or last base, is past the edge 44 times
      of 44, and step 2 lifts 25 of them as written (18 are `target_contig_unmatched`, their chains
-     going to contigs the measured target lacked, one is `ref_mismatch_after_lift`): the case can arise, and these data hold none. Comparing haplotypes there
-     would need the target's bases past the chain's image, which no chain maps, so such a row would stay
-     behind rather than lift. The other 1,131 chains of the primary contigs are unmeasured; the opt-in
+     going to contigs the measured target lacked, one is `ref_mismatch_after_lift`): the case can arise, and these data hold none. What such a row should get,
+     haplotypes compared up to the edge or the row left behind, stays undecided: nothing measured asks for
+     either yet. The other 1,131 chains of the primary contigs are unmeasured; the opt-in
      `tests/test_liftover_chain_edge.py` counts over whatever contigs its inputs share and fails where it
      finds one. A substitution between the assemblies in
      the room is not a meeting either: the row's change still has one place, and the base is the

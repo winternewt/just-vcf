@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The method-error atlas leaves out alleles read from a row derived from a reference call** (RM355). Such a row
+  restates its facet's reference block or `0/0` record, so `method_atlas` (`pair_counts`) measures no error of the
+  method there: the allele is left out of every count and counted apart, `derived_left_out` (in `COUNTS` and `ATLAS`,
+  null where pooled with counts made before it). `COUNTING_RULES` is 2, so counts made under 1 never pool with these.
+  `method_error_rates` reads the atlas's counts and so leaves them out too. Minor: an added column.
 - **`liftover` writes the variant a reference call implies where the target writes another base, marked derived**
   (RM355, D9). A `ref` block's base, or a single-base `0/0` record with no ALT, where the target assembly has another
   base was left behind as `ref_mismatch_after_lift` (RM335, 0.2.1), and the lift lost true variants. It is now a

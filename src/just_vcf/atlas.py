@@ -122,10 +122,12 @@ CONTIG_GROUPS: frozenset[str] = frozenset({AUTOSOMES, "X", "Y", "MT", "other"})
 of copy number makes their rates a difference of kind, RM327), and every other contig (unplaced,
 decoys) as `other`."""
 
-COUNTING_RULES = 1
+COUNTING_RULES = 2
 """The version of the rules a count follows, in the key (`counting_rules`), so counts made under
 other rules never pool into one row. Raise it with any change to `concordance` or to this module that
-changes what an allele counts as; counts written before the column carry null."""
+changes what an allele counts as; counts written before the column carry null. 2: an allele either side
+read from a row `liftover` derived from a reference call (`concordance`'s `a_derived`, `b_derived`, RM355) is
+left out of every count, and counted apart (`derived_left_out`)."""
 
 MIN_BLOCK_EVENTS = 30
 """At this many events or fewer (or this many non-events or fewer), no block interval is given: a
@@ -271,6 +273,7 @@ COUNTS = pl.Schema(
         "only_b": pl.UInt64,
         "one_sided_reference": pl.UInt64,
         "filtered_reference_miss": pl.UInt64,
+        "derived_left_out": pl.UInt64,
         "graded_gl": pl.UInt64,
         "p_same_gl_sum": pl.Float64,
         "graded_gp": pl.UInt64,
@@ -285,7 +288,7 @@ _KEYS = [
     "b_caller_version", "region_class", "variant_class", "scope", "contigs", "a_band", "b_band",
 ]  # fmt: skip
 _SUMMED = [name for name in COUNTS.names() if name not in (*_KEYS, "chrom")]
-_UNKNOWN_IF_ANY_UNKNOWN = ("filtered_reference_miss",)
+_UNKNOWN_IF_ANY_UNKNOWN = ("filtered_reference_miss", "derived_left_out")
 """Counts that older counts did not make: one null among the pooled frames makes the sum null."""
 
 ATLAS = pl.Schema(
@@ -316,6 +319,7 @@ ATLAS = pl.Schema(
         "one_sided_block_withheld": pl.String,
         "one_sided_reference": pl.UInt64,
         "filtered_reference_miss": pl.UInt64,
+        "derived_left_out": pl.UInt64,
         "uncalled": pl.UInt64,
         "unreadable": pl.UInt64,
         "graded_gl": pl.UInt64,
@@ -572,8 +576,12 @@ def _counts(sites: pl.DataFrame, regions: RegionSet, confidence: tuple[pl.DataFr
     bands."""
     # A genotype carries the allele where it spells it, or where it holds it under another ALT of its
     # row (a complex row met by VRS id, whose copies `concordance` read from the change).
+    # An allele either side read from a row `liftover` derived from a reference call (RM355) restates that side's
+    # reference call, not a variant call by its method: no error of the method's is measured there. Left out of
+    # every count, and counted apart (`derived_left_out`), in both scopes.
+    derived = (pl.col("a_derived").fill_null(False) | pl.col("b_derived").fill_null(False)).alias("_derived")
     probe = sites.filter(_carries("a") | _carries("b")).with_columns(
-        pl.col("pos").cast(pl.Int64).alias("_at"), (_passes("a") & _passes("b")).alias("_pass"), _filtered_reference_miss().alias("_frm")
+        pl.col("pos").cast(pl.Int64).alias("_at"), (_passes("a") & _passes("b")).alias("_pass"), _filtered_reference_miss().alias("_frm"), derived
     )
     if confidence is not None:
         for side, frame in zip("ab", confidence):
@@ -588,22 +596,26 @@ def _counts(sites: pl.DataFrame, regions: RegionSet, confidence: tuple[pl.DataFr
         members[label] = _covered(probe, merged)
     pieces = []
     for label in regions.classes:
-        inside = probe.filter(members[label])
+        held = probe.filter(members[label])
+        inside, left_out = held.filter(~pl.col("_derived")), held.filter(pl.col("_derived"))
         for scope, kept in (("carried", inside), ("carried_pass", inside.filter(pl.col("_pass")))):
             tags = [pl.lit(label).alias("region_class"), pl.lit(scope).alias("scope")]
             # A filtered 0/0's miss is counted in both scopes: inside `carried`'s counts, outside `carried_pass`'s.
             missed = inside.filter(pl.col("_frm"))
-            pieces.append(_tally(kept, chroms, missed=missed).with_columns(*tags, pl.lit(ALL_BANDS).alias("a_band"), pl.lit(ALL_BANDS).alias("b_band")))
+            pieces.append(
+                _tally(kept, chroms, missed=missed, derived=left_out).with_columns(*tags, pl.lit(ALL_BANDS).alias("a_band"), pl.lit(ALL_BANDS).alias("b_band"))
+            )
             if confidence is not None:
-                pieces.append(_tally(kept, chroms, by=["a_band", "b_band"], missed=missed).with_columns(*tags))
+                pieces.append(_tally(kept, chroms, by=["a_band", "b_band"], missed=missed, derived=left_out).with_columns(*tags))
     columns = pieces[0].columns
     return pl.concat([piece.select(columns) for piece in pieces], how="vertical")
 
 
-def _tally(sites: pl.DataFrame, chroms: list[str], by: list[str] | None = None, *, missed: pl.DataFrame) -> pl.DataFrame:
+def _tally(sites: pl.DataFrame, chroms: list[str], by: list[str] | None = None, *, missed: pl.DataFrame, derived: pl.DataFrame) -> pl.DataFrame:
     """Counts per contig and variant class, one row for every class on every contig in `chroms` even
     where it has no allele; with `by`, per contig, variant class and value of those columns, only where
-    alleles (or `missed` alleles) fall. `missed` are the class's filtered-`0/0` misses."""
+    alleles (or `missed` or `derived` alleles) fall. `missed` are the class's filtered-`0/0` misses, `derived`
+    the alleles left out as read from a row derived from a reference call (RM355)."""
     agreement = pl.col("agreement").cast(pl.String)
     gl = (pl.col("basis").cast(pl.String) == ComparisonBasis.GL_FLAT_PRIOR.value) & pl.col("p_same").is_not_null()
     gp = (pl.col("basis").cast(pl.String) == ComparisonBasis.GP.value) & pl.col("p_same").is_not_null()
@@ -620,17 +632,23 @@ def _tally(sites: pl.DataFrame, chroms: list[str], by: list[str] | None = None, 
         pl.col("p_same").filter(gp).sum().cast(pl.Float64).alias("p_same_gp_sum"),
     )
     misses = missed.group_by(keys).agg(pl.len().cast(pl.UInt64).alias("filtered_reference_miss"))
+    left = derived.group_by(keys).agg(pl.len().cast(pl.UInt64).alias("derived_left_out"))
     cls = enum_dtype(VariantClass)
     tallied = tallied.with_columns(pl.col("variant_class").cast(cls))
     misses = misses.with_columns(pl.col("variant_class").cast(cls))
+    left = left.with_columns(pl.col("variant_class").cast(cls))
     if by is not None:
-        cells = pl.concat([tallied.select(keys), misses.select(keys)]).unique(maintain_order=True)
-        joined = cells.join(tallied, on=keys, how="left", nulls_equal=True).join(misses, on=keys, how="left", nulls_equal=True)
+        cells = pl.concat([tallied.select(keys), misses.select(keys), left.select(keys)]).unique(maintain_order=True)
+        joined = (
+            cells.join(tallied, on=keys, how="left", nulls_equal=True)
+            .join(misses, on=keys, how="left", nulls_equal=True)
+            .join(left, on=keys, how="left", nulls_equal=True)
+        )
         return joined.filter(pl.col("variant_class").cast(pl.String) != VariantClass.SV.value).with_columns(pl.exclude(keys).fill_null(0))
     every = pl.DataFrame({"chrom": chroms}, schema={"chrom": pl.String}).join(
         pl.DataFrame({"variant_class": [c.value for c in VariantClass if c is not VariantClass.SV]}, schema={"variant_class": cls}), how="cross"
     )
-    return every.join(tallied, on=keys, how="left").join(misses, on=keys, how="left").fill_null(0)
+    return every.join(tallied, on=keys, how="left").join(misses, on=keys, how="left").join(left, on=keys, how="left").fill_null(0)
 
 
 def _count(condition: pl.Expr) -> pl.Expr:

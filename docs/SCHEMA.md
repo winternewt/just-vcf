@@ -4523,7 +4523,8 @@ every contig group the pair has a carried allele in, zero counts included.
 **Keys that keep unlike counts apart** (RM334). `region_set_digest` is the set's `digest`, so two
 region sets that share a name never pool into one row; `pool_counts` warns when one name carries two
 digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
-with any change to `concordance` or the atlas that changes what an allele counts as. Counts written
+with any change to `concordance` or the atlas that changes what an allele counts as (2, RM355: an allele read from a
+derived row is left out, `derived_left_out`). Counts written
 before these columns pool with them null, as rows of their own.
 
 **Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
@@ -4554,6 +4555,7 @@ one PGP pair, a CGI row at 100 phred or more errs on 0.05% of SNVs, against CGI'
 | `one_sided_rate`, `one_sided_ci_low`, `one_sided_ci_high` | `f64` | `(only_a + only_b) / alleles` and its interval |
 | `one_sided_block_n`, `one_sided_block_ci_low`, `one_sided_block_ci_high`, `one_sided_block_withheld` | `f64`, `str` | the same for the one-sided rate |
 | `one_sided_reference` | `u64` | one-sided alleles the silent side reads as reference (`absence` `reference` or `ref_block`): a stated disagreement, where the rest are silence |
+| `derived_left_out` | `u64` | alleles either side read from a row `liftover` derived from a reference call (`concordance`'s `a_derived` or `b_derived`, RM355), left out of every other count of the row in both scopes: such a row restates its facet's reference block or `0/0` record, so no error of its method is measured there. Null where pooled counts include some made before the column (`counting_rules` 2) |
 | `filtered_reference_miss` | `u64` | alleles one side carries on rows that pass, where the other side wrote a row that failed its filters and whose called genotype holds no copy (a filtered `0/0`). The same count in both scopes: inside `carried`'s counts, outside `carried_pass`'s, whose rule is unchanged. Null where pooled counts include some made before the column |
 | `graded_gl`, `p_same_gl_mean` | `u64`, `f64` | alleles with `basis = gl_flat_prior` and their mean `p_same` |
 | `graded_gp`, `p_same_gp_mean` | `u64`, `f64` | the same for `basis = gp` |

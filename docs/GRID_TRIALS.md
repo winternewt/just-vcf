@@ -348,3 +348,31 @@ no no-call. On `main`, RM339 grades
    cache while loading, 2.3 GB of references. Getting them into the store cost about 11.6 CPU hours (loads 7.6,
    reloads for `resolve_ref` 3.4, resolves and adds under 1); a load that resolves and adds in one process would
    save the reload, 42% of a load.
+
+## RM323's reading, measured (2026-12-24)
+
+`readings` over the twelve stored facets, one contig at a time (each facet cut to the contig from the store,
+VRS ids minted first), by a builder for the lead, at `nice -n 18` on four cores. CPU seconds; the machine was
+busy, so wall time was four to five times longer. The script and its JSON are in the builder's worktree
+(`data/interim/hg002/`), not kept.
+
+| Contig | Alleles | Rows (alleles × 12) | `readings` CPU s | Process peak RSS MB | Spill MB | Patterns | `mint_vrs_ids` CPU s, 12 facets |
+|---|---|---|---|---|---|---|---|
+| 21 | 335,335 | 4,024,020 | 168 | 5,393 | 54 | 13,324 | 47 |
+| 22 | 388,501 | 4,662,012 | 185 | 6,086 | 63 | 14,059 | 49 |
+
+- About 40 CPU µs per row against `consensus`'s 65 (4,632 s for 71 M readings, above). The universe is larger
+  than `consensus`'s: every allele any facet states, DeepVariant's `RefCall` candidates included, so 17% of the
+  rows on chr22 are `filtered`. The peak RSS is the process's, minting and the store's scans included; the
+  reading holds one contig's frame, so it grows with the contig (chr22 is under 2% of the genome) and was not
+  measured on chr1.
+- **The one-run pair is flagged**: dt110_wgs and dt110_wgs_vcf state the same 194,439 alleles on chr22 (160,678 on
+  chr21) with the same copies, the only such pair, warned of and named in `reads_alike`.
+- **GQ-0 blocks read `reference`** at 86,169 (dragen_graph) and 88,907 (dragen_linear) of chr22's 388,501
+  alleles, about 22% of each DRAGEN cell (chr21: 66,107 and 66,438 of 335,335, with `block_gq` the least GQ over
+  a span). Each is counted in a warning and set apart by `block_gq`; patterns count them as reference.
+- **Agreement with `concordance`** on chr22, by VRS id: the one-run pair agreed on all 194,439 sites. dv100_wgs ×
+  dt110_wgs differed on 1,349 of 198,377: 1,323 `covered` (`concordance` read `unknown`), 20 where a silent
+  facet's reading depends on the spelling it is read at, 6 alleles dv100_wgs states in two rows. dragen_graph ×
+  dt110_wgs differed on 2,476 of 205,599: 2,370 `covered` (`concordance` read `ref_block` 968, `no_call_block`
+  1,163, `unknown` 239) and 106 spelling cases, most where DRAGEN pads an SNV or an insertion with a REF base.

@@ -523,3 +523,4 @@ there, so yes, please send them through the secretaries (read here, not run).
 
 Meanwhile: from just-vcf 0.2.1 and earlier, an estimate on a facet that misses many panel sites is pulled toward the
 panel's centre, as `n_sites_used` and `coverage` on the estimate show.
+<!-- triaged: 0.2.1 · sha cc72315c006b -->

@@ -19,20 +19,6 @@ it with `scan_vcf_zarr` / `read_vcf_zarr` (since 0.31, so in the lock's 0.37.0: 
 person's 2026-09-28 rule ("if it is here for free, let it be") the loader belongs here: the facet a VCF gets, and a round
 trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
 
-## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
-**State:** building; built on branch rm358-pgen-loader (2b88b02), merges with RM357 and RM359 · **Owner:** lead
-
-Severity: medium · Status: not started
-
-Asked as S14 by just-dna-lite (2026-12-24). polars-bio reads a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) lazily, choosing
-samples, with `scan_pgen` / `read_pgen` (in the mirror at the lock's 0.37.0, `polars_bio/io.py`), so by the person's
-2026-09-28 rule ("if it is here for free, let it be") a loader belongs here: one sample or several, the facet a VCF gets, and
-what such a file cannot state (depth, quality, FILTER, reference blocks, often the build) said as unknown, never guessed. A
-new loader is additive: a minor release. Not in this item: PLINK 1 filesets (`.bed`, `.bim`, `.fam`), which polars-bio does
-not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts one losslessly, and the reporter's case for
-it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
-PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
-
 ## RM323 — An N-way reading: consensus's per-facet states given out as rows
 **State:** building; built on branch rm323-nway-reading (357eb4a), merges with RM357, RM358 and RM359 · **Owner:** lead
 

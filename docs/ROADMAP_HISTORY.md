@@ -2207,3 +2207,19 @@ question ([#995](https://github.com/fogbank-isles/desk/issues/995)) decides, it 
 patch; the changelog names S13. A test needs a VCF that declares contigs past 22 and a control that the codes still map in a
 PLINK text table.
 
+
+## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM360
+**State:** building; built on branch rm358-pgen-loader (2b88b02), merges with RM357 and RM359 · **Owner:** lead
+
+Severity: medium · Status: not started
+
+Asked as S14 by just-dna-lite (2026-12-24). polars-bio reads a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) lazily, choosing
+samples, with `scan_pgen` / `read_pgen` (in the mirror at the lock's 0.37.0, `polars_bio/io.py`), so by the person's
+2026-09-28 rule ("if it is here for free, let it be") a loader belongs here: one sample or several, the facet a VCF gets, and
+what such a file cannot state (depth, quality, FILTER, reference blocks, often the build) said as unknown, never guessed. A
+new loader is additive: a minor release. Not in this item: PLINK 1 filesets (`.bed`, `.bim`, `.fam`), which polars-bio does
+not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts one losslessly, and the reporter's case for
+it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
+PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
+

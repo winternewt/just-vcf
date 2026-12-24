@@ -2,6 +2,7 @@
 
 import shutil
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import polars as pl
@@ -30,7 +31,7 @@ from just_vcf import (
     resolve_ref,
     sniff,
 )
-from just_vcf.loaders.pgen import Provisional, read_pgen_header, read_pvar_header
+from just_vcf.loaders.pgen import Provisional, read_pgen_header, read_pvar_header, scan
 from just_vcf.schema import CALLS, FACETS
 
 ASSET = Path(__file__).resolve().parent.parent / "assets" / "pgen"
@@ -203,6 +204,37 @@ def test_per_variant_flags_choose_the_rows(tmp_path: Path, variable: bool) -> No
     assert calls["source_ref"].to_list() == [None if flag else v.ref for v, flag in zip(VARIANTS, flags, strict=True)]
 
 
+def test_per_variant_flags_meet_their_rows_past_one_batch(tmp_path: Path) -> None:
+    """The flags are matched to rows by their order in the scan, so the order must hold past polars-bio's
+    100,000-row batches: every third variant flagged, read back by position."""
+    count = 150_001
+    variants = [Variant("1", index + 1, ".", "A", "G", [HET if index % 2 else HOM_REF]) for index in range(count)]
+    flags = [index % 3 == 0 for index in range(count)]
+    calls = calls_of(write_fileset(tmp_path, "long", variants, ["S"], provisional=3, flags=flags))
+    assert calls.height == count
+    assert calls.select(((pl.col("pos") - 1) % 3 != 0).alias("known")).to_series().equals(calls["source_ref_read"], check_names=False)
+    # The genotypes stay with their rows too: hets at even positions.
+    het = calls["gt_alleles"].list.get(0) != calls["gt_alleles"].list.get(1)
+    assert het.equals(calls["pos"] % 2 == 0, check_names=False)
+
+
+def test_scans_of_one_fileset_do_not_cross(tmp_path: Path) -> None:
+    """Each scan keeps its own sample and file: two built before either is read, two loads in parallel, and two
+    filesets of the same name in different directories."""
+    path = write_fileset(tmp_path / "a", "set", VARIANTS, SAMPLES)
+    twin = write_fileset(tmp_path / "b", "set", [Variant(v.chrom, v.pos, v.id, v.ref, v.alt, v.codes[::-1]) for v in VARIANTS], SAMPLES)
+    first, second, other_file = scan(path, "IND_A"), scan(path, "IND_C"), scan(twin, "IND_A")
+    genotypes = lambda frame: frame.select(pl.col("genotypes").struct.field("GT").list.first()).collect().to_series().to_list()  # noqa: E731
+    column = lambda sample: [None if v.codes[sample] == MISSING else list(CODE_ALLELES[v.codes[sample]]) for v in VARIANTS]  # noqa: E731
+    assert genotypes(second) == column(2)
+    assert genotypes(first) == column(0)
+    # The twin's first sample holds the first file's last sample's genotypes.
+    assert genotypes(other_file) == column(2)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        loads = list(pool.map(lambda sample: calls_of(path, sample)["gt"].to_list(), SAMPLES * 2))
+    assert loads == [[expected_gt(v, index) for v in VARIANTS] for index in range(len(SAMPLES))] * 2
+
+
 def test_the_flag_bit_order_is_the_one_polars_bio_checks(tmp_path: Path) -> None:
     """The control for the test above, whose writer and reader share one bit order: polars-bio checks a
     flag bitarray's padding in the high bits of its last byte, so least significant bit first is PLINK's
@@ -235,7 +267,7 @@ def test_plink_codes_are_human_contigs_unless_a_chr_set_says_otherwise(tmp_path:
 
     cattle = load(write_fileset(tmp_path, "cattle", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
     assert sorted(cattle.calls.collect()["chrom"].to_list()) == ["1", "23", "24", "25", "26"]
-    assert any("non-human chromosome set" in w for w in cattle.warnings)
+    assert any("declares a chromosome set" in w for w in cattle.warnings)
 
 
 def test_phase_is_read_for_hets_only(tmp_path: Path) -> None:
@@ -371,6 +403,37 @@ def test_resolve_ref_checks_a_known_ref_and_reads_a_provisional_one(tmp_path: Pa
         alleles = [row["ref"], *row["alts"]]
         assert [alleles[i] for i in row["gt"]] == row["gt_alleles"]
     assert resolved["ref_check"].null_count() == resolved.height
+
+
+def test_resolve_ref_reads_a_facet_of_both_kinds_of_row(tmp_path: Path, store: ReferenceStore) -> None:
+    """Flags `1, 0, 0`: the first row is letters, read from the reference; the other two keep their stated REF and
+    are compared. Classes are left to `resolve_ref`, which counts them over every row it read."""
+    first = ref_base("1", 10)
+    variants = [
+        Variant("1", 10, "rs1", other(first), first, [HOM_ALT]),
+        Variant("1", 50, "rs2", ref_base("1", 50, 2), ref_base("1", 50), [HET]),
+        Variant("2", 70, "rs3", ref_base("2", 70), other(ref_base("2", 70)), [HET]),
+    ]
+    meta = tuple(contig_lines({"1": 3000, "2": 2000}))
+    loaded = load(write_fileset(tmp_path, "mixed", variants, ["S"], meta=meta, provisional=3, flags=[True, False, False]))
+    assert loaded.facets.collect()["variant_classes"][0] is None
+    resolved = resolve_ref(loaded, store)
+    calls = resolved.calls.collect()
+    assert calls["ref"].to_list() == [first, ref_base("1", 50, 2), ref_base("2", 70)]
+    assert calls["ref_check"].cast(pl.String).to_list() == [None, "match", "match"]
+    assert calls["alts"].to_list() == [[], [ref_base("1", 50)], [other(ref_base("2", 70))]]
+    assert calls["gt"].to_list() == [[0, 0], [0, 1], [0, 1]]
+    classes = {entry["variant_class"]: entry["alleles"] for entry in resolved.facets.collect()["variant_classes"][0]}
+    assert classes == {"snv": 1, "indel": 1}
+
+
+def test_a_pvar_alt_of_dot_is_refused_by_polars_bio(tmp_path: Path) -> None:
+    """PLINK 2 writes `.` for an ALT it does not know (a site monomorphic in the sample); polars-bio 0.37.0
+    refuses the whole `.pvar` for it ("malformed ALT allele list"). Pinned until upstream reads it, so the day
+    it does this test says so."""
+    path = write_fileset(tmp_path, "dot", [Variant("1", 100, "rs1", "A", ".", [HOM_REF])], ["S"])
+    with pytest.raises(ValueError, match="malformed ALT allele list"):
+        load(path)
 
 
 def test_a_provisional_indel_is_left_unread_not_read_as_a_base(tmp_path: Path, store: ReferenceStore) -> None:

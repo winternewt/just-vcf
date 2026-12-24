@@ -35,7 +35,7 @@ PGEN = FormatSpec(
         "(docs/SCHEMA.md, 'PLINK 2 filesets').",
         "The fileset states no depth, quality, FILTER, reference blocks or caller; the build only where the "
         "`.pvar` header states it.",
-        "Contig codes 23 to 26 are PLINK's X, Y, XY and MT, unless a `##chrSet` line declares a non-human set.",
+        "Contig codes 23 to 26 are PLINK's X, Y, XY and MT, unless the `.pvar` has a `##chrSet` line.",
         "No real PLINK 2 fileset has been read here yet (2026-12-24): these notes come from PLINK 2's layout and "
         "polars-bio's reader, and the tests write their filesets byte by byte.",
     ),

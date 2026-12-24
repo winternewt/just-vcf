@@ -11,10 +11,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   bits 6-7); a provisional REF (a PLINK 1 import's A2, or a header that does not say) makes the row one of observed
   letters, which `resolve_ref` reads as an array's, so an A1/A2 guess is never confirmed. The build comes from the
   `.pvar` header (`##reference`, `##contig`), else is unknown; PLINK's codes 23 to 26 are X, Y, XY and MT, mapped in
-  the loader and only for a human set (`##chrSet` turns them off). Depth, quality, FILTER, blocks and caller are not
+  the loader and only where the `.pvar` has no `##chrSet` line. Depth, quality, FILTER, blocks and caller are not
   stated, so they stay null; a stored dosage is read, polars-bio's derived one is not. A `.pgen` inside an archive or
   compression layer, a missing companion, or repeated IIDs are refused with `PgenFilesetError`, CLI exit 13 (new).
-  The CLI's no-sample refusal now reads for a `.psam` too. PLINK 1 filesets stay unread. New: format `pgen`,
+  The CLI's no-sample refusal now reads for a `.psam` too. A `.pvar` ALT of `.` (PLINK 2's missing allele) is
+  refused whole by polars-bio 0.37.0, an upstream gap left as it is. PLINK 1 filesets stay unread. New: format `pgen`,
   `pgen_samples`, `PgenFilesetError`, `ExitCode.PGEN_FILESET`; docs/SCHEMA.md "PLINK 2 filesets", FORMAT_REGISTRY.md
   regenerated. Additive: minor.
 - **Packaging: the `liftover` extra is gone; pyliftover is a test oracle** (RM328, RM336, RM350; D8). 0.2.1's

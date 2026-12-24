@@ -444,7 +444,7 @@ A PLINK 2 fileset: the `.pgen` genotype matrix, recognised by its magic bytes `6
 - polars-bio reads a fileset only from a path ending `.pgen`, and finds the `.pvar` (or `.pvar.zst`) and `.psam` beside it by that name; a `.pgen` inside an archive or a compression layer is refused.
 - The `.pgen` header says whether each REF is known or provisional (PLINK 2's provisional reference, control byte bits 6-7); a provisional REF, as from a PLINK 1 import, is not read as the source's REF (docs/SCHEMA.md, 'PLINK 2 filesets').
 - The fileset states no depth, quality, FILTER, reference blocks or caller; the build only where the `.pvar` header states it.
-- Contig codes 23 to 26 are PLINK's X, Y, XY and MT, unless a `##chrSet` line declares a non-human set.
+- Contig codes 23 to 26 are PLINK's X, Y, XY and MT, unless the `.pvar` has a `##chrSet` line.
 - No real PLINK 2 fileset has been read here yet (2026-12-24): these notes come from PLINK 2's layout and polars-bio's reader, and the tests write their filesets byte by byte.
 
 **Example:** binary; a synthetic fileset is committed at `assets/pgen/example.*`, written by `tests/pgen_files.py`.

@@ -2059,7 +2059,7 @@ same rule as the package: a new nullable column is minor, and a rename or retype
 **Recommendation: B.** Array code `25` (the X pseudo-autosomal region) is kept as its own contig, `XY`
 (PLINK's name for it), and not mapped to `X`, because that would drop the PAR fact. `contig_map`
 records `25 → XY`. It ranks after `MT` (Decision 11). A PLINK 2 fileset maps the four codes in its own loader, and only where its `.pvar` declares no
-non-human chromosome set ("PLINK 2 filesets").
+chromosome set ("PLINK 2 filesets").
 
 ## Decision 8: PGP freeBayes + VarScan2 merges
 
@@ -2653,14 +2653,14 @@ sample. PLINK 1 filesets (`.bed`, `.bim`, `.fam`) are not read: polars-bio does 
 
 **Whose REF.** A `.pvar` writes REF and ALT, but REF there is the reference's only where PLINK 2 knew it. Its
 `.pgen` header says so in the control byte's bits 6-7 (pgenlib: `00` not stored, `01` every REF is the
-reference's, `10` every REF is provisional, `11` one flag per variant), and a `.bed` read as mode 0x01 has every
-REF provisional: a PLINK 1 import makes A2, by PLINK 1's convention the major allele, the REF. The rule:
+reference's, `10` every REF is provisional, `11` one flag per variant): a PLINK 1 import makes A2, by PLINK 1's convention the
+major allele, the REF. The rule:
 
 - a row whose REF the header states as the reference's (`01`, or its flag clear under `11`) is a VCF row:
   `source_ref` and `alts` from the `.pvar`, `gt` the hardcall's indices, `ref_check = not_run`,
   `source_ref_read` true. `resolve_ref` compares that REF with the reference, `match` or `mismatch`, as for a
   VCF;
-- every other row (`10`, `00`, mode 0x01, a flag set under `11`) is a row of observed letters, as an array's:
+- every other row (`10`, `00`, a flag set under `11`) is a row of observed letters, as an array's:
   `gt_alleles` holds the hardcall's alleles and `source_ref`, `alts`, `gt` and `ref_check` are null,
   `source_ref_read` false. `resolve_ref` reads REF from the reference and derives the ALTs from the letters, so
   an A1/A2 guess is never compared and confirmed. `00` is such a row though PLINK reads it as known: the file
@@ -2673,7 +2673,13 @@ REF provisional: a PLINK 1 import makes A2, by PLINK 1's convention the major al
   a row of observed letters whatever the header says.
 
 `variant_classes` is counted at load only where every row states its REF; otherwise `resolve_ref` counts it once
-REF is read (RM301), so a facet whose rows are partly letters is not counted from the stated part alone.
+REF is read (RM301), over every row it read, stated and derived, so a facet whose rows are partly letters is not
+counted from the stated part alone. Its `content_filter` then stays null, as for any genotype table `resolve_ref`
+counts. On such a facet `resolve_ref` also checks the strand of the rows of letters (F13), as an array's.
+
+**A `.pvar` ALT of `.`** (PLINK 2's missing allele, written for a site monomorphic in the sample) is refused by
+polars-bio 0.37.0 for the whole fileset ("malformed ALT allele list"); the load fails with polars-bio's error.
+That is an upstream gap, not worked around here.
 
 **Genotypes.** A PGEN hardcall is two alleles or missing. A missing one is a no-call of both, `[null, null]`, as
 VCF's `./.`. PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
@@ -2704,9 +2710,9 @@ headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a de
 the build unknown, never a default.
 
 **Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), mapped in the loader
-itself (`loaders.pgen.PLINK_CODES`), not by the shared alias table, and only in a human fileset: a `##chrSet`
-line declaring another set (`##chrSet=<autosomePairCt=29,X,Y,MT>`, cattle) leaves them contigs of their own, with
-a warning. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
+itself (`loaders.pgen.PLINK_CODES`), not by the shared alias table, and only where the `.pvar` declares no
+chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
+the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess). A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)
 

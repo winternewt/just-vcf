@@ -7,7 +7,7 @@ known only where the `.pvar` header states it (`##reference`, `##contig` lengths
 
 **Whose REF.** A `.pvar` writes REF and ALT, but PLINK 2 keeps, in the `.pgen` header, whether each REF
 is known or *provisional*: a PLINK 1 import gives every variant a provisional REF (A2, by PLINK 1's
-convention the major allele, not the reference's), and so does mode 0x01 (a `.bed` read as a `.pgen`).
+convention the major allele, not the reference's).
 The control byte's bits 6-7 say it for the fileset (`PROVISIONAL_STATEMENTS`): no REF provisional, every
 REF provisional, or one flag per variant; 0 (not stored) states nothing either way. A row whose REF the
 header states as known is a VCF-shaped row (`source_ref`, `alts`, `gt` indices, `ref_check = not_run`):
@@ -28,7 +28,6 @@ those), `[true, true]` or `[false, false]`; a homozygous call says nothing about
 
 import io
 import logging
-import re
 import struct
 from dataclasses import dataclass
 from enum import Enum
@@ -49,7 +48,7 @@ FORMATS: frozenset[str] = frozenset({"pgen"})
 PLINK_CODES: dict[str, str] = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
 """PLINK's numeric codes for the human sex chromosomes, the X pseudo-autosomal region and the
 mitochondrion (`--output-chr 26`). Kept here, not in the shared alias table, since a `23` means X only in
-a PLINK file of a human (RM357); a `##chrSet` line declaring another set turns them off."""
+a PLINK file of a human (RM357); a `##chrSet` line in the `.pvar` turns them off."""
 
 GENOTYPE_FIELDS = ("GT", "PHASED", "DS_STORED")
 """What `scan_pgen` is asked for: the hardcall, its phase, and the dosage the file stores (null where it
@@ -74,12 +73,12 @@ class PgenFilesetError(ValueError):
 
 
 class Provisional(str, Enum):
-    """What a `.pgen` header says about its REF alleles (control byte bits 6-7, or mode 0x01)."""
+    """What a `.pgen` header says about its REF alleles (control byte bits 6-7)."""
 
     NONE = "none"
     """`01`: every REF is the reference's."""
     ALL = "all"
-    """`10`, or a PLINK 1 `.bed` (mode 0x01): every REF is provisional."""
+    """`10`: every REF is provisional."""
     PER_VARIANT = "per_variant"
     """`11`: one flag per variant, set where the REF is provisional."""
     UNSTATED = "unstated"
@@ -118,7 +117,8 @@ class PvarHeader:
     contigs: list[dict] | None
     """`##contig` lines as the VCF loader reads them; None where no header was read."""
     chr_set: str | None
-    """A `##chrSet` line's value, verbatim, where it declares a set other than the human one."""
+    """A `##chrSet` line's value, verbatim. No form of it is read as human here, so any such line keeps codes 23
+    to 26 as they are written."""
     info: tuple[str, ...] = ()
     """The INFO keys the header declares (an imputation's `R2` survives a `.pvar` written from its VCF)."""
 
@@ -150,38 +150,35 @@ def fileset(path: Path) -> tuple[Path, Path, Path | None]:
 
 def read_pgen_header(path: Path, pgi: Path | None) -> PgenHeader:
     """The storage mode and the provisional-REF statement of a `.pgen` (the header sits in the `.pgi` for
-    modes 0x20 and 0x21). The layout is PLINK 2's: magic `6c 1b`, the mode, then for every mode but 0x01
-    the variant and sample counts (u32 LE each) and the control byte, whose bits 6-7 give the statement;
-    with explicit flags (`11`) a bitarray follows, after the per-block record index of a variable-width
-    file."""
+    modes 0x20 and 0x21). The layout is PLINK 2's: magic `6c 1b`, the mode, the variant and sample counts
+    (u32 LE each) and the control byte, whose bits 6-7 give the statement; with explicit flags (`11`) a
+    bitarray follows, after the per-block record index of a variable-width file. Only the header is read,
+    never the genotypes."""
     with path.open("rb") as handle:
-        prefix = handle.read(3)
-    mode = prefix[2]
-    if mode == 0x01:
-        return PgenHeader(mode=mode, provisional=Provisional.ALL)
+        mode = handle.read(3)[2]
     source = pgi if mode in (0x20, 0x21) else path
     if source is None:
         raise PgenFilesetError(f"storage mode 0x{mode:02x} keeps its index in a .pgi, and none is beside the .pgen")
-    data = source.read_bytes()
-    variants, _ = struct.unpack_from("<II", data, 3)
-    control = data[11]
-    provisional = PROVISIONAL_STATEMENTS[control >> 6]
-    if provisional is not Provisional.PER_VARIANT:
-        return PgenHeader(mode=mode, provisional=provisional)
-    if mode in (0x02, 0x03, 0x04):
-        return PgenHeader(mode=mode, provisional=provisional, flags=_bits(data[12 : 12 + (variants + 7) // 8], variants))
-    type_storage = control & 0x0F
-    length_width = 1 + (type_storage & 3)
-    allele_width = (control >> 4) & 3
-    blocks = (variants + _BLOCK_VARIANTS - 1) // _BLOCK_VARIANTS
-    cursor = 12 + 8 * blocks
-    flags: list[bool] = []
-    for block in range(blocks):
-        count = min(_BLOCK_VARIANTS, variants - block * _BLOCK_VARIANTS)
-        cursor += ((count + 1) // 2 if type_storage < 4 else count) + count * length_width + count * allele_width
-        width = (count + 7) // 8
-        flags += _bits(data[cursor : cursor + width], count)
-        cursor += width
+    with source.open("rb") as handle:
+        head = handle.read(12)
+        variants, _ = struct.unpack_from("<II", head, 3)
+        control = head[11]
+        provisional = PROVISIONAL_STATEMENTS[control >> 6]
+        if provisional is not Provisional.PER_VARIANT:
+            return PgenHeader(mode=mode, provisional=provisional)
+        if mode in (0x02, 0x03, 0x04):
+            return PgenHeader(mode=mode, provisional=provisional, flags=tuple(_bits(handle.read((variants + 7) // 8), variants)))
+        type_storage = control & 0x0F
+        length_width = 1 + (type_storage & 3)
+        allele_width = (control >> 4) & 3
+        blocks = (variants + _BLOCK_VARIANTS - 1) // _BLOCK_VARIANTS
+        handle.seek(12 + 8 * blocks)
+        flags: list[bool] = []
+        for block in range(blocks):
+            count = min(_BLOCK_VARIANTS, variants - block * _BLOCK_VARIANTS)
+            # Skip the block's record types, record lengths and allele counts; its flags follow them.
+            handle.seek(((count + 1) // 2 if type_storage < 4 else count) + count * length_width + count * allele_width, 1)
+            flags += _bits(handle.read((count + 7) // 8), count)
     return PgenHeader(mode=mode, provisional=provisional, flags=tuple(flags))
 
 
@@ -213,8 +210,6 @@ def read_pvar_header(pvar: Path) -> PvarHeader:
         return PvarHeader(meta=[], columns=_BIM_ORDER.get(min(width, 6), []), bim_order=True, read=True, contigs=None, chr_set=None)
     header, _ = read_header(io.BytesIO("".join(f"{line}\n" for line in [*meta, "#" + "\t".join(columns)]).encode()))
     chr_set = next((line.split("=", 1)[1] for line in meta if line.startswith("##chrSet=")), None)
-    if chr_set is not None and re.fullmatch(r"<\s*species\s*=\s*human\s*>", chr_set, flags=re.IGNORECASE):
-        chr_set = None
     return PvarHeader(meta=meta, columns=columns, bim_order=False, read=True, contigs=header.contigs, chr_set=chr_set, info=tuple(header.info))
 
 
@@ -264,7 +259,7 @@ def dropped_fields(pvar: PvarHeader, psam: Psam) -> list[str]:
 
 def plink_chrom(name: str, human: bool) -> str:
     """The canonical `chrom` of a `.pvar` contig name: PLINK's codes 23 to 26 first (`PLINK_CODES`) when
-    the fileset is human, then the shared aliases. In a fileset of another set a code is its own contig."""
+    the `.pvar` declares no chromosome set, then the shared aliases. Under a `##chrSet` a code is its own contig."""
     if not human and name in PLINK_CODES:
         return name
     named = PLINK_CODES.get(name, name) if human else name
@@ -403,7 +398,7 @@ def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader) -> list[str
     if not pvar.read:
         found.append("a .pvar.zst: its header is not read (zstd is not a dependency), so no build or contig is stated")
     if pvar.chr_set is not None:
-        found.append(f"the .pvar declares a non-human chromosome set ({pvar.chr_set}): codes 23 to 26 are contigs of their own")
+        found.append(f"the .pvar declares a chromosome set ({pvar.chr_set}): codes 23 to 26 are kept as written, not read as human X, Y, XY and MT")
     return found
 
 

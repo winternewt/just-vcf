@@ -1972,6 +1972,7 @@ Promethease `tab-genotype` report: SNPedia genotypes and genosets with magnitude
 - Not a genotype table: a report on the sites SNPedia knows, with no chromosome or position.
 - `#Column-names` sits on its own comment line; the names are on the next, uncommented line.
 - `gs…` rows are genosets, conclusions over several sites, not sites.
+- A loader must take the genotype out of `Name` before building `ids` with `loaders.text.ids_expr`, which splits on every `;`: `rs1333049(C;G)` would become the two ids `rs1333049(C` and `G)` (RM341).
 - `(-;-)` may be a no-call or a real deletion; the report does not say which.
 - `None` is written as a string in Magnitude and PopulationFreq.
 - The column set changes with the Promethease version: 0.1.110 has no Repute column, 0.1.161 has it. Take the names from the column line, never from position.

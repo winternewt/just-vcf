@@ -4,6 +4,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Promethease's spec says a loader must take the genotype out of `Name` before `ids_expr`** (RM341). `Name` holds
+  the site with its genotype (`rs1333049(C;G)`), and `ids_expr` splits on every `;`. A note in the spec, so in
+  docs/FORMAT_REGISTRY.md; Promethease still has no loader. No behaviour changed.
+
 - **A 23andMe chip guess counts a row as internal when any of its ids is** (RM341). `chip.id_profile` read only each
   row's first id, so a re-saved 23andMe table joining ids with `;` (`rs…;i…`) lost the internal id from the generation
   profile, and the guess could move to another generation or none. A row now counts once, by its lowest internal id,

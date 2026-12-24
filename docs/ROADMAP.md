@@ -219,6 +219,22 @@ Severity: low · Status: not started; RM327's and RM334's residuals
 3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
    /data's reformat): rerun the documented plan once the region files are back.
 
+## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM346's residuals
+
+1. RM346's curve on `hgdp_1kg` used people drawn from the panel's own factors, whose source samples the panel's SVD
+   still holds (baseline 0.62 fine population, against the consumer's 0.80 on held-out people). Rerun it on held-out
+   genotypes: just-dna-lite's script (their lead's 1d7447f, through the secretaries; read, never run) or the PGS
+   Catalog's HGDP+1kGP release, and put the table in docs/ANCESTRY_PANELS.md.
+2. A facet reading no more sites than the panel's online dimensions now goes through `project_restricted`, whose
+   eigendecomposition is rank-deficient there; reachable only on a panel of about 200 sites or fewer at the 0.2 floor.
+   Gate it with a stated reason, or show the answer stays meaningful.
+3. The opt-in panel test's thresholds were measured on `hgdp_1kg` and `1000g` only, and the test loops over every PCA
+   panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
+   smaller-side branch has no direct test of its own.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

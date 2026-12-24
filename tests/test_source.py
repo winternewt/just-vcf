@@ -571,10 +571,10 @@ def test_contig_lines_that_disagree_or_only_partly_state_an_assembly_leave_it_nu
     assert disagree.warnings == ["the 3 ##contig lines state 2 different assembly= values; reference left null"]
     partial = detect_source(_contigs(NO_ALT, None, NO_ALT))
     assert partial.reference is None
-    assert partial.warnings == ["2 of 3 ##contig lines state an assembly=; reference left null"]
+    assert partial.warnings == ["2 of 3 ##contig lines name a reference in assembly=; reference left null"]
     # An empty `assembly=` states nothing.
     empty = detect_source(_contigs(NO_ALT, "", NO_ALT))
-    assert (empty.reference, empty.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+    assert (empty.reference, empty.warnings) == (None, ["2 of 3 ##contig lines name a reference in assembly=; reference left null"])
 
 
 def test_reference_and_the_callers_reference_outrank_the_contig_assembly() -> None:
@@ -692,7 +692,7 @@ def test_a_tag_naming_the_species_states_no_edition(species: str) -> None:
     assert (beside.reference, beside.warnings) == ("GRCh38", [])
     # Beside lines that name one, it is a line that states none.
     mixed = detect_source(_contigs("GRCh38", species, "GRCh38"))
-    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines name a reference in assembly=; reference left null"])
     # The caller's reference still fills it.
     assert detect_source([f"##reference={species}", *CLAIR3]).reference == "hg38.fa"
 
@@ -725,7 +725,7 @@ def test_triple_hash_reference_and_contig_lines_give_the_reference_as_they_give_
     assert (contigs_only.reference, contigs_only.warnings) == ("hg19", [])
     # The two spellings are one set of contig lines: a tag only some of them state is still partial.
     mixed = detect_source([*VERITAS[2:], "##contig=<ID=chr2,length=243199373>"])
-    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines state an assembly=; reference left null"])
+    assert (mixed.reference, mixed.warnings) == (None, ["2 of 3 ##contig lines name a reference in assembly=; reference left null"])
     # Four `#` is not the hints' shape either.
     assert detect_source(["####reference=hg19.fasta", "####contig=<ID=chr1,length=249250621,assembly=hg19>"]).reference is None
 
@@ -741,7 +741,7 @@ def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> No
     records = ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"]
     partial = load(write(tmp_path, vcf_text(records, extra_meta=("##contig=<ID=3,length=198022430,assembly=B37>",)), "partial.vcf"))
     assert partial.facets.collect()["reference"].to_list() == [None]
-    assert sum("1 of 3 ##contig lines state an assembly=" in w for w in partial.warnings) == 1
+    assert sum("1 of 3 ##contig lines name a reference in assembly=" in w for w in partial.warnings) == 1
 
 
 def test_clair3_is_a_caller_with_its_command_line_options() -> None:

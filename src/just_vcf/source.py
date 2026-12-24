@@ -764,12 +764,13 @@ def _reference(
 
 def _assembly_reference(assemblies: list[str | None], warnings: list[str]) -> str | None:
     """The `assembly=` every `##contig` line states (RM331), withheld unless known; None, with a counted
-    warning, when the lines state different values or only some state one. No tagged line, no warning."""
+    warning, when the lines state different values or only some name a reference (the rest have no tag,
+    an empty one, or only the species: `_edition_name`). No line naming one, no warning."""
     tagged = [tag for tag in assemblies if tag is not None]
     if not tagged:
         return None
     if len(tagged) < len(assemblies):
-        warnings.append(f"{len(tagged)} of {len(assemblies)} ##contig lines state an assembly=; reference left null")
+        warnings.append(f"{len(tagged)} of {len(assemblies)} ##contig lines name a reference in assembly=; reference left null")
         return None
     distinct = {_compared(tag) for tag in tagged}
     if len(distinct) > 1:

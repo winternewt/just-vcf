@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The partial-`assembly=` warning no longer says a species-only line states none** (RM340). Where only some
+  `##contig` lines name a reference, the warning read "N of M ##contig lines state an assembly=", which a line
+  tagged `assembly=Homo sapiens` does. It now reads "N of M ##contig lines name a reference in assembly=; reference
+  left null". Such lines stay in the count: a species tag names no edition for its contig, so filling `reference`
+  from the other lines would guess that one's. **Values change**: the warning's text. Patch.
 - **A reference of names joined by `/` states the GRCh38 mask where one of them does** (RM340). `GRCh38/hs38DH`, now
   kept whole as `facets.reference`, read as one word and so stated no masked edition. `masked.names_masked_edition`
   now reads each joined name on its own, and one masked edition among them states the mask (`hg38` beside it says

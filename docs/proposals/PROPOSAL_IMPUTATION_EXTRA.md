@@ -32,14 +32,14 @@ The first use is a deeply sequenced genome, already called, whose phase is wante
 - **What a panel can phase.** Heterozygous sites the panel holds. A variant only this person carries is in no panel, so only the reads can
   place it (WhatsHap, MIT, reads a BAM), or nothing. Such rows stay unphased, with that reason.
 - **Neither engine says how sure it is of a phase.** GLIMPSE2 writes a phased `GT`, `DS` and `GP`, and no phase field (*checked* in its
-  `genotype_writer.cpp`); for Beagle it is *unchecked*. `GP` cannot stand in: a het can be certain and its phase a coin toss. So this confidence is ours to make.
+  `genotype_writer.cpp`); Beagle's 5.4 manual lists `GP`, `DS`, allele probabilities and `DR2`, and none either (*checked*). `GP` cannot stand in: a het can be certain and its phase a coin toss. So this confidence is ours to make.
 - **What it is.** For each het and the one before it in the block: P(these two alleles sit on one copy), as PHRED, the same scale as VCF's `PQ`. A first way that
   works with any engine: repeat the phasing with other seeds and parts of the panel left out, and count how often the pair stays together. The better
   way is the model's own posterior, which an engine does not hand out. The count is then calibrated against truth, like the genotype's Q.
 - **Where the reads also phase the pair**, that is independent evidence: it checks the panel's answer, and the two can be combined by adding their
   log-odds. Which said what stays on the row (charter 6 and 8).
 - **Filtering cuts a block.** Below the chosen confidence the chain breaks into two phase sets; no pair is left joined on a guess.
-- **What exists carries it**: `phased`, `phase_sets`, and VRS CisPhasedBlocks. `PQ` is read by nothing today and would need its column.
+- **What exists carries it**: `phased`, `phase_sets`, and VRS CisPhasedBlocks. `PQ` is not carried today (`docs/SCHEMA.md` Decision 2) and would need its column.
 
 ## The engine
 

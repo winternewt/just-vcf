@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A 23andMe chip guess counts a row as internal when any of its ids is** (RM341). `chip.id_profile` read only each
+  row's first id, so a re-saved 23andMe table joining ids with `;` (`rs…;i…`) lost the internal id from the generation
+  profile, and the guess could move to another generation or none. A row now counts once, by its lowest internal id,
+  wherever it stands; a row of one id reads as before. Patch: a wrong value corrected.
+
 - **SCHEMA.md says a `;` in a table's id field splits wherever it stands** (RM341, RM333's residual). Measured: of
   the 692 PGP-HMS uploads of the table formats `load` reads (514 million ids), 189 SelfDecode rows and 3 PLINK
   `--recode 23` rows join ids with `;`, and no id is left with an unbalanced bracket or quote, which a `;` inside

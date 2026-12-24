@@ -133,6 +133,23 @@ def test_the_id_profile_is_counted_from_the_rows() -> None:
     assert profile == {"rows": 1_000, "internal": 40, "internal_share": 0.04, "low_share": 0.75}
 
 
+def test_a_row_is_internal_when_any_of_its_ids_is() -> None:
+    """RM341: a table joining several ids of one site with `;` gives a row of several `ids` (RM333). A row
+    counts as internal when any of its ids is a 23andMe internal id, wherever it stands in the row, and once
+    however many it holds; its lowest internal id says whether it is numbered below `LOW_ID_FLOOR`."""
+    single = _rows(1_000, 40, 30)
+    ids = single["ids"].to_list()
+    joined = []
+    for n, row in enumerate(ids):
+        (first,) = row
+        if first.startswith("i"):
+            # an rsid before it, after it, or a second internal id above the floor beside it
+            joined.append([[f"rs{900_000 + n}", first], [first, f"rs{900_000 + n}"], [f"i{LOW_ID_FLOOR + 900_000 + n}", first]][n % 3])
+        else:
+            joined.append([first, f"rs{900_000 + n}"] if n % 2 else row)
+    assert id_profile(pl.DataFrame({"ids": joined})) == id_profile(single) == {"rows": 1_000, "internal": 40, "internal_share": 0.04, "low_share": 0.75}
+
+
 def test_rows_of_one_generation_with_another_generations_ids_stay_unknown() -> None:
     """A v5-sized export whose internal ids look like v4's: the two features disagree."""
     found = inferred_chip("23andme", _rows(638_468, 52_000, 0))

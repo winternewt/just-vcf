@@ -15,7 +15,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import FACETS, Loaded, load, reference_support
+from just_vcf import FACETS, Loaded, load, query, reference_support
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.callset import MIN_WGS_SITES
 from just_vcf.masked import DEFLINES_FILE, MASKS_FILE, masked_contigs, names_masked_edition
@@ -164,6 +164,11 @@ def test_a_named_masked_edition_reads_its_masked_spans_as_no_call(tmp_path: Path
         assert answer[site] == ("absence", "whole_genome_silence"), site
     assert answer[("21", CHR21_INSIDE)] == ("call", "call_at_position"), "the caller's row wins over the mask"
     assert answer[("21", CHR21_INSIDE + 1)] == ("block", "no_call_block")
+    q = query(_genome(loaded))
+    (inside,) = q.carries(chrom="5", pos=CHR5_MASK[0] + 10, ref="A", alt="G")
+    (outside,) = q.carries(chrom="5", pos=CHR5_MASK[1] + 10, ref="A", alt="G")
+    assert (inside.basis.value, inside.carried) == ("no_call_block", None), "query: unknown inside the mask"
+    assert (outside.basis.value, outside.carried) == ("absence", False), "query: the silence beside it is reference"
 
 
 def test_an_unmasked_edition_reads_its_silence_as_reference_everywhere(tmp_path: Path) -> None:

@@ -777,9 +777,11 @@ the header declares contigs, only the declared masked ones are read. A contig wh
 another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
 warning, where the header records a liftover (the rows were moved from another reference), where
 `##reference=` and the caller name two references, or where the facet's assembly is not GRCh38. The
-blocks are added only where the facet's silence can read as reference: a facet with no blocks of its own
-or a producer that omits what it called reference, and no stated type other than `wgs`. A gVCF's silence
-outside its blocks is unknown already, and its own blocks are left as they are. The store's collection
+blocks are added to a facet with no blocks of its own, or whose producer omits what it called reference,
+and whose header states no type other than `wgs`. That is decided before the rows are typed (RM4), so a
+facet later read as an exome or of unknown type gets them too, where they say no more than its silence
+already did. A gVCF's silence outside its blocks is unknown already, and its own blocks are left as they
+are. The store's collection
 is not a source for this: `ref_seqcol_digest` is matched to the facet by length unless the header states
 md5s, and where it does those md5s answer.
 

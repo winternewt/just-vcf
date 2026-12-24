@@ -18,8 +18,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `##contig` states another length or md5 leaves the spans (or that contig) unmasked with a warning. A gVCF keeps its own
   blocks only. The panel reads (`site_genotypes`, so ancestry and relatedness) now read a `weak_reference` facet's
   silence as reference only outside every block, as they already did for `reference`. **Values change**: the `blocks`
-  frame of such facets gains the spans, and `reference_support`, `query`, `concordance`, `consensus` and the panel reads
-  answer unknown inside them where they answered reference. `facets.reference` also keeps names it used to withhold as
+  frame of such facets gains the spans, and `reference_support`, `query` and the panel reads answer unknown inside them
+  where they answered reference (tested); `concordance` and `consensus` read a no-call block before the absence rule, so
+  they do too (by that rule, not run on a masked facet here). `write_vcf_zarr` counts the spans among the blocks it
+  cannot write. `facets.reference` also keeps names it used to withhold as
   `<file>`: `hs38a`, NCBI's decoy set `hs38d1` (`GCA_000001405.15_GRCh38_no_alt_plus_hs38d1_analysis_set.fna.gz`) and
   UCSC's `hg38.analysisSet` are now known words. No column added, `facet_id` unchanged, so a store holding the old rows
   of such a facet refuses the new load with `StoreConflictError`. Patch: a wrong value corrected.

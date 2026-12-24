@@ -23,6 +23,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   `chips.py`'s I/D count reads the wrong column: its zeros mean nothing.
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **GenoPred read 2026-12-24** on the person's word: `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`, sent to the lead to file; scripts in the overlay, `genopred-ancestry-2026-12-24/`.
+- **The person builds the imputation branch with an agent of their own** (2026-12-25: "keep lead forces focussed on other planned items and release expedition"); RM365 and RM366 are not the lead's to build, only to review. The
+  agent starts from `BRIEF.md` beside the plan. Gate C1 passed; the final trial table is still owed to the plan's section 6.
 - **The imputation branch's full plan** is private: the overlay, `imputation-branch-2026-12-24/PROPOSAL.md`, on the person's clean-room specification. This pm session has read GenoPred's
   ancestry code, so it writes no code for the branch; a builder must be a fresh session. Phasing (part C, NGP) goes first, gated by the HG002 trial, whose numbers go into its section 6
   (`score.py` in the trial folder, once `runs/` holds 28 `.ok` files).

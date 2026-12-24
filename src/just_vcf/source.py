@@ -65,6 +65,9 @@ class Source:
     the header records none, or more than one, with a warning."""
     reference: str | None = None
     """The reference the header says the rows are against, path-redacted (`method_chain`)."""
+    reference_disputed: bool = False
+    """`##reference=` and the call steps name two different references and no liftover step is recorded
+    (`MethodChain.reference_disputed`): `reference` is kept, but which one the rows are against is open."""
     aligner: str | None = None
     aligner_version: str | None = None
     steps: list["Step"] = field(default_factory=list)
@@ -289,7 +292,7 @@ def detect_source(meta: list[str], spec_vendor: str | None = None) -> Source:
     content = _one("callset type", [(kind.value, key) for kind, key in ev.content], source.warnings)
     source.callset_type = CallsetType(content) if content else None
     chain = method_chain(meta, source.callers, ev.caller_at)
-    source.steps, source.reference = chain.steps, chain.reference
+    source.steps, source.reference, source.reference_disputed = chain.steps, chain.reference, chain.reference_disputed
     source.warnings += chain.warnings
     source.phasing_method = _one_step("phasing", [s for s in chain.steps if s.role == "phase"], source.warnings)
     aligners = [s for s in chain.steps if s.role == "align"]
@@ -381,6 +384,10 @@ class MethodChain:
 
     steps: list[Step] = field(default_factory=list)
     reference: str | None = None
+    reference_disputed: bool = False
+    """`##reference=` names a reference the call steps do not and no `lift` step is recorded: the kept
+    `reference` is `##reference=`'s, with a warning, and the rows may be against the other one. A reader
+    that needs the reference the caller saw (`just_vcf.masked`) takes it as unknown."""
     warnings: list[str] = field(default_factory=list)
 
 
@@ -669,7 +676,7 @@ def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, in
 
     chain.steps = [_without_paths(item.step) for item in _ordered(found, chain.warnings)]
     called = list(dict.fromkeys(ref for item in found if item.step.role == "call" for ref in item.references))
-    chain.reference = _reference(stated, called, assemblies, chain.steps, chain.warnings)
+    chain.reference, chain.reference_disputed = _reference(stated, called, assemblies, chain.steps, chain.warnings)
     return chain
 
 
@@ -703,8 +710,9 @@ def _ordered(found: list[_Found], warnings: list[str]) -> list[_Found]:
 
 def _reference(
     stated: list[str], called: list[str], assemblies: list[str | None], steps: list[Step], warnings: list[str]
-) -> str | None:
-    """The one reference, withheld unless known (`_known_reference`), from base names as written.
+) -> tuple[str | None, bool]:
+    """The one reference, withheld unless known (`_known_reference`), from base names as written, and
+    whether it is disputed (`MethodChain.reference_disputed`).
 
     `##reference=` first, then the call steps' reference, then the `##contig` lines' `assembly=`
     (`assemblies`, one entry per line). A null the first two leave by naming two references stays
@@ -714,25 +722,27 @@ def _reference(
     distinct = list(dict.fromkeys(name for name in stated if name))
     if len(distinct) > 1:
         warnings.append(f"the header names {len(distinct)} different ##reference files; reference left null")
-        return None
+        return None, False
+    disputed = False
     if distinct:
         chosen, by = distinct[0], "##reference"
         if called and chosen not in called and not any(step.role == "lift" for step in steps):
+            disputed = True
             warnings.append(
                 f"##reference and the call step{'s' if len(called) > 1 else ''} name two different reference files, and no "
                 "liftover step is recorded: the rows may have been moved to another reference by a tool the header does not name"
             )
     elif len(called) > 1:
         warnings.append(f"the call steps name {len(called)} different reference files; reference left null")
-        return None
+        return None, False
     elif called:
         chosen, by = called[0], "the call step's reference"
     else:
-        return _assembly_reference(assemblies, warnings)
+        return _assembly_reference(assemblies, warnings), False
     tags = set(assemblies)
     if len(tags) == 1 and (tag := tags.pop()) is not None and tag != chosen and _is_sequence_file(tag) == _is_sequence_file(chosen):
         warnings.append(f"{by} and the ##contig lines' assembly= are written differently; {by} kept")
-    return _known_reference(chosen)
+    return _known_reference(chosen), disputed
 
 
 def _assembly_reference(assemblies: list[str | None], warnings: list[str]) -> str | None:
@@ -777,19 +787,21 @@ FILE_PLACEHOLDER = "<file>"
 """What a reference or chain file's base name is written as when it is not a known reference's."""
 
 _ASSEMBLY_WORD = re.compile(
-    r"hg(?:18|19|38)|grch3[678]|hs37d5|hs38(?:dh)?|hs1|b3[678]|build3[678]|ncbi3[678]|g1k|1kg|v37|assembly(?:19|38)"
+    r"hg(?:18|19|38)|grch3[678]|hs37d5|hs38(?:dh|a)?|hs1|b3[678]|build3[678]|ncbi3[678]|g1k|1kg|v37|assembly(?:19|38)"
     r"|chm13(?:v\d+)?|t2t|gca|gcf|(?:hg\d+|grch3\d)to(?:hg\d+|grch3\d|chm13)",
     re.IGNORECASE,
 )
 """A word that names an assembly in a reference or chain file's name: UCSC's, GRC's, the 1000 Genomes
-and GATK bundles', NCBI's accessions (`GCA_000001405`, T2T's `GCA_009914755`) and UCSC's chains."""
+and GATK bundles', bwakit's (`hs38`, `hs38a`, `hs38DH`), NCBI's accessions (`GCA_000001405`, T2T's
+`GCA_009914755`) and UCSC's chains."""
 _REFERENCE_WORD = re.compile(
     r"\d+|[prv]\d+|ucsc|human|homo|sapiens|assembly|primary|toplevel|dna|sm|rm|genome|genomic|nt|alt|aware|masked"
-    r"|decoy|hla|nohla|noalt|no|analysis|set|full|plus|ebv|mt|chrm|rcrs|cnv|graph|rna|to|over|chain|ref|reference"
+    r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|rcrs|cnv|graph|rna|to|over|chain|ref|reference"
     r"|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
     re.IGNORECASE,
 )
-"""The other words such a name is made of: versions, the bundles' descriptors, extensions."""
+"""The other words such a name is made of: versions, the bundles' descriptors (NCBI's decoy set
+`hs38d1`, UCSC's `analysisSet`), extensions."""
 
 
 def _known_reference(name: str) -> str:

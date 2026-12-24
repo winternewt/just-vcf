@@ -4,6 +4,28 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
+  NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
+  built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A
+  plain whole-genome VCF called on one is silent there because its caller saw no base, and that silence read as
+  reference (`weak_reference`). Now a VCF facet whose header states such an edition, by its reference's name
+  (`##reference=`, the caller's command line or the `##contig` lines' `assembly=`) or by a `##contig` md5 equal to the
+  masked chromosome's, gets a `no_call` block over each of NCBI's 49 masked spans (14,245,431 bases, carried as NCBI's own
+  file, `just_vcf/grch38_analysis_set_masks.txt`, with the six chromosomes' definition lines; docs/PROVENANCE.md). Every
+  reader of blocks answers there as at any no-call block; `absence_means` is unchanged. A call row inside a span stands
+  and is counted in the load's one warning. Nothing is assumed: a reference not named, `<file>`, `hg38.fa` or Ensembl's
+  release-less name changes nothing, and a liftover recorded, two references named, another assembly, or a contig whose
+  `##contig` states another length or md5 leaves the spans (or that contig) unmasked with a warning. A gVCF keeps its own
+  blocks only. The panel reads (`site_genotypes`, so ancestry and relatedness) now read a `weak_reference` facet's
+  silence as reference only outside every block, as they already did for `reference`. **Values change**: the `blocks`
+  frame of such facets gains the spans, and `reference_support`, `query` and the panel reads answer unknown inside them
+  where they answered reference (tested); `concordance` and `consensus` read a no-call block before the absence rule, so
+  they do too (by that rule, not run on a masked facet here). `write_vcf_zarr` counts the spans among the blocks it
+  cannot write. `facets.reference` also keeps names it used to withhold as
+  `<file>`: `hs38a`, NCBI's decoy set `hs38d1` (`GCA_000001405.15_GRCh38_no_alt_plus_hs38d1_analysis_set.fna.gz`) and
+  UCSC's `hg38.analysisSet` are now known words. No column added, `facet_id` unchanged, so a store holding the old rows
+  of such a facet refuses the new load with `StoreConflictError`. Patch: a wrong value corrected.
+
 - **A header's `##contig` `assembly=` fills `facets.reference`** (RM331, the pm's survey finding). GIAB's HG002 benchmark
   names the no-alt analysis set on every `##contig` line (`assembly=human_GRCh38_no_alt_analysis_set.fasta`) and has no
   `##reference=`, so `reference` came back null. Where neither `##reference=` nor a call step names a reference and every

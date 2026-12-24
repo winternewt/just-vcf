@@ -1631,3 +1631,18 @@ def test_the_person_level_vocabularies_are_closed_lists_checked_on_the_models() 
         CallsetKaryotype(**{**found.callsets[0].model_dump(), "basis": "deepest"})
     with pytest.raises(ValueError, match="unknown set-aside reason"):
         SetAsideFacet(facet_id="c", reason="ranked_lower", detail="")
+
+
+def test_rows_derived_from_reference_calls_are_not_measured() -> None:
+    """RM355: a lifted gVCF holds rows `liftover` derived from reference calls where the assemblies differ
+    (`evidence_basis = ref_block`), each hom-ALT at the block's ploidy with the block's MIN_DP as `dp`. A block
+    states no het and no depth at its base, and its ploidy is the block's, not a written call's, so these rows
+    feed no line: the ploidy as written, the het share and the depths are the facet's without them. The control
+    marks the same rows `assay`: then they would pull the het share of an XX genome down and its X depth up."""
+    derived_x = rows("X", X_START + 2_000_000, 2000, [1, 1], REF_DP * 3).with_columns(pl.lit("ref_block").alias("evidence_basis"))
+    derived_y = rows("Y", Y_START + 1, 1000, [1, 1], REF_DP).with_columns(pl.lit("ref_block").alias("evidence_basis"))
+    base = measure(frame(chr20(), *XX), "GRCh38")
+    assert measure(frame(chr20(), *XX, derived_x, derived_y), "GRCh38") == base
+    control = measure(frame(chr20(), *XX, *(part.with_columns(pl.lit("assay").alias("evidence_basis")) for part in (derived_x, derived_y))), "GRCh38")
+    assert control != base
+    assert evidence(frame(chr20(), *XX, derived_x, derived_y)) == evidence(frame(chr20(), *XX))

@@ -2795,7 +2795,10 @@ into stored data. Nothing person-level is stored either: `person_karyotype` (bel
 `Person`'s facets against each other on request.
 
 What it reads, over `assay` rows no filter failed (`filters` and `sample_filters` null or `["PASS"]`;
-null is VCF's "filters not applied"):
+null is VCF's "filters not applied"). A row `liftover` derived from a reference call (`evidence_basis = ref_block`,
+RM355) is not read: it is hom-ALT at the block's ploidy, so it would count a ploidy no call was written with, add a
+hom-ALT the het share was never asked about at a base the assemblies differ at, and give the block's MIN_DP as a
+depth (2026-12-24, D9):
 
 - `ploidy`: rows by the number of haplotypes their genotype was written with, per group (autosomes,
   non-PAR X, non-PAR Y, PAR, MT). What the source wrote, not a measured ploidy.

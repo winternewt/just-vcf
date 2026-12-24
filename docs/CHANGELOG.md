@@ -4,6 +4,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Karyotype evidence leaves out rows derived from reference calls** (RM355, D9). `sex_chromosome_evidence` already
+  read `assay` rows only; a test now pins that a lifted gVCF's derived rows (`evidence_basis = ref_block`, hom-ALT at
+  the block's ploidy, the block's MIN_DP as depth) change no line, and that the same rows marked `assay` would. No
+  value changes.
 - **`reference_support` tells a block by its frame, not by `evidence_basis`** (RM355, D9). A `calls` row marked
   `ref_block`, which `liftover` now writes where it derives a variant from a reference call, was taken for a block,
   and with no block kind it answered `no_call_block`. It now answers `call`, stating the source's base, an ALT on the

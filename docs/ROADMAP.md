@@ -277,6 +277,33 @@ Severity: medium · Status: not started; RM357's residuals
 4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
    other items are desk #995's scope question).
 
+## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
+**State:** waits until 2026-12-28: the pm's HG002 phasing trial (gate C1: wrong joins gather at low rank and a scrambled panel fails); looked at again then · **Owner:** lead
+
+Severity: medium · Status: not started; D10, D12; the pm's plan on the private overlay (branch `pm/surveys`,
+`imputation-branch-2026-12-24/PROPOSAL.md`, sections 4 and 7), not public yet
+
+The first part of the `[imputation]` extra, for NGP: a person's called genotypes go in, heterozygous places the panel holds
+come back phased, no genotype changes, and every other place keeps a reason. Each join in a phase set carries a confidence
+measured on people whose phase is known, and filtering by it cuts the set at a weak join, never joins on a guess. Steps 1
+(reference panel), 1a (the adapter's core: a program run without network, its output checked, a run record) and 1b (the
+phasing itself), with gate C2 (the measured error at each stated confidence, on more than one person) before anything is
+public. Built by a fresh session that has read no array-imputation pipeline (the plan's section 2); the lead plans and
+merges. Engines only as `docs/TRUST.md` allows them (Beagle 5.5, GLIMPSE2; public data, no network).
+
+## RM366 — The imputation extra, parts A and B: array genotypes to probabilities, with a PHRED-like confidence
+**State:** after RM365 · **Owner:** lead
+
+Severity: medium · Status: not started; D10; the pm's plan (as RM365), sections 1, 3, 5 and 7, over the clean-room
+specification it names
+
+Every place of a chip file comes back measured, imputed with the chance of each genotype, or not visible; each imputed
+place carries a PHRED-like confidence from those chances, capped by what the engine prints; a filter by it never deletes and
+never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, with its go-or-stop test (the added marks at
+99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
+before the full test starts; weeks on this machine go back to the person with the figure. Blocks the release, not the build:
+the charter's sentence that imputation servers make the facets is the person's to change. Same builder rule as RM365.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
 

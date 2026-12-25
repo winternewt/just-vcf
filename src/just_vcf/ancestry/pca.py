@@ -95,11 +95,13 @@ way whichever others are drawn beside it (charter invariant 12)."""
 
 DEFAULT_DISTANCE_CUT = 1.5
 """`infer_ancestry`'s cut on `neighbour_distance_ratio`: above it a person lies beyond the range of the panel's own
-people of the group named (`within_panel` False). Set on held-out genotypes, 2026-12-25 (docs/ANCESTRY_PANELS.md):
-of 60 real people left out of an `aadr_ho` rebuild, none reaches 0.85, so the cut sits a factor of 1.8 above them and
-flags none; of 12 Middle Eastern people placed on `1000g`, which lacks their group, it flags 11, and of 78 people of
-populations `1000g` does hold, 2.6 %. A cut of 1.3 catches no more of the first and flags twice as many of the
-second. A choice on two panels, not a calibration; a caller wanting a stricter rule passes `distance_cut`."""
+people of the group named (`within_panel` False). **Provisional**, 2026-12-25 (docs/ANCESTRY_PANELS.md). On real
+held-out genotypes, 60 people left out of an `aadr_ho` rebuild, none reaches 0.85, so every cut from 1.1 up flags
+none of them: that bounds the false flags and cannot choose the value. The value comes from `1000g` with people
+drawn from `hgdp_1kg`'s factors, where 1.5 flags 11 of 12 Middle Eastern people, whose group it lacks, against 2.6 %
+of people of populations it holds, and 1.3 catches no more of the first and twice as many of the second. Drawn
+people sit farther out than real ones, so those shares order the cuts rather than calibrating one. A caller wanting
+a stricter rule passes `distance_cut`."""
 
 RESOLUTIONS: frozenset[str] = frozenset({"superpop", "population"})
 """`superpop`: the panel's broad groups. `population`: its fine populations, where it has them."""

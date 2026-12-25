@@ -218,9 +218,10 @@ class AncestryEstimate(BaseModel):
     neighbour_distance_ratio: float | None = None
     """`pca_knn`: `neighbour_distance` over the median of the same distance for the leading group's own
     reference samples, each drawn from the panel's stored factors and projected on the sites this facet
-    read, its own sample left out of its neighbours (`pca.panel_fit`). About 1 for a person placed as the
-    group's own are; the panel's range ends at `distance_cut`. Null where `within_panel_reason` is
-    `not_requested`."""
+    read, its own sample left out of its neighbours (`pca.panel_fit`). Around 0.6 to 0.8 for a real person
+    held out of a panel whose group it holds, and around 0.9 for a person drawn from a panel's own factors
+    (docs/ANCESTRY_PANELS.md); the panel's range ends at `distance_cut`. Null where `within_panel_reason`
+    is `not_requested`."""
     neighbour_distance_rank: float | None = None
     """`pca_knn`: the share of those comparison samples whose own neighbour distance is below this facet's,
     0 to 1. 1.0 means farther out than every one of them. Null where the ratio is."""

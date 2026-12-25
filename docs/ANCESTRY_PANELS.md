@@ -109,14 +109,18 @@ held-out genotypes are read here, both consented-public:
   `/cache/just-dna-cache/hgdp1kgp`). The `1000g` and `hgdp_1kg` panels are built from the same project's
   genotypes, so a person of it can be read again at the panel's sites, one sample at a time through the PLINK 2
   loader (`load(pgen, sample=IID)`), by `scripts/ancestry_held_out.py read`. **Each such load reads the whole
-  fileset**: on this machine one person took over 45 minutes and read 19 GB (the `.pgen` and `.pvar.zst` hashes
-  first, then a scan of all 83.5 million variants), so a run of a few dozen people is an overnight job, six
-  processes at a time, each with its own cache directory. The release's `.pvar.zst` states no assembly, so the
+  fileset**: the `.pgen` and `.pvar.zst` hashes first, then a scan of all 84,325,213 variants. No load has
+  finished here yet (F44: six processes, 2 h 41 min, 31 GB read apiece, not one person done), so a run of a few
+  dozen people is an overnight job at best. The release's `.pvar.zst` states no assembly, so the
   facet's `assembly_label` is null and `infer_ancestry` itself would answer `assembly_unknown` there; the script
   reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects them with the functions it
   calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
-  started 2026-12-25 over 45 people in six shards, each shard had read 31 GB after 2.5 hours without finishing its
+  started 2026-12-25 over 45 people in six shards, each shard had read 31 GB after 2 h 41 min without finishing its
   first person (F44), so RM348's first item is still owed from HGDP+1kGP. What is below comes from the AADR fold.
+  Note who those 45 are held out of: they are HGDP people, so they are outside `1000g`'s reference samples, but 817
+  of HGDP's 819 are inside `hgdp_1kg`'s, where only the KING-cut relatives are not. A curve on `hgdp_1kg` from them
+  is a curve on the panel's own people unless each is left out of the vote, as the drawn-people runs leave theirs
+  out.
 - **AADR's Human Origins genotypes**, which `aadr_ho` is built from: `scripts/ancestry_aadr_held_out.py` leaves
   every tenth of the individuals `build_aadr_panel` chooses out of a rebuild (2,310 people, 184,784 sites, 20
   components, the same rules) and places the 257 held out on it, beside present-day diploid people of the same
@@ -135,26 +139,37 @@ each cut:
 
 **How it moves with coverage.** The same people with 60 % of the panel's sites removed at random (73,900 read of
 184,784): the held-out median goes from 0.64 to 0.66 and still not one is flagged at any cut, and the outside
-people's shares move by at most 0.04 (0.40 flagged at 1.5 either way, their median 1.05 to 1.00). The ratio is
-coverage-stable because both sides of it are read at the same sites: the person's distance grows as sites go, and
-so does the comparison group's. That is what the like-for-like comparison buys, and it is why the cut does not need
-one value per coverage band.
+people's shares move by at most 0.04 (0.40 flagged at 1.5 either way, their median 1.05 to 1.00). Both sides of the
+ratio are read at the same sites, so the person's distance and the comparison group's grow together; that is what
+the like-for-like comparison buys. Measured at 0 and 60 % removed on a 184,784-site panel only: the coverage floor
+is 80 % removed, and `1000g` has 53,526 sites, so how the ratio behaves at the floor, and on a panel a third the
+size, is not measured.
 
 Not one held-out person is flagged at any cut from 1.1 up, which is the measurement the default rests on: these are
 real genotypes, read at a real coverage, of people the panel's groups do hold. The people from outside the box split
 in two. Those whose region the panel has nothing like are flagged far out: every Sub-Saharan African sits at 4.5 to
-5.7 (the panel's nearest group is Northern Africa), and the Latin Americans at 1.75. Those on the edge of a cline the
-panel does reach are not flagged, and should not be: the East and South-East Asians (Han, CHB, JPT, Dai, Akha, Ami,
-Burmese) land in Central Asia at 0.67 to 0.92, beside the panel's own Uyghurs and Kyrgyz, as `aadr_ho`'s own Eastern
-Asian samples do (the leave-one-out table above). Being outside the box is geography; the flag answers distance.
+5.7 (the panel's nearest group is Northern Africa), and the Latin Americans at 1.75. The other 60 % are not flagged at 1.5: the East and
+South-East Asians (Han, CHB, JPT, Dai, Akha, Ami, Burmese) land in Central Asia at 0.67 to 0.92, beside the panel's
+own Uyghurs and Kyrgyz, where `aadr_ho`'s own Eastern Asian samples are voted too (the leave-one-out table above).
+Being outside the box is geography and the flag answers distance, so the two need not agree; whether that is the
+right answer for those people is the lead's to weigh.
 
 **The default, `DEFAULT_DISTANCE_CUT` = 1.5.** It is above every held-out person's ratio by a factor of 1.8, so on this
-panel its false-flag rate on real genotypes is 0 of 60. On `1000g` with people drawn from `hgdp_1kg`'s factors at the
-24,234 shared sites (2026-12-25, the proposal's trial repeated through `pca.panel_fit`): of 78 people of populations
-`1000g` holds, 2.6 % are flagged (5.1 % at a cut of 1.3), and of 12 Middle Eastern people, whose group it lacks, 11
-are flagged (the twelfth, a Druze placed EUR, sits at 1.30). A cut of 1.3 would catch no more of them and flag twice
-as many people the panel holds, so 1.5 it is. It is a choice on two panels, not a calibration: a caller who wants
-GenoPred's stricter behaviour passes a lower `distance_cut`.
+panel its false-flag rate on real genotypes is 0 of 60. On `1000g` the reading is weaker, and is **drawn people, not held-out
+ones**: 217 people drawn from `hgdp_1kg`'s stored factors and placed at the 24,234 shared sites (2026-12-25, the
+proposal's trial repeated through `pca.panel_fit`, each person's own `1000g` row left in the reference, so the
+in-panel share below is a floor). Of 78 whose population `1000g` holds, 2.6 % are past 1.5 (5.1 % past 1.3); of 12
+Middle Eastern people, whose group it lacks, 11 are (the twelfth, a Druze placed EUR, sits at 1.30). A cut of 1.3
+catches no more of them and flags twice as many people the panel holds. Drawn people sit at another distance than
+real ones (median 0.9 against the fold's 0.64), so these shares order the cuts and do not calibrate one.
+
+**The default is provisional**, and says so: the one panel with real held-out people cannot separate 1.1 from 1.5,
+since none of its 60 reaches 0.85, and the panel that has a group missing was read with drawn people. RM348's
+HGDP+1kGP curve, once F44 allows it, is what would settle it.
+
+On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
+populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut
+at 1.2: at 1.5 some of the missing group would pass. They check the rule, not the default.
 
 `infer_ancestry` reports the neighbour vote and its margin, the centroid proportions and the projected
 PC coordinates, and by default their uncertainty from a leave-one-chromosome-out jackknife: the facet

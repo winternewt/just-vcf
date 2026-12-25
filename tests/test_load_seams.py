@@ -73,11 +73,13 @@ APPENDED = "rsid_table_headerless/appended_export"
 VENDOR_23 = ("wegene", "23mofang", "dna_land", "adntro", "tellmegen")
 """23andMe-layout exports with a vendor line (RM325), read by `loaders.rsid_table`."""
 NAMED = ("mapmygenome", "diagnomics", "named_genotype_table")
+PAIRED = ("23andme_alleles", "ftdna_famfinder")
+"""Exports with a commented column line over one allele per column (RM325), read by `loaders.table`."""
 """Tables found by a column line that is not a comment (RM325), read by `loaders.table`."""
 SINGLE_TABLES = (
     "illumina_final_report", "ancestrydna", "genos", "color_genotypes", "decodeme", "ftdna", "ftdna_space",
     "genes_for_good_imputed", "genes_for_good", "23andme", "23andme_csv", "living_dna", "selfdecode", "plink_23",
-    "rsid_result_csv", "rsid_table", *VENDOR_23, "myheritage", *NAMED,
+    "rsid_result_csv", "rsid_table", *VENDOR_23, "myheritage", *NAMED, *PAIRED,
 )
 """Genotype-table formats whose load returns one facet (`rsid_table_headerless` can return two)."""
 TEXT_TABLES = (*SINGLE_TABLES, "rsid_table_headerless", APPENDED)
@@ -130,7 +132,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "either: they are kin, linked in `links` (SCHEMA Decision 5, 12)."
     ),
     ("*", "derivation_inputs"): "Null on a facet read from a file: only a derived step writes it (a liftover's chain).",
-    **_each(('23andme_csv', '23andme', 'ancestrydna', 'cgi_master_var', 'cgi_var', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good_imputed', 'genes_for_good', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table_headerless', 'rsid_table', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED), ("method_steps",), _NOT_A_VCF),
+    **_each(('23andme_csv', '23andme', 'ancestrydna', 'cgi_master_var', 'cgi_var', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good_imputed', 'genes_for_good', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table_headerless', 'rsid_table', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED, *PAIRED), ("method_steps",), _NOT_A_VCF),
     **_each(("freebayes_varscan2_keyvalue/VarScan2", "freebayes_varscan2_keyvalue/freeBayes"), ("method_steps",), "The key=value table has no header lines to record a method chain."),
     ("rsid_table_headerless/appended_export", "method_steps"): _NOT_A_VCF,
     ("vcf_no_meta", "reference"): "A VCF with no meta lines has no `##reference=`, no recorded command line and no `##contig` `assembly=`.",
@@ -155,8 +157,8 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The caller did not state it: these loads pass no `stated_library`, `stated_aligner` or `stated_route`, and "
         "nothing in a file fills them (RM320, SCHEMA Decision 5)."
     )),
-    **_each(('23andme_csv', '23andme', 'ancestrydna', 'cgi_master_var', 'cgi_var', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good_imputed', 'genes_for_good', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table_headerless', 'rsid_table', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED, 'freebayes_varscan2_keyvalue/VarScan2', 'freebayes_varscan2_keyvalue/freeBayes', 'rsid_table_headerless/appended_export'), ("reference",), "Not a VCF: no `##reference=` line, caller reference option or `##contig` `assembly=` to read (SCHEMA Decision 5)."),
-    **_each(('23andme', '23andme_csv', 'ancestrydna', 'bcf', 'cgi_master_var', 'cgi_var', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good', 'genes_for_good_imputed', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table', 'rsid_table_headerless', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED, 'vcf', 'vcf_no_meta', 'freebayes_varscan2_keyvalue/VarScan2', 'freebayes_varscan2_keyvalue/freeBayes', 'rsid_table_headerless/appended_export', 'vcf_freebayes_varscan2/freeBayes', 'vcf_freebayes_varscan2/VarScan2'), ("phasing_method",), (
+    **_each(('23andme_csv', '23andme', 'ancestrydna', 'cgi_master_var', 'cgi_var', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good_imputed', 'genes_for_good', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table_headerless', 'rsid_table', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED, *PAIRED, 'freebayes_varscan2_keyvalue/VarScan2', 'freebayes_varscan2_keyvalue/freeBayes', 'rsid_table_headerless/appended_export'), ("reference",), "Not a VCF: no `##reference=` line, caller reference option or `##contig` `assembly=` to read (SCHEMA Decision 5)."),
+    **_each(('23andme', '23andme_csv', 'ancestrydna', 'bcf', 'cgi_master_var', 'cgi_var', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good', 'genes_for_good_imputed', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table', 'rsid_table_headerless', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED, *PAIRED, 'vcf', 'vcf_no_meta', 'freebayes_varscan2_keyvalue/VarScan2', 'freebayes_varscan2_keyvalue/freeBayes', 'rsid_table_headerless/appended_export', 'vcf_freebayes_varscan2/freeBayes', 'vcf_freebayes_varscan2/VarScan2'), ("phasing_method",), (
         "Null unless the header names a phasing step (`source.method_chain`): no other example does. `vcf_cgi`'s "
         "header declares PS in CGAPipeline's wording, so it names CGAPipeline."
     )),
@@ -167,7 +169,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
     )),
     **_each((GT,), ("ploidy_statements", "vcf_version", "sample_meta"), _NOT_A_VCF),
     **_each(TEXT_TABLES, ("header_contigs",), _NOT_A_VCF),
-    **_each(('23andme', '23andme_csv', 'ancestrydna', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good', 'genes_for_good_imputed', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table', 'rsid_table_headerless', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED), ("variant_classes",), _TABLE_CLASSES),
+    **_each(('23andme', '23andme_csv', 'ancestrydna', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good', 'genes_for_good_imputed', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table', 'rsid_table_headerless', 'selfdecode', *VENDOR_23, 'myheritage', *NAMED, *PAIRED), ("variant_classes",), _TABLE_CLASSES),
     **_each(TEXT_TABLES, ("content_filter", "content_filter_basis"), (
         "Its variant classes are not counted at load (no REF or ALT), so no class can be the one the rows were cut "
         "to; `resolve_ref`, which counts them (RM301), infers no filter for a table either, and no loader infers one "
@@ -194,7 +196,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "deCODEme states its build in the info member beside the genotypes (`_sibling_build`); this one-member "
         "archive has none."
     )),
-    **_each(("ftdna", "ftdna_space", "rsid_result_csv", "rsid_table", "rsid_table_headerless", "23mofang", "dna_land", "tellmegen", "myheritage", "diagnomics", "named_genotype_table"), ("assembly_label", "assembly_label_basis"), (
+    **_each(("ftdna", "ftdna_space", "rsid_result_csv", "rsid_table", "rsid_table_headerless", "23mofang", "dna_land", "tellmegen", "myheritage", "diagnomics", "named_genotype_table", "ftdna_famfinder"), ("assembly_label", "assembly_label_basis"), (
         "The layout states no build (the spec has no build hint); `resolve_ref` infers one from the rows (F9)."
     )),
     **_each(("plink_23",), ("assembly_label", "assembly_label_basis"), (
@@ -215,12 +217,12 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "DNA.Land imputed the uploads it took, and the file does not say whether it holds those or the measured calls "
         "(`_UNKNOWN_CALLSET_FORMATS`)."
     ),
-    **_each(("genos", "color_genotypes", "decodeme", "genes_for_good_imputed", "genes_for_good", "selfdecode", "plink_23", *VENDOR_23, *NAMED), ("chip", "chip_basis"), _NO_CHIP_RULE),
+    **_each(("genos", "color_genotypes", "decodeme", "genes_for_good_imputed", "genes_for_good", "selfdecode", "plink_23", *VENDOR_23, *NAMED, "23andme_alleles"), ("chip", "chip_basis"), _NO_CHIP_RULE),
     **_each(("rsid_table", "rsid_table_headerless"), ("chip", "chip_basis"), (
         "The layout states no chip, and is read as 23andMe's only when it carries 23andMe's `i…` ids, which the "
         "example does not (`chip._23ANDME_LAYOUT`)."
     )),
-    **_each(("ftdna", "ftdna_space", "rsid_result_csv", "myheritage"), ("chip", "chip_basis"), _FEW_OVERLAP),
+    **_each(("ftdna", "ftdna_space", "ftdna_famfinder", "rsid_result_csv", "myheritage"), ("chip", "chip_basis"), _FEW_OVERLAP),
     **_each(("23andme", "23andme_csv"), ("chip", "chip_basis"), _NO_BAND_23),
     **_each((APPENDED,), ("chip", "chip_basis"), (
         "Not inferred: the 23andMe rule reads the first layout's rows, and no rule reads the appended layout's (F3)."

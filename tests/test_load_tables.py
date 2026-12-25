@@ -38,6 +38,8 @@ LAYOUTS: dict[str, Layout] = {
     "ftdna_space": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=" "),
     "rsid_result_csv": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=","),
     "myheritage": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=","),
+    "23andme_alleles": Layout(rsid=0, chrom=1, pos=2, genotype=(3, 4), header=False),
+    "ftdna_famfinder": Layout(rsid=0, chrom=1, pos=2, genotype=(3, 4), delimiter=",", header=False),
     "mapmygenome": Layout(rsid=0, chrom=1, pos=2, genotype=(3,)),
     "diagnomics": Layout(rsid=0, chrom=1, pos=2, genotype=(3,)),
     "named_genotype_table": Layout(rsid=0, chrom=1, pos=2, genotype=(3,)),

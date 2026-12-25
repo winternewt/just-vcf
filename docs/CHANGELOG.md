@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **23andMe's allele-per-column export and FamilyTreeDNA Family Finder's commented CSV load** (RM325). New ids
+  `23andme_alleles` (`# rsid\tchromosome\tposition\tallele1\tallele2` under 23andMe's first line, its build read as
+  `23andme`'s) and `ftdna_famfinder` (`# name,chromosome,position,allele1,allele2` under a line naming Family Finder or
+  FamilyTreeDNA, chip by marker overlap as `ftdna`'s), both refused before. `loaders.table` now reads a commented
+  column line by name (`HeaderMode.COMMENTED`).
 - **A genotype table whose column line is not a comment loads** (RM325). The new fallback `named_genotype_table`
   takes a table whose first non-comment line names an id, a chromosome, a position, and a genotype or two allele
   columns (any case; tab, comma or blank separated): tellmeGen's bare export, the "PLINK" text table and Sano's export

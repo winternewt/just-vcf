@@ -55,6 +55,8 @@ FORMATS: frozenset[str] = frozenset(
         "decodeme",
         "genos",
         "illumina_final_report",
+        "23andme_alleles",
+        "ftdna_famfinder",
         "mapmygenome",
         "diagnomics",
         "named_genotype_table",
@@ -85,6 +87,8 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "decodeme": ("rsid", "chromosome", "position", "strand", "genotype"),
     "genos": ("chromosome", "begin", "end", "rsid", "genotype"),
     "illumina_final_report": ("snp_name", "chromosome", "position", "genotype_plus"),
+    "23andme_alleles": ("rsid", "chromosome", "position", "allele1", "allele2"),
+    "ftdna_famfinder": ("rsid", "chromosome", "position", "allele1", "allele2"),
     **dict.fromkeys(_NAMED, ("rsid", "chromosome", "position", "genotype")),
 }
 """The canonical columns each format needs, by `ColumnSpec` name."""
@@ -97,6 +101,9 @@ _PER_ALLELE: dict[str, tuple[str, str, str]] = {
 columns that stand in for it where the file lacks it. Report Wizard writes a Final Report's plus-strand
 alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file. A table
 found by its column line names one or the other (`rsid … genotype`, `rsid … allele_1 allele_2`)."""
+
+_PAIRED = frozenset({"ancestrydna", "23andme_alleles", "ftdna_famfinder"})
+"""Formats that always write one allele per column, `allele1` and `allele2`."""
 
 _PAIR_NO_CALL: dict[str, tuple[str, ...]] = dict.fromkeys(_NAMED, ("-", "0", "."))
 """No-call spellings in an allele column where they differ from the format's one-field ones: a table found by its
@@ -254,9 +261,12 @@ def _split(data: bytes, spec: FormatSpec) -> tuple[list[str] | None, pl.DataFram
         if starts.is_empty():
             raise TableLayoutError(f"{spec.id}: no [{spec.section}] section")
         text = text.filter(pl.col("n") > starts[0])
+    commented = _commented_names(text, blank, comment, spec) if spec.header is HeaderMode.COMMENTED else None
     text = text.filter(~blank & ~comment)
     names: list[str] | None = None
-    if spec.header in (HeaderMode.LINE, HeaderMode.SECTION):
+    if commented is not None:
+        names, delimiter = commented
+    elif spec.header in (HeaderMode.LINE, HeaderMode.SECTION):
         if text.is_empty():
             raise TableLayoutError(f"{spec.id}: no column line")
         header = text["line"][0]
@@ -291,6 +301,19 @@ def _delimiter_of(header: str) -> str:
     if "\t" in header:
         return "\t"
     return "," if "," in header else _BLANKS
+
+
+def _commented_names(text: pl.DataFrame, blank: pl.Expr, comment: pl.Expr, spec: FormatSpec) -> tuple[list[str], str]:
+    """The names on the last comment line before the first data line (`HeaderMode.COMMENTED`: FTDNA Family Finder's
+    `# name,chromosome,…`), with the delimiter they are split by; refused where no comment line precedes the data."""
+    first = text.filter(~blank & ~comment)["n"]
+    before = text.filter(comment & (pl.col("n") < (first[0] if first.len() else len(text))))["line"]
+    if before.is_empty():
+        raise TableLayoutError(f"{spec.id}: no commented column line")
+    header = before[-1].removeprefix(spec.comment_prefix or "").strip()
+    delimiter = spec.delimiter or _delimiter_of(header)
+    split = header.split() if delimiter == _BLANKS else header.split(delimiter)
+    return [name.strip().strip('"') for name in split], delimiter
 
 
 def _meta_columns(meta: list[str], delimiter: str) -> list[str] | None:
@@ -337,8 +360,9 @@ def _required(spec: FormatSpec, columns: dict[str, int]) -> tuple[str, ...]:
 def _allele_pair(spec: FormatSpec, columns: list[str]) -> tuple[str, str] | None:
     """The two columns holding one allele each in this frame, or None where the genotype is one field.
 
-    AncestryDNA always writes two; a Final Report does where its one field is absent (`_PER_ALLELE`)."""
-    if spec.id == "ancestrydna":
+    AncestryDNA, 23andMe's allele layout and FTDNA Family Finder always write two (`_PAIRED`); a Final Report and a
+    table found by its column line do where the one field is absent (`_PER_ALLELE`)."""
+    if spec.id in _PAIRED:
         return ("allele1", "allele2")
     if spec.id in _PER_ALLELE:
         field, first, second = _PER_ALLELE[spec.id]

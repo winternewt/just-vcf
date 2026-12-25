@@ -28,9 +28,16 @@ nobody had judged, took joins of one block for independent ones, and did not ask
 - **Reported only, never part of the decision:** single misplaced places (two wrong joins side by side) apart from lasting switches; wrong joins with an insertion or deletion, and with an
   allele rarer than 0.1%, apart from the others; the repeats' majority; fewer repeats.
 - **The interval** is the exact binomial one for the number of independent joins a group is worth. That number comes from how the errors gather in blocks of 1 cM, in the group or in all of the person's joins,
-  whichever is worse, so a group without an error is not taken for independent joins. A group worth fewer than 20 equal blocks, or a person with fewer than 10 wrong joins in all, gets none and is open. Its
+  whichever is worse. A group without an error is counted as if one failure took as many joins with it as the person's worst block holds wrong ones, and an error seen never makes a group look
+  better than none. A group worth fewer than 20 equal blocks, or a person with fewer than 10 wrong joins in all, gets none and is open. Its
   coverage was simulated before any run (table in the script, `interval`): a level at exactly the limit was passed in 0% to 4% of draws, against 2.5% promised, and in up to 10% at Q15 and Q10 where
   errors sat in very few of 40 blocks.
+- **The assumption that remains:** joins no repeat disputes do not fail in larger clusters than the person's joins do overall. If they do, a level without an error can pass wrongly, and no interval shows it. In
+  a failure built by the audit, 110 undisputed joins falling together in 1% of the blocks (five times what Q30 allows), Q30 passed on all three people in 56% of draws with 20 blocks a person and 15% with 60, where a
+  block held one other wrong join, and never where it held ten.
+- **What is refused:** a base panel that lost records, or does not know whether it did; two people who are one by their key or their genotypes; runs whose files are not the ones they wrote, or whose joins are not
+  exactly the neighbouring phased places of each set.
+- **The panel's label:** a calibration names the panel by name and release. HG001 runs on that panel without HG001's family, under the same label, so the digest is not part of the calibration.
 
 ## Arrays on real people (RM366, D14), `scripts/imputation_pgp_gate.py`
 

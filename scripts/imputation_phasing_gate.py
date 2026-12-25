@@ -34,13 +34,16 @@ import json
 import logging
 import math
 import multiprocessing
+import os
 import shutil
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from typing import Annotated
 
@@ -55,7 +58,7 @@ from just_vcf.imputation.beagle import Beagle
 from just_vcf.imputation.contract import JOIN_CALIBRATION, JOINS, SAMPLE, ContigState, Engine, EngineError, FrequencyBand, Panel
 from just_vcf.imputation.genetic_map import GeneticMap
 from just_vcf.imputation.glimpse import Glimpse2
-from just_vcf.imputation.panel import open_panel, pedigree_of, relatives_of, scramble_panel, subset_panel
+from just_vcf.imputation.panel import open_panel, panel_manifest, pedigree_of, relatives_of, scramble_panel, subset_panel
 from just_vcf.imputation.phase import DISTANCE_BANDS, MAF_BANDS, PHASE_VERSION, SHARE_BANDS, fit_join_calibration, join_cells, panel_label, phase_from_panel
 from just_vcf.loading import Loaded
 from just_vcf.normalize import NORMALIZE_VERSION
@@ -84,6 +87,8 @@ MIN_BLOCKS = 20
 MIN_WRONG = 10
 """Below this many wrong joins in all, how a person's errors cluster is not known, and none of their groups gets an interval."""
 CONFIDENCE = 0.95
+SAME_PERSON = 0.8
+"""Two people's files that agree on this share of the genotypes either of them holds are one person's. Files of two people share under half."""
 CONTROL_RANGE = (0.45, 0.55)
 """The share of wrong joins the scrambled panel must give, for every person: a coin toss, else the scoring is at fault."""
 
@@ -323,6 +328,28 @@ def prepared(out: Path, person: str, contigs: Iterable[str]) -> dict:
     return made
 
 
+def agreement(one: pl.DataFrame, other: pl.DataFrame) -> float:
+    """The share of the variant rows either file holds that both hold with the same genotype, order aside."""
+    both = one.join(other, on=one.columns, how="inner").height
+    return both / max(one.height + other.height - both, 1)
+
+
+def check_different_people(out: Path, people: Sequence[str]) -> dict[str, float]:
+    """Refuse two people who are one: the same key under two names, or files that agree as one person's do. The calibration would
+    then be judged on somebody it was fitted on. Returns each pair's agreement."""
+    truths = {person: file_sha256(truth_path(out, person)) for person in people}
+    genotypes = {
+        person: open_facet(facet_path(out, person)).calls.select("chrom", "pos", "ref", pl.col("alts").list.join(","), pl.col("gt").list.sort().cast(pl.List(pl.String)).list.join("/", ignore_nulls=True)).unique().collect()
+        for person in people
+    }
+    found = {}
+    for one, other in combinations(sorted(people), 2):
+        found[f"{one} {other}"] = agreement(genotypes[one], genotypes[other])
+        if truths[one] == truths[other] or found[f"{one} {other}"] >= SAME_PERSON:
+            raise ValueError(f"{one} and {other} are one person by their files ({found[f'{one} {other}']:.0%} of their genotypes agree)")
+    return found
+
+
 # --- run ----------------------------------------------------------------------------------------------
 
 
@@ -427,10 +454,66 @@ def run_key(planned: Planned, *, made: dict, base: Panel, clean: Panel, used: Pa
     }
 
 
+RUN_FILES = ("joins.parquet", "sites.parquet")
+
+
 def finished(folder: Path, key: dict[str, object]) -> bool:
-    """A run made from the same inputs, settings and engine. `run.json` is written last, so it stands for the whole."""
-    record = folder / "run.json"
-    return record.exists() and json.loads(record.read_text())["key"] == key
+    """A run made from the same inputs, settings and engine, its files still the ones it wrote."""
+    if not (folder / "run.json").exists():
+        return False
+    record = json.loads((folder / "run.json").read_text())
+    return record["key"] == key and record.get("files") == run_files(folder)
+
+
+def run_files(folder: Path) -> dict[str, str | None]:
+    return {name: file_sha256(folder / name) if (folder / name).is_file() else None for name in RUN_FILES}
+
+
+def complete(folder: Path, record: dict[str, object]) -> None:
+    """Write `run.json`, last and at once, with the digests of the run's files: it stands for the whole."""
+    partial = folder / "run.partial"
+    partial.write_text(json.dumps({**record, "files": run_files(folder)}, indent=1, sort_keys=True))
+    partial.replace(folder / "run.json")
+
+
+@contextmanager
+def own_cache(folder: Path) -> Iterator[None]:
+    """just-vcf's cache in `folder` for one run, emptied after it. `phase_from_panel` keeps results by `PHASE_VERSION`: in a cache that is
+    shared, one made by older code under the same version would come back as this run's."""
+    before = os.environ.get("JUST_VCF_CACHE_DIR")
+    os.environ["JUST_VCF_CACHE_DIR"] = str(folder)
+    try:
+        yield
+    finally:
+        if before is None:
+            del os.environ["JUST_VCF_CACHE_DIR"]
+        else:
+            os.environ["JUST_VCF_CACHE_DIR"] = before
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def with_sets(sites: pl.DataFrame, calls: pl.LazyFrame) -> pl.DataFrame:
+    """`sites` with `phase_set`, the set the phased facet gives each phased place: the joins are checked against it (`check_joins`)."""
+    sets = pl.coalesce(pl.col("phase_sets").list.get(0, null_on_oob=True), pl.col("phase_sets").list.get(1, null_on_oob=True))
+    named = calls.select(pl.col("pos").alias("_pos"), sets.alias("phase_set")).collect().with_row_index("row").cast({"row": sites.schema["row"]})
+    out = sites.join(named, on="row", how="left", maintain_order="left")
+    if not (out["pos"] == out["_pos"]).all():
+        raise ValueError("the phased facet's rows are not the ones its places name")
+    return out.drop("_pos").with_columns(pl.when(pl.col("phased").fill_null(False)).then("phase_set").alias("phase_set"))
+
+
+def check_joins(joins: pl.DataFrame, sites: pl.DataFrame) -> None:
+    """Refuse joins that are not exactly the neighbouring phased places of each set: one left out is an error, or a right join, that nobody counts."""
+    pair = ["chrom", "phase_set", "row_a", "row_b"]
+    phased = sites.filter(pl.col("phased").fill_null(False)).sort("chrom", "row")
+    if phased["phase_set"].null_count():
+        raise ValueError(f"{phased['phase_set'].null_count()} phased places are in no phase set")
+    over = ["chrom", "phase_set"]
+    wanted = phased.select(*over, pl.col("row").shift(1).over(over).alias("row_a"), pl.col("row").alias("row_b")).drop_nulls("row_a")
+    lacking = wanted.join(joins, on=pair, how="anti").height
+    beyond = joins.join(wanted, on=pair, how="anti").height
+    if lacking or beyond or joins.height != wanted.height:
+        raise ValueError(f"the joins are not the neighbouring places of their sets: {lacking} are missing and {beyond} join others, of {wanted.height}")
 
 
 def execute(task: Task) -> tuple[str, str | None]:
@@ -439,23 +522,26 @@ def execute(task: Task) -> tuple[str, str | None]:
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
-    jobs = task.out / "jobs"
-    jobs.mkdir(exist_ok=True)
+    # Halves of the panel are kept here for the next run, so they too are the work of this code alone.
+    jobs = task.out / "jobs" / str(task.key["behaviour"])[:16]
+    jobs.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     try:
-        phased = phase_from_panel(
-            open_facet(facet_path(task.out, task.planned.person)),
-            open_panel(task.panel),
-            make_engine(task.planned.engine, task.programs),
-            genetic_map=GeneticMap.from_plink(task.genetic_map),
-            seed=task.key["seed"],
-            repeats=task.key["repeats"],
-            contigs=(task.planned.contig,),
-            silence_as_reference=task.planned.silence,
-            threads=task.threads,
-            memory_gb=task.memory_gb,
-            folder=jobs,
-        )
+        with own_cache(task.out / "cache" / str(task.key["behaviour"])[:16] / task.planned.folder):
+            phased = phase_from_panel(
+                open_facet(facet_path(task.out, task.planned.person)),
+                open_panel(task.panel),
+                make_engine(task.planned.engine, task.programs),
+                genetic_map=GeneticMap.from_plink(task.genetic_map),
+                seed=task.key["seed"],
+                repeats=task.key["repeats"],
+                contigs=(task.planned.contig,),
+                silence_as_reference=task.planned.silence,
+                threads=task.threads,
+                memory_gb=task.memory_gb,
+                folder=jobs,
+            )
+            sites = with_sets(phased.sites, phased.loaded.calls)
     except EngineError as error:
         return str(task.planned), error.reason.value
     except ValueError as error:
@@ -468,8 +554,10 @@ def execute(task: Task) -> tuple[str, str | None]:
     if len(programs) != 1 + task.key["repeats"]:
         # A join counted over fewer repeats than its neighbours is no measurement of twelve.
         return str(task.planned), f"{len(programs)} of {1 + task.key['repeats']} engine runs gave an answer"
-    phased.joins.filter(pl.col("chrom") == task.planned.contig).write_parquet(folder / "joins.parquet")
-    phased.sites.filter(pl.col("chrom") == task.planned.contig).write_parquet(folder / "sites.parquet")
+    joins, sites = (frame.filter(pl.col("chrom") == task.planned.contig) for frame in (phased.joins, sites))
+    check_joins(joins, sites)
+    joins.write_parquet(folder / "joins.parquet")
+    sites.write_parquet(folder / "sites.parquet")
     peaks = [one.peak_memory_mb for one in programs if one.peak_memory_mb is not None]
     record = {
         "key": task.key,
@@ -485,9 +573,7 @@ def execute(task: Task) -> tuple[str, str | None]:
         "settings": phased.record.settings,
         "warnings": list(phased.record.warnings),
     }
-    partial = folder / "run.partial"
-    partial.write_text(json.dumps(record, indent=1, sort_keys=True))
-    partial.replace(folder / "run.json")
+    complete(folder, record)
     return str(task.planned), None
 
 
@@ -507,6 +593,15 @@ def panel_people(panel: Panel) -> pl.DataFrame:
     return pl.read_parquet(panel.people)
 
 
+def check_whole(panel: Panel, contigs: Iterable[str]) -> None:
+    """Refuse a panel that lacks records of its source for a person who is not in it, or cannot say: its places are then not
+    those of the source, and nobody would see it."""
+    stated = panel_manifest(panel.folder).contigs
+    lacking = [f"{contig} ({'not known' if stated[contig].lost is None else stated[contig].lost})" for contig in sorted(contigs) if stated[contig].lost != 0]
+    if lacking:
+        raise ValueError(f"the panel lost records when people were left out of it: {', '.join(lacking)}; build it from its source")
+
+
 def kin_in_panel(panel: Panel, person: Person) -> frozenset[str]:
     """The people the panel holds who are the person, a parent known to be in one, or kin of either over any number of steps. The whole
     pedigree is asked (`pedigree_of`): somebody it names only as a parent has children in the panel all the same."""
@@ -516,21 +611,21 @@ def kin_in_panel(panel: Panel, person: Person) -> frozenset[str]:
     return frozenset(relatives_of(pedigree, known)) & frozenset(panel_people(panel)["sample"]) if known else frozenset()
 
 
-def panel_without(panel: Panel, person: str, contigs: Sequence[str], out: Path, threads: int) -> Path:
+def panel_without(panel: Panel, person: str, contigs: Sequence[str], folder: Path, threads: int) -> Path:
     """The panel a person's runs use: the one given, or, where it holds the person or kin of theirs, one without them.
     Refused where any of them is still in it: a panel that knows the answer measures nothing."""
     kin = kin_in_panel(panel, PEOPLE[person])
     if not kin:
         return panel.folder
     left_out = hashlib.sha256(" ".join(sorted(kin)).encode()).hexdigest()[:8]
-    folder = made_once(
-        out / "panels" / f"{panel.digest[:12]}-without-{person}-{left_out}-{'-'.join(sorted(contigs))}",
+    made = made_once(
+        folder / f"{panel.digest[:12]}-without-{person}-{left_out}-{'-'.join(sorted(contigs))}",
         lambda to: subset_panel(panel, to, exclude=sorted(kin), relatives=True, contigs=sorted(contigs), threads=threads),
     )
-    left = kin & set(panel_people(open_panel(folder))["sample"])
+    left = kin & set(panel_people(open_panel(made))["sample"])
     if left:
         raise ValueError(f"the panel made for {person} still holds {len(left)} of the {len(kin)} people to leave out")
-    return folder
+    return made
 
 
 # --- score: joins against the key ---------------------------------------------------------------------
@@ -676,14 +771,25 @@ class Blocks:
         return count / (count - 1) * between / (total * share * (1 - share))
 
 
-def interval(group: Blocks, clustering: float | None) -> tuple[float, float] | None:
+@dataclass(frozen=True)
+class Clustering:
+    """How a person's wrong joins gather, read from all of their joins."""
+
+    design_effect: float
+    largest: int
+    """The most wrong joins of any one block."""
+
+
+def interval(group: Blocks, clustering: Clustering | None) -> tuple[float, float] | None:
     """The 95% interval of a group's share of wrong joins, or None where its blocks cannot carry one.
 
     Clopper and Pearson's exact interval for the number of independent joins the group is worth (Korn and Graubard's form for
     clustered samples): its joins over the design effect, times the square of the normal quantile over Student's t for the
     effective blocks. The design effect is the largest of the group's own, `clustering`, and 1. `clustering` is that of all the person's joins:
-    a group with no error, or few, cannot show how its errors would gather, and is never taken for independent joins. Where
-    that is not known either (`person_clustering`), or the group is worth fewer than `MIN_BLOCKS` blocks, there is no interval.
+    a group with few errors cannot show how they gather, and is never taken for independent joins. A group with none shows nothing at all,
+    and its design effect is at least the most wrong joins the person has in any one block: as if one failure took that many joins with it.
+    And as an error seen never makes a group look better than none, no upper end is below the one the group would have without its errors. Where
+    the clustering is not known (`person_clustering`), or the group is worth fewer than `MIN_BLOCKS` blocks, there is no interval.
 
     Coverage, by simulation (2026-12-25, 400 draws a cell, `tests/test_imputation_phasing_gate.py` repeats a part): people whose blocks hold unequal
     numbers of joins, about 300 on average, and whose error rate is drawn for each block from a gamma distribution. The share of draws in which the upper end fell at or
@@ -691,29 +797,43 @@ def interval(group: Blocks, clustering: float | None) -> tuple[float, float] | N
 
     | blocks (worth) | shape, spread of a block's rate | Q30 | Q25 | Q20 | Q15 | Q10 |
     |---|---|---|---|---|---|---|
-    | 40 (27) | 3, 0.6 of the mean | 0.0% | 0.8% | 1.8% | 2.2% | 3.5% |
+    | 40 (27) | 3, 0.6 of the mean | 0.0% | 0.5% | 1.8% | 2.2% | 3.5% |
     | 40 (27) | 1, 1.0 | 0.0% | 0.5% | 2.8% | 3.0% | 3.5% |
-    | 40 (27) | 0.3, 1.8 | 0.3% | 1.5% | 3.8% | 10.1% | 7.8% |
-    | 70 (47) | 3, 0.6 | 0.2% | 0.0% | 1.5% | 2.0% | 4.0% |
+    | 40 (27) | 0.3, 1.8 | 0.0% | 1.5% | 3.8% | 10.1% | 7.8% |
+    | 70 (47) | 3, 0.6 | 0.0% | 0.0% | 1.5% | 2.0% | 4.0% |
     | 70 (47) | 1, 1.0 | 0.0% | 0.0% | 1.2% | 0.8% | 3.0% |
     | 70 (47) | 0.3, 1.8 | 0.0% | 1.8% | 3.8% | 3.8% | 3.0% |
 
     So it holds, or errs on the strict side, for the high levels and for draws with no error, and is too narrow for low levels whose errors sit
     in few blocks (`design effect` is itself underestimated there). With 24 blocks (worth 16) no interval is given; at 10 the misses reached 10%.
+
+    **What it cannot see.** It rests on one assumption: joins no repeat disputes do not fail in larger clusters than the person's joins do
+    overall. Where that is false a group without an error may pass. The failure an audit built (1,200 draws): equal blocks of 110 undisputed joins that fall together in 1%
+    of the blocks, five times what Q30 allows, beside disputed joins that are always wrong. Q30 is then called met
+
+    | blocks | disputed wrong joins in a block | on one person | on three, as the rule asks |
+    |---|---|---|---|
+    | 20 | 1 | 82% | 56% |
+    | 60 | 1 | 53% | 15% |
+    | 20 or 60 | 10 | 0% | 0% |
+
+    No interval mends this: in the draws that pass nothing had failed. A gate on more chromosomes would see more blocks.
     """
     if clustering is None or group.effective < MIN_BLOCKS:
         return None
     normal = t_quantile(1e7)
-    joins = sum(group.joins) / max(group.design_effect() or 1.0, clustering, 1.0) * (normal / t_quantile(round(group.effective - 1, 1))) ** 2
+    joins = sum(group.joins) / max(group.design_effect() or 1.0, clustering.design_effect, 1.0) * (normal / t_quantile(round(group.effective - 1, 1))) ** 2
+    spared = sum(group.joins) / max(clustering.design_effect, clustering.largest, 1.0) * (normal / t_quantile(round(group.effective - 1, 1))) ** 2
     wrong, tail = group.share * joins, (1 - CONFIDENCE) / 2
     low = 0.0 if wrong == 0 else rising_root(lambda p: incomplete_beta(wrong, joins - wrong + 1, p), tail, 0.0, 1.0)
     high = 1.0 if wrong == joins else rising_root(lambda p: incomplete_beta(wrong + 1, joins - wrong, p), 1 - tail, 0.0, 1.0)
-    return low, high
+    return low, max(high, 1 - tail ** (1 / spared))
 
 
-def person_clustering(whole: Blocks) -> float | None:
-    """The design effect of all of a person's joins, where they have enough errors and blocks to show it."""
-    return whole.design_effect() if sum(whole.wrong) >= MIN_WRONG and whole.effective >= MIN_BLOCKS else None
+def person_clustering(whole: Blocks) -> Clustering | None:
+    """How a person's errors gather, where they have enough errors and blocks to show it."""
+    effect = whole.design_effect()
+    return Clustering(effect, max(whole.wrong)) if effect is not None and sum(whole.wrong) >= MIN_WRONG and whole.effective >= MIN_BLOCKS else None
 
 
 def in_blocks(joins: pl.DataFrame, by: Sequence[str]) -> dict[tuple, Blocks]:
@@ -732,9 +852,9 @@ def with_interval(joins: pl.DataFrame, by: Sequence[str]) -> pl.DataFrame:
     for key, group in in_blocks(joins, by).items():
         same = pl.all_horizontal([pl.col(name).eq_missing(pl.lit(value, dtype=joins.schema[name])) for name, value in zip(by, key, strict=True)])
         theirs = [clustering[row] for row in members.filter(same).select(whole).unique().rows()]
-        found = interval(group, None if None in theirs else max(theirs))
+        found = interval(group, None if None in theirs else Clustering(max(one.design_effect for one in theirs), max(one.largest for one in theirs)))
         rows.append({
-            **dict(zip(by, key, strict=True)), "joins": sum(group.joins), "wrong": sum(group.wrong), "effective_blocks": round(group.effective, 1),
+            **dict(zip(by, key, strict=True)), "joins": sum(group.joins), "wrong": sum(group.wrong), "effective_blocks": group.effective,
             "share": group.share, "low": found and found[0], "high": found and found[1],
         })
     schema = {name: joins.schema[name] for name in by} | {"joins": pl.UInt32, "wrong": pl.UInt32, "effective_blocks": pl.Float64, "share": pl.Float64, "low": pl.Float64, "high": pl.Float64}
@@ -808,7 +928,7 @@ def fold_levels(joins: pl.DataFrame, fit: Fit = fit_join_calibration) -> dict[st
         raise ValueError("the rotation needs at least two people")
     grid = cells()
     return {
-        person: [lowered(quality) for quality in join_cells(grid, fit(joins.filter(pl.col("person") != person).select(*JOINS.names(), (~pl.col("wrong")).alias("right"))))["quality"]]
+        person: [lowered(quality) for quality in join_cells(grid, fit(joins.filter(pl.col("person") != person).select(*JOINS.names(), (~pl.col("wrong")).alias("right")), repeats=REPEATS))["quality"]]
         for person in people
     }
 
@@ -983,7 +1103,10 @@ class Scored:
 def read_run(planned: Planned, out: Path, genetic_map: GeneticMap) -> tuple[pl.DataFrame, dict, pl.DataFrame, dict]:
     folder = out / planned.folder
     record = json.loads((folder / "run.json").read_text())
+    if record.get("files") != run_files(folder):
+        raise ValueError(f"{planned}: the run's files are not the ones it wrote")
     joins, sites = pl.read_parquet(folder / "joins.parquet"), pl.read_parquet(folder / "sites.parquet")
+    check_joins(joins, sites)
     if sites.filter(pl.col("sent")).is_empty():
         raise ValueError(f"{planned}: no place was sent to the engine")
     truth = pl.read_parquet(truth_path(out, planned.person)).filter(pl.col("chrom") == planned.contig)
@@ -1162,10 +1285,13 @@ def run(
     engines = {name: make_engine(name, programs) for name in engine}
     maps, behaviour = map_digest(genetic_map), behaviour_digest()
     made = {name: prepared(out, name, {one.contig for one in planned if one.person == name}) for name in person}
-    clean = {name: open_panel(panel_without(base, name, sorted({one.contig for one in planned}), out, threads)) for name in person}
+    check_different_people(out, person)
+    check_whole(base, {one.contig for one in planned})
+    panels = out / "panels" / behaviour[:16]
+    clean = {name: open_panel(panel_without(base, name, sorted({one.contig for one in planned}), panels, threads)) for name in person}
     scrambled = {}
     for name in person:
-        folder = made_once(out / "panels" / f"{clean[name].digest[:12]}-scrambled-{SEED}-{CONTROL_CONTIG}", lambda to, source=clean[name]: scramble_panel(source, to, seed=SEED, contigs=[CONTROL_CONTIG], threads=threads))
+        folder = made_once(panels / f"{clean[name].digest[:12]}-scrambled-{SEED}-{CONTROL_CONTIG}", lambda to, source=clean[name]: scramble_panel(source, to, seed=SEED, contigs=[CONTROL_CONTIG], threads=threads))
         scrambled[name] = open_panel(folder)
     tasks = []
     for one in planned:
@@ -1213,6 +1339,7 @@ def score(
     keys = {one: json.loads((out / one.folder / "run.json").read_text())["key"] for one in plan.runs() if (out / one.folder / "run.json").exists()}
     missing = [one for one in plan.runs() if one not in keys]
     one_experiment(keys, {name: prepared(out, name, contig)["input_sha256"] for name in person}, map_digest(genetic_map))
+    alike = check_different_people(out, person)
     cm = GeneticMap.from_plink(genetic_map)
     tables: dict[str, pl.DataFrame] = {}
     main = read_runs([one for one in keys if not one.control], out, cm) if any(not one.control for one in keys) else None
@@ -1266,7 +1393,7 @@ def score(
         "people": person, "engines": engine, "contigs": contig, "control_contig": CONTROL_CONTIG, "deciding": SETTINGS[DECIDING_SILENCE], "limit_factor": LIMIT_FACTOR,
         "block_cm": BLOCK_CM, "min_blocks": MIN_BLOCKS, "min_wrong": MIN_WRONG, "control_range": CONTROL_RANGE, "levels": LEVELS, "repeats": REPEATS, "seed": SEED,
     }
-    result = {"departure": departure, "decisions": decisions, "missing": [str(one) for one in missing], "settings": settings, "runs": {str(one): key for one, key in keys.items()}}
+    result = {"departure": departure, "decisions": decisions, "missing": [str(one) for one in missing], "settings": settings, "genotypes_two_people_share": alike, "runs": {str(one): key for one, key in keys.items()}}
     (folder / "decision.json").write_text(json.dumps(result, indent=1))
     for one in decisions:
         typer.echo(f"{one['engine']}: {one['decision']} ({one['line']})")
@@ -1324,7 +1451,9 @@ def report(out: Out, exploratory: Annotated[bool, typer.Option("--exploratory", 
         f"People: {', '.join(settings['people'])}. Contigs: {', '.join(settings['contigs'])}; control on {settings['control_contig']}. The decision rests on the runs of setting `{settings['deciding']}`; "
         f"the other setting is exploratory. Levels: {', '.join(f'Q{level}' for level in settings['levels'])}. Public data only.",
         "",
-        "**Read with care.** " + ("The result rests on one chromosome. " if len(settings["contigs"]) == 1 else "") + "One key scores HG001 and HG005, so its own errors count as the engine's; HG002's two keys show "
+        "**Read with care.** The calibration names the panel by name and release, not by digest, because HG001 ran on it without HG001's own family: it was measured on "
+        "that panel and on a slightly smaller one, and a much reduced panel under the same label would carry it wrongly. A level without a wrong join rests on an assumption: undisputed joins do not "
+        "fail in larger clusters than a person's joins do overall. " + ("The result rests on one chromosome. " if len(settings["contigs"]) == 1 else "") + "One key scores HG001 and HG005, so its own errors count as the engine's; HG002's two keys show "
         "how often keys differ. The keys leave their hard places unphased, and those are not judged. `silence_as_reference` tells the engine that every place a key does not hold is reference, which "
         "these keys do not claim outside their confident regions. A join is between neighbours: over many joins the errors add up.",
         "",

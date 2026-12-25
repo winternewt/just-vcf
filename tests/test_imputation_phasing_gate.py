@@ -23,6 +23,7 @@ from typer.testing import CliRunner
 
 from just_vcf import load
 from just_vcf.bgzf import BgzfWriter
+from just_vcf.cache import cache_dir
 from just_vcf.imputation import phase
 from just_vcf.imputation.contract import JOIN_CALIBRATION, JOINS, PANEL_PEOPLE, PHASE_SITES, ContigState, UnphasedReason
 
@@ -57,7 +58,7 @@ def synthetic_run(
             for i in range(places)
         ],
         schema=PHASE_SITES,
-    )
+    ).with_columns(pl.when("phased").then(pl.lit(str(pos[min(set(range(places)) - set(unphased))]))).alias("phase_set"))
     kept = [i for i in range(places) if i not in unphased]
     joins = pl.DataFrame(
         [
@@ -205,17 +206,18 @@ def test_the_beta_function_and_students_t_agree_with_published_values():
 
 def test_independent_joins_in_many_blocks_get_the_exact_binomial_interval():
     """With a design effect of 1 and very many blocks the interval is Clopper and Pearson's: no error in n gives 1 - 0.025^(1/n)."""
-    low, high = gate.interval(gate.Blocks((10,) * 5000, (0,) * 5000), 1.0)
+    low, high = gate.interval(gate.Blocks((10,) * 5000, (0,) * 5000), gate.Clustering(1.0, 1))
     assert low == 0.0
     assert high == pytest.approx(1 - 0.025 ** (1 / 50_000), rel=2e-3)
 
 
 def test_blocks_that_cannot_carry_an_interval_give_none():
-    """Audit A, blocker 2: 2,000 joins without an error in one block, whose binomial interval would pass Q30. The control beside it: the same
-    joins in 40 blocks of a person whose errors are known not to gather do pass."""
-    one_block = pl.concat([cell_joins("A", 2000, 0, distance=500, blocks=1), telling("A")]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
-    spread = pl.concat([cell_joins("A", 2000, 0, distance=500, blocks=40), telling("A")]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
-    assert 1 - 0.025 ** (1 / 2000) <= gate.LIMIT_FACTOR * 1e-3
+    """Audit A, blocker 2: 4,000 joins without an error in one block, whose binomial interval would pass Q30. The control beside it: the same
+    joins in 40 blocks of a person whose errors are known not to gather, one to a block, do pass."""
+    lone = cell_joins("A", 400, 40, distance=200_000, blocks=40, agree=2)
+    one_block = pl.concat([cell_joins("A", 4000, 0, distance=500, blocks=1), lone]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
+    spread = pl.concat([cell_joins("A", 4000, 0, distance=500, blocks=40), lone]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
+    assert 1 - 0.025 ** (1 / 4000) <= gate.LIMIT_FACTOR * 1e-3
     assert gate.verdicts(one_block, "level").select("verdict", "high").rows() == [("open", None)]
     assert gate.verdicts(spread, "level")["verdict"].to_list() == ["met"]
 
@@ -223,7 +225,7 @@ def test_blocks_that_cannot_carry_an_interval_give_none():
 def test_blocks_are_counted_by_what_they_hold():
     """39 blocks of one join beside one of 2,000 are worth one block, not 40."""
     assert gate.Blocks((2000, *[1] * 39), (0,) * 40).effective == pytest.approx(1.04, abs=0.01)
-    assert gate.interval(gate.Blocks((2000, *[1] * 39), (0,) * 40), 1.0) is None
+    assert gate.interval(gate.Blocks((2000, *[1] * 39), (0,) * 40), gate.Clustering(1.0, 1)) is None
 
 
 def test_a_level_without_an_error_takes_the_clustering_of_all_the_persons_joins():
@@ -234,7 +236,8 @@ def test_a_level_without_an_error_takes_the_clustering_of_all_the_persons_joins(
 
     gathered = telling("A").with_columns((pl.col("block") < 20).alias("wrong"))
     assert gathered["wrong"].sum() == telling("A")["wrong"].sum()
-    assert level(gathered)["high"] > 3 * level(telling("A"))["high"]
+    assert (max(gate.in_blocks(gathered, ["person"])["A",].wrong), max(gate.in_blocks(telling("A"), ["person"])["A",].wrong)) == (10, 5)
+    assert level(gathered)["high"] == pytest.approx(2 * level(telling("A"))["high"], rel=0.01)
     few = telling("A").with_columns((pl.int_range(pl.len()) < gate.MIN_WRONG - 1).alias("wrong"))
     assert level(few)["high"] is None and level(few)["verdict"] == "open"
 
@@ -255,6 +258,27 @@ def test_the_interval_covers_clustered_errors_and_the_binomial_one_does_not():
         naive += gate.rising_root(lambda p: gate.incomplete_beta(errors + 1, count - errors, p), 0.975, 0.0, 1.0) <= rate
     assert missed / reps <= 0.06
     assert naive / reps >= 0.15
+
+
+def test_blocks_just_short_of_the_least_number_are_short():
+    """Recheck of audit A: a control worth 19.96 blocks was rounded to 20 before the rule read it. Beside it 20 equal blocks, which are enough."""
+    joins = people_joins({"A": 100, "B": 100, "C": 100})
+    exact = cell_joins("C", 100, 50, distance=500, blocks=20)
+    short = pl.concat([exact, exact.head(1)])
+    for control, first in ((exact, "line 5"), (short, "line 2")):
+        assert gate.evaluate(joins, pl.concat([control_joins(["A", "B"], 0.5), control]), NAMES, [], protocol={})["line"][:6] == first
+    assert 19.9 < gate.with_interval(short, ["person"])["effective_blocks"].item() < 20
+
+
+def test_a_group_without_an_error_is_bounded_as_if_one_failure_took_the_persons_worst_block():
+    """Recheck of audit A: the clustering of other groups says little of a group that shows no error. The upper end is the exact one, 1 - 0.025^(1/n),
+    for the joins over the most wrong joins of any one block; an error seen in the group never brings it down."""
+    clean = gate.Blocks((100,) * 5000, (0,) * 5000)
+    for largest in (1, 7, 40):
+        assert gate.interval(clean, gate.Clustering(1.0, largest))[1] == pytest.approx(1 - 0.025 ** (largest / 500_000), rel=2e-3)
+    one_error = gate.Blocks((100,) * 5000, (1, *[0] * 4999))
+    assert gate.interval(one_error, gate.Clustering(1.0, 40))[1] >= gate.interval(clean, gate.Clustering(1.0, 40))[1]
+    assert gate.person_clustering(gate.Blocks((100,) * 40, (5,) * 39 + (12,))).largest == 12
 
 
 def test_a_level_is_met_missed_or_open_by_its_interval():
@@ -316,7 +340,8 @@ def test_the_rotation_never_fits_on_the_person_it_judges():
     expected = {name: (part.height, int(part["wrong"].sum())) for (name,), part in joins.partition_by("person", as_dict=True).items()}
     seen = []
 
-    def recording(table: pl.DataFrame) -> pl.DataFrame:
+    def recording(table: pl.DataFrame, *, repeats: int) -> pl.DataFrame:
+        assert repeats == REPEATS, "stated, not guessed from the joins"
         seen.append((table.height, int((~table["right"]).sum())))
         return gate.as_calibration(pl.DataFrame({"min_agree_share": [0.0], "max_distance": [2**32 - 1], "min_maf": [0.0], "quality": [[30, 20, 10][len(seen) - 1]]}))
 
@@ -567,7 +592,11 @@ def write_prepared(out: Path, person: str, contigs: list[str], truth: pl.DataFra
     folder = gate.facet_path(out, person)
     folder.mkdir(parents=True, exist_ok=True)
     for name in gate.FRAMES:
-        pl.DataFrame({"person": [person + note]}).write_parquet(folder / f"{name}.parquet")
+        rows = pl.DataFrame({"person": [person + note]})
+        if name == "calls":
+            start = 1_000 * list(gate.PEOPLE).index(person) + len(note)
+            rows = pl.DataFrame({"chrom": "22", "pos": range(start, start + 10), "ref": "A", "alts": [["C"]] * 10, "gt": [[0, 1]] * 10})
+        rows.write_parquet(folder / f"{name}.parquet")
     for name in ("truth", "prepared"):
         (out / name).mkdir(exist_ok=True)
     truth.write_parquet(gate.truth_path(out, person))
@@ -575,29 +604,37 @@ def write_prepared(out: Path, person: str, contigs: list[str], truth: pl.DataFra
     (out / "prepared" / f"{person}.json").write_text(json.dumps(made))
 
 
+def a_truth(person: str) -> pl.DataFrame:
+    return pl.DataFrame([{"key": KEY, "chrom": "22", "pos": 1 + list(gate.PEOPLE).index(person), "ref": "A", "alt": "C", "first_is_alt": True, "phase_set": "1"}], schema=gate.TRUTH)
+
+
 @pytest.fixture
 def stubbed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     """The `run` command with the package's parts stubbed: what is under test is which runs are made, and when again."""
     out = tmp_path / "out"
     for person in gate.PEOPLE:
-        write_prepared(out, person, ["22"], gate.TRUTH.to_frame())
+        write_prepared(out, person, ["22"], a_truth(person))
     people = tmp_path / "people.parquet"
     pl.DataFrame([{"sample": "P1"}], schema=PANEL_PEOPLE).write_parquet(people)
-    state = SimpleNamespace(out=out, calls=[], engine_sha256="a", behaviour="b", failing=set())
+    state = SimpleNamespace(out=out, calls=[], engine_sha256="a", behaviour="b", failing=set(), lost=0, caches=[])
 
     def phased(loaded, panel, engine, **named):
         (contig,) = named["contigs"]
+        state.caches.append(cache_dir())
         state.calls.append((loaded, engine.name, contig, named["silence_as_reference"], named["repeats"], "scrambled" in panel.folder.name))
         joins, sites, _ = synthetic_run(5)
         done = loaded not in state.failing
         ran = SimpleNamespace(chrom=contig, state=ContigState.DONE if done else ContigState.FAILED, reason=None, sent=5, returned=5, window_cm=None, retries=0,
                               runs=[SimpleNamespace(peak_memory_mb=1.0, seconds=1.0)] * (1 + named["repeats"]))
         chrom = pl.lit(contig).alias("chrom")
-        return SimpleNamespace(joins=joins.with_columns(chrom), sites=sites.with_columns(chrom), record=SimpleNamespace(contigs=[ran], engine_version="1", settings={}, warnings=()))
+        calls = sites.select("pos", pl.concat_list("phase_set", "phase_set").alias("phase_sets")).lazy()
+        return SimpleNamespace(loaded=SimpleNamespace(calls=calls), joins=joins.with_columns(chrom), sites=sites.drop("phase_set").with_columns(chrom), record=SimpleNamespace(contigs=[ran], engine_version="1", settings={}, warnings=()))
 
     monkeypatch.setattr(gate, "phase_from_panel", phased)
     monkeypatch.setattr(gate, "open_panel", lambda folder: SimpleNamespace(folder=folder, name="p", release="1", digest=f"digest-of-{folder.name}", people=people, contigs={"21": None, "22": None}))
     monkeypatch.setattr(gate, "scramble_panel", lambda panel, to, **_: to.mkdir())
+    monkeypatch.setattr(gate, "check_different_people", lambda out, people: {})
+    monkeypatch.setattr(gate, "panel_manifest", lambda folder: SimpleNamespace(contigs={"22": SimpleNamespace(lost=state.lost)}))
     monkeypatch.setattr(gate, "open_facet", lambda folder: folder.name)
     monkeypatch.setattr(gate, "make_engine", lambda name, programs: SimpleNamespace(name=name, version="1", sha256=state.engine_sha256))
     monkeypatch.setattr(gate, "behaviour_digest", lambda: state.behaviour)
@@ -622,7 +659,7 @@ def test_a_finished_run_is_made_once_and_again_only_when_something_it_rests_on_c
     assert {call[4] for call in stubbed.calls if not call[5]} == {gate.REPEATS} and {call[4] for call in stubbed.calls if call[5]} == {0}
 
     assert stubbed.invoke().exit_code == 0 and stubbed.calls == []
-    write_prepared(stubbed.out, "HG005", ["22"], gate.TRUTH.to_frame(), note=" changed")
+    write_prepared(stubbed.out, "HG005", ["22"], a_truth("HG005"), note=" changed")
     stubbed.invoke()
     assert {call[0] for call in stubbed.calls} == {"HG005"} and len(stubbed.calls) == sum(one.person == "HG005" for one in gate.Plan().runs())
     stubbed.engine_sha256 = "other"
@@ -638,6 +675,51 @@ def test_a_finished_run_is_made_once_and_again_only_when_something_it_rests_on_c
     assert len(stubbed.calls) == every
     stubbed.invoke("--threads", "3")
     assert stubbed.calls == []
+
+
+def test_a_run_whose_files_changed_is_made_again(stubbed: SimpleNamespace):
+    """Recheck of audit A: a join taken out of a finished run's file left the run finished."""
+    stubbed.invoke()
+    for name in gate.RUN_FILES:
+        folder = stubbed.out / gate.Plan().deciding()[-1].folder
+        whole = pl.read_parquet(folder / name)
+        whole.head(whole.height - 1).write_parquet(folder / name)
+        stubbed.invoke()
+        assert len(stubbed.calls) == 1
+        assert pl.read_parquet(folder / name).height == whole.height
+
+
+def test_every_run_has_a_cache_of_its_own_named_by_the_code(stubbed: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Recheck of audit A: phasing keeps its results by a version number, so a shared cache could answer with older code's."""
+    monkeypatch.setenv("JUST_VCF_CACHE_DIR", str(tmp_path / "shared"))
+    stubbed.invoke()
+    assert len(set(stubbed.caches)) == len(gate.Plan().runs())
+    assert all(folder.is_relative_to(stubbed.out / "cache" / "b") and not folder.exists() for folder in stubbed.caches)
+    assert cache_dir() == tmp_path / "shared"
+
+
+@pytest.mark.parametrize("lost", [1, None])
+def test_a_panel_that_lost_records_or_does_not_know_is_refused(stubbed: SimpleNamespace, lost: int | None):
+    stubbed.lost = lost
+    result = stubbed.invoke()
+    assert isinstance(result.exception, ValueError) and "lost records" in str(result.exception)
+    assert stubbed.calls == []
+
+
+def test_two_names_for_one_person_are_refused(tmp_path: Path):
+    """Recheck of audit A: HG001's key under HG005's name would be both fitted on and judged. The same key is told by its digest, and a
+    second key of one person by the genotypes; two people pass."""
+    for person in gate.PEOPLE:
+        write_prepared(tmp_path, person, ["22"], a_truth(person))
+    assert set(gate.check_different_people(tmp_path, list(gate.PEOPLE)).values()) == {0.0}
+    write_prepared(tmp_path, "HG005", ["22"], a_truth("HG001"))
+    with pytest.raises(ValueError, match="HG001 and HG005 are one person"):
+        gate.check_different_people(tmp_path, list(gate.PEOPLE))
+    write_prepared(tmp_path, "HG005", ["22"], a_truth("HG005"))
+    theirs = pl.read_parquet(gate.facet_path(tmp_path, "HG001") / "calls.parquet")
+    theirs.with_columns(pl.when(pl.int_range(pl.len()) == 0).then(pl.lit([1, 1])).otherwise(pl.lit([1, 0])).alias("gt")).write_parquet(gate.facet_path(tmp_path, "HG005") / "calls.parquet")
+    with pytest.raises(ValueError, match="82% of their genotypes"):
+        gate.check_different_people(tmp_path, list(gate.PEOPLE))
 
 
 def test_a_failed_run_is_said_and_tried_again_and_the_others_stand(stubbed: SimpleNamespace):
@@ -661,7 +743,7 @@ def test_a_run_goes_through_the_packages_own_phasing_and_is_scored(monkeypatch: 
     genetic_map.write_text(f"chr22 . 0 {FIRST_POS - 1}\nchr22 . 2 {FIRST_POS + 2_000_000}\n")
     monkeypatch.setattr(gate, "open_panel", lambda folder: panel)
     monkeypatch.setattr(gate, "make_engine", lambda name, programs: StubEngine(sites, turned))
-    name, failure = gate.execute(gate.Task(planned, tmp_path, panel.folder, genetic_map, tmp_path, {"seed": 1, "repeats": 0}, 1, 1.0))
+    name, failure = gate.execute(gate.Task(planned, tmp_path, panel.folder, genetic_map, tmp_path, {"seed": 1, "repeats": 0, "behaviour": "b"}, 1, 1.0))
     assert failure is None and name == str(planned)
 
     folder = tmp_path / planned.folder
@@ -777,7 +859,7 @@ def scored_runs(tmp_path: Path) -> SimpleNamespace:
                 planned, made=gate.prepared(out, person, ["22"]), base=panel["base"], clean=panel["base"], used=panel["scrambled" if planned.control else "base"],
                 engine=SimpleNamespace(name=planned.engine, version="1", sha256="a"), maps=maps, behaviour="b", threads=2, memory_gb=8.0,
             )
-            (folder / "run.json").write_text(json.dumps({"key": key, "seconds": 10.0, "program_runs": 13, "program_seconds": 9.0, "peak_memory_mb": 100.0, "sent": places, "retries": 0}))
+            gate.complete(folder, {"key": key, "seconds": 10.0, "program_runs": 13, "program_seconds": 9.0, "peak_memory_mb": 100.0, "sent": places, "retries": 0})
 
     def score(*more: str):
         return CliRunner().invoke(gate.app, ["score", str(out), "--map", str(genetic_map), *more])
@@ -846,6 +928,31 @@ def test_runs_that_are_not_one_experiment_are_not_scored(scored_runs: SimpleName
     path.write_text(json.dumps(record))
     result = scored_runs.score()
     assert isinstance(result.exception, ValueError) and name in str(result.exception)
+
+
+def test_a_join_missing_from_a_run_is_noticed(scored_runs: SimpleNamespace):
+    """Recheck of audit A, both guards: the digest of the file, and, where a run itself lost the join, the places of the set."""
+    folder = scored_runs.out / next(one for one in gate.Plan().deciding() if not one.control).folder
+    joins, record = pl.read_parquet(folder / "joins.parquet"), json.loads((folder / "run.json").read_text())
+    joins.filter(pl.col("row_b") != 10).write_parquet(folder / "joins.parquet")
+    assert "not the ones it wrote" in str(scored_runs.score().exception)
+    gate.complete(folder, record)
+    assert "1 are missing and 0 join others" in str(scored_runs.score().exception)
+    joins.write_parquet(folder / "joins.parquet")
+    gate.complete(folder, record)
+    assert scored_runs.score().exit_code == 0
+
+
+def test_the_joins_of_a_set_are_its_neighbouring_places():
+    joins, sites, _ = synthetic_run(20, unphased={4, 12})
+    gate.check_joins(joins, sites)
+    broken = sites.with_columns(pl.when(pl.col("row") >= 8).then(pl.lit("second")).otherwise("phase_set").alias("phase_set")).with_columns(pl.when("phased").then("phase_set").alias("phase_set"))
+    with pytest.raises(ValueError, match="1[0-9]* are missing"):
+        gate.check_joins(joins, broken)
+    gate.check_joins(joins.filter(pl.col("row_b") != 8).with_columns(pl.when(pl.col("row_b") > 8).then(pl.lit("second")).otherwise("phase_set").alias("phase_set")), broken)
+    for wrong in (joins.filter(pl.col("row_b") != 19), pl.concat([joins, joins.tail(1)]), joins.with_columns(pl.when(pl.col("row_b") == 6).then(3).otherwise("row_a").cast(pl.UInt32).alias("row_a"))):
+        with pytest.raises(ValueError, match="not the neighbouring places"):
+            gate.check_joins(wrong, sites)
 
 
 def test_scoring_reads_the_map_and_the_files_the_runs_were_made_with(scored_runs: SimpleNamespace):

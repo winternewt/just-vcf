@@ -39,7 +39,7 @@ nobody had judged, took joins of one block for independent ones, and did not ask
   exactly the neighbouring phased places of each set.
 - **The panel's label:** a calibration names the panel by name and release. HG001 runs on that panel without HG001's family, under the same label, so the digest is not part of the calibration.
 
-## Arrays on real people (RM366, D14), `scripts/imputation_pgp_gate.py`
+## Arrays on real people (RM366, D15), `scripts/imputation_pgp_gate.py`
 
 **Changed on 2026-12-25 after two audits and before any result.** No engine had run for this gate and nothing had been scored. The limits are the same; what changed is listed at the end.
 
@@ -65,7 +65,7 @@ nobody had judged, took joins of one block for independent ones, and did not ask
   preparation or run failed is lost, and counted with the reason. A no-go needs both chips gone through to the end.
 - **What is reused:** a run only while the chip file and genome as prepared, panel, map, reference sequences, engine and its digest, seed, threads, memory and the code that makes its rows are the same and its files have the digests
   written with them. All runs of one result share one engine and one set of settings. When scoring, a file must hold exactly the panel's records, and every three chances must sum to 1 within rounding.
-- **No-go:** resuming, X, the filter, the per-person check and lists are not built (D14).
+- **No-go:** resuming, X, the filter, the per-person check and lists are not built (D15).
 
 *What the audit changed:* every place the engine filled in was scored, also where the chip had measured the position; one chromosome could decide; the shuffled control was one file a chip, read without an interval;
 there was no least number of places; a run was reused if the panel alone was the same; a row with a damaged key was dropped unseen, and chances that sum to nothing were scored; the script drew 10 people a chip, not 12;

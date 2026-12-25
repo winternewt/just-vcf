@@ -1,6 +1,6 @@
 # The imputation extra
 
-`just-vcf[imputation]` (RM365, RM366; D10, D12, D14). **Being built on the branch `imputation-extra`; nothing here is public yet**, and nothing of it is in
+`just-vcf[imputation]` (RM365, RM366; D10, D12, D15). **Being built on the branch `imputation-extra`; nothing here is public yet**, and nothing of it is in
 `just_vcf.__all__`. It does two things with a reference panel of phased people, on the user's own machine and without network:
 
 - **phase** a sequenced person's heterozygous places, each join between neighbours with a measured confidence;

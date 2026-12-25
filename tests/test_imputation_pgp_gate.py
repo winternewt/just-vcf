@@ -1,4 +1,4 @@
-"""The array go or no-go script (RM366, D14) on synthetic files: which pairs count, how a truth is read, what decides.
+"""The array go or no-go script (RM366, D15) on synthetic files: which pairs count, how a truth is read, what decides.
 
 No engine runs here and no real person is read: runs are written down as the `run` step leaves them. One test takes a synthetic
 chip through the real fit, a stub engine and the real joined view. The controls are a genome of variant rows whose silence must not be read, a relative hidden in a panel, and chances that must not pass.
@@ -380,7 +380,7 @@ def nobody(chip: str = OTHER) -> gate.ChipScore:
 
 
 def test_ten_people_with_true_chances_pass_and_both_controls_fail(crowd: Crowd) -> None:
-    """D14's rule end to end on the files the steps leave: a pass, and each control missed by its interval over all ten."""
+    """D15's rule end to end on the files the steps leave: a pass, and each control missed by its interval over all ten."""
     scored, records = score(crowd), crowd[2]
     imputed = records.with_row_index("at").filter(pl.col("at") % 10 != 0)
     assert scored.people == 10 and scored.waiting == {} and scored.lost == {}
@@ -414,7 +414,7 @@ def test_nine_people_decide_nothing(crowd: Crowd) -> None:
 
 
 def test_one_chromosome_is_never_a_decision(crowd: Crowd) -> None:
-    """Audit B, D14: the same ten people pass every mark on chromosome 22 alone, and the answer is still "Incomplete"."""
+    """Audit B, D15: the same ten people pass every mark on chromosome 22 alone, and the answer is still "Incomplete"."""
     alone = score(crowd, contigs=(CONTIG,))
     assert alone.marks[FrequencyBand.COMMON].information_verdict is Verdict.MET
     decision, passed = gate.decide(whole_score(nobody(), alone, contigs=(CONTIG,)))
@@ -441,7 +441,7 @@ def test_a_control_on_a_handful_of_places_or_not_on_everybody_is_no_control(crow
 
 
 def test_genomes_of_variant_rows_are_reported_apart_and_decide_nothing(tmp_path: Path) -> None:
-    """D14 and proposal section 5: such people give a table of what was stated where the allele is, and no mark."""
+    """D15 and proposal section 5: such people give a table of what was stated where the allele is, and no mark."""
     scored = score(make_crowd(tmp_path, 3, truth=gate.Truth.VARIANTS_ONLY))
     assert scored.people == 0 and scored.people_variants_only == 3 and scored.marks == {}
     assert set(scored.carried) == {gate.Truth.VARIANTS_ONLY}
@@ -505,7 +505,7 @@ def test_runs_made_with_two_settings_are_not_scored_together(one_person: Crowd) 
 
 @pytest.mark.parametrize("damage", ["lost", "moved", "allele", "twice", "state"])
 def test_a_row_that_is_not_the_panels_is_refused_and_never_dropped(one_person: Crowd, damage: str) -> None:
-    """Audit B (D14): a base change with a damaged key fell out of an inner join and was counted as an insertion."""
+    """Audit B (D15): a base change with a damaged key fell out of an inner join and was counted as an insertion."""
     work, [pair], records = one_person
     folder = gate._run_folder(work, pair, False)
     file, at = gate._run_file(folder, CONTIG, "rows"), pl.int_range(pl.len()) == 5

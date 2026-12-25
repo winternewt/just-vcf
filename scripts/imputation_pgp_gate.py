@@ -1,4 +1,4 @@
-"""The array go or no-go on real people: do imputed chances from a consumer chip hold against the same person's genome (RM366, D14).
+"""The array go or no-go on real people: do imputed chances from a consumer chip hold against the same person's genome (RM366, D15).
 
 The people are PGP-HMS participants (consented, CC0) who have a 23andMe export and were sequenced by PGP itself. Five steps,
 each resumable, each reading what the one before it left under `--work`:

@@ -2,7 +2,11 @@
 
 What shipped, newest first. Cross-repo integration changes made on our side are recorded here too.
 
-## Unreleased
+## 0.2.2 — 2026-12-25
+
+Ancestry's PCA path fixed for files that miss panel sites (RM346, S11 from just-dna-lite); nothing else changes. Patch:
+the values change, ancestry results (`pc_coords`, the vote, `proportions`, the jackknife's fields) for any facet that
+misses panel sites; no field or shape changes.
 
 - **Ancestry's PCA path projects a facet on the panel sites it read, not with the unread ones at the panel's mean**
   (RM346, S11 from just-dna-lite). `infer_ancestry` projected through FRAPOSA's `project_samples`, which sets an

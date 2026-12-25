@@ -80,7 +80,7 @@ codes were read, each built only where its cost holds up. (5) RM372's after-figu
 a quiet machine, against a whole-fileset load measured the same way.
 
 ## RM381 — After RM379: the chain's edition, the locations gone from /data, and content digests in manifests (F45)
-**State:** building; on branch rm381-chain-digests · **Owner:** lead
+**State:** building; built on branch rm381-chain-digests (f6cd8fd), merges after RM383 items 1–2 land · **Owner:** lead
 
 Severity: medium · Status: not started; RM379's residuals (docs/DATA_DIGESTS.md)
 
@@ -98,7 +98,7 @@ reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC),
 refused.
 
 ## RM383 — After RM382: a gVCF's gaps on write, an end-to-end CLI refusal, and somalier over masked spans
-**State:** building; on branch rm383-gaps-cli-somalier · **Owner:** lead
+**State:** blocked: desk #1336 (item 3, somalier); items 1 and 2 merging on merge-rm383 · **Owner:** lead
 
 Severity: medium · Status: not started; RM382's residuals
 
@@ -381,11 +381,11 @@ name a CHM13 collection. Added:
 - `PAR_BOUNDS` and `X_DEGENERATE_Y` for T2T-CHM13 (docs/PROVENANCE.md). A T2T facet's sex chromosomes
   are grouped and measured; the estimate answers `uncalibrated_build`.
 - A store with all three assemblies, built as a new directory from the public FASTAs:
-  `/data/just-dna-cache/reference/store-chm13` (T2T-CHM13 `YsDEAoUZA7_uLIT_YwqS3SUWV03NtbOY`, GRCh38
+  `/cache/just-dna-cache/rm381/reference` (T2T-CHM13 `YsDEAoUZA7_uLIT_YwqS3SUWV03NtbOY`, GRCh38
   `oLfPx0NOBKKXMIngGeQ4YewtU4Ge_wKz`, GRCh37 `fOP7cqLAXIU31eAMrGsK0WN_Htp__AcH`; the last two equal
-  `store`'s). UCSC's `hg38ToHs1` and `hs1ToHg38` chains are in `/data/just-dna-cache/liftover/`.
+  `store`'s). UCSC's `hg38ToHs1` and `hs1ToHg38` chains are in `/cache/just-dna-cache/rm381/liftover/`.
   `tests/test_chm13.py` runs against them with `JUST_VCF_TEST_REFERENCE_DIR=…/store-chm13` and
-  `JUST_VCF_TEST_CHAIN_DIR=/data/just-dna-cache/liftover` (about 2.5 minutes), and skips otherwise.
+  `JUST_VCF_TEST_CHAIN_DIR=/cache/just-dna-cache/rm381/liftover` (about 2.5 minutes), and skips otherwise.
 
 Decisions, each with what was rejected:
 
@@ -1167,7 +1167,7 @@ Decisions, each with what was rejected:
 
 **Built 2026-12-07, merge 444769d: every GSA and OmniExpress version in the marker overlap** (a builder
 for the lead; `just_vcf.chip`, docs/SCHEMA.md "Changes since sign-off"). The nine further manifests on
-Illumina's product-files pages, all public with no sign-in, are in `/data/just-dna-cache/manifests/`
+Illumina's product-files pages, all public with no sign-in, are in `/cache/just-dna-cache/rm381/manifests/`
 (docs/PROVENANCE.md), and `chip_markers.json` holds a sample of ten, one per version on GRCh37: GSA v1.0
 C1, v2.0 A1, v3.0 A1; OmniExpress-12 v1.0 K, v1.1 C; OmniExpress-24 v1.0 B, v1.1 A, v1.2 A1, v1.3 A1,
 v1.4 A1 (1.45 MB, 285 KB before). GSA v3.0 A2 (GRCh38) was fetched and not packaged: its sampled rsids

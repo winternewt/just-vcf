@@ -81,7 +81,7 @@ VCF missing a stretch, which must show invented rows. The figures go into the op
 hundred and the question returns to the person.
 
 ## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM360's and RM362's residuals
 

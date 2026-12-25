@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.28.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.29.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -3792,6 +3792,7 @@ a step fails it.
 | 0.0.25 → 0.0.26 | none | nothing: `calls.extra` (`keep_fields`) is opt-in and a store never holds it | none |
 | 0.0.26 → 0.0.27 | calls | adds `source_ref_read` after `source_ref`, filled where the stored row proves it (the step reads each row's facet): True on a row holding a `source_ref`, and on every row of a facet the VCF loader read (it reads REF on every record); False on every row of a genotype table (`rsid_table` and `table` loaders, which read no REF), and on a row with no `source_ref` in a facet read from a file (no `derived_from`, or a stated lineage; not a consensus), where no step has cleared it; null otherwise | facets a step made from another format (a normalized or lifted Color, CGI, site-table, Nirvana or key=value facet, a lifted consensus) holding a row with no `source_ref` (`Caveat.rows`): such a row may be a stated row the step moved or one whose source stated no REF, so `source_ref_read` is null for not known and `liftover` routes it by the rule before 0.0.27, counted, until the source is loaded again and the steps repeated |
 | 0.0.27 → 0.0.28 | facets | adds `stated_library`, `stated_aligner`, `stated_route` (null) after `aligner_version` | none: no load before 0.0.28 could take a statement, so null reads as a load today that states none |
+| 0.0.28 → 0.0.29 | blocks | adds `ploidy` (null) after `gl` | VCF facets holding a `ref` block (`Caveat.rows`): a block's GT was read only for `kind` before, so `ploidy` null means not kept, not "no GT written"; `liftover` then takes such a block's ploidy from its likelihoods alone and derives no variant from a block without them (RM355). Load the source again to keep it |
 
 A step never invents a value: an added column is null, except where the stored row itself proves its
 value (0.0.27's `source_ref_read`, the first step that reads each row's facet), and where that null (or a value an older loader

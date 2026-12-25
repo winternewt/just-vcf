@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`RESOLVE_VERSION` stays 15 after RM364's stated-length reading** (RM368 item 4). `resolve_ref` checks only the
+  contigs a facet has rows on, and for those `schema.header_chrom` and the old reading name the same contig on every
+  facet the loaders make of a PLINK file; they differ only for a coded `##contig` with no row of its name beside rows
+  on its contig under another, which no PLINK file writes. A test pins it; `RESOLVE_VERSION`'s docstring says why. Found
+  on the way: PLINK 1.9 writes a contig's length as its last position plus one, so `resolve_ref` refuses its VCFs on
+  the autosomes' lengths (unchanged; a residual). No behaviour change.
 - **PLINK's `--output-chr chr26` names read as the codes, and a coded contig too long to be human keeps every name**
   (RM368 items 1 and 2). `chr23` to `chr26` are read as X, Y, XY and MT wherever the bare codes are: a VCF or VCF Zarr
   store PLINK wrote with no `##chrSet`, a `.pvar` with none, and the formats that always read the codes

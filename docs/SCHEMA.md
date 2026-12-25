@@ -2276,7 +2276,12 @@ megabases against a mitochondrion's 16,571 bases. **What still cannot be told:**
 25, or whose 23 to 25 lie within X's and Y's lengths with no 26, reads as human: nothing in the file says otherwise,
 and the rows read as X, Y and XY. The facet's
 `header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,
-`concordance`'s declared contigs) reads them through `schema.header_chrom`, by the facet's `contig_map`. A human VCF
+`concordance`'s declared contigs, `resolve_ref`'s stated lengths) reads them through `schema.header_chrom`, by the
+facet's `contig_map`. `RESOLVE_VERSION` was not raised for `resolve_ref`'s use of it (RM368): it checks only contigs
+with rows, which every reading names alike, and differs only for a coded `##contig` with no row of its name beside rows
+on its contig under another, which no PLINK file writes. PLINK 1.9 writes a contig's length as its last position plus
+one, so `resolve_ref` refuses such a VCF on its autosomes' lengths (`length_mismatch`), as it does any header whose
+lengths are not its assembly's. A human VCF
 written with PLINK's numbering by any other tool keeps its `23` as `23`, with the past-22 warning: which genome
 numbers a contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 

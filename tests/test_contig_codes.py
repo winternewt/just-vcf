@@ -19,7 +19,7 @@ from just_vcf.karyotype import sex_chromosome_evidence
 from just_vcf.loading import Loaded
 from just_vcf.query import query
 from test_reference import SEQ, array_text, base, write_fasta
-from just_vcf.schema import CONTIG_ALIASES, PLINK_CHR_CODES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, numbered_past_autosomes, reads_plink_codes
+from just_vcf.schema import CONTIG_ALIASES, PLINK_CHR_CODES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, header_chrom, numbered_past_autosomes, reads_plink_codes
 from pgen_files import HET, Variant, write_fileset
 
 CODES = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
@@ -465,6 +465,36 @@ def test_a_headerless_bim_of_another_species_keeps_its_codes(tmp_path: Path) -> 
     assert [w for w in cut.warnings if "PLINK's codes not read: contig(s) 26 longer" in w], cut.warnings
     human = load(fileset("human", [str(n) for n in range(1, 27)], 16_000))
     assert set(CODES.values()) <= set(human.calls.collect()["chrom"].to_list())
+
+
+def _old_stated(entry: dict, mapping: list[dict]) -> str:
+    """How `resolve_ref` read a header contig's stated length before RM364: by the map, else without the codes."""
+    return {e["source"]: e["chrom"] for e in mapping}.get(entry["name"], canonical_chrom(entry["name"]))
+
+
+def test_resolve_ref_reads_stated_lengths_as_before_on_every_plink_facet(tmp_path: Path) -> None:
+    """RM368 item 4: `RESOLVE_VERSION` stays, because `resolve_ref`'s reading of the stated lengths through
+    `header_chrom` (RM364) names every contig it checks, one with rows, as the old reading did, on every facet the
+    loaders make of a PLINK file. The two differ only for a coded `##contig` with no row of its name beside rows on its
+    contig under another name, which no PLINK file writes: shown last, so a reader sees what the version would cover."""
+    vcf_variants = [Variant(chrom, 10 * (i + 1), f"rs{i}", "A", "G", [HET]) for i, chrom in enumerate(["1", "23", "24", "26"])]
+    facets = [
+        load(plink_vcf(tmp_path / "codes.vcf", "PLINKv1.9")),
+        load(plink_vcf(tmp_path / "chr26.vcf", "PLINKv2.0", contigs=CHR26)),
+        load(plink_vcf(tmp_path / "named.vcf", "PLINKv2.0", contigs=[*(str(n) for n in range(1, 23)), "X", "Y", "MT"])),
+        load(write_fileset(tmp_path, "fileset", vcf_variants, ["S"], meta=tuple(f"##contig=<ID={c},length=1000>" for c in ["1", "23", "24", "25", "26"]))),
+    ]
+    checked = 0
+    for loaded in facets:
+        facet = loaded.facets.collect().row(0, named=True)
+        with_rows = set(loaded.calls.collect()["chrom"])
+        for entry in facet["header_contigs"] or []:
+            if header_chrom(entry["name"], facet["contig_map"]) in with_rows or _old_stated(entry, facet["contig_map"]) in with_rows:
+                assert header_chrom(entry["name"], facet["contig_map"]) == _old_stated(entry, facet["contig_map"]), entry
+                checked += 1
+    assert checked > 50
+    hand_made = [{"source": "X", "chrom": "X"}, {"source": "24", "chrom": "Y"}]
+    assert (header_chrom("23", hand_made), _old_stated({"name": "23"}, hand_made)) == ("X", "23")
 
 
 def test_a_vcf_zarr_store_plink_wrote_reads_its_codes(tmp_path: Path) -> None:

@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **docs/METHOD_ATLAS.md: the atlas's missing indels were a damaged reference store, not gtars** (RM347 items 1 and
+  3). Rebuilt on gtars 0.10.0 and 0.12.1 from the same files, hu1B2689's CGI pair mints every indel id alike and counts
+  alike (405,091 called both), so RM319 changed nothing there. Both read RM327's GRCh37 store, whose chromosome 7 no
+  longer matches its md5 (11,455 non-DNA letters between 111.8 and 143.8 Mb): its REF mismatches withhold the ids of 12
+  and 36 indels, which then meet nothing. The October counts are the right ones. The end-to-end `scripts/method_atlas.py`
+  run stays owed: RM327's GIAB directory holds 2 of the 15 region classes. No code change.
 - **`query(...).carries(chrom="23")` reads a PLINK 2 fileset's facet by its format** (RM368 item 3). PLINK 2 names X
   `X` by default, so such a facet has no coded row and its `contig_map` showed no code read: asked `23`, it answered
   for a contig 23 it does not have. A fileset is PLINK's own, so `23` is now X there unless the facet shows another set

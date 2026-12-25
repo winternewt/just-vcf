@@ -482,8 +482,8 @@ rules. `spread` reads the counts and, per cell (scope `carried_pass`, both bands
 The pairs are the two public CGI vcfBeta / freeBayes pairs above (`plan_cgi.json`, the same files).
 The SNV totals reproduce that build: 3,278,623 SNVs called both and 17,759 discordant on hu1B2689's pair
 (the published row has one more of each), and 3,160,432 and 32,308 on huF06AD0's, the same as published.
-Indels called both come out 11 and 13 fewer than published (405,091 and 338,826); the library has moved
-since that build and the cause was not traced. The run took about four hours on a loaded machine. The
+Indels called both come out 11 and 13 fewer than published (405,091 and 338,826): the reference store this run
+read had a corrupted chromosome 7, and the published counts are the right ones ("The indel totals after RM327", below). The run took about four hours on a loaded machine. The
 counts are in `data/output/atlas_dispersion/`, git-ignored.
 
 **SNVs, region `all`, per chromosome** (called both, discordant, rate):
@@ -581,3 +581,42 @@ at 1,100 expected errors, the block interval covering at least 88% where the pla
 
 Re-run with `scripts/atlas_dispersion.py count PLAN.json --out <fresh dir>` and then `spread --out <dir>`.
 A rerun reuses a pair's counts by its place in the plan, so a changed plan needs a fresh folder.
+
+## The indel totals after RM327, and the run still owed (RM347, 2026-12-25)
+
+**The 11 and 13 missing indels are the reference store's, not gtars'.** RM327's rebuild of the two CGI pairs found
+11 and 13 fewer indels called both than the October build, about 13 per pair that had met as one now counted as two
+one-sided alleles, and the likely cause named then was gtars 0.12.1's indel-state change (RM319). It is not. hu1B2689's
+pair was rebuilt twice from the same files, the same store and the same script, alleles met by VRS id, region `all`:
+once on the commit before RM319's lock bump (18a945f, gtars 0.10.0, its own environment) and once on today's (a7d6406,
+gtars 0.12.1).
+
+- **Every minted id is the same.** All 602,801 indel alleles of the CGI facet and all 864,481 of the freeBayes facet
+  get the same VRS id under both gtars versions, and the same 12 and 36 get none.
+- **The counts are the same.** The gtars 0.10.0 build gives 987,583 carried indels and 405,091 called both
+  (`carried_pass`, region `all`), as RM327's run did, not October's 987,570 and 405,102. So the change predates RM319, and lies in what both rebuilds share.
+- **What they share is a damaged store.** Both read `/data/just-dna-cache/rm327/reference`, a store RM327 used because
+  the October one went with /data's reformat. Its GRCh37 chromosome 7 no longer matches its own md5: recomputed from
+  the bases it returns, the md5 is 9c02691b…, where the store and GRCh37 say 618366e9…, and the sequence holds 11,455
+  letters no DNA reference has (`R`, `Y`, and `U`), with plain substitutions beside them. Every other contig over a
+  megabase, and MT, matches its md5, in both of the store's collections (GRCh37 and GRCh38). The damage sits between
+  111.8 and 143.8 Mb: all 47 REF mismatches `resolve_ref` reports on the CGI facet are there (October's build had 3,
+  against IUPAC codes), and so are all 12 and 36 indel alleles left without an id (`ref_mismatch`). An allele with no
+  id meets nothing, so an indel both files called there is counted once on each side: 13 alleles that met in October
+  (11 called both, 2 uncalled) became 26 one-sided ones on hu1B2689's pair.
+- **Which counts are right:** the published ones. The October build read an intact store (3 mismatches, all IUPAC);
+  the December counts carry the damaged chromosome 7. The per-chromosome SNV counts of RM327 step 1 above are off by
+  one SNV at most (3,278,623 against 3,278,624 called both), and the block intervals built on them stand; the indel
+  counts in `data/output/atlas_dispersion/` are short by the same 11 on hu1B2689's pair. huF06AD0's 13 were read through
+  the same store and not rebuilt here; that they lie on chromosome 7 too is likely, not shown. The store has to be rebuilt from
+  a verified GRCh37 FASTA before the next run on it (not done here: /data is not written tonight).
+- **A gap the damage showed:** `resolve_ref` checks a contig by the md5 the store recorded when the sequence went in,
+  never by the bases it returns now, so a store damaged on disk reads as REF mismatches, not as a broken store.
+
+**The real end-to-end run of `scripts/method_atlas.py` is still owed.** Its plans name a GIAB v3.6 directory holding all
+fifteen region classes for the assembly (`atlas.GIAB_V36_FILES`), and `giab_stratifications` refuses a missing one
+rather than leave a class out. RM327's BEDs at `/data/just-dna-cache/rm327/giab` are two of them, GRCh37's
+`notinalldifficultregions` and `alldifficultregions` (the step-1 count needed only easy and difficult), and the
+plans' own directory, `/data/just-dna-cache/giab_stratifications/v3.6`, holds one GRCh38 file. Neither is the set, so
+the run was not made: a run on two classes would not be the documented one. It waits for the GIAB v3.6 set to be
+fetched again, and for the GRCh37 store to be rebuilt.

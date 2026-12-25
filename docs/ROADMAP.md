@@ -28,7 +28,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm342-343-masked-editions · **Owner:** lead
 
 Severity: medium · Status: not started; RM332's residual 1
 

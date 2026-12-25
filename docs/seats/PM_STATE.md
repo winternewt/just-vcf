@@ -13,7 +13,7 @@ just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF i
 
 **Next**
 1. 🚧 0.3.0, one genome as many callsets: lead. The comparison is in; what is left over from it is being built, with more file layouts and an ancestry answer that says when a person fits none of the panel's groups.
-2. 🚧 Liftover: the four things from bcftools are on `main`, and so is recovering a variant from a reference call where the two assemblies differ, marked as derived (decision D9): all 342 such places on two chromosomes of HG002 came out with the published benchmark's genotype. Next: the same from a plain VCF, which does not write its reference calls; off by default (decision D13).
+2. 🚧 Liftover: the four things from bcftools are on `main`, and so is recovering a variant from a reference call where the two assemblies differ, marked as derived (decision D9): on two chromosomes of HG002, 341 of 344 rows made from a real gVCF's reference blocks were right where the published benchmark is confident on both assemblies, fewer elsewhere. Next: the same from a plain VCF, which does not write its reference calls; off by default (decision D13).
 3. ⏳ A build for older processors: waits on polars-bio's answer, looked at 2026-12-29.
 4. ⏳ Version 1.0, a stable interface: after the new variant-identifier standard is in (decisions D7, D8); looked at again 2027-01-15.
 5. ⏳ Imputation and phasing, an optional extra (decisions D10, D12): planned, phasing first; to be built apart from the lead's work, not started yet.

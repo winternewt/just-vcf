@@ -239,3 +239,15 @@ The cost, named in the question: the lead's time off 0.3.0, one more upload for 
 0.3.0's changes.
 
 Rejected: letting the fix wait for 0.3.0, which has no date.
+
+## D16 — The pm seat uploads 0.2.2 to PyPI with the person's token (2026-12-25)
+
+The person, in the pm's chat, of the 0.2.2 upload: "I shall be sleeping by the time. token is in .env as PYPI_TOKEN. Use it to publish."
+
+So the pm seat uploads 0.2.2 once the lead has tagged it and both polars majors pass, with the token read by the command and never shown.
+
+Read by the pm as this one release: a later one is the person's again, as before.
+
+Amends D15, which left the upload to the person.
+
+Rejected: holding 0.2.2 until the person is awake.

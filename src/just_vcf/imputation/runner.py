@@ -1,8 +1,8 @@
-"""Running one external program without network, in a folder of its own that goes when the job ends (B2, B6).
+"""Starting one external program cut off from the network, in a folder of its own that is deleted with the job (B2, B6).
 
 Standard library only. A program gets a private folder as its working and temporary directory, a minimal environment,
 no network, and no terminal. What it prints goes to files in that folder; what leaves the folder (`ProgramRun`, an
-`EngineError`) has every line taken out that resembles a genotype record. Linux only: on a system without `unshare` or
+`EngineError`) repeats none of it: only known things a program can say, in this module's words, and counts. Linux only: on a system without `unshare` or
 `bwrap` nothing is run, and `EngineError(NO_ISOLATION)` says so.
 """
 
@@ -18,35 +18,149 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from types import FrameType
+from typing import NamedTuple, NoReturn
 
 from just_vcf.imputation.contract import EngineError, FailureReason, ProgramRun
 
 try:
+    import fcntl
     import resource
 except ImportError:  # Windows, where `offline_prefix` finds no isolation, so no program is ever started.
-    resource = None
+    fcntl = resource = None
 
 logger = logging.getLogger(__name__)
 
 # --- the job's folder -------------------------------------------------------------------------------
 
+_FOLDER_PREFIX = "just-vcf-job-"
+_FRESH_S = 60.0
+"""A folder this young may not be held yet by the process that made it, so the sweep leaves it for the next one."""
+
 
 @contextmanager
 def job_folder(root: Path | None = None) -> Iterator[Path]:
-    """A new folder only this user can open (0700), in `root` or the system's temporary directory. It is removed with
-    everything in it when the block ends: on success, on an exception, on KeyboardInterrupt (B6). A folder that cannot
-    be removed raises, since genotypes would stay behind. A SIGKILL of this process itself leaves it."""
+    """A new folder only this user can open (0700), in `root` or the system's temporary directory. However the block ends,
+    the folder is deleted with all it holds (B6): normally, by an exception, by an interrupt from the keyboard, or by a
+    SIGTERM or SIGHUP. A folder that cannot be deleted raises, since genotypes would stay behind.
+
+    The two signals end the block as `SystemExit` where nothing else handles them and this is the main thread; a handler
+    of the calling program is left in charge. A SIGKILL cannot be answered, so each new job first deletes, in the same
+    `root`, the folders whose process is gone."""
     if root is not None:
         root.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix="just-vcf-job-", dir=root)).resolve()
+    root = Path(tempfile.gettempdir() if root is None else root).resolve()
+    _sweep(root)
+    with _ending_by_signal():
+        folder = Path(tempfile.mkdtemp(prefix=_FOLDER_PREFIX, dir=root))
+        held = None
+        try:
+            held = _hold(folder)
+            yield folder
+        finally:
+            with _signals_put_off():
+                _remove(folder)
+                if held is not None:
+                    os.close(held)
+
+
+def _hold(folder: Path) -> int | None:
+    """A lock on `folder` for as long as this process lives, which the system lets go however it dies: a process number
+    would not do, since numbers are given out again. None where the file system has no locks; the sweep, which could not
+    lock either, then leaves such a folder alone."""
+    if fcntl is None:
+        return None
+    held = os.open(folder, os.O_RDONLY)
     try:
-        yield folder
+        fcntl.flock(held, fcntl.LOCK_SH)
+    except OSError:
+        os.close(held)
+        return None
+    return held
+
+
+def _sweep(root: Path) -> None:
+    """Delete the job folders in `root` that no living process holds. One that cannot be deleted is left, with a warning:
+    it is not this job's, which can run beside it."""
+    if fcntl is None:
+        return
+    swept = failed = 0
+    for folder in root.glob(f"{_FOLDER_PREFIX}*"):
+        try:
+            state = folder.lstat()
+            if not stat.S_ISDIR(state.st_mode) or state.st_uid != os.getuid() or time.time() - state.st_mtime < _FRESH_S:
+                continue
+            folder.chmod(stat.S_IRWXU)
+            held = os.open(folder, os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            continue  # Its own job, or another's sweep, deleted it meanwhile.
+        except OSError:
+            failed += 1
+            continue
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _remove(folder)
+            swept += 1
+        except (BlockingIOError, FileNotFoundError):
+            pass  # Held by a living process, or deleted meanwhile.
+        except OSError:
+            failed += 1
+        finally:
+            os.close(held)
+    if swept:
+        logger.info("%d job folder(s) of ended processes deleted", swept)
+    if failed:
+        logger.warning("%d job folder(s) of ended processes could not be deleted; they may hold genotypes", failed)
+
+
+_ENDING_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name))
+
+
+def _end(number: int, _frame: FrameType | None) -> NoReturn:
+    raise SystemExit(128 + number)
+
+
+@contextmanager
+def _ending_by_signal() -> Iterator[None]:
+    """Within the block, a signal that would end this process at once raises `SystemExit` in its place, so that the blocks
+    around the running code are left in order. Only for a signal nobody handles, and in the main thread, the only one
+    that may set a handler."""
+    mine: list[int] = []
+    if threading.current_thread() is threading.main_thread():
+        mine = [number for number in _ENDING_SIGNALS if signal.getsignal(number) is signal.SIG_DFL]
+    for number in mine:
+        signal.signal(number, _end)
+    try:
+        yield
     finally:
-        _remove(folder)
+        for number in mine:
+            signal.signal(number, signal.SIG_DFL)
+
+
+@contextmanager
+def _signals_put_off() -> Iterator[None]:
+    """Hold back the signals that could stop a deletion half way; each arrives after the block. Done by handler, not by a
+    signal mask: a mask covers one thread, and the system hands the signal to any other (polars keeps several)."""
+    came: list[int] = []
+    before = {}
+    if threading.current_thread() is threading.main_thread():
+        before = {number: signal.getsignal(number) for number in (*_ENDING_SIGNALS, signal.SIGINT)}
+        before = {number: handler for number, handler in before.items() if callable(handler)}
+    for number in before:
+        signal.signal(number, lambda number, _frame: came.append(number))
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+        for number in dict.fromkeys(came):
+            signal.raise_signal(number)
 
 
 def _remove(folder: Path) -> None:
@@ -100,7 +214,7 @@ def _checked_prefix(isolators: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
         if code == _REFUSED:
             return prefix
         tried.append(f"{name} leaves the network open" if code == _CONNECTED else f"{name} does not start a program here")
-    raise EngineError(FailureReason.NO_ISOLATION, f"no way to run a program without network: {'; '.join(tried)}")
+    raise EngineError(FailureReason.NO_ISOLATION, f"no way here to keep a program off the network: {'; '.join(tried)}")
 
 
 def _connects(prefix: Sequence[str]) -> int | None:
@@ -125,16 +239,14 @@ def _exit_code(command: list[str]) -> int:
 
 # --- one program ----------------------------------------------------------------------------------------
 
-_OUT_OF_MEMORY = re.compile(rb"java\.lang\.OutOfMemoryError|std::bad_alloc|insufficient memory for the Java Runtime Environment")
-_TAIL_BYTES, _TAIL_LINES, _LINE_CHARS = 1 << 16, 20, 300
-
-
 def run_program(argv: Sequence[str], *, folder: Path, env: Mapping[str, str] | None = None, timeout_s: float | None = None) -> ProgramRun:
     """Run `argv` offline with `folder` as its working and temporary directory, and wait for it.
 
     The environment is PATH, a C locale, and HOME, TMPDIR and Java's own temporary directory set to `folder`; `env` adds
     to it. The program and all it started are its own process group, killed when it ends, on `timeout_s`, and on an
-    interrupt. Its output stays in `folder` as `run-<n>.stdout` and `run-<n>.stderr`, unredacted, `n` counting the runs there.
+    interrupt. Its output stays in `folder` as `run-<n>.stdout` and `run-<n>.stderr`, `n` counting the runs there.
+    `ProgramRun.stderr_tail` and an error's message say of it only what `_KNOWN` lists, and how many lines there were: an
+    adapter that needs the words reads the file, and repeats none.
 
     `ProgramRun.argv` is as given, but a path inside `folder` is written relative to it and one outside as its file
     name. `peak_memory_mb` (MiB) is sampled from `/proc`, every 20 ms at first and 200 ms later: the larger of the
@@ -173,13 +285,14 @@ def run_program(argv: Sequence[str], *, folder: Path, env: Mapping[str, str] | N
         finally:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+    said, memory = _said(err_path)
     run = ProgramRun(
         argv=shown,
         exit_code=process.returncode,
         seconds=time.monotonic() - started,
         peak_memory_mb=peak_kb / 1024 if peak_kb else None,
         offline=True,
-        stderr_tail=_tail(err_path, folder),
+        stderr_tail=said,
     )
     logger.debug("%s ended with exit code %d after %.1f s", shown[0], run.exit_code, run.seconds)
     if timed_out:
@@ -187,9 +300,10 @@ def run_program(argv: Sequence[str], *, folder: Path, env: Mapping[str, str] | N
     if run.exit_code != 0:
         # bwrap and a shell report a killed child as 128 + the signal, `unshare` leaves the program in its own place.
         killed = run.exit_code in (-signal.SIGKILL, 128 + signal.SIGKILL)
-        reason = FailureReason.OUT_OF_MEMORY if killed or _said_out_of_memory(err_path, out_path) else FailureReason.ENGINE_REJECTED
-        said = run.stderr_tail or _tail(out_path, folder)
-        raise EngineError(reason, f"{shown[0]} ended with exit code {run.exit_code}" + (f": {said}" if said else ""))
+        printed, printed_memory = _said(out_path)
+        reason = FailureReason.OUT_OF_MEMORY if killed or memory or printed_memory else FailureReason.ENGINE_REJECTED
+        words = "".join(f"; on {stream}: {what}" for stream, what in (("stderr", said), ("stdout", printed)) if what)
+        raise EngineError(reason, f"{shown[0]} ended with exit code {run.exit_code}{words}")
     return run
 
 
@@ -242,62 +356,65 @@ def _kb(field: str | None) -> int:
     return int(field.split()[0]) if field else 0
 
 
-def _said_out_of_memory(*paths: Path) -> bool:
-    """Whether a line of the program's whole output says so."""
-    for path in paths:
-        with path.open("rb") as lines:
-            if any(_OUT_OF_MEMORY.search(line) for line in lines):
-                return True
-    return False
-
-
 # --- what leaves the folder --------------------------------------------------------------------------------
 
-REMOVED_LINE = "[line removed: it may hold a genotype]"
 
-_LOOKS_LIKE_A_RECORD = re.compile(
-    r"""
-      ^\s*\S+[\t ]+\d+[\t ]+\S+[\t ]+[ACGTN*]+(?!\S)   # a VCF line: contig, position, id, REF
-    | \t.*\t                                             # any other table row
-    | (?<![\w.])[\d.]\s?[/|]\s?[\d.](?![\w])             # 0/1, 1|0, ./.
-    | (?<![\w.])[\d.]\|                                 # one copy and its separator, whatever follows
-    | \b[ACGTN]+[/|>][ACGTN]+\b                          # A/G, A|AT, A>G
-    | \b\d{4,}\W{1,3}[ACGTN]+\b                          # 25000029:T, 25000029 T
-    | (?<![\w.])(?:\d+(?:\.\d+)?,){2}\d+(?:\.\d+)?(?!\w) # 0,255,255 or 0.1,0.9,0
-    | (?i:\b(?:GT|PL|GL|GP|DS|AP[12]?|genotypes?|alleles?)\s*[:=]\s*\S)  # a named value
-    """,
-    re.VERBOSE,
+class _Known(NamedTuple):
+    """Something a program may say, and what is reported in its place."""
+
+    words: bytes
+    report: str
+    memory: bool = False
+    """It says that the memory ran out."""
+
+
+_KNOWN: tuple[_Known, ...] = (
+    _Known(b"java.lang.OutOfMemoryError", "Java ran out of memory", memory=True),
+    _Known(b"insufficient memory for the Java Runtime Environment", "Java could not get its memory", memory=True),
+    _Known(b"Could not reserve enough space", "Java could not get its memory", memory=True),
+    _Known(b"std::bad_alloc", "an allocation of memory failed", memory=True),
+    _Known(b"Cannot allocate memory", "an allocation of memory failed", memory=True),
+    _Known(b"No space left on device", "the disk is full"),
+    _Known(b"Disk quota exceeded", "the disk quota is used up"),
+    _Known(b"No such file or directory", "a file was not found"),
+    _Known(b"FileNotFoundException", "a file was not found"),
+    _Known(b"Permission denied", "a file may not be opened"),
+    _Known(b"Read-only file system", "a file may not be written"),
+    _Known(b"Too many open files", "too many files are open"),
+    _Known(b"error while loading shared libraries", "a shared library is missing"),
+    _Known(b"UnsupportedClassVersionError", "the Java found is too old"),
+    _Known(b"Unrecognized VM option", "Java refused an option"),
+    _Known(b"Unable to access jarfile", "Java could not open the jar"),
+    _Known(b"IllegalArgumentException", "the program refused an argument or a record"),
+    _Known(b"NumberFormatException", "the program could not read a number"),
+    _Known(b"NullPointerException", "the program failed inside"),
+    _Known(b"IndexOutOfBoundsException", "the program failed inside"),
+    _Known(b"Segmentation fault", "the program failed inside"),
+    _Known(b"Assertion", "the program failed inside"),
 )
-"""Written to take out too much: a progress line such as `iteration 1/2` or a number past a million goes too."""
-
-_OUTSIDE_PATH = re.compile(r"(?<![\w/:.])/(?:[^\s/:,;'\"]+/)+(?=[^\s/])")
-"""The directories of an absolute path in a message."""
+"""All that is ever repeated of a program's words: the reports, which are written here, never the line they were found in."""
 
 
-def redact(text: str, folder: Path) -> str:
-    """`text` with each line that resembles a genotype record replaced by `REMOVED_LINE`, a run of them by one, and each
-    path cut to its place in `folder` or its file name."""
-    kept: list[str] = []
-    for line in text.splitlines():
-        if not line.strip() or line.startswith("Picked up JAVA_TOOL_OPTIONS"):
-            continue
-        if _LOOKS_LIKE_A_RECORD.search(line):
-            if not kept or kept[-1] != REMOVED_LINE:
-                kept.append(REMOVED_LINE)
-            continue
-        line = _OUTSIDE_PATH.sub("", line.replace(f"{folder}/", ""))
-        kept.append("".join(c if c.isprintable() else " " for c in line)[:_LINE_CHARS])
-    return "\n".join(kept)
-
-
-def _tail(path: Path, folder: Path) -> str:
-    size = path.stat().st_size
-    with path.open("rb") as handle:
-        handle.seek(max(0, size - _TAIL_BYTES))
-        if size > _TAIL_BYTES:
-            handle.readline()  # The rest of a line whose beginning, which may be what gives it away, was not read.
-        text = handle.read().decode("utf-8", errors="replace")
-    return "\n".join(redact(text, folder).splitlines()[-_TAIL_LINES:])
+def _said(path: Path) -> tuple[str, bool]:
+    """What the program printed to `path`, as the known things it said and counts of lines, and whether one of them is that
+    the memory ran out. No text of the file is in it: a filter for what resembles a genotype cannot know every way a
+    program may quote one, so the words stay in the folder."""
+    reports: Counter[str] = Counter()
+    others, memory = 0, False
+    with path.open("rb") as lines:
+        for line in lines:
+            if not line.strip() or line.startswith(b"Picked up JAVA_TOOL_OPTIONS"):
+                continue
+            known = next((one for one in _KNOWN if one.words in line), None)
+            if known is None:
+                others += 1
+            else:
+                reports[known.report] += 1
+                memory |= known.memory
+    parts = [f"{report} ({count} line(s))" for report, count in reports.items()]
+    if others:
+        parts.append(f"{others} {'other ' if parts else ''}line(s) not repeated here")
+    return "; ".join(parts), memory
 
 
 _PATH_START = re.compile(r"^(-{1,2}\w+(?=/)|[^=/]*=)?(.*)$", re.DOTALL)

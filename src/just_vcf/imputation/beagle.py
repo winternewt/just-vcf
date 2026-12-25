@@ -1,4 +1,4 @@
-"""Beagle 5.5 behind the engine interface: phasing, and imputation with the chance of each genotype (B1, B2, B8).
+"""Beagle 5.5 behind the engine interface: it phases, and it imputes with all three genotype chances (B1, B2, B8).
 
 Beagle is a GPL program the user installs: a jar, started as a separate Java process without network and spoken to
 through files and arguments alone (D12, docs/TRUST.md). Nothing here fetches it. Everything said below about how it
@@ -39,8 +39,8 @@ BEAGLE_SHA256 = "7319f4af9638be05c18dcc1bfb8fb41a58a09293507ebf0d54617d0e40df5a7
 """The jar of release 27Feb25.75f, as first fetched from its author's page, which publishes no digest (docs/TRUST.md)."""
 
 HEAP_MARGIN_GB = 1.0
-"""What the Java process may hold beside its heap, taken off the user's limit. Provisional: to be calibrated as the
-largest excess of process over heap in the test runs."""
+"""What the Java process may hold beside its heap, taken off the user's limit. Provisional, until runs of real size have
+shown how far the process goes beyond it."""
 
 SMALLEST_HEAP_MB = 512
 
@@ -57,11 +57,6 @@ _INSTALL = (
 )
 _BANNER = re.compile(r"beagle\.(\w+\.\w+)\.jar \(version (\d+(?:\.\d+)*)\)")
 _NAMED_RECORD = re.compile(r'(?:record "\S+\s+|POS=)(\d+)')
-_MEMORY_WORDS = (
-    "OutOfMemoryError",
-    "insufficient memory for the Java Runtime",
-    "Could not reserve enough space",
-)
 _FEW_MARKERS_WORDS = (
     "Window has only one position",
     "contains no reference markers",
@@ -126,9 +121,7 @@ class Beagle:
         except EngineError as error:
             if error.reason is not FailureReason.ENGINE_REJECTED:
                 raise
-            raise _failure(f"{error}\n{_own_words(folder)}", None, target) from error
-        if run.exit_code != 0:
-            raise _failure(run.stderr_tail, run.exit_code, target)
+            raise _failure(_own_words(folder), target) from error
         recorded = {**settings, "heap_mb": str(heap_mb), "map": "none" if genetic_map is None else "given", "one_copy": str(job.one_copy).lower()}
         return _result(vcf, target, sites, chrom=job.panel.chrom, impute=job.impute, run=run, settings=recorded)
 
@@ -209,21 +202,19 @@ def _command(java: str, jar: Path, *, heap_mb: int, gt: Path, ref: Path, out: Pa
 
 def _own_words(folder: Path) -> str:
     """What Beagle itself printed in the last run, from the file the runner leaves in the job folder (`run-<n>.stderr`). The
-    runner's message has every line that names a record taken out, so the row can only be found here. Read, never repeated."""
+    runner repeats none of them, so a row they name can only be found here. Read, never repeated."""
     printed = sorted(folder.glob("run-*.stderr"), key=lambda path: path.stat().st_mtime_ns)
     return printed[-1].read_text(errors="replace") if printed else ""
 
 
-def _failure(text: str, exit_code: int | None, target: pl.DataFrame) -> EngineError:
-    """Why Beagle stopped, from its own words. They can quote a record and an allele, so none is repeated here."""
-    if any(words in text for words in _MEMORY_WORDS):
-        return EngineError(FailureReason.OUT_OF_MEMORY, "Beagle ran out of the memory it was given")
+def _failure(text: str, target: pl.DataFrame) -> EngineError:
+    """Why Beagle stopped, from its own words, where the runner has already ruled out memory. They can quote a record and an
+    allele, so none is repeated here."""
     if any(words in text for words in _FEW_MARKERS_WORDS):
         return EngineError(FailureReason.TOO_FEW_MARKERS, "Beagle met a window with fewer than two usable positions")
     named = [int(pos) for pos in _NAMED_RECORD.findall(text)]
     rows = tuple(target.filter(pl.col("pos").is_in(named))["source_row"].drop_nulls().unique().sort().to_list())
-    status = "" if exit_code is None else f" with exit status {exit_code}"
-    return EngineError(FailureReason.ENGINE_REJECTED, f"Beagle stopped{status} and named {len(rows)} of the rows sent", source_rows=rows)
+    return EngineError(FailureReason.ENGINE_REJECTED, f"Beagle stopped and named {len(rows)} of the rows sent", source_rows=rows)
 
 
 def _result(

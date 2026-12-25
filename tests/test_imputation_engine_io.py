@@ -53,7 +53,7 @@ def engine_file(path: Path, sites: pl.DataFrame, target: pl.DataFrame, *, glimps
         lines.append(f"chr{CONTIG}\t{pos}\t{CONTIG}:{pos + 1}:{ref}:{alt}\t{ref}\t{alt}\t.\tPASS\t{info}\t{':'.join(values)}\t{':'.join(values.values())}")
         said.append(
             {
-                "chrom": CONTIG, "pos": pos, "ref": ref, "alt": alt, "sent": not imputed, "imputed": imputed and not glimpse, "hap1": round(ap[0]), "hap2": round(ap[1]), "phased": True,
+                "chrom": CONTIG, "pos": pos, "ref": ref, "alt": alt, "sent": not imputed, "imputed": imputed and not glimpse, "hap1": round(ap[0]), "hap2": round(ap[1]), "phased": True, "starts_set": False,
                 "gp0": gp[0], "gp1": gp[1], "gp2": gp[2], "ap1": None if glimpse else ap[0], "ap2": None if glimpse else ap[1], "dosage": round(sum(ap), digits), "engine_r2": r2,
             }
         )
@@ -106,15 +106,15 @@ def test_a_target_from_the_panel_passes(panel: tuple) -> None:
     check_target(target_of(sites, person, 1), pl.concat([other_contig, sites]))
 
 
-def test_a_bad_row_is_named_by_its_source_row_and_no_allele(panel: tuple) -> None:
+def test_the_refusal_of_a_target_gives_source_rows_and_shows_no_allele(panel: tuple) -> None:
     """A5."""
     _, sites, person = panel
     good = target_of(sites, person)
     row = pl.int_range(pl.len())
     longer = good.with_columns(pl.when(row == 4).then(pl.lit("TTTTTTTT")).otherwise("alt").alias("alt"))
     bad = {
-        "not a record of the panel": (longer, [4]),
-        "out of the panel's order": (swapped(good, 7), [7]),
+        "matching no record of the panel": (longer, [4]),
+        "placed before a record the panel has earlier": (swapped(good, 7), [7]),
         "sent more than once": (pl.concat([good[:6], good[5:]]), [5]),
         "without 0, 1 or 2 copies": (good.with_columns(pl.when(row == 9).then(3).when(row == 11).then(None).otherwise("copies").cast(pl.UInt8).alias("copies")), [9, 11]),
     }
@@ -163,6 +163,7 @@ def test_a_phasing_run_prints_no_probabilities_and_is_held_to_what_was_sent(tmp_
     lines = [f"chr{CONTIG}\t{pos}\t.\t{ref}\t{alt}\t.\t.\t.\tGT\t{gt}" for (pos, ref, alt), gt in zip(target.select(KEY).iter_rows(), ["0|1", "1|0", "0/1", ".|."] * target.height)]
     rows, decimals = read_engine_rows(write_file(tmp_path / "phased.vcf.gz", lines), target, chrom=CONTIG)
     assert decimals is None and rows["sent"].all() and not rows["imputed"].any()
+    assert rows["starts_set"].to_list() == [False] * rows.height, "a missing order is not a break"
     assert rows.head(4).select("hap1", "hap2", "phased").rows() == [(0, 1, True), (1, 0, True), (0, 1, False), (None, None, True)]
     assert rows.select("gp0", "gp1", "gp2", "ap1", "ap2", "dosage", "engine_r2").null_count().row(0) == (rows.height,) * 7
     check_engine_rows(rows, target, decimals, need_haplotypes=False)
@@ -230,7 +231,7 @@ def stub_rows(panel: tuple, tmp_path: Path, **switches) -> pl.DataFrame:
 
 
 def test_a_whole_answer_passes_and_each_broken_promise_is_refused(tmp_path: Path, panel: tuple) -> None:
-    """B8, step 1a: a stub engine passes and a broken one fails."""
+    """B8. The stub's own answer is the control; each other case differs from it in one thing."""
     _, sites, _ = panel
     rows = stub_rows(panel, tmp_path)
     check_engine_rows(rows, sites, 2, need_haplotypes=True)
@@ -242,11 +243,11 @@ def test_a_whole_answer_passes_and_each_broken_promise_is_refused(tmp_path: Path
 
     broken = {
         "without all three genotype probabilities": stub_rows(panel, tmp_path, leave_out_probabilities=True),
-        "neither sent nor marked imputed": stub_rows(panel, tmp_path, unmarked=True),
+        "filled in without the engine's mark": stub_rows(panel, tmp_path, unmarked=True),
         r"1 row\(s\) missing": rows.filter(~row),
         "returned more than once": pl.concat([rows[: at + 1], rows[at:]]),
         "that were not asked for": put("pos", 1),
-        "not in the panel's order": swapped(rows, at),
+        "another order": swapped(rows, at),
         "imputed without a genotype": put("hap2", None),
         "1 row.* without all three genotype probabilities": put("gp1", None),
         "without both haplotype probabilities": put("ap2", None),
@@ -274,9 +275,9 @@ def test_only_records_of_one_position_may_change_places_and_only_where_allowed(t
     rows = stub_rows(panel, tmp_path)
     twice = next(i for i in range(rows.height - 1) if rows["pos"][i] == rows["pos"][i + 1])
     apart = next(i for i in range(rows.height - 1) if rows["pos"][i] != rows["pos"][i + 1])
-    refused(FailureReason.ENGINE_OUTPUT_INVALID, "order", check_engine_rows, swapped(rows, twice), sites, 2, need_haplotypes=True)
+    refused(FailureReason.ENGINE_OUTPUT_INVALID, "another order", check_engine_rows, swapped(rows, twice), sites, 2, need_haplotypes=True)
     check_engine_rows(swapped(rows, twice), sites, 2, need_haplotypes=True, order_within_position=False)
-    refused(FailureReason.ENGINE_OUTPUT_INVALID, "order", check_engine_rows, swapped(rows, apart), sites, 2, need_haplotypes=True, order_within_position=False)
+    refused(FailureReason.ENGINE_OUTPUT_INVALID, "another order", check_engine_rows, swapped(rows, apart), sites, 2, need_haplotypes=True, order_within_position=False)
 
 
 @pytest.mark.parametrize(
@@ -288,6 +289,11 @@ def test_only_records_of_one_position_may_change_places_and_only_where_allowed(t
         ({"gp0": 0.443, "gp1": 0.556, "gp2": 0.001, "dosage": 0.554}, 3, "dosage disagrees with the genotype"),
         ({"gp0": 0.0, "gp1": 0.0, "gp2": 0.0, "dosage": 0.0}, 0, "sum to 1"),
         ({"gp0": 0.25, "gp1": 0.5, "gp2": 0.25, "ap1": 0.5, "ap2": 0.49, "dosage": 1.0}, 2, None),
+        ({"gp0": 0.5, "gp1": 0.0, "gp2": 0.5, "ap1": 1.0, "ap2": 0.0, "dosage": 1.0}, 2, "do not follow from the haplotype"),
+        ({"gp0": 0.5, "gp1": 0.0, "gp2": 0.5, "ap1": 0.5, "ap2": 0.5, "dosage": 1.0}, 2, "do not follow from the haplotype"),
+        ({"gp0": 0.0, "gp1": 1.0, "gp2": 0.0, "ap1": 1.0, "ap2": 0.0, "dosage": 1.0}, 0, None),
+        ({"gp0": 0.01, "gp1": 0.98, "gp2": 0.01, "ap1": 0.99, "ap2": 0.01, "dosage": 1.0}, 2, None),
+        ({"gp0": 0.03, "gp1": 0.94, "gp2": 0.03, "ap1": 0.99, "ap2": 0.01, "dosage": 1.0}, 2, "do not follow from the haplotype"),
         ({"gp0": 0.25, "gp1": 0.5, "gp2": 0.25, "ap1": 0.5, "ap2": 0.48, "dosage": 1.0}, 2, "dosage disagrees with the haplotype"),
     ],
 )
@@ -299,3 +305,22 @@ def test_probabilities_may_miss_by_rounding_and_no_more(values: dict[str, float]
         check_engine_rows(rows, rows, decimals, need_haplotypes=False)
     else:
         refused(FailureReason.ENGINE_OUTPUT_INVALID, match, check_engine_rows, rows, rows, decimals, need_haplotypes=False)
+
+
+def test_every_answer_two_copies_can_give_passes_however_it_was_rounded() -> None:
+    """C2: true chances drawn at random, each number rounded by itself to the nearest, as Beagle does. The control: a record
+    whose haplotype chances are another's is refused in most cases."""
+    draw = random.Random(11)
+    for digits in (2, 3):
+        true = [(draw.random(), draw.random()) for _ in range(20_000)] + [(draw.choice((0, 0.004, 0.005, 0.5, 0.995, 1)), draw.random()) for _ in range(2_000)]
+        rows = pl.DataFrame({"a": [a for a, _ in true], "b": [b for _, b in true]}).select(
+            pl.lit(CONTIG).alias("chrom"), pl.int_range(1, pl.len() + 1).alias("pos"), pl.lit("A").alias("ref"), pl.lit("C").alias("alt"),
+            pl.lit(False).alias("sent"), pl.lit(True).alias("imputed"), pl.lit(0).alias("hap1"), pl.lit(1).alias("hap2"), pl.lit(True).alias("phased"), pl.lit(False).alias("starts_set"),
+            ((1 - pl.col("a")) * (1 - pl.col("b"))).round(digits).alias("gp0"), (pl.col("a") + pl.col("b") - 2 * pl.col("a") * pl.col("b")).round(digits).alias("gp1"),
+            (pl.col("a") * pl.col("b")).round(digits).alias("gp2"), pl.col("a").round(digits).alias("ap1"), pl.col("b").round(digits).alias("ap2"),
+            (pl.col("a") + pl.col("b")).round(digits).alias("dosage"), pl.lit(None).alias("engine_r2"),
+        ).select(ENGINE_ROWS.names()).cast(dict(ENGINE_ROWS))
+        check_engine_rows(rows, rows, digits, need_haplotypes=True)
+        others = rows.with_columns(pl.col("ap1", "ap2").shift(1).fill_null(0))
+        error = refused(FailureReason.ENGINE_OUTPUT_INVALID, "do not follow", check_engine_rows, others, rows, digits, need_haplotypes=True)
+        assert int(str(error).split(" row(s) whose genotype probabilities do not follow")[0].split()[-1]) > 0.9 * rows.height

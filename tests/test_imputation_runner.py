@@ -3,9 +3,11 @@
 import logging
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -78,6 +80,124 @@ def test_a_job_folder_goes_though_a_program_closed_a_directory_in_it_and_a_linke
     assert (outside / "panel").read_text() == "kept" and outside.stat().st_mode & 0o777 == 0o555
 
 
+HOLDER = """
+import signal, sys, time
+from pathlib import Path
+from just_vcf.imputation import runner
+root, mode = Path(sys.argv[1]), sys.argv[2]
+with runner.job_folder(root / "jobs") as folder:
+    (folder / "rows").write_text("x")
+    if mode == "running":
+        runner.run_program(["sh", "-c", f"echo $$ > '{root}/pid.part'; mv '{root}/pid.part' '{root}/pid'; sleep 300"], folder=folder)
+    (root / "ready").touch()
+    time.sleep(300)
+"""
+
+
+def started(root: Path, mode: str, ready: str) -> subprocess.Popen[bytes]:
+    """Another Python that holds a job folder, once it does."""
+    holder = subprocess.Popen([sys.executable, "-c", HOLDER, str(root), mode])
+    until = time.monotonic() + 300
+    while not (root / ready).exists():
+        assert holder.poll() is None and time.monotonic() < until
+        time.sleep(0.05)
+    return holder
+
+
+def make_old(folder: Path) -> None:
+    os.utime(folder, (time.time() - 2 * runner._FRESH_S,) * 2)
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP])
+def test_a_process_told_to_end_deletes_its_job_folder(tmp_path: Path, number: signal.Signals) -> None:
+    """B6. The control: the folder was there, with a file in it."""
+    holder = started(tmp_path, "waiting", "ready")
+    assert len(list((tmp_path / "jobs").glob("*/rows"))) == 1
+    holder.send_signal(number)
+    assert holder.wait(60) == 128 + number
+    assert list((tmp_path / "jobs").iterdir()) == []
+
+
+def test_a_process_told_to_end_stops_its_program_first(tmp_path: Path, offline: None) -> None:
+    """B6."""
+    holder = started(tmp_path, "running", "pid")
+    holder.terminate()
+    assert holder.wait(60) == 128 + signal.SIGTERM
+    assert gone_soon(int((tmp_path / "pid").read_text())) and list((tmp_path / "jobs").iterdir()) == []
+
+
+def test_a_signal_during_the_deletion_waits_for_its_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """B6."""
+    remove = runner._remove
+
+    def told_to_end_meanwhile(folder: Path) -> None:
+        signal.raise_signal(signal.SIGTERM)
+        remove(folder)
+
+    monkeypatch.setattr(runner, "_remove", told_to_end_meanwhile)
+    with pytest.raises(SystemExit) as caught, runner.job_folder(tmp_path):
+        pass
+    assert caught.value.code == 128 + signal.SIGTERM and list(tmp_path.iterdir()) == []
+
+
+def test_the_callers_own_signal_handler_stays_in_charge(tmp_path: Path) -> None:
+    came: list[int] = []
+    before = signal.signal(signal.SIGTERM, lambda number, _frame: came.append(number))
+    try:
+        with runner.job_folder(tmp_path) as folder:
+            signal.raise_signal(signal.SIGTERM)
+            assert came == [signal.SIGTERM] and folder.is_dir()
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    with runner.job_folder(tmp_path):
+        assert signal.getsignal(signal.SIGTERM) is runner._end
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_a_job_outside_the_main_thread_has_its_folder_too(tmp_path: Path) -> None:
+    """Only the main thread may set a handler; there the job goes without."""
+    seen: list[bool] = []
+
+    def job() -> None:
+        with runner.job_folder(tmp_path) as folder:
+            seen.append(folder.is_dir())
+
+    thread = threading.Thread(target=job)
+    thread.start()
+    thread.join()
+    assert seen == [True] and list(tmp_path.iterdir()) == []
+
+
+def test_the_folder_of_a_killed_process_goes_with_the_next_job(tmp_path: Path) -> None:
+    """B6. While its process lives an old folder stays, and so does one that is no job's."""
+    holder = started(tmp_path, "waiting", "ready")
+    jobs = tmp_path / "jobs"
+    left = next(jobs.iterdir())
+    (jobs / "another").mkdir()
+    (jobs / "just-vcf-job-link").symlink_to(tmp_path / "ready")
+    for folder in (left, jobs / "another"):
+        make_old(folder)
+    with runner.job_folder(jobs):
+        assert (left / "rows").exists(), "its process is alive"
+    holder.kill()
+    holder.wait()
+    left.chmod(0)
+    with runner.job_folder(jobs):
+        assert not left.exists()
+    assert {path.name for path in jobs.iterdir()} == {"another", "just-vcf-job-link"}
+
+
+def test_a_folder_just_made_is_not_swept(tmp_path: Path) -> None:
+    """Between its making and its lock a living job's folder looks like a dead one's."""
+    young = tmp_path / "just-vcf-job-young"
+    young.mkdir()
+    with runner.job_folder(tmp_path):
+        assert young.exists()
+    make_old(young)
+    with runner.job_folder(tmp_path):
+        assert not young.exists()
+
+
 # --- the network ---
 
 
@@ -129,7 +249,7 @@ def test_a_program_runs_in_the_folder_with_a_minimal_environment(tmp_path: Path,
     assert printed[0] == variables["TMPDIR"] == variables["HOME"] == folder
     assert f"-Djava.io.tmpdir={folder}" in variables["JAVA_TOOL_OPTIONS"]
     assert variables["ADDED"] == "yes" and "JUST_VCF_TEST_SECRET" not in variables
-    assert (run.exit_code, run.offline, run.stderr_tail) == (0, True, "said")
+    assert (run.exit_code, run.offline, run.stderr_tail) == (0, True, "1 line(s) not repeated here")
     runner.run_program(["true"], folder=tmp_path)
     assert (tmp_path / "run-2.stderr").exists() and (tmp_path / "run-1.stderr").read_text() == "said\n"
 
@@ -201,6 +321,7 @@ def test_a_crash_leaves_no_files(tmp_path: Path, offline: None) -> None:
         "echo 'Exception in thread \"main\" java.lang.OutOfMemoryError: Java heap space' >&2; exit 1",
         "echo \"terminate called after throwing an instance of 'std::bad_alloc'\" >&2; kill -ABRT $$",
         "echo java.lang.OutOfMemoryError; i=0; while [ $i -lt 400 ]; do echo later; i=$((i+1)); done; exit 2",
+        "echo 'Error: Could not reserve enough space for object heap' >&2; exit 1",
         "kill -KILL $$",
         "sh -c 'kill -KILL $$'; exit $?",
     ],
@@ -230,60 +351,47 @@ def test_a_missing_program_is_named_before_anything_runs(tmp_path: Path) -> None
 
 # --- what its words may carry out ---
 
-RECORDS = (
+QUOTES = (
     "chr22\t25000029\t.\tT\tC\t.\tPASS\t.\tGT\t0/1",
-    "chr22 25000029 . T C",
-    "at 25000029:T:C the sample is unusual",
-    "found 0|1 there",
-    "found ./. there",
-    "found 1/1",
-    "invalid field 0|A",
-    "invalid genotype: AG",
-    "the call A/G has no match",
-    "likelihoods 0,255,255 rejected",
-    "probabilities 0.1,0.9,0 rejected",
-    "x\ty\tz",
+    "Unexpected genotype AG for sample",
+    "the person has two copies of T at 25000029",
+    "java.lang.IllegalArgumentException: allele GATTACA of NA12878",
+    "GATTACA: No such file or directory",
+    "x" * 100_000 + "GATTACA",
 )
-ORDINARY = ("ERROR: the reference file is not sorted", "Line 12 is not valid", "Window 1 [chr22:25000029-29999884]", "Start time: 12:29 AM on 25/12/2026", "nthreads=2")
+"""Ways a program can quote a genotype. No pattern would know the second and the third for what they are."""
 
 
-@pytest.mark.parametrize("record", RECORDS)
-def test_a_line_like_a_genotype_record_is_taken_out(tmp_path: Path, record: str) -> None:
-    """B6."""
-    assert runner.redact(f"before\n{record}\n{record}\nafter", tmp_path).splitlines() == ["before", runner.REMOVED_LINE, "after"]
-
-
-@pytest.mark.parametrize("line", ORDINARY)
-def test_an_ordinary_message_survives(tmp_path: Path, line: str) -> None:
-    """The control: a filter that drops everything would pass every other test here."""
-    assert runner.redact(line, tmp_path) == line
+def test_only_known_things_and_counts_are_said_of_a_programs_words(tmp_path: Path) -> None:
+    """B6, audit B: a message is never repeated, not even the part of it that would be harmless."""
+    path = tmp_path / "said"
+    path.write_text("\n".join(QUOTES) + "\n\nPicked up JAVA_TOOL_OPTIONS: x\n" + QUOTES[-2] + "\n")
+    assert runner._said(path) == ("the program refused an argument or a record (1 line(s)); a file was not found (2 line(s)); 4 other line(s) not repeated here", False)
+    path.write_text("")
+    assert runner._said(path) == ("", False)
+    path.write_text("\n".join(f"before {one.words.decode()} GATTACA" for one in runner._KNOWN))
+    told, memory = runner._said(path)
+    assert memory and "GATTACA" not in told and "before" not in told
+    assert all(one.report in told for one in runner._KNOWN)
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
 @pytest.mark.parametrize("code", [0, 3])
 def test_a_genotype_a_program_prints_stays_in_the_folder(tmp_path: Path, caplog: pytest.LogCaptureFixture, offline: None, stream: str, code: int) -> None:
-    """B6: not in the run, the error or the log. The control: the program did print it."""
-    (tmp_path / "said").write_text(f"{ORDINARY[0]} in /home/someone/panel.vcf\n" + "\n".join(RECORDS) + "\n")
-    (tmp_path / "quiet").write_text("")
-    script = f"cat said {'>&2' if stream == 'stderr' else ''}; exit {code}"
+    """B6: not in the run, the error or the log. The control: the program did print it, and what is known of it is told."""
+    (tmp_path / "words").write_text("\n".join(QUOTES) + "\n")
+    script = f"cat words {'>&2' if stream == 'stderr' else ''}; exit {code}"
     caplog.set_level(logging.DEBUG)
     if code:
         with pytest.raises(EngineError) as caught:
             runner.run_program(["sh", "-c", script], folder=tmp_path)
         told = str(caught.value)
-        assert ORDINARY[0] in told and "someone" not in told
+        assert f"on {stream}: the program refused" in told and "a file was not found" in told
     else:
         told = repr(runner.run_program(["sh", "-c", script], folder=tmp_path))
-    assert all(record in (tmp_path / f"run-1.{stream}").read_text() for record in RECORDS)
-    leaks = re.compile(r"25000029|0\|1|0/1|A/G|255,255")
+    assert (tmp_path / f"run-1.{stream}").read_text() == (tmp_path / "words").read_text()
+    leaks = re.compile(r"25000029|genotype AG|copies|GATTACA|NA12878|xxx|0/1")
     assert not leaks.search(told) and not leaks.search(caplog.text)
-
-
-def test_the_end_of_one_long_line_is_not_shown_without_its_beginning(tmp_path: Path, offline: None) -> None:
-    """B6: a record cut where the tail begins may no longer look like one."""
-    script = "import sys; sys.stderr.write('chr22\\t25000029\\t.\\tT\\t' + 'C' * 200000 + ' end of record\\nlast words\\n')"
-    run = runner.run_program([sys.executable, "-c", script], folder=tmp_path)
-    assert run.stderr_tail == "last words"
 
 
 # --- which program ---

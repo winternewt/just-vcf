@@ -16,7 +16,7 @@ from imputation_fixtures import CONTIG, make_panel
 from just_vcf.imputation import beagle
 from just_vcf.imputation.beagle import BEAGLE_SHA256, Beagle
 from just_vcf.imputation.contract import TARGET, Engine, EngineError, EngineJob, FailureReason, Panel, ProgramRun
-from just_vcf.imputation.runner import redact
+from just_vcf.imputation.runner import offline_prefix
 
 PERSON = "P003"
 KEY = ["chrom", "pos", "ref", "alt"]
@@ -80,7 +80,6 @@ class FakeRun:
         self.target_text = ""
         self.lines: list[str] | None = None
         self.raises: EngineError | None = None
-        self.exit_code, self.stderr = 0, ""
 
     def __call__(self, argv: list[str], *, folder: Path, env: dict[str, str] | None = None, timeout_s: float | None = None) -> ProgramRun:
         self.argv = list(argv)
@@ -90,7 +89,7 @@ class FakeRun:
             raise self.raises
         if self.lines is not None:
             _write_output(Path(f"{named['out']}.vcf.gz"), self.lines)
-        return ProgramRun(argv=tuple(argv), exit_code=self.exit_code, seconds=0.0, peak_memory_mb=None, offline=True, stderr_tail=self.stderr)
+        return ProgramRun(argv=tuple(argv), exit_code=0, seconds=0.0, peak_memory_mb=None, offline=True, stderr_tail="")
 
 
 @pytest.fixture
@@ -353,7 +352,7 @@ def test_an_output_without_a_chance_field_fails(engine: Beagle, job: EngineJob, 
 
 
 def test_an_imputed_output_with_a_record_missing_or_wrongly_marked_fails(engine: Beagle, job: EngineJob, people: tuple, fake_run: FakeRun) -> None:
-    """DESIGN sections 4 and 5: every panel record, and nothing filled in without its mark."""
+    """B8. Records left out, filled in unsaid, or sent and returned as filled in."""
     lines = _lines(people, job)
     imputed = next(i for i, line in enumerate(lines) if ";IMP" in line)
     sent = next(i for i, line in enumerate(lines) if ";IMP" not in line)
@@ -394,7 +393,6 @@ def test_an_earlier_runs_output_is_never_read_as_this_ones(engine: Beagle, job: 
 # --- a run that stopped ----------------------------------------------------------------------------
 
 STOPPED = [
-    ("Terminating due to java.lang.OutOfMemoryError: Java heap space", FailureReason.OUT_OF_MEMORY),
     ("java.lang.IllegalArgumentException: Window has only one position: CHROM=chr22 POS=20000000", FailureReason.TOO_FEW_MARKERS),
     ("java.lang.IllegalArgumentException: The window ending at chr22:65000025\ncontains no reference markers", FailureReason.TOO_FEW_MARKERS),
     ("The reference and target VCF files contain no markers in common in the window: \nchr22:1-2", FailureReason.TOO_FEW_MARKERS),
@@ -402,29 +400,35 @@ STOPPED = [
 ]
 
 
-@pytest.mark.parametrize("raised", [True, False], ids=["raised", "returned"])
 @pytest.mark.parametrize(("words", "reason"), STOPPED)
-def test_beagles_own_words_give_the_reason(engine: Beagle, job: EngineJob, fake_run: FakeRun, words: str, reason: FailureReason, raised: bool) -> None:
-    """DESIGN section 4: memory, too few markers and any other refusal are told apart. The words are those Beagle printed when made to fail."""
-    fake_run.raises = EngineError(FailureReason.ENGINE_REJECTED, words) if raised else None
-    fake_run.exit_code, fake_run.stderr = 1, words
+def test_beagles_own_words_give_the_reason(engine: Beagle, job: EngineJob, fake_run: FakeRun, words: str, reason: FailureReason) -> None:
+    """A window with too few markers is told from any other refusal, by the file the runner leaves in the job folder (memory
+    is the runner's to tell). The words are those Beagle printed when made to fail."""
+    fake_run.raises = EngineError(FailureReason.ENGINE_REJECTED, "as the runner said")
+    (job.folder / "run-1.stderr").write_text(words + "\n")
     assert _refused(engine, job).reason is reason
 
 
-def test_a_refused_record_is_named_by_its_row_and_not_quoted(engine: Beagle, job: EngineJob, fake_run: FakeRun) -> None:
-    """A5, B6: the engine quotes the record and an allele. The runner takes such a line out of its message and leaves it in the
-    job folder; the refusal holds the source row alone."""
+def test_a_refused_record_is_named_by_its_row_and_not_quoted(engine: Beagle, job: EngineJob, fake_java: Path) -> None:
+    """A5, B6, through the real runner, with a script in the program's place: it quotes the record and an allele, and the
+    refusal, down to the error it came from, holds the source row alone."""
+    try:
+        offline_prefix()
+    except EngineError as error:
+        pytest.skip(str(error))
     row = job.target.row(6, named=True)
     same_place = job.target.filter(pl.col("pos") == row["pos"])["source_row"].to_list()
-    quoted = f'ERROR: Invalid allele [9] at character 35 in record "chr22\t{row["pos"]}\t.\t{row["ref"]}\t{row["alt"]}\t..."'
-    message = redact(quoted, job.folder)
-    assert str(row["pos"]) not in message
-    fake_run.raises = EngineError(FailureReason.ENGINE_REJECTED, message)
-    assert _refused(engine, job).source_rows == (), "the control: the runner's message alone names no row"
-    (job.folder / "run-1.stderr").write_text(quoted + "\n")
+    fake_java.write_text(f"""#!/bin/sh
+cat >&2 <<'END'
+java.lang.IllegalArgumentException: Invalid allele [9] at character 35 in record "chr22\t{row["pos"]}\t.\t{row["ref"]}\t{row["alt"]}\t..."
+END
+exit 1
+""")
     refused = _refused(engine, job)
+    assert str(row["pos"]) in next(job.folder.glob("run-*.stderr")).read_text(), "the control: it was said"
     assert refused.reason is FailureReason.ENGINE_REJECTED and list(refused.source_rows) == same_place
-    assert "[9]" not in str(refused) and str(row["pos"]) not in str(refused)
+    for told in (str(refused), str(refused.__cause__)):
+        assert "[9]" not in told and str(row["pos"]) not in told
 
 
 def test_a_reason_the_runner_already_knows_is_kept(engine: Beagle, job: EngineJob, fake_run: FakeRun) -> None:

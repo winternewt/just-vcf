@@ -20,7 +20,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   The HGDP people of HGDP+1kGP are reference samples of `hgdp_1kg` (all 45 chosen), so their vote counted
   themselves; the first line now says how many people are the panel's own, and that the panel's factors still hold
   them, so on such a panel the curve is not a held-out one. On `1000g`, which holds none of them, nothing changes.
-  No library change.
+  A person's own population label now counts beside the ones `--population-map` names: the map replaced it, so on
+  `hgdp_1kg`, which holds both HGDP's `Yoruba` and 1000 Genomes' `YRI`, an HGDP Yoruba placed among HGDP Yoruba
+  scored wrong (31 people at 0 % removed: 0.48 before, 0.68 after). No library change.
 
 - **`scripts/ancestry_held_out.py read` resumes across shard counts** (RM348). It skipped only the people its own
   shard's log named, so a run with another shard count read again everyone the other shards had read; it now skips

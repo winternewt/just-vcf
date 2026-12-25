@@ -180,7 +180,8 @@ def curve(
     others = [reference_iids != iid for iid in table["iid"]]
     inside = sum(int((~keep).sum() > 0) for keep in others)
     mapping = {key: set(value.split("|")) for key, value in (pair.split("=") for pair in population_map.split(",") if pair)}
-    own = [mapping.get(population, {population}) for population in table["population"]]
+    # A person's own label counts as well as the mapped ones: `hgdp_1kg` holds both HGDP's `Yoruba` and 1000 Genomes' `YRI`.
+    own = [mapping.get(population, set()) | {population} for population in table["population"]]
     table = table.with_columns(pl.Series("has_population", [bool(names & set(pops.tolist())) for names in own]))
     draws = _masks(pca.U.shape[0], len(dosages), seed)
     has_pop = table["has_population"].to_numpy()

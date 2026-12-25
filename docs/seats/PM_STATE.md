@@ -1,14 +1,15 @@
 **just-vcf: where it stands** (updated 2026-12-25)
 
-just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF into one set of tables, compares callsets of one person, and writes VCF from them. Version 0.2.1 is the newest on PyPI, uploaded with 0.2.0 after both were cut on 2026-12-23; `main` already holds the first pieces of 0.3.0.
+just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF into one set of tables, compares callsets of one person, and writes VCF from them. Version 0.2.2 is the newest on PyPI, uploaded 2026-12-25; `main` already holds the first pieces of 0.3.0.
 
 **Headline results**
 - ✅ **0.2.0 and 0.2.1 are published**, tested on both supported versions of polars.
 - ⚠️ **Liftover in 0.1.0 and 0.2.0 can state a wrong genotype for some insertions and deletions in repeats**; fixed in 0.2.1, so upgrade. Found on public data: 203 such rows on two chromosomes of HG002.
 - ✅ **A caller's own genotype rows and bare positions are accepted** (in 0.2.0): just-prs asked for both and can drop its own copies.
 - ✅ **Fields the library does not know can be kept and written back**: on a public whole genome, 5.06 million calls came back equal.
-- ✅ **On `main`, not yet released:** many callsets of one genome are compared all at once, one row per variant and callset, tried on single chromosomes of twelve public callsets of HG002; PLINK 2 filesets and VCF Zarr stores load; a non-human file's contigs 23 to 26 are no longer read as X, Y and MT.
-- ⚠️ **Ancestry in 0.2.1 can name the wrong population when a file misses many panel positions**, as DNA-chip files do. On public panels the exact population was right 80% of the time with nothing missing and 23% with 40% missing. Fixed on `main` (77% to 79%); it goes out alone as 0.2.2, being prepared (decision D15).
+- ✅ **On `main`, not yet released:** many callsets of one genome are compared all at once, one row per variant and callset, tried on single chromosomes of twelve public callsets of HG002; PLINK 2 filesets, VCF Zarr stores and ten more consumer file layouts load; a non-human file's contigs 23 to 26 are no longer read as X, Y and MT.
+- ✅ **0.2.2 fixes ancestry for files that miss many panel positions**, as DNA-chip files do: upgrade. On public panels 0.2.1 named the exact population right 80% of the time with nothing missing and 23% with 40% missing; the fix keeps it at 77% to 79%.
+- ⚠️ **Loading can freeze on polars 1.x with only 1 or 2 processor threads**, in 0.2.1 and 0.2.2; `POLARS_MAX_THREADS=4` avoids it. The fix is being built.
 - ✅ **Phasing from a reference panel works in a first trial**, on one public person and one region: GLIMPSE2 joined 0.44% of neighbouring variants wrongly, and none of the 5,965 joins on which all 12 repeat runs agreed.
 
 **Next**

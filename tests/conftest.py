@@ -32,6 +32,59 @@ for _name in OPT_IN:
 os.environ.setdefault("TQDM_DISABLE", "1")
 
 
+def _physical_cores() -> int:
+    """The machine's physical cores: distinct (package, core) pairs in /proc/cpuinfo, else the logical count."""
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.is_file():
+        pairs: set[tuple[str, str]] = set()
+        package = core = ""
+        for line in cpuinfo.read_text().splitlines():
+            key, _, value = line.partition(":")
+            key, value = key.strip(), value.strip()
+            if key == "physical id":
+                package = value
+            elif key == "core id":
+                core = value
+                pairs.add((package, core))
+        if pairs:
+            return len(pairs)
+    return os.cpu_count() or 1
+
+
+# Threads per test process: the physical cores shared out among pytest-xdist's workers, never each worker's own pool of
+# one thread per logical core (four workers on 16 logical cores made about 50 threads apiece, which slows a run rather
+# than speeding it; the person, 2026-12-25: "Scale threads to real cores number. 48 threads is not speadup, it is
+# slowdown"). Each library reads its variable when it is first imported, so this runs before any test module imports
+# polars, polars-bio (DataFusion's tokio runtime), or numpy's BLAS. A value the shell already set stands.
+THREAD_VARIABLES = (
+    "POLARS_MAX_THREADS",
+    "RAYON_NUM_THREADS",
+    "TOKIO_WORKER_THREADS",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+)
+_SHELL_SET = frozenset(name for name in THREAD_VARIABLES if name in os.environ)
+for _name in THREAD_VARIABLES:
+    os.environ.setdefault(_name, str(_physical_cores()))
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """In the controlling process, share the physical cores among the `-n` workers before they start.
+
+    A worker is a child process that imports this file again; the worker count is not in its environment by then, so
+    the share is computed here, where `-n` is known, and the workers inherit it. A variable the shell set is left alone.
+    """
+    if os.environ.get("PYTEST_XDIST_WORKER"):
+        return
+    workers = getattr(config.option, "numprocesses", None)
+    if isinstance(workers, int) and workers > 1:
+        share = str(max(1, _physical_cores() // workers))
+        for name in THREAD_VARIABLES:
+            if name not in _SHELL_SET:
+                os.environ[name] = share
+
+
 def _opt_in_dir(name: str, value: str | None = None) -> Path:
     """The directory `name` points at, or a skip when it is empty or absent."""
     value = os.environ.get(name, "") if value is None else value

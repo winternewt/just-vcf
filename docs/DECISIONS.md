@@ -205,3 +205,22 @@ Amends D9, which gave nothing for absence without a block.
 The cost, named in the question: silence may also mean the place was never read, so some recovered variants will be false; off, plain-VCF users still lose them.
 
 Rejected: leaving plain VCFs out, and recovering by default.
+
+## D14 — The charter allows imputation and phasing now, not when the extra ships (2026-12-25)
+
+The person, on the desk (#1006), asked whether to change the draft charter now or when the extra is ready, answered: "1", now. The sentence they
+were shown replaces "Aligners, callers, phasers and imputation servers make the facets, and just-vcf reads what they produced.":
+
+> Aligners and callers make the facets, and just-vcf reads what they produced, as it reads the output of other phasers and imputation servers. As an
+> optional extra it can also phase or impute with a reference panel. That result is its own facet, marked as such, and each genotype or join carries a
+> confidence.
+
+Why: D10 and D12 brought both into scope while the charter still said the opposite, and the charter wins over every other document, so whoever builds
+or reviews the extra would read a rule against it.
+
+Completes D10, which left this sentence to the person. The lead makes the edit in `docs/CHARTER_DRAFT.md`; the pm seat proposes charter edits and
+makes none.
+
+The cost, named in the question: the charter promises something not built yet, and is taken back if the extra is dropped.
+
+Rejected: changing it only when the extra is ready to release.

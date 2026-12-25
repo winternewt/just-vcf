@@ -256,6 +256,11 @@ dependency since desk #722, 2026-12-15); on this machine a hook
 refuses a test command that does not (the person, 2026-11-19: "Make nice 19 tests a user-wide rule, fo real"; moved to 18
 on 2026-11-27: "So tests are to be nice 18 then", the hook accepting 15 to 19). Put the
 opt-in variables after it, through `env`: `nice -n 18 env JUST_VCF_SAMPLES_DIR=... uv run pytest ...`.
+**The workers share the physical cores**: `tests/conftest.py` caps every test process's thread pools (polars, rayon,
+DataFusion's tokio, BLAS/OpenMP) at the physical cores divided by `-n`, 2 each for `-n 4` on this 8-core machine, where each
+worker used to start one thread per logical core (the person, 2026-12-25: "Scale threads to real cores number. 48 threads is
+not speadup, it is slowdown"). A thread variable the shell sets stands; a script or benchmark that runs processes side by
+side shares the cores the same way.
 
 The CLI is `just-vcf` (`src/just_vcf/cli.py`): Typer, registered in `[project.scripts]`, and it
 loads `.env` via `python-dotenv` at startup before reading configuration. It is a privacy boundary:

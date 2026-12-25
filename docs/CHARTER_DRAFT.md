@@ -29,8 +29,9 @@ the dataframe. This document holds what every release upholds. It outranks any p
 
 - Implement alignment processing. just-vcf writes no BAM, CRAM or FASTQ handling of its own. Where the
   substrate already provides something over alignments (polars-bio's depth), it is used as is.
-  Aligners, callers, phasers and imputation servers make the facets, and just-vcf reads what they
-  produced.
+  Aligners and callers make the facets, and just-vcf reads what they produced, as it reads the output of
+  other phasers and imputation servers. As an optional extra it can also phase or impute with a reference
+  panel. That result is its own facet, marked as such, and each genotype or join carries a confidence.
 - Present its output as clinical-grade.
 - Emit a GA4GH-shaped value that does not conform. An identifier that looks interoperable and is not is
   worse than no identifier.

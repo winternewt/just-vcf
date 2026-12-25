@@ -126,7 +126,7 @@ class Beagle:
         except EngineError as error:
             if error.reason is not FailureReason.ENGINE_REJECTED:
                 raise
-            raise _failure(str(error), None, target) from error
+            raise _failure(f"{error}\n{_own_words(folder)}", None, target) from error
         if run.exit_code != 0:
             raise _failure(run.stderr_tail, run.exit_code, target)
         recorded = {**settings, "heap_mb": str(heap_mb), "map": "none" if genetic_map is None else "given", "one_copy": str(one_copy).lower()}
@@ -205,6 +205,13 @@ def _command(java: str, jar: Path, *, heap_mb: int, gt: Path, ref: Path, out: Pa
     if genetic_map is not None:
         argv.append(f"map={genetic_map}")
     return argv + [f"{name}={value}" for name, value in settings.items()]
+
+
+def _own_words(folder: Path) -> str:
+    """What Beagle itself printed in the last run, from the file the runner leaves in the job folder (`run-<n>.stderr`). The
+    runner's message has every line that names a record taken out, so the row can only be found here. Read, never repeated."""
+    printed = sorted(folder.glob("run-*.stderr"), key=lambda path: path.stat().st_mtime_ns)
+    return printed[-1].read_text(errors="replace") if printed else ""
 
 
 def _failure(text: str, exit_code: int | None, target: pl.DataFrame) -> EngineError:

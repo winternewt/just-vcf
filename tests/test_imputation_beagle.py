@@ -16,6 +16,7 @@ from imputation_fixtures import CONTIG, make_panel
 from just_vcf.imputation import beagle
 from just_vcf.imputation.beagle import BEAGLE_SHA256, Beagle
 from just_vcf.imputation.contract import TARGET, Engine, EngineError, EngineJob, FailureReason, Panel, ProgramRun
+from just_vcf.imputation.runner import redact
 
 PERSON = "P003"
 KEY = ["chrom", "pos", "ref", "alt"]
@@ -231,6 +232,7 @@ def test_every_path_in_the_arguments_is_inside_the_job_folder(engine: Beagle, jo
 
 
 def test_phasing_does_not_impute(engine: Beagle, job: EngineJob, people: tuple, fake_run: FakeRun) -> None:
+    """B2, P1: `impute=false`, no chances asked for, and the sent places back with their genotypes."""
     phasing = job.model_copy(update={"impute": False})
     fake_run.lines = _lines(people, phasing)
     result = engine.run(phasing)
@@ -382,6 +384,7 @@ def test_a_phased_output_holds_the_records_sent_and_no_other(engine: Beagle, job
 
 
 def test_an_earlier_runs_output_is_never_read_as_this_ones(engine: Beagle, job: EngineJob, people: tuple, fake_run: FakeRun) -> None:
+    """B5: a second run in the same job folder, which writes nothing, fails."""
     fake_run.lines = _lines(people, job)
     engine.run(job)
     fake_run.lines = None
@@ -409,17 +412,23 @@ def test_beagles_own_words_give_the_reason(engine: Beagle, job: EngineJob, fake_
 
 
 def test_a_refused_record_is_named_by_its_row_and_not_quoted(engine: Beagle, job: EngineJob, fake_run: FakeRun) -> None:
-    """A5, B6: the engine quotes the record and an allele; the refusal holds the source row alone."""
+    """A5, B6: the engine quotes the record and an allele. The runner takes such a line out of its message and leaves it in the
+    job folder; the refusal holds the source row alone."""
     row = job.target.row(6, named=True)
     same_place = job.target.filter(pl.col("pos") == row["pos"])["source_row"].to_list()
-    fake_run.exit_code = 1
-    fake_run.stderr = f'ERROR: Invalid allele [9] at character 35 in record "chr22\t{row["pos"]}\t.\t{row["ref"]}\t{row["alt"]}\t..."'
+    quoted = f'ERROR: Invalid allele [9] at character 35 in record "chr22\t{row["pos"]}\t.\t{row["ref"]}\t{row["alt"]}\t..."'
+    message = redact(quoted, job.folder)
+    assert str(row["pos"]) not in message
+    fake_run.raises = EngineError(FailureReason.ENGINE_REJECTED, message)
+    assert _refused(engine, job).source_rows == (), "the control: the runner's message alone names no row"
+    (job.folder / "run-1.stderr").write_text(quoted + "\n")
     refused = _refused(engine, job)
     assert refused.reason is FailureReason.ENGINE_REJECTED and list(refused.source_rows) == same_place
     assert "[9]" not in str(refused) and str(row["pos"]) not in str(refused)
 
 
 def test_a_reason_the_runner_already_knows_is_kept(engine: Beagle, job: EngineJob, fake_run: FakeRun) -> None:
+    """B3, B6."""
     for reason in (FailureReason.TIMED_OUT, FailureReason.NO_ISOLATION, FailureReason.OUT_OF_MEMORY):
         fake_run.raises = EngineError(reason, "as the runner said")
         assert _refused(engine, job) is fake_run.raises

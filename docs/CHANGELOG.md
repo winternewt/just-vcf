@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A genotype table whose column line is not a comment loads** (RM325). The new fallback `named_genotype_table`
+  takes a table whose first non-comment line names an id, a chromosome, a position, and a genotype or two allele
+  columns (any case; tab, comma or blank separated): tellmeGen's bare export, the "PLINK" text table and Sano's export
+  in the `snps` samples, and hand-made tables, all refused before. Vendor, build and callset type stay unknown.
+  Mapmygenome's current export (`mapmygenome`, build 37 read from its preamble, an array) and Diagnomics' (`diagnomics`,
+  no-call `.`) get their vendor from line 1. `loaders.table` reads a column line separated by blanks, and a format's
+  allele columns may carry their own no-call spellings (`-`, `0`, `.` here).
 - **Exports whose first line names their vendor get that vendor** (RM325, from the pm's survey of the `snps`
   package's sample inputs). New format ids `wegene`, `23mofang`, `dna_land`, `adntro` and `tellmegen` (the 23andMe
   layout under a vendor line, read by `loaders.rsid_table`) and `myheritage` (the `RSID,CHROMOSOME,POSITION,RESULT`

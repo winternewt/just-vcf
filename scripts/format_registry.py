@@ -1195,6 +1195,39 @@ SHAPES: tuple[Shape, ...] = (
             "test_ancestrydna_mixed_line_endings_and_bad_rows",
         ),
     ),
+    # --- layouts the `snps` package reads (RM325), seen in its synthetic samples, not in a real file ----------
+    Shape(
+        key="column-line-not-commented",
+        title="A genotype table whose column line is not a comment",
+        findings=(),
+        shape=(
+            "The 23andMe layout's four columns, or an id, chromosome, position and two allele columns, named on "
+            "the first line that is not a `#` comment: `rsid\\tChromosome\\tposition\\tgenotype` (tellmeGen without "
+            "a preamble), `rsID\\tCHROM\\tPOS\\tGENOTYPE` (Diagnomics), `rsid chromosome position allele_1 allele_2` "
+            "(Sano). Seen in the synthetic samples of the `snps` package, whose headers are shortened; no real "
+            "file of this shape was available."
+        ),
+        example=(
+            "# Below is a text version of your data.\n"
+            "rsid\tChromosome\tposition\tgenotype\n"
+            "1:82154\t1\t82154\tAA\n"
+            "rs3094315\t1\t752566\tAG\n"
+            "rs3131972\t1\t752721\t--\n"
+        ),
+        expect=Expect("detected", "named_genotype_table", None, check_build=True),
+        handling=(
+            "Detected as `named_genotype_table`, vendor, build and callset type unknown; `mapmygenome` and "
+            "`diagnomics` where line 1 names the vendor. `loaders.table` matches the names in any case, reads the "
+            "delimiter off the column line (tab, else comma, else runs of blanks), and reads one genotype field or "
+            "the two allele columns, whichever the file names. A commented column line stays the 23andMe layout."
+        ),
+        status="handled",
+        code=("formats/vendor_csv.py `NAMED_GENOTYPE_TABLE`", "loaders/table.py `_split`, `_PER_ALLELE`"),
+        tests=(
+            "test_a_column_line_that_is_not_a_comment_is_read_by_its_names",
+            "test_near_misses_of_a_named_column_line",
+        ),
+    ),
 )
 
 NOT_SHAPES: tuple[tuple[str, str], ...] = (

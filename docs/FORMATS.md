@@ -73,7 +73,7 @@ it is registered too late or detects too loosely.
 |---|---|
 | `loaders.vcf` | `vcf`, `vcf_cgi`, `vcf_freebayes_varscan2`, `vcf_no_meta`, `bcf` |
 | `loaders.rsid_table` | `23andme`, `23andme_csv`, `living_dna`, `selfdecode`, `plink_23`, `genes_for_good`, `genes_for_good_imputed`, `wegene`, `23mofang`, `dna_land`, `adntro`, `tellmegen`, `rsid_table`, `rsid_table_headerless` |
-| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `myheritage`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report` |
+| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `myheritage`, `mapmygenome`, `diagnomics`, `named_genotype_table`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report` |
 | `loaders.keyvalue` | `freebayes_varscan2_keyvalue`: one facet per caller (SCHEMA Decision 8) |
 | `loaders.cgi` | `cgi_var`, `cgi_master_var`: Complete Genomics loci into calls and blocks |
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
@@ -89,6 +89,17 @@ e5f50eb7, read and never run; docs/PROVENANCE.md), whose headers are shortened, 
 the sample opens with, anchored to line 1; none was checked on a real file, since PGP-HMS holds none in these layouts.
 tellmeGen's ids are mostly GSA probe names (`1:752566`), kept as written, and `.` is no id. A DNA.Land file's callset
 type is unknown: DNA.Land imputed what it was given, and the file does not say which it holds.
+
+**A column line that is not a comment** (RM325): `named_genotype_table` is the fallback for a table whose first
+line that is neither blank nor a `#` comment names an id, a chromosome, a position, and a genotype or two allele
+columns, in that order and in any case (`rsid\tChromosome\tposition\tgenotype`, `rsID\tCHROM\tPOS\tGENOTYPE`,
+`rsid chromosome position allele_1 allele_2`). It covers tellmeGen's export without a preamble, the table `snps`
+calls PLINK text, Sano's export and hand-made tables; Mapmygenome's current export (build 37 stated) and Diagnomics'
+have their own ids where line 1 names the vendor. `loaders.table` reads the delimiter off the column line (tab, else
+comma, else runs of blanks) and the genotype from the one field or the two allele columns the file names; `--` and
+`.` in the genotype field, and `-`, `0` or `.` in an allele column, are no-calls. A wider column line (a fifth
+column) or names in another order are not matched. The vendor is unclaimed and the callset type unknown, except
+Mapmygenome's, an array.
 
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,

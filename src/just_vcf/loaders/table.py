@@ -55,13 +55,23 @@ FORMATS: frozenset[str] = frozenset(
         "decodeme",
         "genos",
         "illumina_final_report",
+        "mapmygenome",
+        "diagnomics",
+        "named_genotype_table",
     }
 )
 """Format ids this loader reads."""
 
+_NAMED = ("mapmygenome", "diagnomics", "named_genotype_table")
+"""Tables found by their column line alone (RM325): an id, a chromosome, a position, and a genotype in one field
+or one allele per column, whichever the file names."""
+
 _COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A"}
 
-_NO_CALL_WIDTH: dict[str, int] = {"ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "myheritage": 2, "illumina_final_report": 2}
+_NO_CALL_WIDTH: dict[str, int] = {
+    "ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "myheritage": 2, "illumina_final_report": 2,
+    **dict.fromkeys(_NAMED, 2),
+}
 """Formats whose no-call spelling is a token in a field that holds two letters on every called row
 (`---`, a Final Report's `-`): it stands for two missing alleles. See `one_field_alleles`."""
 
@@ -75,13 +85,22 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "decodeme": ("rsid", "chromosome", "position", "strand", "genotype"),
     "genos": ("chromosome", "begin", "end", "rsid", "genotype"),
     "illumina_final_report": ("snp_name", "chromosome", "position", "genotype_plus"),
+    **dict.fromkeys(_NAMED, ("rsid", "chromosome", "position", "genotype")),
 }
 """The canonical columns each format needs, by `ColumnSpec` name."""
 
-_PER_ALLELE: dict[str, tuple[str, str, str]] = {"illumina_final_report": ("genotype_plus", "allele1_plus", "allele2_plus")}
+_PER_ALLELE: dict[str, tuple[str, str, str]] = {
+    "illumina_final_report": ("genotype_plus", "allele1_plus", "allele2_plus"),
+    **dict.fromkeys(_NAMED, ("genotype", "allele1", "allele2")),
+}
 """A required one-field genotype the file may write one allele per column instead: the field, then the two
 columns that stand in for it where the file lacks it. Report Wizard writes a Final Report's plus-strand
-alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file."""
+alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file. A table
+found by its column line names one or the other (`rsid … genotype`, `rsid … allele_1 allele_2`)."""
+
+_PAIR_NO_CALL: dict[str, tuple[str, ...]] = dict.fromkeys(_NAMED, ("-", "0", "."))
+"""No-call spellings in an allele column where they differ from the format's one-field ones: a table found by its
+column line may write `-` (Sano's export), AncestryDNA's `0` or `.`; none is an allele letter."""
 
 _CONSUMED: dict[str, tuple[str, ...]] = {
     "color_genotypes": ("sample_id", "reference_version"),
@@ -242,13 +261,17 @@ def _split(data: bytes, spec: FormatSpec) -> tuple[list[str] | None, pl.DataFram
             raise TableLayoutError(f"{spec.id}: no column line")
         header = text["line"][0]
         text = text.slice(1)
-        delimiter = spec.delimiter if spec.delimiter not in (None, " ") else ("\t" if "\t" in header else ",")
-        names = [name.strip().strip('"') for name in header.split(delimiter)]
+        delimiter = spec.delimiter if spec.delimiter not in (None, " ") else _delimiter_of(header)
+        names = [name.strip().strip('"') for name in (header.split() if delimiter == _BLANKS else header.split(delimiter))]
     else:
         delimiter = spec.delimiter or "\t"
         names = _meta_columns(meta, delimiter)
 
     line = pl.col("line")
+    if delimiter == _BLANKS:
+        # A column line separated by blanks (a Sano export): every row is split at runs of blanks.
+        line = line.str.strip_chars().str.replace_all(r"\s+", "\t")
+        delimiter = "\t"
     if spec.delimiter == " ":
         # FTDNA's space-separated export turns into quoted comma rows near its end: each row is read by
         # its own shape.
@@ -256,6 +279,18 @@ def _split(data: bytes, spec: FormatSpec) -> tuple[list[str] | None, pl.DataFram
         delimiter = ","
     rows = text.select(line.str.split(delimiter).list.eval(pl.element().str.strip_chars(' \t"')).alias("fields"))
     return names, rows, meta
+
+
+_BLANKS = "blanks"
+"""What `_delimiter_of` answers for a column line separated by runs of spaces."""
+
+
+def _delimiter_of(header: str) -> str:
+    """The delimiter a column line uses, for a format that allows more than one: tab, else comma, else runs of
+    blanks."""
+    if "\t" in header:
+        return "\t"
+    return "," if "," in header else _BLANKS
 
 
 def _meta_columns(meta: list[str], delimiter: str) -> list[str] | None:
@@ -397,7 +432,7 @@ def _single_site(frame: pl.DataFrame, spec: FormatSpec, table: Table) -> pl.Data
     frame = _positions(frame, "position", offset, table).with_columns(pl.col("_pos").cast(pl.UInt32).alias("pos"))
     if (pair := _allele_pair(spec, frame.columns)) is not None:
         first, second = pair
-        frame = frame.with_columns(two_field_alleles(first, second, spec.no_call).alias("gt_alleles"),
+        frame = frame.with_columns(two_field_alleles(first, second, _PAIR_NO_CALL.get(spec.id, spec.no_call)).alias("gt_alleles"),
                                    (pl.col(first) + pl.col(second)).alias("source_gt"))
     else:
         genotype = "genotype_plus" if spec.id == "illumina_final_report" else "genotype"

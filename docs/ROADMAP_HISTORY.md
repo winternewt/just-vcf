@@ -2309,3 +2309,15 @@ Severity: low · Status: not started; the pm's proposal, item 5
 A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
 the target, as bcftools does. Size: an hour.
 
+
+## RM345 — `###` header keys other than `reference` and `contig` go unread
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM340's residual 3
+
+RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry only those) into `facets.reference`, as
+the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
+and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
+read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
+

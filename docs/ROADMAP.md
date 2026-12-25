@@ -73,16 +73,6 @@ Severity: low · Status: not started; RM339's residuals
    where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
-## RM345 — `###` header keys other than `reference` and `contig` go unread
-**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM340's residual 3
-
-RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry only those) into `facets.reference`, as
-the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
-and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
-read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
-
 ## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
 **State:** unattended · **Owner:** lead
 

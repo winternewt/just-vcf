@@ -2,8 +2,11 @@
 keyed by everything the pass depends on (`loaders.vcf.stats_key`), and never a result another input
 or another version computed."""
 
+import gzip
+import hashlib
 import json
 import math
+import struct
 import threading
 import time
 import zipfile
@@ -12,9 +15,11 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import cache, load
+from just_vcf import cache, load, write_vcf_zarr
 from just_vcf.bgzf import BgzfWriter
+from just_vcf.loaders import text as text_loader
 from just_vcf.loaders import vcf
+from just_vcf.loaders import vcf_zarr as vcf_zarr_loader
 from test_load_vcf import vcf_text, write
 
 RECORDS = [
@@ -273,3 +278,45 @@ def test_an_older_stats_version_is_swept(tmp_path: Path, monkeypatch: pytest.Mon
     load(path)
     assert not old.exists()
     assert len(stats_files()) == 1
+
+
+def _store(tmp_path: Path) -> Path:
+    """A VCF Zarr store written from `RECORDS` (RM362): its GQ out of range was nulled at load, so the store holds
+    none, and its block is left out."""
+    return write_vcf_zarr(load(plain(tmp_path)), tmp_path / "calls.vcz").path
+
+
+def test_a_store_load_run_again_reads_the_stats_its_first_run_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM362 (4): a VCF Zarr store's pass is cached as a VCF's is, under its content digest and its request."""
+    store = _store(tmp_path)
+    spy = Spy(monkeypatch)
+    before = len(stats_files())
+    passes, first = spy.runs(store)
+    assert passes == 1 and len(stats_files()) == before + 1
+    passes, second = spy.runs(store)
+    assert passes == 0 and same(first, second)
+    manifest = cache.CacheEntry.model_validate_json(stats_files()[-1].parent.with_suffix(".json").read_bytes())
+    assert manifest.kind == cache.SCAN_STATS and manifest.versions == {name: str(value) for name, value in vcf.stats_versions().items()}
+
+
+def test_a_changed_chunk_of_a_store_is_counted_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: a GQ past 65535 written into the store's chunk after a first load is counted, and warned
+    about, by the second; the first load's counts are not read for it."""
+    store = _store(tmp_path)
+    spy = Spy(monkeypatch)
+    passes, first = spy.runs(store)
+    assert passes == 1 and not any("GQ value(s) outside" in warning for warning in first[3])
+    chunk = store / "call_GQ" / "0.0"
+    raw = bytearray(gzip.decompress(chunk.read_bytes()))
+    raw[0:4] = struct.pack("<i", 70000)
+    chunk.write_bytes(gzip.compress(bytes(raw), mtime=0))
+    passes, second = spy.runs(store)
+    assert passes == 1
+    assert "1 GQ value(s) outside 0..65535 set to null" in second[3]
+
+
+def test_the_stats_code_digest_covers_the_store_loader() -> None:
+    """`vcf_zarr.records` shapes the records the pass counts, so its source is in the code digest beside the VCF
+    loader's: an edit to it never reads a count an older edit computed."""
+    sources = b"".join(Path(module.__file__).read_bytes() for module in (vcf, text_loader, vcf_zarr_loader))
+    assert vcf._STATS_CODE == hashlib.sha256(sources).hexdigest()

@@ -1703,11 +1703,15 @@ never a stale count. 2: the imputation quality keys' counts (`_imputation_qualit
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
 
-_STATS_CODE = hashlib.sha256(Path(__file__).read_bytes() + Path(text_loader.__file__).read_bytes()).hexdigest()
-"""A digest of this module's source and `loaders/text.py`'s, which hold `scan_stats`, `read_records`
-and every helper they call: in the cached stats' key and manifest (`stats_versions`), so an edit to
-either that does not bump `STATS_VERSION` still never reads a count an older edit computed, and the
-sweep retires the entry that edit's predecessor wrote (`STATS_DIGESTS`)."""
+_STATS_CODE = hashlib.sha256(
+    Path(__file__).read_bytes() + Path(text_loader.__file__).read_bytes() + Path(__file__).with_name("vcf_zarr.py").read_bytes()
+).hexdigest()
+"""A digest of this module's source, `loaders/text.py`'s and `loaders/vcf_zarr.py`'s, which hold
+`scan_stats`, `read_records`, `vcf_zarr.records` (a VCF Zarr store's records, RM362) and every helper
+they call: in the cached stats' key and manifest (`stats_versions`), so an edit to any of them that does
+not bump `STATS_VERSION` still never reads a count an older edit computed, and the sweep retires the
+entry that edit's predecessor wrote (`STATS_DIGESTS`). The store loader's source is read by its path,
+since it imports this module."""
 
 STATS_DIGESTS: frozenset[str] = frozenset({"STATS_CODE"})
 """The keys of `stats_versions` that are digests, not version numbers: the sweep retires an entry whose

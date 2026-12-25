@@ -3573,8 +3573,11 @@ frame stops working when its files go.
   the header the loader parsed; the keys and sample column asked for, the registration options, the
   header's VCF version, the keys left out of the copy and those the retry left out; the part (a
   merge's caller index, `SF` selection); `READER_DEFINITIONS`; `STATS_VERSION`; the polars and
-  polars-bio versions; and a digest of the source of `loaders/vcf.py` and `loaders/text.py`, so an edit
-  that forgets the `STATS_VERSION` bump costs a pass, never a stale count. The manifest carries
+  polars-bio versions; and a digest of the source of `loaders/vcf.py`, `loaders/text.py` and
+  `loaders/vcf_zarr.py`, so an edit that forgets the `STATS_VERSION` bump costs a pass, never a stale
+  count. A VCF Zarr store's pass is stored the same way (RM362), keyed by the store's content digest
+  (`store_sha256`, which fixes its arrays and attributes, and so the header and the filter flags read
+  from them), the keys and sample asked for, and the same versions (`loaders.vcf_zarr.stats_key`). The manifest carries
   `STATS_VERSION`, `POLARS_BIO_VERSION`, `POLARS_VERSION` and that code digest, `STATS_CODE`, and
   `load` sweeps older ones like its other kinds. A digest has no order, so an entry whose code digest
   differs is swept unless one of the three numbered versions is ahead (`loaders.vcf.STATS_DIGESTS`);

@@ -571,3 +571,54 @@ def test_genotype_lists_above_diploid_are_cut_to_the_rows_own_count(tmp_path: Pa
     back = load(write_vcf_zarr(loaded, tmp_path / "out.vcz").path).calls.collect()
     for column in ("gl", "gp"):
         assert back[column].to_list() == original[column].to_list(), column
+
+
+def _write_flags(store: Path, ids: list[str], rows: list[list[bool]], chunk: int, absent: tuple[int, ...] = (), fill: bool | None = None) -> None:
+    """Replace a store's `filter_id` and `variant_filter` with `ids` and one flag row per variant, uncompressed,
+    `chunk` variants a chunk (the last padded to a whole chunk, as Zarr writes it), the chunks in `absent` not
+    written (read as the fill value)."""
+    width = len(ids)
+    for name in ("filter_id", "variant_filter"):
+        shutil.rmtree(store / name, ignore_errors=True)
+        (store / name).mkdir()
+    text = struct.pack("<I", width) + b"".join(struct.pack("<I", len(i.encode())) + i.encode() for i in ids)
+    meta = {"chunks": [max(width, 1)], "compressor": None, "dtype": "|O", "fill_value": None, "filters": [{"id": "vlen-utf8"}],
+            "order": "C", "shape": [width], "zarr_format": 2}  # fmt: skip
+    (store / "filter_id" / ".zarray").write_text(json.dumps(meta))
+    if width:
+        (store / "filter_id" / "0").write_bytes(text)
+    meta = {"chunks": [chunk, width], "compressor": None, "dimension_separator": ".", "dtype": "|b1", "fill_value": fill,
+            "filters": None, "order": "C", "shape": [len(rows), width], "zarr_format": 2}  # fmt: skip
+    (store / "variant_filter" / ".zarray").write_text(json.dumps(meta))
+    for index, start in enumerate(range(0, len(rows), chunk)):
+        if index in absent:
+            continue
+        part = rows[start : start + chunk] + [[False] * width] * (chunk - len(rows[start : start + chunk]))
+        (store / "variant_filter" / f"{index}.0").write_bytes(bytes(int(flag) for row in part for flag in row))
+
+
+FLAG_CASES = {
+    "pass_and_others": (["PASS", "q10", "s50"], [[True, False, False], [False, False, False], [False, True, True], [True, False, False], [False, False, True]], 2, ()),
+    "no_pass_id": (["q10", "s50"], [[False, False], [True, False], [False, True], [False, False], [True, True]], 2, ()),
+    "no_filter_ids": ([], [[], [], []], 2, ()),
+    "an_absent_chunk": (["PASS", "q10"], [[True, False], [False, True], [True, False], [True, False], [False, False]], 2, (1,)),
+    "an_absent_chunk_filled_true": (["PASS", "q10"], [[True, False], [False, False], [False, False], [True, False], [False, False]], 2, (1,)),
+    "one_chunk_at_the_edge": (["PASS", "q10"], [[True, False], [False, False], [False, True], [True, True]], 4, ()),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(FLAG_CASES))
+def test_filter_flags_are_counted_row_by_row(tmp_path: Path, case: str) -> None:
+    """RM362 (4): the counts `filter_flag_counts` gives, against the flags as written (an absent chunk read as
+    its fill value): rows with no flag set, and rows with the PASS flag. A refactor's check: the per-variant
+    loop it replaced gave the same counts on every case."""
+    ids, rows, chunk, absent = FLAG_CASES[case]
+    fill = case.endswith("_filled_true") or None
+    store = tmp_path / "flags.vcz"
+    shutil.copytree(EXAMPLE, store)
+    _write_flags(store, ids, rows, chunk, absent, fill)
+    read = [[bool(fill)] * len(ids) if index // chunk in absent else row for index, row in enumerate(rows)]
+    counts = filter_flag_counts(open_store(store))
+    assert counts is not None
+    assert counts.rows_without_flag == sum(1 for row in read if not any(row))
+    assert counts.rows_with_pass == (sum(1 for row in read if row[ids.index("PASS")]) if "PASS" in ids else 0)

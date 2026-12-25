@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A VCF Zarr store's warning counts are cached as a VCF's are, and its filter flags are counted per filter id, not
+  per variant** (RM362 item 4). A store loaded again reads the `scan_stats` result its first load stored
+  (`stats/<key>/`, keyed by the store's content digest, the keys and sample asked for and the stats versions,
+  `loaders.vcf_zarr.stats_key`); a changed chunk is counted again. The stats code digest (`STATS_CODE`) now covers
+  `loaders/vcf_zarr.py` too, so every cached stats entry is counted once more after this change. `filter_flag_counts`
+  ORs the filter ids' columns of each chunk's bytes together instead of looping over its variants in Python; the
+  counts are the same (checked against the flags as written: no PASS id, no filter id, an absent chunk filled either
+  way, a chunk at the store's end). Patch.
 - **A VCF Zarr store's GL and GP lists above diploid come back cut to the row's own genotypes** (RM362 item 3). A
   store's genotype dimension is as wide as its widest row, so a triploid row beside a wider one is padded; the loader
   cut a G list only for a haploid or diploid GT and left a triploid's padding as trailing nulls. It now cuts at the

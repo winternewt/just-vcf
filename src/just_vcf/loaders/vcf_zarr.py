@@ -49,7 +49,7 @@ from polars_bio.context import ctx
 from polars_bio.polars_bio import InputFormat, ReadOptions, VcfZarrReadOptions, py_get_table_schema, py_register_table
 
 from just_vcf.formats import VCF_ZARR_FORMAT as VCF_ZARR
-from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, shape_records
+from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, shape_records, stats_versions
 from just_vcf.schema import genotype_count
 from just_vcf.sniff import vcf_zarr_attributes
 
@@ -225,6 +225,18 @@ def read_small(store: Store, name: str) -> list | None:
 def _chunks(store: Store, name: str) -> Iterator[list | None] | None:
     """`name`'s chunks in order, each as its flat values cut to the array's shape (None for a chunk whose
     codec cannot be read); None where the array is absent or `_readable` refuses it."""
+    raw = _raw_chunks(store, name)
+    if raw is None:
+        return None
+    dtype, fill = store.arrays[name]["dtype"], store.arrays[name].get("fill_value")
+    return ([fill] * size if absent else None if part is None else _decode(dtype, part)[:size] for size, part, absent in raw)
+
+
+def _raw_chunks(store: Store, name: str) -> Iterator[tuple[int, bytes | None, bool]] | None:
+    """`name`'s chunks in order, each as (its value count within the array's shape, its decompressed
+    bytes, whether its file is absent): None for the bytes of a chunk whose codec cannot be read, and of
+    one that is absent, which is the array's `fill_value` throughout. None where the array is absent or
+    `_readable` refuses it."""
     meta = store.arrays.get(name)
     if meta is None or not _readable(meta):
         return None
@@ -232,15 +244,14 @@ def _chunks(store: Store, name: str) -> Iterator[list | None] | None:
     width = shape[1] if len(shape) == 2 else 1
     separator = meta.get("dimension_separator", ".")
 
-    def each() -> Iterator[list | None]:
+    def each() -> Iterator[tuple[int, bytes | None, bool]]:
         for index, start in enumerate(range(0, shape[0], chunks[0])):
             rows = min(chunks[0], shape[0] - start)
             chunk = store.path / name / separator.join([str(index), *("0" for _ in shape[1:])])
             if not chunk.is_file():
-                yield [meta.get("fill_value")] * (rows * width)
+                yield rows * width, None, True
                 continue
-            raw = _decompress(meta.get("compressor"), chunk.read_bytes())
-            yield None if raw is None else _decode(meta["dtype"], raw)[: rows * width]
+            yield rows * width, _decompress(meta.get("compressor"), chunk.read_bytes()), False
 
     return each()
 
@@ -285,25 +296,38 @@ class FilterFlags:
 
 def filter_flag_counts(store: Store) -> FilterFlags | None:
     """The rows with no filter flag set and the rows with the PASS flag set, counted from
-    `variant_filter` a chunk at a time; None where it or `filter_id` is in a codec `read_small` cannot
-    read."""
+    `variant_filter`'s bytes a chunk at a time, one pass per filter id, never per variant (a chunk file that
+    is absent is its fill value throughout); None where it or `filter_id` is in a codec `read_small` cannot
+    read, or `variant_filter` is not one flag byte per filter id."""
     ids = read_small(store, "filter_id")
-    chunks = _chunks(store, "variant_filter")
-    if ids is None or chunks is None:
+    chunks = _raw_chunks(store, "variant_filter")
+    if ids is None or chunks is None or store.arrays["variant_filter"].get("dtype") != "|b1":
         return None
     width = len(ids)
-    pass_index = ids.index("PASS") if "PASS" in ids else None
-    without = with_pass = 0
-    for part in chunks:
-        if part is None:
-            return None
-        rows = len(part) // width if width else 0
-        without += sum(1 for row in range(rows) if not any(part[row * width : (row + 1) * width]))
-        if pass_index is not None:
-            with_pass += sum(1 for flag in part[pass_index::width] if flag)
     if not width:
         # No filter ids at all: every variant has no flag set.
-        without = store.arrays["variant_filter"]["shape"][0]
+        return FilterFlags(rows_without_flag=store.arrays["variant_filter"]["shape"][0], rows_with_pass=0)
+    pass_index = ids.index("PASS") if "PASS" in ids else None
+    without = with_pass = 0
+    fill = bool(store.arrays["variant_filter"].get("fill_value"))
+    for size, part, absent in chunks:
+        rows = size // width
+        if absent:
+            # The fill value throughout: every flag set where it is true, none where it is false or null.
+            without += 0 if fill else rows
+            with_pass += rows if fill and pass_index is not None else 0
+            continue
+        if part is None:
+            return None
+        part = part[:size]
+        # A row has a flag set where any of its bytes is not 0: OR the filter ids' columns together, as big
+        # integers (one byte per row, so no carry crosses rows), and count the rows left 0.
+        anyflag = 0
+        for column in range(width):
+            anyflag |= int.from_bytes(part[column::width], "big")
+        without += anyflag.to_bytes(rows, "big").count(0)
+        if pass_index is not None:
+            with_pass += rows - part[pass_index::width].count(0)
     return FilterFlags(rows_without_flag=without, rows_with_pass=with_pass)
 
 
@@ -462,6 +486,18 @@ class Records:
 
     frame: pl.LazyFrame
     warnings: tuple[str, ...]
+    request: dict = field(default_factory=dict)
+    """What polars-bio was asked for (INFO and FORMAT keys, the sample): in the cached stats' key."""
+
+
+def stats_key(store_digest: str, read: Records) -> str:
+    """Everything `scan_stats` over a store's records depends on, hashed (sha256, hex), as
+    `loaders.vcf.stats_key` hashes a VCF's: the store's content digest (`store_sha256`, which fixes its
+    arrays, its attributes and so the header and the filter flags read from them), the request, and
+    `vcf.stats_versions()`, whose code digest covers this module (`vcf._STATS_CODE`). The sample enters
+    only this hash."""
+    inputs = {"format": VCF_ZARR, "store": store_digest, "request": read.request, "versions": stats_versions()}
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def records(store: Store, parsed: Header, sample: str) -> Records:
@@ -508,7 +544,8 @@ def records(store: Store, parsed: Header, sample: str) -> Records:
         ref_end = pl.col("start").cast(pl.Int64) + pl.col("ref").str.len_chars().cast(pl.Int64) - 1
         columns.append(pl.when(pl.col("end").cast(pl.Int64) != ref_end).then(pl.col("end").cast(pl.Int64)).alias("info_END"))
     frame = frame.with_columns(columns).drop([name for name in ("genotypes", *info) if name in schema.names()], strict=False)
-    return Records(frame=shape_records(frame, parsed), warnings=tuple(warnings))
+    request = {"info": sorted(info), "format": sorted(fmt), "sample": sample}
+    return Records(frame=shape_records(frame, parsed), warnings=tuple(warnings), request=request)
 
 
 def _pass_reading(store: Store) -> tuple[pl.Expr, str | None]:

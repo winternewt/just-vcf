@@ -213,9 +213,10 @@ def load(
     copied there; the lazy frames read the spill, never the copy. Each run first removes the cache
     entries an older `REWRITE_VERSION`, `SCHEMA_VERSION`, `SPILL_LAYOUT`, `FRAMES_LAYOUT`, `WORK_VERSION` or
     `STATS_VERSION` (or polars, or polars-bio) wrote, and the stats an edit of the VCF loader's code
-    counted (`just_vcf.cache.sweep_stale`). A VCF's warning
+    counted (`just_vcf.cache.sweep_stale`). A VCF's (and a VCF Zarr store's) warning
     counts come from one polars-bio pass over its records, stored in the cache by what they depend on
-    (`loaders.vcf.stats_key`), so a load of the same file run again reads the records once, to spill them.
+    (`loaders.vcf.stats_key`, `loaders.vcf_zarr.stats_key`), so a load of the same file run again reads
+    the records once, to spill them.
     """
     if subject is not None and not subject.strip():
         raise ValueError("subject must be a non-empty label, or None for no subject")
@@ -1317,7 +1318,8 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
 
     read = vcf_zarr.records(store, header, chosen)
     warnings += read.warnings
-    stats = vcf.scan_stats(read.frame)
+    # Cached as a VCF's pass is (F26, RM362): a store loaded again reads the counts its first load stored.
+    stats = vcf.cached_stats(vcf_zarr.stats_key(source_sha256, read), origin, lambda: vcf.scan_stats(read.frame))
     calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False)
     warnings += row_warnings
     calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)

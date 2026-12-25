@@ -237,7 +237,11 @@ SHAPES: tuple[Shape, ...] = (
             "Detected as `23andme`: one well-formed row among the first data lines is enough. The loader reads "
             "a row of exactly five fields whose second field is empty as if that field were not there, and "
             "counts those rows in a warning of their own. An empty field anywhere else still drops the row, "
-            "counted."
+            "counted. Kept so after measuring the PGP-HMS exports (2026-12-25, RM325), though the `snps` package "
+            "removes one empty field wherever it sits: of 479 23andMe exports, 2 have such rows (49 in all), every "
+            "one after the id; none of 41 AncestryDNA, 11 Genes for Good, 1 Living DNA and 5 preamble-less exports "
+            "has one, but for the F3 file's stray first row (an empty field before the genotype). `snps`' "
+            "AncestryDNA sample, with three such rows, is invented; no real file shows the shape it repairs."
         ),
         status="handled",
         code=("loaders/rsid_table.py `read_calls`",),
@@ -1193,6 +1197,39 @@ SHAPES: tuple[Shape, ...] = (
             "test_utf16_crlf_and_bom_exports_are_read",
             "test_cr_only_line_endings_split_into_lines",
             "test_ancestrydna_mixed_line_endings_and_bad_rows",
+        ),
+    ),
+    # --- layouts the `snps` package reads (RM325), seen in its synthetic samples, not in a real file ----------
+    Shape(
+        key="column-line-not-commented",
+        title="A genotype table whose column line is not a comment",
+        findings=(),
+        shape=(
+            "The 23andMe layout's four columns, or an id, chromosome, position and two allele columns, named on "
+            "the first line that is not a `#` comment: `rsid\\tChromosome\\tposition\\tgenotype` (tellmeGen without "
+            "a preamble), `rsID\\tCHROM\\tPOS\\tGENOTYPE` (Diagnomics), `rsid chromosome position allele_1 allele_2` "
+            "(Sano). Seen in the synthetic samples of the `snps` package, whose headers are shortened; no real "
+            "file of this shape was available."
+        ),
+        example=(
+            "# Below is a text version of your data.\n"
+            "rsid\tChromosome\tposition\tgenotype\n"
+            "1:82154\t1\t82154\tAA\n"
+            "rs3094315\t1\t752566\tAG\n"
+            "rs3131972\t1\t752721\t--\n"
+        ),
+        expect=Expect("detected", "named_genotype_table", None, check_build=True),
+        handling=(
+            "Detected as `named_genotype_table`, vendor, build and callset type unknown; `mapmygenome` and "
+            "`diagnomics` where line 1 names the vendor. `loaders.table` matches the names in any case, reads the "
+            "delimiter off the column line (tab, else comma, else runs of blanks), and reads one genotype field or "
+            "the two allele columns, whichever the file names. A commented column line stays the 23andMe layout."
+        ),
+        status="handled",
+        code=("formats/vendor_csv.py `NAMED_GENOTYPE_TABLE`", "loaders/table.py `_split`, `_PER_ALLELE`"),
+        tests=(
+            "test_a_column_line_that_is_not_a_comment_is_read_by_its_names",
+            "test_near_misses_of_a_named_column_line",
         ),
     ),
 )

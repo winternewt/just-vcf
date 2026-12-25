@@ -1,6 +1,7 @@
 """The aggregate-only query helper (RM283): answers that carry no row, no sample name and no path."""
 
 import json
+import random
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 
 from just_vcf import FACETS, load, mint_vrs_ids, resolve_ref
 from just_vcf.formats import get_spec
+from just_vcf.intervals import SPAN, SpanReading, span_blocks
 from just_vcf.loading import Loaded
 from just_vcf.query import (
     CountGroup,
@@ -26,6 +28,8 @@ from just_vcf.query import (
     Query,
     StatTable,
     WarningGroup,
+    _Asked,
+    _span_read,
     query,
     redact_paths,
 )
@@ -506,3 +510,54 @@ def test_blocks_over_an_asked_span_answer_as_they_did_before_span_blocks(tmp_pat
     assert answer(500, "A", "G") == (False, ref_block, from_block, 35)
     assert answer(700, "ACG", "TTT") == (None, ref_block, from_block, None)
     assert answer(1500, "A", "G")[1] is PresenceBasis.ABSENCE
+
+
+def test_carries_reads_a_span_off_its_list_as_span_blocks_reads_it() -> None:
+    """RM344: `carries` reads an asked span's blocks off the list it holds, with no polars pipeline. Its
+    `SPAN` is checked against `intervals.span_blocks` (the rule `concordance` and `consensus` read a span
+    by) on seeded layouts of overlapping, nested, repeated, tiling and one-base blocks, `no_call` among
+    them, for an SNV and for longer spans, in a caller's facet and a probe-shaped one; `NO_CALL_REACHES`
+    and the alone GQ against a scan of every block. A union that ignores the gaps between blocks (any block
+    over the first base and any over the last) is the control, and must disagree on the same layouts."""
+    rng = random.Random(344)
+    caller, probes = {"format_id": "vcf", "callset_type": "wgs"}, {"format_id": "get_evidence_gff", "callset_type": "wgs"}
+    disagreed_by_control = 0
+    for trial in range(400):
+        span_start = rng.randint(20, 40)
+        length = rng.choice([1, 1, 2, 3, 5, 8])
+        span_end = span_start + length - 1
+        blocks = []
+        for i in range(rng.randint(0, 6)):
+            start = rng.randint(span_start - 8, span_end + 2)
+            end = start + rng.choice([0, 0, 1, 2, 4, 9, 15])
+            if end < span_start or start > span_end:
+                continue  # `carries` reads only the blocks reaching the span
+            kind = BlockKind.NO_CALL.value if rng.random() < 0.15 else BlockKind.REF.value
+            blocks.append({"chrom": "1", "pos": start, "end_pos": end, "kind": kind, "gq": float(10 * i + rng.randint(0, 9))})
+        if blocks and rng.random() < 0.1:
+            blocks.append(dict(blocks[0]))  # an exact repeat
+        facet = probes if trial % 4 == 0 else caller
+        snv = length == 1 and rng.random() < 0.7
+        asked = _Asked(None, "1", span_start, "A" * length if not snv else "A", "C" if snv else "A", span_end)
+        silent = not asked.snv and facet is probes
+        got = _span_read(facet, blocks, asked)
+        reaches = any(block["kind"] == BlockKind.NO_CALL.value for block in blocks)
+        assert got["_no_call_reaches"] is reaches
+        if reaches:
+            continue
+        frame = pl.DataFrame(blocks, schema={"chrom": pl.String, "pos": pl.Int64, "end_pos": pl.Int64, "kind": pl.String, "gq": pl.Float64}, orient="row")
+        read = span_blocks(
+            pl.DataFrame({"_key": [0], "chrom": ["1"], "_at": [span_start], "_last": [span_end]}), frame.lazy(), key="_key", at="_at", last="_last",
+            start="pos", end="end_pos", kind="kind", one_base_ref_silent=silent,
+        )  # fmt: skip
+        assert got[SPAN] == read[SPAN][0], (trial, blocks, span_start, span_end, silent)
+        whole = [b for b in blocks if not (silent and b["pos"] == b["end_pos"]) and b["pos"] <= span_start and b["end_pos"] >= span_end]
+        assert got["_alone_gq"] == (whole[0]["gq"] if len(whole) == 1 else None)
+        speaking = [b for b in blocks if not (silent and b["pos"] == b["end_pos"])]
+        loose = (
+            SpanReading.NONE.value if not speaking
+            else SpanReading.REF.value if any(b["pos"] <= span_start for b in speaking) and any(b["end_pos"] >= span_end for b in speaking)
+            else SpanReading.GAP.value
+        )  # fmt: skip
+        disagreed_by_control += loose != read[SPAN][0]
+    assert disagreed_by_control > 0

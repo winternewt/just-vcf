@@ -11,7 +11,6 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   None has a benchmark record to check a lift against, so none was built. At none of the 10,215 whose target is the same
   contig do the two references write the same base, so that branch has no real site; the opt-in `tests/test_liftover_gap_base_hg002.py` counts the cases
   and fails the day a chain writes one (docs/SCHEMA.md, "Lifting" step 2a). No behaviour change.
-
 - **`liftover(..., from_silence=True)` infers a variant from a whole-genome VCF's silence where the target writes
   another base** (RM367, D13; schema 0.0.30, `LIFT_VERSION` 26). Where a plain whole-genome VCF writes nothing at a
   base the two assemblies differ at, its silence (weak reference) says the person has the source's base, a variant on
@@ -26,7 +25,168 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   them; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
   `tests/test_liftover_silence_hg002.py` repeats it. A store migrates by a cast. **Values change**: every lifted
   facet's `facet_id`. Minor.
+- **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever
+  it sits; just-vcf keeps F2's rule after measuring every PGP-HMS 23andMe, AncestryDNA, Genes for Good, Living DNA
+  and preamble-less export: the 49 rows in 2 of 479 23andMe files all have it after the id, and no AncestryDNA export
+  (41) has one at all. A test pins that an AncestryDNA row with an extra empty field is dropped and counted.
+- **A GenomeStudio table with R's column names loads** (RM325): `genomestudio_table`, Mapmygenome's older export in
+  `snps`' samples (`SNP.Name`, `Allele1...Plus`, `Chr`, `Position`, with or without `rsID`), was refused. Read as a
+  Final Report's plus-strand allele columns are, Top, Forward and Design never; the id is `rsID` where present; vendor
+  `Illumina` (the file names no other), chip by marker overlap, build unknown. An export without Plus columns is
+  refused with `TableLayoutError`.
+- **CircleDNA's sequencing table loads** (RM325): `circledna`, `# MARKERNAME\tCHROM\tPOS\tGT` with `A/G` genotypes,
+  was refused. One base per allele is read (`text.slashed_alleles`), an indel's multi-base alleles stay text with
+  `gt_alleles` null, and the facet's `callset_type` is null: the file is sequencing output and says neither exome nor
+  genome, so it is never typed `array` or `wgs` and absence is never reference. PLINK's 23 to 26 are not read into its
+  contigs (`table.SEQUENCED`), nor into the contig `query(...).carries` asks it for (`loading.PLINK_CODED_FORMATS`
+  leaves it out, so a `23` asked is its contig 23 even where it has no row there).
+- **23andMe's allele-per-column export and FamilyTreeDNA Family Finder's commented CSV load** (RM325). New ids
+  `23andme_alleles` (`# rsid\tchromosome\tposition\tallele1\tallele2` under 23andMe's first line, its build read as
+  `23andme`'s) and `ftdna_famfinder` (`# name,chromosome,position,allele1,allele2` under a line naming Family Finder or
+  FamilyTreeDNA, chip by marker overlap as `ftdna`'s), both refused before. `loaders.table` now reads a commented
+  column line by name (`HeaderMode.COMMENTED`).
+- **A genotype table whose column line is not a comment loads** (RM325). The new fallback `named_genotype_table`
+  takes a table whose first non-comment line names an id, a chromosome, a position, and a genotype or two allele
+  columns (any case; tab, comma or blank separated): tellmeGen's bare export, the "PLINK" text table and Sano's export
+  in the `snps` samples, and hand-made tables, all refused before. Vendor, build and callset type stay unknown.
+  Mapmygenome's current export (`mapmygenome`, build 37 read from its preamble, an array) and Diagnomics' (`diagnomics`,
+  no-call `.`) get their vendor from line 1. `loaders.table` reads a column line separated by blanks, and a format's
+  allele columns may carry their own no-call spellings (`-`, `0`, `.` here).
+- **Exports whose first line names their vendor get that vendor** (RM325, from the pm's survey of the `snps`
+  package's sample inputs). New format ids `wegene`, `23mofang`, `dna_land`, `adntro` and `tellmegen` (the 23andMe
+  layout under a vendor line, read by `loaders.rsid_table`) and `myheritage` (the `RSID,CHROMOSOME,POSITION,RESULT`
+  table under a comment naming MyHeritage, read by `loaders.table`, its chip inferred by marker overlap as
+  `rsid_result_csv`'s is). WeGene's and ADNTRO's stated build 37 is now read. ADNTRO's space-separated column line
+  and tellmeGen's commented form (GSA probe names as ids, `.` for none) were refused and now load. A DNA.Land file's
+  `callset_type` is null: the file does not say whether it holds imputed calls. **Values change** on such files:
+  WeGene, 23Mofang and DNA.Land exports loaded as `rsid_table` and MyHeritage's as `rsid_result_csv`, with vendor
+  null; their `format_id`, `vendor` and therefore `facet_id` change. A DNA.Land facet is no longer read as an array
+  downstream: `karyotype` gives it no letter-count lines (`not_wgs`, type unknown) and its rows are not read per probe
+  (`callset.reads_per_probe`). A named vendor also appears in `karyotype`'s `vendor_asserted` detail, where "the vendor
+  is unknown" stood; none of these vendors is in `ARRAY_Y_VENDORS`, so whether Y is read does not change. The
+  signatures come from `snps`' synthetic samples, whose headers are shortened; no real export of these vendors was
+  available to check them.
+- **A PLINK 2 fileset's `.pvar` INFO gives an SV's END and the imputation qualities** (RM360 item 3). polars-bio reads
+  no `.pvar` INFO; the loader now reads the column itself, met with polars-bio's rows by index and checked by CHROM
+  and POS: INFO END is a symbolic
+  allele's `end_pos` by the VCF loader's rule, and R2/DR2 and ER2 fill `imputation_r2` and
+  `imputation_empirical_r2`, several values on a row withheld and counted. `dropped_fields` lists each declared INFO
+  key not read (`pvar.INFO/AF`) instead of `pvar.INFO` whole. **Values change** on filesets with INFO. Patch.
+- **A PLINK 2 fileset's ploidy comes from the `.psam`'s SEX, never from the pair** (RM360 item 2). plink2 writes a
+  male's haploid call as a homozygous pair, so a male's X read diploid: `karyotype` counted it in `ploidy` as two
+  haplotypes and among the diploid X calls. For a male (`1`, `M`, `m`) the homozygous and missing calls on X and Y
+  outside the PARs now load with one allele (PARs by the build where known; `XY` rows are PAR; with no build, X is
+  haploid throughout as PLINK reads it, with a warning); a het there keeps two alleles and a stored dosage there is
+  left out, each counted. A female's pairs stay diploid. The SEX is kept as `ploidy_statements` (`SEX=1`) and leaves
+  `dropped_fields`. A facet whose SEX is not male or female has its X and Y ploidy and heterozygosity withheld by
+  `karyotype`, a new reason `ploidy_unstated` (`PAIRED_HARDCALL_FORMATS`). `PAR_BOUNDS` moved to `just_vcf.assembly`
+  (still importable from `karyotype`). **Values change** on male filesets. Patch.
+- **A PLINK 2 fileset's `PAR1` and `PAR2` rows load on `XY`** (RM360). `plink2 --split-par` (just-dna-lite's real
+  fileset used `--split-par hg38`) names X's pseudo-autosomal rows so, and PLINK reads them as its code 25; they
+  loaded as contigs named `PAR1` and `PAR2`, which `resolve_ref` could not place and `karyotype` did not read. They
+  now load on `XY`, as code 25 does, only where the `.pvar` declares no chromosome set, the names kept in
+  `contig_map`. **Values change** on such filesets. Patch.
+- **A PLINK 2 call over a second ALT is tested** (RM360 item 3). polars-bio read a multi-allelic record's patch track
+  already; no test wrote one. `tests/pgen_files.py` now writes pgenlib's multi-allelic hardcall track (two ALTs, as
+  pgenlib_misc.h lays it out), and a test reads every genotype over the second ALT, REF stated and provisional; a
+  flipped patch bit makes it fail. No code change.
+- **A zipped VCF Zarr store is recognised and refused by name** (RM362 item 2). polars-bio 0.37.0 reads a store only
+  as a directory ("VCF Zarr path is not a directory store", probed on a zip of the committed example), so a zip
+  whose root, or whose one top folder, holds a store's root attributes now sniffs as `vcf_zarr` with the `zip`
+  layer, and `load` and `vcf_samples` refuse it with `VcfZarrStoreError` (reason `zipped`); the CLI exits with the
+  store's code (14) in its own words. Before, it sniffed as an archive of unknown members. It is not extracted.
+  Patch.
+- **`keep_fields` reads a VCF Zarr store's own INFO and FORMAT arrays** (RM362 item 1). It was refused for a store; it
+  now reads `variant_<KEY>` and `call_<KEY>` into `calls.extra` as a VCF's kept keys are read, with their declarations
+  in `Loaded.extra_declarations`, sentinels as nulls and lists cut to the row's count, and those keys leave
+  `dropped_fields`. A `write_vcf_zarr` round trip of kept fields comes back as written; a fixed Number above 1 comes
+  back declared `.`. A key the store has no array for is all null, with a warning. Minor (a refusal lifted).
+- **A VCF Zarr store's warning counts are cached as a VCF's are, and its filter flags are counted per filter id, not
+  per variant** (RM362 item 4). A store loaded again reads the `scan_stats` result its first load stored
+  (`stats/<key>/`, keyed by the store's content digest, the keys and sample asked for and the stats versions,
+  `loaders.vcf_zarr.stats_key`); a changed chunk is counted again. The stats code digest (`STATS_CODE`) now covers
+  `loaders/vcf_zarr.py` too, so every cached stats entry is counted once more after this change. `filter_flag_counts`
+  ORs the filter ids' columns of each chunk's bytes together instead of looping over its variants in Python; the
+  counts are the same (checked against the flags as written: no PASS id, no filter id, an absent chunk filled either
+  way, a chunk at the store's end). Patch.
+- **A VCF Zarr store's GL and GP lists above diploid come back cut to the row's own genotypes** (RM362 item 3). A
+  store's genotype dimension is as wide as its widest row, so a triploid row beside a wider one is padded; the loader
+  cut a G list only for a haploid or diploid GT and left a triploid's padding as trailing nulls. It now cuts at the
+  row's own ploidy, 1 to 4, by `schema.genotype_count` (the count `evidence` already used, moved there). **Values
+  change** on stores with calls of ploidy 3 or 4. Patch.
+- **Masked GRCh38 editions checked and named: DRAGEN-GATK's and GIAB's, Ensembl's chrY, the store's masked sequences**
+  (RM343, RM332's residuals). DRAGEN-GATK's `Homo_sapiens_assembly38_masked` (its dictionary states NCBI's six masked
+  md5s; it masks only alt and HLA contigs further) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's
+  exclusions masked too; their words now reach `facets.reference`, which withheld them as `<file>`) state the 49 spans
+  by name, with a warning that what else they mask is not read (`masked.names_masked_further`). Ensembl's chrY is
+  NCBI's masked chrY by md5 in releases 79 to 109 (measured; 76 to 78 hold another md5, 110 on are unmasked), so a
+  stated md5 masks it, pinned by a test. `ReferenceStore.masked_contigs(digest)` lists a collection's sequences whose md5
+  is a masked chromosome's (read-only, additive; `load` does not read it). Tests pin that none of the 15,289 packaged
+  GRCh38 relatedness sites falls in a span (somalier's `--unknown` never meets them), and that `concordance` and
+  `consensus` read a masked facet's silence there as a no-call, not reference. Why UCSC's 2bit copies of chr21 and chr22
+  give other md5s than NCBI's `M5:` is settled: NCBI's sequences hold 3 and 5 IUPAC codes, which a 2bit writes as `N`
+  (re-derived from GenBank, docs/PROVENANCE.md). Minor: `masked_contigs` added; a facet naming one of those editions now
+  gets its spans.
 
+- **A written facet keeps its edition, and a load of the file reads the same masked spans** (RM342, RM343 item 7).
+  `write_vcf` wrote no `##reference`, so a facet loaded from a hard-masked GRCh38 edition (RM332) came back from its own
+  VCF without its spans, reading 14.2 Mb as reference; with `blocks=True` the spans went out as `./.` blocks, and the
+  reload read the file as a gVCF (`absence_means = blocks`), the silence everywhere else unknown. Now the header writes
+  the facet's `reference` as `##reference=` beside the `##contig` md5s it stated, and declares every masked contig, row
+  or not. The span blocks are never written as records: where they are the facet's only blocks the header restates them
+  and a load derives the same blocks again (`VcfWritten.blocks_restated`, not counted in `blocks_not_written`); beside
+  blocks of the facet's own the file reads as a gVCF either way, and they are counted as not written, with a warning. A
+  facet whose header named the edition but which the load did not mask (a recorded liftover, two references named)
+  gets no `##reference` line, with a warning, since the written header carries neither. `write_vcf_zarr` writes the same
+  `reference` into `vcf_meta_information` and names the spans apart in a warning and `VcfZarrWritten.blocks_restated`:
+  counted among the blocks a store lacks, they made its reload read absence as unknown. The round trip the
+  default suite runs uses a one-contig chrY store for `blocks=True`; the one on a genome-shaped file over a full-length
+  GRCh38 collection (opt-in, `JUST_VCF_TEST_REFERENCE_DIR`), comparing `reference_support` and `query.carries` at three
+  points of each of the 49 spans and beside each, with and without blocks, has not completed a run yet (stopped twice
+  on a saturated disk). **Values change**: a written VCF of any facet with a `reference` gains a `##reference` line (new bytes, so a
+  new `facet_id` on reload), and a masked facet's write counts fewer blocks not written. Patch.
+
+- **The weakest-block grade over a span is read once per block, not once per base** (RM344 item 2). `span_blocks`, in
+  the shape `consensus` and `readings` call it, evaluated the block rule's phred of every base's block; it now carries
+  a block row id and grades each block picked over a span once. On a synthetic contig of 20 million blocks and 600,000
+  spans: 84 and 85 CPU s before, 67 and 65 after, the same answer (the plain call 43). Internal. Patch.
+- **`readings` and `consensus` refuse minted facets beside an unminted one that states indels** (RM361 item 4). Alleles
+  meet by VRS id, and a row without one by its spelling, so an unminted facet's indel spelled otherwise was two
+  alleles, each read where the facet did not write it; it was a warning. Now a `ValueError`, raised before any contig
+  is read, names the unminted facets and `mint_vrs_ids`. An unminted facet stating SNVs alone is still read, ids
+  withheld for some alleles of a minted facet stay a warning, and a facet whose every id was withheld is read as
+  minted. **Behaviour change**: such a set read before. Patch.
+- **`consensus` meets indels by VRS id, as `readings` and `concordance` do** (RM361 item 3). Two parents that spell
+  one indel otherwise (left-aligned and right-shifted in a repeat, or padded) gave two consensus rows, each with the
+  other parent silent or `other_span`; they now give one, both parents read, at the least of the stating rows'
+  minimal spellings. `readings` and `consensus` share the code that builds the alleles (`consensus._allele_sites`),
+  and a test checks they have the same alleles and the same speaking and silent facets at each, its control (meeting
+  by spelling) failing on exactly the indels spelled two ways. Parents without VRS ids meet by their minimal spelling
+  (a padded indel meets its trimmed spelling; two placements in a repeat stay two).
+  A population prior's table is joined at the row's spelling. **Values change**: consensus rows, their posteriors and
+  support counts where parents spell an indel otherwise or pad an allele; `CONSENSUS_VERSION` 14 (13 is RM355's), so every
+  consensus `facet_id` changes. Patch.
+- **`readings`: a facet's padding no longer moves where a silent facet is read** (RM361 item 1). An allele's own
+  spelling, where a facet that does not state it is read, was the least `(pos, REF, ALT)` as written, so adding a
+  facet that pads it (DRAGEN's `GA`→`GTA`) or dropping the one that did not could turn another facet's `site` into
+  `other_span`. It is now the least of the stating rows' minimal spellings (a common suffix, then a common prefix,
+  trimmed; an indel keeps its anchor), so a padded SNV `CA`→`TA` reads as the SNV `C`→`T`. A repeat shift still
+  moves it (left-aligning needs the contig's sequence), pinned in a test and stated in docs/SCHEMA.md. **Values
+  change**: `pos`, `ref`, `alt` and `variant_class` of alleles only padded facets state, and silent facets' readings
+  there; `READINGS_VERSION` 3. Patch.
+- **`readings`: an allele inside another record of a facet is in that record's state** (RM361 item 2). A `covered`
+  reading was `other` whatever covered it; now a record that failed a filter (DeepVariant's `RefCall`) gives
+  `filtered`, a passing one holding another allele (a deletion held, `1/.` included) `other`, a passing one with a
+  haplotype uncalled `no_call`, and a passing call of REF `reference` over the allele's whole REF span (`not_looked`
+  over part of it). Several records: a passing one first, then an allele held, a call of REF, a no-call. The record's position,
+  genotype, filters and grade are given. `reading` stays `covered`; `consensus` is unchanged. **Values change** in
+  `Readings.rows` and the summaries; `READINGS_VERSION` 2. Patch.
+- **`query.carries` reads a span several blocks tile as fast as one block's** (RM344 item 1). It ran
+  `intervals.span_blocks`' polars pipeline per facet for a span blocks tile or reach in part, about five times
+  the common case; it now reads the span off the blocks it holds, by a reading `tests/test_query.py` checks
+  against `span_blocks` on 400 seeded layouts. On 298 synthetic deletions straddling two blocks: 189 to 208 ms a
+  call before, 37 to 40 ms after. Answers unchanged. `span_blocks` loses its `no_call_reaching` and `alone`
+  arguments and `intervals.NO_CALL_REACHES`, which only `query` asked for (internal). Patch.
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
   carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`
@@ -340,24 +500,6 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   reuses a pair's saved counts only where both facet ids, the region set's digest, the counting rules, the contigs and
   minting match the sidecar it now writes, and pools only the plan's own pairs; saved counts from before count again once.
   Columns added and rows split by a new key: a break for a reader that takes one row per old key (pre-1.0, said here).
-- **Ancestry's PCA path projects a facet on the panel sites it read, not with the unread ones at the panel's mean**
-  (RM346, S11 from just-dna-lite). `infer_ancestry` projected through FRAPOSA's `project_samples`, which sets an
-  unread site to the panel's mean, so a facet that missed sites was pulled toward the panel's centre in proportion
-  to what it missed: just-dna-lite measured exact-population accuracy on `hgdp_1kg` with real people held out at
-  0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random. Now it projects on the sites read
-  alone (`pca.project_dosage`, through `project_restricted`, which recomputes the reference's SVD on those sites
-  from the panel's factors), and each leave-one-chromosome-out replicate keeps the sites read off its chromosome
-  instead of every site there, read or not, so a replicate is the facet placed as though it had never read that
-  chromosome. Measured here on `hgdp_1kg` with 217 people drawn from the panel's factors (not held-out genotypes):
-  fine population 0.62, 0.52, 0.27 and 0.08 at 0, 20, 40 and 60 % removed before, 0.62, 0.62, 0.62 and 0.62
-  after; broad group 0.98, 0.98, 0.85 and 0.51 before, 0.98 throughout after. The jackknife's
-  `too_few_sites_per_block` now counts the sites read a replicate keeps. `DEFAULT_COVERAGE_FLOOR` stays 0.2, read
-  again on the new curve (its docstring no longer describes a pull toward the centre);
-  `scripts/ancestry_missing_sites.py` re-derives the curve on a panel. **Values change**:
-  `pc_coords`, the vote, `proportions` and the jackknife's fields of any facet that misses panel sites (arrays,
-  low-pass, filtered VCFs); a facet reading every site moves only within the Procrustes fit's tolerance (under 1e-4 in
-  the tests). No field or shape changes. Patch: a wrong value corrected.
-
 - **A facet called on a hard-masked GRCh38 edition reads its masked spans as no-call** (RM332, the pm's survey finding).
   NCBI's GRCh38 analysis sets (and hs38DH, the GATK bundle's `Homo_sapiens_assembly38`, the 1000 Genomes' GRCh38, all
   built from them) replace the chrY PARs and duplicate centromeric arrays on chromosomes 5, 14, 19, 21 and 22 with `N`. A
@@ -471,6 +613,30 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   written as `N`) are still refused, now with "read both facets' REF against one collection" (`resolve_ref` on each facet as
   loaded) and both collections' digests, since a lift would move nothing. A length that differs, or no primary contig in both, keeps "lift one onto the other's
   assembly first". Patch: same refusal, another message.
+
+## 0.2.2 — 2026-12-25
+
+Ancestry's PCA path fixed for files that miss panel sites (RM346, S11 from just-dna-lite); nothing else changes. Patch:
+the values change, ancestry results (`pc_coords`, the vote, `proportions`, the jackknife's fields) for any facet that
+misses panel sites; no field or shape changes.
+
+- **Ancestry's PCA path projects a facet on the panel sites it read, not with the unread ones at the panel's mean**
+  (RM346, S11 from just-dna-lite). `infer_ancestry` projected through FRAPOSA's `project_samples`, which sets an
+  unread site to the panel's mean, so a facet that missed sites was pulled toward the panel's centre in proportion
+  to what it missed: just-dna-lite measured exact-population accuracy on `hgdp_1kg` with real people held out at
+  0.80, 0.53, 0.23 and 0.12 at 0, 20, 40 and 60 % of sites removed at random. Now it projects on the sites read
+  alone (`pca.project_dosage`, through `project_restricted`, which recomputes the reference's SVD on those sites
+  from the panel's factors), and each leave-one-chromosome-out replicate keeps the sites read off its chromosome
+  instead of every site there, read or not, so a replicate is the facet placed as though it had never read that
+  chromosome. Measured here on `hgdp_1kg` with 217 people drawn from the panel's factors (not held-out genotypes):
+  fine population 0.62, 0.52, 0.27 and 0.08 at 0, 20, 40 and 60 % removed before, 0.62, 0.62, 0.62 and 0.62
+  after; broad group 0.98, 0.98, 0.85 and 0.51 before, 0.98 throughout after. The jackknife's
+  `too_few_sites_per_block` now counts the sites read a replicate keeps. `DEFAULT_COVERAGE_FLOOR` stays 0.2, read
+  again on the new curve (its docstring no longer describes a pull toward the centre);
+  `scripts/ancestry_missing_sites.py` re-derives the curve on a panel. **Values change**:
+  `pc_coords`, the vote, `proportions` and the jackknife's fields of any facet that misses panel sites (arrays,
+  low-pass, filtered VCFs); a facet reading every site moves only within the Procrustes fit's tolerance (under 1e-4 in
+  the tests). No field or shape changes. Patch: a wrong value corrected.
 
 ## 0.2.1 — 2026-12-23
 

@@ -171,7 +171,7 @@ def test_a_format_without_info_or_format_fields_refuses_keep_fields(tmp_path: Pa
     path = tmp_path / "example.zip"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("example.txt", get_spec(format_id).example.encode())
-    with pytest.raises(ValueError, match=rf"VCF and gVCF loads only: {format_id} has no INFO or FORMAT fields"):
+    with pytest.raises(ValueError, match=rf"VCF, gVCF and VCF Zarr loads only: {format_id} has no INFO or FORMAT fields"):
         load(path, keep_fields=["info.DP"])
     assert EXTRA not in load(path, keep_fields=[]).calls.collect_schema()
 

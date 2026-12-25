@@ -257,7 +257,7 @@ refuses a test command that does not (the person, 2026-11-19: "Make nice 19 test
 on 2026-11-27: "So tests are to be nice 18 then", the hook accepting 15 to 19). Put the
 opt-in variables after it, through `env`: `nice -n 18 env JUST_VCF_SAMPLES_DIR=... uv run pytest ...`.
 **The workers share the physical cores**: `tests/conftest.py` caps every test process's thread pools (polars, rayon,
-DataFusion's tokio, BLAS/OpenMP) at the physical cores divided by `-n` and halved again for the agents' runs stacked on one machine (`STACKED_RUNS`), 1 each for `-n 4` on this 8-core machine, where each
+DataFusion's tokio, BLAS/OpenMP) at the physical cores divided by `-n` and halved again for the agents' runs stacked on one machine (`STACKED_RUNS`), 1 each for `-n 4` on this 8-core machine, polars' own pool never below 4 under polars 1.x (polars 1.44 deadlocks at 1 or 2 threads in `loading._spill_files`' joint sink; met 2026-12-25, not on 2.1, RM373), where each
 worker used to start one thread per logical core (the person, 2026-12-25: "Scale threads to real cores number. 48 threads is
 not speadup, it is slowdown"). A thread variable the shell sets stands; a script or benchmark that runs processes side by
 side shares the cores the same way.
@@ -271,7 +271,7 @@ are read from env vars with sensible defaults, documented in `.env.template`, an
 | Variable | Default | Meaning |
 |---|---|---|
 | `JUST_VCF_SAMPLES_DIR` | unset | directory of real genomes for opt-in tests and dogfooding; tests skip without it |
-| `JUST_VCF_CACHE_DIR` | platform user cache (`platformdirs`) | rewritten copies of VCFs polars-bio cannot read as they are, the parquet spills the lazy frames read, `alignment_coverage`'s windows (`coverage/`, so a BAM is read once, RM278), a VCF load's warning counts (`stats/`, so a reload reads the records once, F26), and the N-way readings' long frames (`readings/`, RM323), each with a manifest; `clear_cache` removes them (RM268); tests point it at `tmp_path` |
+| `JUST_VCF_CACHE_DIR` | platform user cache (`platformdirs`) | rewritten copies of VCFs polars-bio cannot read as they are, the parquet spills the lazy frames read, `alignment_coverage`'s windows (`coverage/`, so a BAM is read once, RM278), a VCF's or VCF Zarr store's load warning counts (`stats/`, so a reload reads the records once, F26, RM362), and the N-way readings' long frames (`readings/`, RM323), each with a manifest; `clear_cache` removes them (RM268); tests point it at `tmp_path` |
 | `JUST_VCF_CACHE_GRACE_DAYS` | `7` | days an entry an older just-vcf version wrote is kept after its last use before the stale-version sweep removes it, since an older session or application sharing the cache may still read it; `0` sweeps at once; anything but a non-negative number is refused |
 | `JUST_VCF_REFERENCE_DIR` | `reference/` under the cache dir | the gtars refget store `resolve_ref` reads REF from; a FASTA given to it is added there once |
 | `JUST_VCF_ANCESTRY_DIR` | unset | directory of ancestry reference panels (docs/ANCESTRY_PANELS.md) for the opt-in panel tests, and of AADR's `compatibility_HO` release (top level or one directory down) for the opt-in `aadr_ho` build; they skip without it. The library itself takes a panel path, and the AADR files' path, as an argument |

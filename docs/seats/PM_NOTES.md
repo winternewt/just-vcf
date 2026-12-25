@@ -11,7 +11,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   (a reference block becomes a variant where the assemblies differ) is decided, D9. The lead's: RM351 to RM355 landed (361d154), posted; left: RM356, RM367 (D13).
 - **Strategy interview:** D5 settled the order (siblings, developers, people with files), D7 the stable interface (1.0 only after
   RM316; asked again 2027-01-15 if VRS 2.1 has not shipped). The rest: `docs/STRATEGY.md`, "Open".
-- **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.
+- **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI too** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.
 - **The five surveys are rerun**, each by its own `competitor-survey` contractor, in `<target>-2026-12-23/contractor/` of the
   overlay; they win over the pm's inline reports. What they found in our code: `docs/proposals/PROPOSAL_SURVEY_FINDINGS.md`, filed as RM329 to
   RM334; its section 5 (liftover's wrong indels) was RM335, fixed in 0.2.1 and on `main`.
@@ -31,7 +31,9 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   charter's wording is D14's, not the proposal's.
 - **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
 - **D11, ancestry "fits no group":** accepted, RM363, the lead is building it. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
-- **0.2.2 is decided, D15 (desk #1005):** 0.2.1 plus RM346 alone; the lead cuts it (branch release-0.2.2, about 07:15 CET), **this seat uploads it** with `PYPI_TOKEN` from `.env` (D16, this release only; never print it): check the tag, the suite's word, the files' sha256 and contents, then `uv publish`, then PyPI's own hashes and a fresh install. just-prs takes it by its lock (pinned `<0.3`): tell its lead once it is on PyPI.
+- **0.2.2 is on PyPI since 2026-12-25 08:24 CET** (D15, D16; uploaded by this seat, hashes as the lead's, clean installs on polars 1.44.2 and 2.1.0). just-prs's lead told. D16's grant is used up.
+- **/data gave back a damaged file** (the lead, 654931577, 2026-12-25: GRCh37 chr7 of a store there). The phasing trial's files sit on that disk: checked 2026-12-25 08:30 CET, all 39 compressed files and the engines pass their checksums (the plain BED, JSON and index files have none).
+- **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). D16's token grant covers 0.2.2 only.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).

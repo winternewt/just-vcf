@@ -168,20 +168,46 @@ def sniff(path: Path | str) -> Sniffed:
     return result
 
 
+_ZARR_ROOT_FILES = ((".zattrs", lambda value: value), ("zarr.json", lambda value: value.get("attributes")))
+"""A Zarr store's root attributes file and how its attributes are read from it: format 2, then format 3."""
+
+
 def vcf_zarr_attributes(path: Path) -> dict | None:
     """The root attributes of the Zarr store at directory `path` when they name a `vcf_zarr_version` (a
     string): `.zattrs` for Zarr format 2, `zarr.json`'s `attributes` for format 3. None for any other
     directory, whatever its name or extension: a `.vcz` name is not evidence (RM359)."""
-    for name, attributes_of in ((".zattrs", lambda value: value), ("zarr.json", lambda value: value.get("attributes"))):
+    for name, attributes_of in _ZARR_ROOT_FILES:
         candidate = path / name
         if not candidate.is_file():
             continue
-        try:
-            value = attributes_of(json.loads(candidate.read_text(encoding="utf-8")))
-        except (OSError, ValueError, UnicodeDecodeError, AttributeError):
-            continue
-        if isinstance(value, dict) and isinstance(value.get("vcf_zarr_version"), str):
-            return value
+        found = _vcf_zarr_value(lambda: candidate.read_text(encoding="utf-8"), attributes_of)
+        if found is not None:
+            return found
+    return None
+
+
+def _vcf_zarr_value(read: Callable[[], str], attributes_of: Callable[[dict], object]) -> dict | None:
+    try:
+        value = attributes_of(json.loads(read()))
+    except (OSError, ValueError, UnicodeDecodeError, AttributeError, zipfile.BadZipFile):
+        return None
+    return value if isinstance(value, dict) and isinstance(value.get("vcf_zarr_version"), str) else None
+
+
+def zipped_vcf_zarr_attributes(zf: zipfile.ZipFile) -> dict | None:
+    """The root attributes of a VCF Zarr store zipped in `zf` (RM362), as `vcf_zarr_attributes` reads a
+    directory's: the store's root is the zip's root (Zarr's ZipStore), or the one folder every member sits in
+    (a store's folder zipped whole). None for any other zip: a store deeper down, or beside another member,
+    leaves the zip an archive of members."""
+    names = [name for name in zf.namelist() if not _ZIP_JUNK.search(name)]
+    tops = {name.split("/", 1)[0] for name in names}
+    roots = [""] + ([f"{next(iter(tops))}/"] if len(tops) == 1 and all("/" in name for name in names) else [])
+    for root in roots:
+        for name, attributes_of in _ZARR_ROOT_FILES:
+            if root + name in names:
+                found = _vcf_zarr_value(lambda member=root + name: zf.read(member).decode("utf-8"), attributes_of)
+                if found is not None:
+                    return found
     return None
 
 
@@ -368,6 +394,11 @@ def _sniff_zip(path: Path, opener: Opener, layers: tuple[str, ...], member: str 
             return Sniffed(**base, outcome=SniffOutcome.NOT_VARIANT_DATA, kind="odf")
         if any(n.startswith("Index/") and n.endswith(".iwa") for n in names) or "index.xml" in names:
             return Sniffed(**base, outcome=SniffOutcome.NOT_VARIANT_DATA, kind="iwork")
+        if (attributes := zipped_vcf_zarr_attributes(zf)) is not None:
+            # A zipped VCF Zarr store: recognised here, refused by its loader (polars-bio reads a directory only).
+            spec = next(s for s in REGISTRY if s.id == VCF_ZARR_FORMAT)
+            evidence = f"vcf_zarr_version {attributes['vcf_zarr_version']}"
+            return Sniffed(**base, outcome=SniffOutcome.DETECTED, format=spec.id, family=spec.family, evidence=(evidence,))
         infos = [i for i in zf.infolist() if not i.is_dir() and not _ZIP_JUNK.search(i.filename)]
         if not infos:
             return Sniffed(**base, outcome=SniffOutcome.UNREADABLE, reason="archive has no data members")

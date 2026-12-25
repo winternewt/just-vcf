@@ -96,7 +96,7 @@ Format ids are lowercase snake_case and form an open set: ids are added, never r
 
 ## Detection order
 
-41 formats, 34 of them loadable. Detection tries them in this order.
+54 formats, 47 of them loadable. Detection tries them in this order.
 
 | # | Format | Family | Vendor | Kind | Loads |
 |---|---|---|---|---|---|
@@ -113,34 +113,47 @@ Format ids are lowercase snake_case and form an open set: ids are added, never r
 | 11 | [`nirvana_json`](#nirvana_json) | `annotated_variants` | Illumina | signature | yes |
 | 12 | [`illumina_final_report`](#illumina_final_report) | `genotype_table` | Illumina | signature | yes |
 | 13 | [`illumina_final_report_headerless`](#illumina_final_report_headerless) | `genotype_table` | Illumina | signature | no |
-| 14 | [`get_evidence_gff`](#get_evidence_gff) | `annotated_variants` | PGP GET-Evidence | signature | yes |
-| 15 | [`color_variant_set`](#color_variant_set) | `annotated_variants` | Color | signature | yes |
-| 16 | [`ftdna_bigy`](#ftdna_bigy) | `variant_calls` | FamilyTreeDNA | signature | yes |
-| 17 | [`casava_snp_table`](#casava_snp_table) | `variant_calls` | Illumina | signature | yes |
-| 18 | [`casava_indel_table`](#casava_indel_table) | `variant_calls` | Illumina | signature | yes |
-| 19 | [`ancestrydna`](#ancestrydna) | `genotype_table` | AncestryDNA | signature | yes |
-| 20 | [`genos`](#genos) | `genotype_table` | Genos | signature | yes |
-| 21 | [`color_genotypes`](#color_genotypes) | `genotype_table` | Color | signature | yes |
-| 22 | [`decodeme`](#decodeme) | `genotype_table` | deCODEme | signature | yes |
-| 23 | [`decodeme_info`](#decodeme_info) | `metadata` | deCODEme | signature | no |
-| 24 | [`genographic_geno2`](#genographic_geno2) | `genotype_table` | National Geographic Genographic Project | signature | no |
-| 25 | [`ftdna`](#ftdna) | `genotype_table` | FamilyTreeDNA | signature | yes |
-| 26 | [`ftdna_space`](#ftdna_space) | `genotype_table` | FamilyTreeDNA | signature | yes |
-| 27 | [`genes_for_good_imputed`](#genes_for_good_imputed) | `genotype_table` | Genes for Good | signature | yes |
-| 28 | [`genes_for_good`](#genes_for_good) | `genotype_table` | Genes for Good | signature | yes |
-| 29 | [`23andme`](#23andme) | `genotype_table` | 23andMe | signature | yes |
-| 30 | [`23andme_csv`](#23andme_csv) | `genotype_table` | 23andMe | signature | yes |
-| 31 | [`living_dna`](#living_dna) | `genotype_table` | Living DNA | signature | yes |
-| 32 | [`selfdecode`](#selfdecode) | `genotype_table` | SelfDecode | signature | yes |
-| 33 | [`plink_23`](#plink_23) | `genotype_table` | PLINK | signature | yes |
-| 34 | [`promethease_tab_genotype`](#promethease_tab_genotype) | `annotated_variants` | Promethease | signature | no |
-| 35 | [`freebayes_varscan2_keyvalue`](#freebayes_varscan2_keyvalue) | `variant_calls` | PGP-HMS | fallback | yes |
-| 36 | [`oxford_gen`](#oxford_gen) | `genotype_table` | generic (IMPUTE2 / Oxford .gen; Gencove) | fallback | no |
-| 37 | [`soapsnp_cns`](#soapsnp_cns) | `variant_calls` | BGI (SOAPsnp) | fallback | yes |
-| 38 | [`rsid_result_csv`](#rsid_result_csv) | `genotype_table` | unknown | fallback | yes |
-| 39 | [`genographic_geno2_headerless`](#genographic_geno2_headerless) | `genotype_table` | National Geographic Genographic Project | fallback | no |
-| 40 | [`rsid_table`](#rsid_table) | `genotype_table` | unknown | fallback | yes |
-| 41 | [`rsid_table_headerless`](#rsid_table_headerless) | `genotype_table` | unknown | fallback | yes |
+| 14 | [`genomestudio_table`](#genomestudio_table) | `genotype_table` | Illumina | signature | yes |
+| 15 | [`get_evidence_gff`](#get_evidence_gff) | `annotated_variants` | PGP GET-Evidence | signature | yes |
+| 16 | [`color_variant_set`](#color_variant_set) | `annotated_variants` | Color | signature | yes |
+| 17 | [`ftdna_bigy`](#ftdna_bigy) | `variant_calls` | FamilyTreeDNA | signature | yes |
+| 18 | [`casava_snp_table`](#casava_snp_table) | `variant_calls` | Illumina | signature | yes |
+| 19 | [`casava_indel_table`](#casava_indel_table) | `variant_calls` | Illumina | signature | yes |
+| 20 | [`ancestrydna`](#ancestrydna) | `genotype_table` | AncestryDNA | signature | yes |
+| 21 | [`genos`](#genos) | `genotype_table` | Genos | signature | yes |
+| 22 | [`color_genotypes`](#color_genotypes) | `genotype_table` | Color | signature | yes |
+| 23 | [`decodeme`](#decodeme) | `genotype_table` | deCODEme | signature | yes |
+| 24 | [`decodeme_info`](#decodeme_info) | `metadata` | deCODEme | signature | no |
+| 25 | [`genographic_geno2`](#genographic_geno2) | `genotype_table` | National Geographic Genographic Project | signature | no |
+| 26 | [`ftdna`](#ftdna) | `genotype_table` | FamilyTreeDNA | signature | yes |
+| 27 | [`ftdna_space`](#ftdna_space) | `genotype_table` | FamilyTreeDNA | signature | yes |
+| 28 | [`myheritage`](#myheritage) | `genotype_table` | MyHeritage | signature | yes |
+| 29 | [`23andme_alleles`](#23andme_alleles) | `genotype_table` | 23andMe | signature | yes |
+| 30 | [`ftdna_famfinder`](#ftdna_famfinder) | `genotype_table` | FamilyTreeDNA | signature | yes |
+| 31 | [`circledna`](#circledna) | `genotype_table` | CircleDNA | signature | yes |
+| 32 | [`mapmygenome`](#mapmygenome) | `genotype_table` | Mapmygenome | signature | yes |
+| 33 | [`diagnomics`](#diagnomics) | `genotype_table` | Diagnomics | signature | yes |
+| 34 | [`genes_for_good_imputed`](#genes_for_good_imputed) | `genotype_table` | Genes for Good | signature | yes |
+| 35 | [`genes_for_good`](#genes_for_good) | `genotype_table` | Genes for Good | signature | yes |
+| 36 | [`23andme`](#23andme) | `genotype_table` | 23andMe | signature | yes |
+| 37 | [`23andme_csv`](#23andme_csv) | `genotype_table` | 23andMe | signature | yes |
+| 38 | [`living_dna`](#living_dna) | `genotype_table` | Living DNA | signature | yes |
+| 39 | [`selfdecode`](#selfdecode) | `genotype_table` | SelfDecode | signature | yes |
+| 40 | [`plink_23`](#plink_23) | `genotype_table` | PLINK | signature | yes |
+| 41 | [`wegene`](#wegene) | `genotype_table` | WeGene | signature | yes |
+| 42 | [`23mofang`](#23mofang) | `genotype_table` | 23Mofang | signature | yes |
+| 43 | [`dna_land`](#dna_land) | `genotype_table` | DNA.Land | signature | yes |
+| 44 | [`adntro`](#adntro) | `genotype_table` | ADNTRO | signature | yes |
+| 45 | [`tellmegen`](#tellmegen) | `genotype_table` | tellmeGen | signature | yes |
+| 46 | [`promethease_tab_genotype`](#promethease_tab_genotype) | `annotated_variants` | Promethease | signature | no |
+| 47 | [`freebayes_varscan2_keyvalue`](#freebayes_varscan2_keyvalue) | `variant_calls` | PGP-HMS | fallback | yes |
+| 48 | [`oxford_gen`](#oxford_gen) | `genotype_table` | generic (IMPUTE2 / Oxford .gen; Gencove) | fallback | no |
+| 49 | [`soapsnp_cns`](#soapsnp_cns) | `variant_calls` | BGI (SOAPsnp) | fallback | yes |
+| 50 | [`rsid_result_csv`](#rsid_result_csv) | `genotype_table` | unknown | fallback | yes |
+| 51 | [`named_genotype_table`](#named_genotype_table) | `genotype_table` | unknown | fallback | yes |
+| 52 | [`genographic_geno2_headerless`](#genographic_geno2_headerless) | `genotype_table` | National Geographic Genographic Project | fallback | no |
+| 53 | [`rsid_table`](#rsid_table) | `genotype_table` | unknown | fallback | yes |
+| 54 | [`rsid_table_headerless`](#rsid_table_headerless) | `genotype_table` | unknown | fallback | yes |
 
 ## Formats
 
@@ -150,7 +163,7 @@ Complete Genomics `vcfBeta-*.vcf.bz2` (CGAPipeline 2.x through cgatools mkvcf).
 
 - **Family:** `variant_calls`
 - **Vendor:** Complete Genomics
-- **Registry position:** 1 of 41, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 1 of 54, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -221,7 +234,7 @@ PGP-HMS's hg19 callsets: freeBayes and VarScan2 run per chromosome and joined by
 
 - **Family:** `variant_calls`
 - **Vendor:** PGP-HMS
-- **Registry position:** 2 of 41, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 2 of 54, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -288,7 +301,7 @@ VCF with a `##fileformat=VCF` line, first or not.
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 3 of 41, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 3 of 54, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -347,7 +360,7 @@ VCF body under a bare `#CHROM` line, with no `##` meta lines at all.
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 4 of 41, a signature (`just_vcf.formats.vcf`)
+- **Registry position:** 4 of 54, a signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** VCF: tab-separated, read through polars-bio
 - **Comment prefix:** `#`
@@ -385,7 +398,7 @@ Binary VCF. Recognised by its `BCF\2` magic inside BGZF, not by a text head.
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 5 of 41, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.vcf`)
+- **Registry position:** 5 of 54, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf`
 - **Delimiter:** none: binary records (BCF 2), read through polars-bio
 - **Comment prefix:** none
@@ -415,7 +428,7 @@ A VCF Zarr store (the VCF Zarr specification, version 0.4, in Zarr format 2): a 
 
 - **Family:** `variant_calls`
 - **Vendor:** generic
-- **Registry position:** 6 of 41, a signature, though a directory is checked for it before any file is opened (`just_vcf.formats.vcf`)
+- **Registry position:** 6 of 54, a signature, though a directory is checked for it before any file is opened (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.vcf_zarr`
 - **Delimiter:** none: a directory of Zarr arrays, read through polars-bio
 - **Comment prefix:** none
@@ -446,7 +459,7 @@ A PLINK 2 fileset: the `.pgen` genotype matrix, recognised by its magic bytes `6
 
 - **Family:** `genotype_table`
 - **Vendor:** PLINK 2
-- **Registry position:** 7 of 41, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.plink`)
+- **Registry position:** 7 of 54, a signature, though its magic bytes are checked before any text spec (`just_vcf.formats.plink`)
 - **Loads:** yes, through `just_vcf.loaders.pgen`
 - **Delimiter:** none: a binary genotype matrix beside a tab-separated `.pvar` and `.psam`, read through polars-bio
 - **Comment prefix:** none
@@ -488,7 +501,7 @@ Complete Genomics `var` file (`#TYPE VAR-ANNOTATION`), format versions 1.6 to 2.
 
 - **Family:** `callset_native`
 - **Vendor:** Complete Genomics
-- **Registry position:** 8 of 41, a signature (`just_vcf.formats.cgi`)
+- **Registry position:** 8 of 54, a signature (`just_vcf.formats.cgi`)
 - **Loads:** yes, through `just_vcf.loaders.cgi`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -570,7 +583,7 @@ Complete Genomics `masterVarBeta` file (`#TYPE VAR-OLPL`), format versions 2.0 a
 
 - **Family:** `callset_native`
 - **Vendor:** Complete Genomics
-- **Registry position:** 9 of 41, a signature (`just_vcf.formats.cgi`)
+- **Registry position:** 9 of 54, a signature (`just_vcf.formats.cgi`)
 - **Loads:** yes, through `just_vcf.loaders.cgi`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -675,7 +688,7 @@ Complete Genomics `summary` report (`#TYPE SUMMARY-REPORT`), format versions 2.0
 
 - **Family:** `metadata`
 - **Vendor:** Complete Genomics
-- **Registry position:** 10 of 41, a signature (`just_vcf.formats.cgi`)
+- **Registry position:** 10 of 54, a signature (`just_vcf.formats.cgi`)
 - **Loads:** no
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -733,7 +746,7 @@ Illumina Annotation Engine (Nirvana) JSON: a header object, then one position ob
 
 - **Family:** `annotated_variants`
 - **Vendor:** Illumina
-- **Registry position:** 11 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 11 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.nirvana`
 - **Delimiter:** not delimited text
 - **Comment prefix:** none
@@ -788,7 +801,7 @@ GenomeStudio Final Report: `[Header]` key/value block, then `[Data]` with a colu
 
 - **Family:** `genotype_table`
 - **Vendor:** Illumina
-- **Registry position:** 12 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 12 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** tab or comma, read off the column line
 - **Comment prefix:** none
@@ -863,7 +876,7 @@ GenomeStudio Final Report exported without a column line after `[Data]` (Genogra
 
 - **Family:** `genotype_table`
 - **Vendor:** Illumina
-- **Registry position:** 13 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 13 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -914,13 +927,70 @@ S1_A01,rs3131972,1,G,G
 S1_A01,rs12124819,1,-,-
 ```
 
+### `genomestudio_table`
+
+A GenomeStudio genotype table with no `[Header]` or `[Data]` section, its column names in R's spelling (`SNP.Name`, `Allele1...Plus`, `Sample.ID`): Mapmygenome's older export.
+
+- **Family:** `genotype_table`
+- **Vendor:** Illumina
+- **Registry position:** 14 of 54, a signature (`just_vcf.formats.other_tables`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** tab
+- **Comment prefix:** none
+- **Column names:** the first line that is not a comment
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** one allele per column on each strand the export names (Top, Forward, Design, AB, Plus); only Plus is the genomic plus strand, and only Plus is read. `--` or `-` in an allele column is a missing allele
+- **No-call spellings:** `-`, `--`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\ASNP[ .]Name\t(?:[^\t\n]*\t)*?Allele1\.\.\.(?:Top|Forward|Design|AB|Plus)(?:\t|$)`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `snp_name` | string | `SNP Name`, `SNP.Name` | probe name: an rsid or a manifest name |
+| `rsid` | string | `rsID` | the probe's rsid, where the export has the column |
+| `sample_id` | string | `Sample.ID` | lab sample id |
+| `allele1_top` | string | `Allele1...Top` | allele 1 on Illumina's TOP strand |
+| `allele2_top` | string | `Allele2...Top` | allele 2 on Illumina's TOP strand |
+| `gc_score` | float | `GC.Score` | GenCall confidence, 0-1 |
+| `allele1_forward` | string | `Allele1...Forward` | allele 1, dbSNP forward strand |
+| `allele2_forward` | string | `Allele2...Forward` | allele 2, dbSNP forward strand |
+| `allele1_plus` | string | `Allele1...Plus` | allele 1 on the plus strand |
+| `allele2_plus` | string | `Allele2...Plus` | allele 2 on the plus strand |
+| `chromosome` | string | `Chr` | 1-22, X, Y, XY, MT; 0 = unmapped |
+| `position` | integer | `Position` | manifest position, 1-based |
+
+**From real files**
+
+- Specified from the synthetic samples of the `snps` package (apriha/snps at e5f50eb7; RM325), which reads them as Mapmygenome's older export; no real export was available. The file names no vendor, so the spec claims GenomeStudio's layout, as `illumina_final_report` does, not Mapmygenome.
+- R's `make.names` spelling: `SNP Name` or `SNP.Name`, `Allele1 - Plus` as `Allele1...Plus`, `Sample ID` as `Sample.ID`. One export has an `rsID` column beside `SNP Name`, the other has none.
+- The row's id is `rsID` where the export has it, else `SNP Name`.
+- The loader needs `Chr`, `Position` and both Plus columns; an export with only Top, Forward or Design alleles is refused (`TableLayoutError`), since putting those on the plus strand needs the manifest.
+- No build is stated: the positions are the manifest's, whose build the file does not name.
+- A sample column: `load(sample=…)` picks one where it holds several, as for a Final Report.
+
+**Example**
+
+```text
+SNP Name	rsID	Sample.ID	Allele1...Top	Allele2...Top	GC.Score	Allele1...Forward	Allele2...Forward	Allele1...Plus	Allele2...Plus	Chr	Position
+rs3094315	rs3094315	1	A	G	0.92	T	C	A	G	1	752566
+rs3131972	rs3131972	1	A	A	0.88	T	T	A	A	1	752721
+rs12124819	rs12124819	1	--	--	0	--	--	--	--	1	776546
+rs11240777	rs11240777	1	G	G	0.95	G	G	G	G	1	798959
+```
+
 ### `get_evidence_gff`
 
 GET-Evidence genome GFF: a `##genome-build` line, then one site per line with an `alleles` attribute.
 
 - **Family:** `annotated_variants`
 - **Vendor:** PGP GET-Evidence
-- **Registry position:** 14 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 15 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -979,7 +1049,7 @@ Color Health `variant_set.csv`: the panel's reportable variants with HGVS and cl
 
 - **Family:** `annotated_variants`
 - **Vendor:** Color
-- **Registry position:** 15 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 16 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1042,7 +1112,7 @@ FamilyTreeDNA Big Y results CSV: chrY sites with reference and observed base.
 
 - **Family:** `variant_calls`
 - **Vendor:** FamilyTreeDNA
-- **Registry position:** 16 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 17 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1093,7 +1163,7 @@ Illumina CASAVA-era SNP calls with per-base read counts, one file per chromosome
 
 - **Family:** `variant_calls`
 - **Vendor:** Illumina
-- **Registry position:** 17 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 18 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -1153,7 +1223,7 @@ Illumina CASAVA `indels.txt` columns, exported with Index and Sample columns in 
 
 - **Family:** `variant_calls`
 - **Vendor:** Illumina
-- **Registry position:** 18 of 41, a signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 19 of 54, a signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -1214,7 +1284,7 @@ AncestryDNA raw data download, array versions V1.0 and V2.0.
 
 - **Family:** `genotype_table`
 - **Vendor:** AncestryDNA
-- **Registry position:** 19 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 20 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1272,7 +1342,7 @@ Genos exome genotype TSV (`##FileFormat=Genos`) at a request list of sites, incl
 
 - **Family:** `genotype_table`
 - **Vendor:** Genos
-- **Registry position:** 20 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 21 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1328,7 +1398,7 @@ Color `discovery_genotypes.csv`: a handful of trait SNPs with a per-row referenc
 
 - **Family:** `genotype_table`
 - **Vendor:** Color
-- **Registry position:** 21 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 22 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1380,7 +1450,7 @@ deCODEme genotype CSV, the data member of a deCODEme raw-data zip.
 
 - **Family:** `genotype_table`
 - **Vendor:** deCODEme
-- **Registry position:** 22 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 23 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1430,7 +1500,7 @@ The key,value info member of a deCODEme raw-data zip: format version, date, SNP 
 
 - **Family:** `metadata`
 - **Vendor:** deCODEme
-- **Registry position:** 23 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 24 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1474,7 +1544,7 @@ Genographic Geno 2.0 results CSV (`SNP,Chr,Allele1,Allele2`), as `.all`, `.autos
 
 - **Family:** `genotype_table`
 - **Vendor:** National Geographic Genographic Project
-- **Registry position:** 24 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 25 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1523,7 +1593,7 @@ FamilyTreeDNA Family Finder raw data CSV (autosomal or X), Affymetrix and Illumi
 
 - **Family:** `genotype_table`
 - **Vendor:** FamilyTreeDNA
-- **Registry position:** 25 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 26 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -1576,7 +1646,7 @@ FamilyTreeDNA Affymetrix-era autosomal export whose comma header sits over space
 
 - **Family:** `genotype_table`
 - **Vendor:** FamilyTreeDNA
-- **Registry position:** 26 of 41, a signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 27 of 54, a signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** single space
 - **Comment prefix:** none
@@ -1625,13 +1695,331 @@ rs3131972 1 742584 GG
 rs12562034 1 758311 -A
 ```
 
+### `myheritage`
+
+MyHeritage DNA raw data CSV: the `RSID,CHROMOSOME,POSITION,RESULT` table under a preamble naming MyHeritage.
+
+- **Family:** `genotype_table`
+- **Vendor:** MyHeritage
+- **Registry position:** 28 of 54, a signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** comma
+- **Comment prefix:** `#`
+- **Column names:** the first line that is not a comment
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** two allele letters in one field, every field double-quoted
+- **No-call spellings:** `--`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `^#[^\n]*\bMyHeritage\b`
+  - `^RSID,CHROMOSOME,POSITION,RESULT\r?$`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string | `RSID` | rsid or a vendor probe id |
+| `chromosome` | string | `CHROMOSOME` | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer | `POSITION` | 1-based position on an unstated build |
+| `genotype` | string | `RESULT` | two allele letters, or one |
+
+**From real files**
+
+- Specified from the synthetic samples of the `snps` package (apriha/snps at e5f50eb7), whose preamble is one line; the PGP-HMS uploads labelled MyHeritage are not on disk (RM325). No build hint is declared, since no real preamble was available to check its wording.
+- A newer variant doubles every quote inside the row (`"rs4477212"",""1"",…`): stripping the quotes around each comma-separated field reads it as the plain one.
+- Without a comment naming MyHeritage the same table is `rsid_result_csv`, vendor unclaimed.
+
+**Example**
+
+```text
+# MyHeritage, https://www.myheritage.com
+RSID,CHROMOSOME,POSITION,RESULT
+"rs4477212","1","82154","AA"
+"rs3094315","1","752566","AG"
+"rs3131972","1","752721","--"
+"rs12562034","1","768448","GG"
+```
+
+### `23andme_alleles`
+
+A 23andMe raw data download written with one allele per column (`# rsid	chromosome	position	allele1	allele2`).
+
+- **Family:** `genotype_table`
+- **Vendor:** 23andMe
+- **Registry position:** 29 of 54, a signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** one allele letter per column, plus strand as in 23andMe's one-field layout; `-` for a missing allele
+- **No-call spellings:** `-`
+- **Build:** named only by a header statement matching one of:
+  - `reference human assembly build 36` names GRCh36
+  - `reference human assembly build 37` names GRCh37
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `^# This data file (is )?generated by 23andMe`
+  - `^#[ \t]*rsid\tchromosome\tposition\tallele1\tallele2[ \t]*$`
+- one of the first 5 data lines matches in full:
+  - `\S+\t(\d{1,2}|X|Y|MT)\t\d+\t[ACGTDI-]\t[ACGTDI-]`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string | `name` | rsid, or a vendor probe id |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position |
+| `allele1` | string |  | first allele letter |
+| `allele2` | string |  | second allele letter |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7; RM325), which reads this layout as 23andMe's; no real export of it was available. Detection takes 23andMe's own first line, so the sample's shortened `# 23andMe` line is not enough.
+- `source_gt` is the two letters joined, as for AncestryDNA; a no-call is `-` in each column.
+- No chip rule reads this layout: the 23andMe generations are told apart by row counts measured on the one-field layout.
+
+**Example**
+
+```text
+# This data file generated by 23andMe at: Thu Jan  1 00:00:00 2026
+#
+# We are using reference human assembly build 37 (also known as Annotation Release 104).
+#
+# rsid	chromosome	position	allele1	allele2
+rs4477212	1	82154	A	A
+rs3094315	1	752566	A	G
+rs3131972	1	752721	-	-
+rs12562034	1	768448	G	G
+```
+
+### `ftdna_famfinder`
+
+FamilyTreeDNA Family Finder export with a commented column line and one allele per column (`# name,chromosome,…`).
+
+- **Family:** `genotype_table`
+- **Vendor:** FamilyTreeDNA
+- **Registry position:** 30 of 54, a signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** comma
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** one allele letter per column; `-` for a missing allele
+- **No-call spellings:** `-`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A#[^\n]*(?i:famfinder|familytreedna)`
+  - `^#[ \t]*name,chromosome,position,allele1,allele2[ \t]*$`
+- one of the first 5 data lines matches in full:
+  - `"?[^,"]+"?,"?([1-9]|1\d|2[0-2]|X|Y|MT)"?,"?\d+"?,"?[ACGTDI-]"?,"?[ACGTDI-]"?`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string | `name` | rsid, or a vendor probe id |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position |
+| `allele1` | string |  | first allele letter |
+| `allele2` | string |  | second allele letter |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7; RM325), whose first line `# famfinder, https://www.familytreedna.com` may be shortened; no real export of this layout was available. FamilyTreeDNA's other exports (`ftdna`, `ftdna_space`) have no comment lines.
+- No build is stated in the sample, so none is read.
+
+**Example**
+
+```text
+# famfinder, https://www.familytreedna.com
+#
+# name,chromosome,position,allele1,allele2
+rs4477212,1,82154,A,A
+rs3094315,1,752566,A,G
+rs3131972,1,752721,-,-
+rs12562034,1,768448,G,G
+```
+
+### `circledna`
+
+CircleDNA raw data: sequencing genotypes as `# MARKERNAME	CHROM	POS	GT`, alleles joined by `/`.
+
+- **Family:** `genotype_table`
+- **Vendor:** CircleDNA
+- **Registry position:** 31 of 54, a signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** alleles joined by `/` (`A/G`, `T/T`); one base per allele is read, `.` a missing allele; an indel's multi-base alleles are kept as text with `gt_alleles` null, since no REF is written
+- **No-call spellings:** none declared
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A#[ \t]*Circle`
+  - `^#[ \t]*MARKERNAME\tCHROM\tPOS\tGT[ \t]*$`
+- one of the first 5 data lines matches in full:
+  - `\S+\tchr(\d{1,2}|X|Y|M|MT)\t\d+\t\S+`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string | `MARKERNAME` | rsid, or `chrom:pos:allele` where the site has none |
+| `chromosome` | string | `CHROM` | chr-prefixed: chr1-chr22, chrX, chrY |
+| `position` | integer | `POS` | 1-based position |
+| `genotype` | string | `GT` | alleles joined by `/` |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7; RM325), whose first line `# Circle` is likely shortened; no real export was available to check it against.
+- Sequencing output, not an array: `snps` reads it as a whole exome. The file does not say exome or genome, so the callset type is unknown (never `wgs`), an absent site is unknown, and PLINK's codes 23-26 are not read into its contigs.
+- `snps` drops the rows without an rsid and the indels; just-vcf keeps both, the first with their `chrom:pos:allele` name as id, the second with `gt_alleles` null and the text in `source_gt`.
+- No build is stated, and no caller.
+
+**Example**
+
+```text
+# Circle
+#
+# MARKERNAME	CHROM	POS	GT
+chr1:69869:T	chr1	69869	T/T
+rs3094315	chr1	752566	A/G
+rs3131972	chr1	752721	G/G
+rs12562034	chr1	768448	A/G
+```
+
+### `mapmygenome`
+
+Mapmygenome raw genotype download in its current form: a `#` preamble, then an uncommented column line.
+
+- **Family:** `genotype_table`
+- **Vendor:** Mapmygenome
+- **Registry position:** 32 of 54, a signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** not delimited text
+- **Comment prefix:** `#`
+- **Column names:** the first line that is not a comment
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** one field of allele letters (one on haploid sites, `-` for a missing allele), or one letter per column; I/D codes kept verbatim
+- **No-call spellings:** `--`, `.`
+- **Build:** named only by a header statement matching one of:
+  - `\bhuman assembly build 37\b` names GRCh37
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A# This data file was generated by Mapmygenome`
+  - `\A(?:[ \t]*\n|#[^\n]*\n)*(?i:rsid)[\t, ]+(?i:chromosome|chrom)[\t, ]+(?i:position|pos)[\t, ]+(?i:genotype|allele_?1[\t, ]+allele_?2)[ \t]*$`
+- one of the first 5 data lines matches in full:
+  - `\S+[\t, ]+(chr)?(\d{1,2}|X|Y|XY|MT?)[\t, ]+\d+[\t, ]+([ACGTDI]{1,2}|--?|\.|[ACGTDI0.-][\t, ]+[ACGTDI0.-])[ \t]*`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, a probe name such as `1:752566`, or `.` for none |
+| `chromosome` | string | `chrom` | 1-22, X, Y, XY, MT, PLINK's 23-26; a `chr` prefix is read too |
+| `position` | integer | `pos` | 1-based position on an unstated build |
+| `genotype` | string |  | allele letters in one field, where the file names it |
+| `allele1` | string | `allele_1` | first allele, where the file writes one per column |
+| `allele2` | string | `allele_2` | second allele, where the file writes one per column |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7; RM325), whose header may be shortened; no real export was available to check it against.
+- The preamble copies 23andMe's wording, states build 37, and names the sample (`Sample.ID:`), which is not read into the facet.
+- The column line is not commented: `rsid\tchromosome\tposition\tgenotype` after the preamble.
+- Mapmygenome's older export is a GenomeStudio table with R's column names (`genomestudio_table`).
+
+**Example**
+
+```text
+# This data file was generated by Mapmygenome on Thu Jan 01 10:10:10 IST 2026
+#
+# Fields are TAB-separated. Each line corresponds to a single SNP. For each SNP, we provide its
+# identifier (rsid or internal id), location on the reference human genome, and genotype call
+# oriented to plus strand on the human reference sequence. We are using human assembly build 37.
+#
+rsid	chromosome	position	genotype
+rs4477212	1	82154	AG
+rs3094315	1	752566	GG
+rs3131972	1	752721	--
+rs12562034	1	768448	AA
+```
+
+### `diagnomics`
+
+Diagnomics raw genotype download: one `#` line naming Diagnomics, then `rsID\tCHROM\tPOS\tGENOTYPE`.
+
+- **Family:** `genotype_table`
+- **Vendor:** Diagnomics
+- **Registry position:** 33 of 54, a signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** not delimited text
+- **Comment prefix:** `#`
+- **Column names:** the first line that is not a comment
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** one field of allele letters (one on haploid sites, `-` for a missing allele), or one letter per column; I/D codes kept verbatim
+- **No-call spellings:** `.`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A#This file was generated by Diagnomics`
+  - `\A(?:[ \t]*\n|#[^\n]*\n)*(?i:rsid)[\t, ]+(?i:chromosome|chrom)[\t, ]+(?i:position|pos)[\t, ]+(?i:genotype|allele_?1[\t, ]+allele_?2)[ \t]*$`
+- one of the first 5 data lines matches in full:
+  - `\S+[\t, ]+(chr)?(\d{1,2}|X|Y|XY|MT?)[\t, ]+\d+[\t, ]+([ACGTDI]{1,2}|--?|\.|[ACGTDI0.-][\t, ]+[ACGTDI0.-])[ \t]*`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, a probe name such as `1:752566`, or `.` for none |
+| `chromosome` | string | `chrom` | 1-22, X, Y, XY, MT, PLINK's 23-26; a `chr` prefix is read too |
+| `position` | integer | `pos` | 1-based position on an unstated build |
+| `genotype` | string |  | allele letters in one field, where the file names it |
+| `allele1` | string | `allele_1` | first allele, where the file writes one per column |
+| `allele2` | string | `allele_2` | second allele, where the file writes one per column |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7; RM325), whose header may be shortened; no real export was available to check it against.
+- A no-call is `.`, read as two missing alleles.
+- No build is stated, and the file does not say which assay its calls come from.
+
+**Example**
+
+```text
+#This file was generated by Diagnomics at: 2026-01-01 00:00:00
+rsID	CHROM	POS	GENOTYPE
+rs4477212	1	82154	AA
+rs3094315	1	752566	AG
+rs3131972	1	752721	.
+rs12562034	1	768448	GG
+```
+
 ### `genes_for_good_imputed`
 
 Genes for Good imputed genotypes in the 23andMe layout (`*_imputed_genotypes_noY_noMT_23andMe`), v1.0 to v1.2.
 
 - **Family:** `genotype_table`
 - **Vendor:** Genes for Good
-- **Registry position:** 27 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 34 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1691,7 +2079,7 @@ Genes for Good measured (unphased) genotypes in the 23andMe layout, v1.0 to v1.2
 
 - **Family:** `genotype_table`
 - **Vendor:** Genes for Good
-- **Registry position:** 28 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 35 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1749,7 +2137,7 @@ rs13302982	1	861808	--
 
 - **Family:** `genotype_table`
 - **Vendor:** 23andMe
-- **Registry position:** 29 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 36 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1803,7 +2191,7 @@ A 23andMe download re-saved by a spreadsheet as comma-separated text.
 
 - **Family:** `genotype_table`
 - **Vendor:** 23andMe
-- **Registry position:** 30 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 37 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** comma
 - **Comment prefix:** `#`
@@ -1856,7 +2244,7 @@ Living DNA raw genotype download (Sirius chip), 23andMe column layout.
 
 - **Family:** `genotype_table`
 - **Vendor:** Living DNA
-- **Registry position:** 31 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 38 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1910,7 +2298,7 @@ SelfDecode genotype export (`# Pipeline Version`), 23andMe column layout.
 
 - **Family:** `genotype_table`
 - **Vendor:** SelfDecode
-- **Registry position:** 32 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 39 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -1964,7 +2352,7 @@ PLINK `--recode 23` output: the 23andMe layout written by PLINK from another sou
 
 - **Family:** `genotype_table`
 - **Vendor:** PLINK
-- **Registry position:** 33 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 40 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -2013,13 +2401,275 @@ rs11240777	1	798959	--
 rs4475691	1	846808	CT
 ```
 
+### `wegene`
+
+WeGene raw genotype download, 23andMe column layout.
+
+- **Family:** `genotype_table`
+- **Vendor:** WeGene
+- **Registry position:** 41 of 54, a signature (`just_vcf.formats.rsid_tables`)
+- **Loads:** yes, through `just_vcf.loaders.rsid_table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** as 23andMe: allele letters, one on haploid sites
+- **No-call spellings:** `--`
+- **Build:** named only by a header statement matching one of:
+  - `\(human assembly build 37\b` names GRCh37
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A# This data file generated by WeGene`
+- one of the first 5 data lines matches in full:
+  - `\S+\t(\d{1,2}|X|Y|MT)\t\d+\t([ACGTDI]{1,2}|--)`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, or a vendor-internal id such as i713426 |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position on the stated build |
+| `genotype` | string |  | two allele letters, or one on haploid sites |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7), whose header is shortened; no real export was available to check it against (RM325), so the signature is the vendor line that sample opens with.
+- The preamble names the build in parentheses: `(human assembly build 37, GRCh37)`.
+- The preamble's no-call spelling is mangled (an em dash and a hyphen); the rows write `--`.
+- Blank lines sit between the preamble's paragraphs.
+
+**Example**
+
+```text
+# This data file generated by WeGene at: Thu, 01 Jan 2026 00:00:00
+#
+# This file contains the genotype called by WeGene.
+
+# We provide an identifier, its location on the reference human
+# genome (human assembly build 37, GRCh37) and the genotype.
+
+# rsid	chromosome	position	genotype
+rs4477212	1	82154	AA
+rs3094315	1	752566	AG
+rs3131972	1	752721	--
+rs12562034	1	768448	GG
+```
+
+### `23mofang`
+
+23Mofang raw genotype download, 23andMe column layout.
+
+- **Family:** `genotype_table`
+- **Vendor:** 23Mofang
+- **Registry position:** 42 of 54, a signature (`just_vcf.formats.rsid_tables`)
+- **Loads:** yes, through `just_vcf.loaders.rsid_table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** as 23andMe: allele letters, one on haploid sites
+- **No-call spellings:** `--`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A#[^\n]*\b23Mofang\b`
+- one of the first 5 data lines matches in full:
+  - `\S+\t(\d{1,2}|X|Y|MT)\t\d+\t([ACGTDI]{1,2}|--)`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, or a vendor-internal id such as i713426 |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position on the stated build |
+| `genotype` | string |  | two allele letters, or one on haploid sites |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7), whose header is shortened; no real export was available to check it against (RM325), so the signature is the vendor line that sample opens with.
+- No build is stated in the sample's preamble, so none is read.
+
+**Example**
+
+```text
+# 23Mofang
+#
+# rsid	chromosome	position	genotype
+rs4477212	1	82154	AG
+rs3094315	1	752566	GG
+rs3131972	1	752721	--
+rs12562034	1	768448	AA
+```
+
+### `dna_land`
+
+A DNA.Land genotype file in the 23andMe column layout.
+
+- **Family:** `genotype_table`
+- **Vendor:** DNA.Land
+- **Registry position:** 43 of 54, a signature (`just_vcf.formats.rsid_tables`)
+- **Loads:** yes, through `just_vcf.loaders.rsid_table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** as 23andMe: allele letters, one on haploid sites
+- **No-call spellings:** `--`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A#[^\n]*\bDNA\.Land\b`
+- one of the first 5 data lines matches in full:
+  - `\S+\t(\d{1,2}|X|Y|MT)\t\d+\t([ACGTDI]{1,2}|--)`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, or a vendor-internal id such as i713426 |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position on the stated build |
+| `genotype` | string |  | two allele letters, or one on haploid sites |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7), whose header is shortened; no real export was available to check it against (RM325), so the signature is the vendor line that sample opens with.
+- DNA.Land took uploads from other vendors and imputed them; whether this layout holds the measured genotypes or imputed ones the sample does not say, so the callset type is unknown.
+- The PGP-HMS uploads labelled DNA.Land are imputed VCF and BCF files, not this layout.
+
+**Example**
+
+```text
+# DNA.Land
+#
+# rsid	chromosome	position	genotype
+rs4477212	1	82154	AG
+rs3094315	1	752566	GG
+rs3131972	1	752721	AG
+rs12562034	1	768448	--
+```
+
+### `adntro`
+
+ADNTRO raw genotype download, 23andMe column layout.
+
+- **Family:** `genotype_table`
+- **Vendor:** ADNTRO
+- **Registry position:** 44 of 54, a signature (`just_vcf.formats.rsid_tables`)
+- **Loads:** yes, through `just_vcf.loaders.rsid_table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** as 23andMe: allele letters, one on haploid sites
+- **No-call spellings:** `--`
+- **Build:** named only by a header statement matching one of:
+  - `reference human assembly build 37\b` names GRCh37
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A# ADNTRO GENETICS file generated at`
+- one of the first 5 data lines matches in full:
+  - `(rs|i)\d+\t(\d{1,2}|X|Y|MT)\t\d+\t([ACGTDI]{1,2}|--)`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, or a vendor-internal id such as i713426 |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position on the stated build |
+| `genotype` | string |  | two allele letters, or one on haploid sites |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7), whose header is shortened; no real export was available to check it against (RM325), so the signature is the vendor line that sample opens with.
+- The commented column line is separated by spaces (`# rsid chromosome position genotype`); the rows are separated by tabs.
+- The preamble carries ASCII art in its first column, after the `#`.
+
+**Example**
+
+```text
+# ADNTRO GENETICS file generated at: Thu, 01 Jan 2026 00:00:00 GMT
+#
+#    ||   Below is a text version of your data. Fields are TAB-separated
+#   _;|   We are using reference human assembly build 37.
+#
+# rsid chromosome position genotype
+rs4477212	1	82154	AA
+rs3094315	1	752566	AG
+rs3131972	1	752721	GG
+rs12562034	1	768448	--
+```
+
+### `tellmegen`
+
+tellmeGen raw genotype download with a commented preamble, 23andMe column layout.
+
+- **Family:** `genotype_table`
+- **Vendor:** tellmeGen
+- **Registry position:** 45 of 54, a signature (`just_vcf.formats.rsid_tables`)
+- **Loads:** yes, through `just_vcf.loaders.rsid_table`
+- **Delimiter:** tab
+- **Comment prefix:** `#`
+- **Column names:** the last comment line before the data (`# rsid\tchromosome…`)
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** as 23andMe: allele letters, one on haploid sites
+- **No-call spellings:** `--`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A# tellmeGen$`
+- one of the first 5 data lines matches in full:
+  - `\S+\t(\d{1,2}|X|Y|MT)\t\d+\t([ACGTDI]{1,2}|--)`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | a GSA probe name such as `1:752566` (chromosome and position) or an rsid; `.` where the probe has none |
+| `chromosome` | string |  | 1-22, X, Y, MT; no chr prefix |
+| `position` | integer |  | 1-based position on the stated build |
+| `genotype` | string |  | two allele letters, or one on haploid sites |
+
+**From real files**
+
+- Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7), whose header is shortened; no real export was available to check it against (RM325), so the signature is the vendor line that sample opens with.
+- Most ids are Illumina GSA probe names, not rsids; `snps` turns them into rsids through a downloaded GSA table, which just-vcf does not do: the name is kept as the row's id.
+- A row whose id is `.` has no id (`ids` null); it keeps its chromosome, position and genotype.
+- The other tellmeGen form has no preamble and an uncommented column line (`Chromosome` capitalised); it names no vendor and loads as `named_genotype_table`.
+
+**Example**
+
+```text
+# tellmeGen
+#
+# Fields are TAB-separated; each line corresponds to a single position.
+# rsid	chromosome	position	genotype
+1:82154	1	82154	AA
+1:752566	1	752566	AG
+.	1	752721	GG
+rs12562034	1	768448	--
+```
+
 ### `promethease_tab_genotype`
 
 Promethease `tab-genotype` report: SNPedia genotypes and genosets with magnitude and summary.
 
 - **Family:** `annotated_variants`
 - **Vendor:** Promethease
-- **Registry position:** 34 of 41, a signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 46 of 54, a signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** no
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -2073,7 +2723,7 @@ PGP-HMS's headerless per-site export of a freeBayes+VarScan2 merge: CHROM, POS, 
 
 - **Family:** `variant_calls`
 - **Vendor:** PGP-HMS
-- **Registry position:** 35 of 41, a fallback, tried after every signature (`just_vcf.formats.vcf`)
+- **Registry position:** 47 of 54, a fallback, tried after every signature (`just_vcf.formats.vcf`)
 - **Loads:** yes, through `just_vcf.loaders.keyvalue`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -2126,7 +2776,7 @@ Oxford `.gen` genotype probabilities, one site per line, space-separated.
 
 - **Family:** `genotype_table`
 - **Vendor:** generic (IMPUTE2 / Oxford .gen; Gencove)
-- **Registry position:** 36 of 41, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 48 of 54, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
 - **Loads:** no
 - **Delimiter:** single space
 - **Comment prefix:** none
@@ -2177,7 +2827,7 @@ SOAPsnp consensus output, SNP rows only, 17 SOAPsnp columns plus distance to the
 
 - **Family:** `variant_calls`
 - **Vendor:** BGI (SOAPsnp)
-- **Registry position:** 37 of 41, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
+- **Registry position:** 49 of 54, a fallback, tried after every signature (`just_vcf.formats.other_tables`)
 - **Loads:** yes, through `just_vcf.loaders.site_tables`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -2237,7 +2887,7 @@ Any other `RSID,CHROMOSOME,POSITION,RESULT` table: the layout FTDNA, MyHeritage 
 
 - **Family:** `genotype_table`
 - **Vendor:** unknown
-- **Registry position:** 38 of 41, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 50 of 54, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** yes, through `just_vcf.loaders.table`
 - **Delimiter:** comma
 - **Comment prefix:** `#`
@@ -2277,13 +2927,68 @@ GSA-rs36083022,1,10689678,DI
 kgp22779185,0,0,--
 ```
 
+### `named_genotype_table`
+
+A genotype table whose first line that is not a `#` comment names its columns: an id, a chromosome, a position, and a genotype or two allele columns (`rsid\tchromosome\tposition\tgenotype`).
+
+- **Family:** `genotype_table`
+- **Vendor:** unknown
+- **Registry position:** 51 of 54, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
+- **Loads:** yes, through `just_vcf.loaders.table`
+- **Delimiter:** not delimited text
+- **Comment prefix:** `#`
+- **Column names:** the first line that is not a comment
+- **Coordinates:** 1-based (a position names the base itself, as VCF `POS` does)
+- **Genotype:** one field of allele letters (one on haploid sites, `-` for a missing allele), or one letter per column; I/D codes kept verbatim
+- **No-call spellings:** `--`, `.`
+- **Build:** no header statement is read; the build is unknown until inferred
+
+**Recognised by**
+
+- every one of these is found in the head:
+  - `\A(?:[ \t]*\n|#[^\n]*\n)*(?i:rsid)[\t, ]+(?i:chromosome|chrom)[\t, ]+(?i:position|pos)[\t, ]+(?i:genotype|allele_?1[\t, ]+allele_?2)[ \t]*$`
+- one of the first 5 data lines matches in full:
+  - `\S+[\t, ]+(chr)?(\d{1,2}|X|Y|XY|MT?)[\t, ]+\d+[\t, ]+([ACGTDI]{1,2}|--?|\.|[ACGTDI0.-][\t, ]+[ACGTDI0.-])[ \t]*`
+
+**Columns**
+
+| Name | Type | Other spellings | Meaning |
+|---|---|---|---|
+| `rsid` | string |  | rsid, a probe name such as `1:752566`, or `.` for none |
+| `chromosome` | string | `chrom` | 1-22, X, Y, XY, MT, PLINK's 23-26; a `chr` prefix is read too |
+| `position` | integer | `pos` | 1-based position on an unstated build |
+| `genotype` | string |  | allele letters in one field, where the file names it |
+| `allele1` | string | `allele_1` | first allele, where the file writes one per column |
+| `allele2` | string | `allele_2` | second allele, where the file writes one per column |
+
+**From real files**
+
+- The vendor is not claimed: nothing in the file names one. Layouts seen in the synthetic samples of the `snps` package (apriha/snps at e5f50eb7; RM325): tellmeGen's export without a preamble (`rsid\tChromosome\tposition\tgenotype`, ids such as `1:752566`), a table under one line of PLINK's preamble wording that `snps` calls PLINK text, and Sano's export (`rsid chromosome position allele_1 allele_2`, no-call `-`), with or without its line `# This file was derived from the corresponding VCF file`.
+- Chromosomes 23-26 are read as PLINK's X, Y, XY and MT, as the array exports' are: AncestryDNA's export without its preamble (`rsid chromosome position allele1 allele2`, numbered 23-26) lands here, and no sequencing table seen writes this layout.
+- Names are matched in any case; the delimiter is read off the column line: tab, else comma, else runs of blanks.
+- A no-call is `--` or `.` in the genotype field (two missing alleles), and `-`, `0` or `.` in an allele column. A single `-` in the genotype field is one missing allele, as in 23andMe's layout.
+- A letter beside a `-` in the allele columns (`A -`) is read as a half-call, `[A, null]`, as the file wrote it. `snps` reads Sano's `-` in `allele_2` as no second allele (a haploid call); no real file was available to tell which Sano means.
+- No build is stated (the spec has no build hint) and the callset type is unknown: Sano's line says its rows come from a VCF, and the other sources say nothing.
+- A commented column line (`# rsid\tchromosome…`) is the 23andMe layout (`rsid_table`), not this one.
+
+**Example**
+
+```text
+# Below is a text version of your data.
+rsid	chromosome	position	genotype
+rs4477212	1	82154	AA
+rs3094315	1	752566	AG
+rs3131972	1	752721	--
+rs12562034	1	768448	GG
+```
+
 ### `genographic_geno2_headerless`
 
 Genographic Geno 2.0 results with the `SNP,Chr,Allele1,Allele2` line cut off.
 
 - **Family:** `genotype_table`
 - **Vendor:** National Geographic Genographic Project
-- **Registry position:** 39 of 41, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
+- **Registry position:** 52 of 54, a fallback, tried after every signature (`just_vcf.formats.vendor_csv`)
 - **Loads:** no
 - **Delimiter:** comma
 - **Comment prefix:** none
@@ -2332,7 +3037,7 @@ The 23andMe layout with only its column line: the vendor preamble was removed or
 
 - **Family:** `genotype_table`
 - **Vendor:** unknown
-- **Registry position:** 40 of 41, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 53 of 54, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** `#`
@@ -2381,7 +3086,7 @@ The 23andMe layout with no comment or column line at all.
 
 - **Family:** `genotype_table`
 - **Vendor:** unknown
-- **Registry position:** 41 of 41, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
+- **Registry position:** 54 of 54, a fallback, tried after every signature (`just_vcf.formats.rsid_tables`)
 - **Loads:** yes, through `just_vcf.loaders.rsid_table`
 - **Delimiter:** tab
 - **Comment prefix:** none
@@ -2467,7 +3172,7 @@ rs12562034	1	768448	--
 
 **`sniff` says:** `detected`, as `23andme`, build GRCh37
 
-**What just-vcf does** (handled): Detected as `23andme`: one well-formed row among the first data lines is enough. The loader reads a row of exactly five fields whose second field is empty as if that field were not there, and counts those rows in a warning of their own. An empty field anywhere else still drops the row, counted.
+**What just-vcf does** (handled): Detected as `23andme`: one well-formed row among the first data lines is enough. The loader reads a row of exactly five fields whose second field is empty as if that field were not there, and counts those rows in a warning of their own. An empty field anywhere else still drops the row, counted. Kept so after measuring the PGP-HMS exports (2026-12-25, RM325), though the `snps` package removes one empty field wherever it sits: of 479 23andMe exports, 2 have such rows (49 in all), every one after the id; none of 41 AncestryDNA, 11 Genes for Good, 1 Living DNA and 5 preamble-less exports has one, but for the F3 file's stray first row (an empty field before the genotype). `snps`' AncestryDNA sample, with three such rows, is invented; no real file shows the shape it repairs.
 
 Code and tests: loaders/rsid_table.py `read_calls`, `test_a_doubled_tab_after_the_id_is_read_past_and_counted`.
 
@@ -3172,6 +3877,26 @@ rs3094315	1	752566	A	G
 **What just-vcf does** (handled): `sniff` decodes BOM-aware (UTF-16, UTF-8), falls back to latin-1, and turns CRLF and bare CR into LF before matching; the table loaders read lines the same way, so each line's own ending is stripped rather than one terminator chosen per file.
 
 Code and tests: sniff.py `_decode`, loaders/text.py `lines`, `test_utf16_crlf_and_bom_exports_are_read`, `test_cr_only_line_endings_split_into_lines`, `test_ancestrydna_mixed_line_endings_and_bad_rows`.
+
+### A genotype table whose column line is not a comment
+
+<a id="shape-column-line-not-commented"></a>
+
+The 23andMe layout's four columns, or an id, chromosome, position and two allele columns, named on the first line that is not a `#` comment: `rsid\tChromosome\tposition\tgenotype` (tellmeGen without a preamble), `rsID\tCHROM\tPOS\tGENOTYPE` (Diagnomics), `rsid chromosome position allele_1 allele_2` (Sano). Seen in the synthetic samples of the `snps` package, whose headers are shortened; no real file of this shape was available.
+
+```text
+# Below is a text version of your data.
+rsid	Chromosome	position	genotype
+1:82154	1	82154	AA
+rs3094315	1	752566	AG
+rs3131972	1	752721	--
+```
+
+**`sniff` says:** `detected`, as `named_genotype_table`, build unknown
+
+**What just-vcf does** (handled): Detected as `named_genotype_table`, vendor, build and callset type unknown; `mapmygenome` and `diagnomics` where line 1 names the vendor. `loaders.table` matches the names in any case, reads the delimiter off the column line (tab, else comma, else runs of blanks), and reads one genotype field or the two allele columns, whichever the file names. A commented column line stays the 23andMe layout.
+
+Code and tests: formats/vendor_csv.py `NAMED_GENOTYPE_TABLE`, loaders/table.py `_split`, `_PER_ALLELE`, `test_a_column_line_that_is_not_a_comment_is_read_by_its_names`, `test_near_misses_of_a_named_column_line`.
 
 ### Findings that are not file shapes
 

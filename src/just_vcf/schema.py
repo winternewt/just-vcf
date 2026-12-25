@@ -53,6 +53,19 @@ SEQUENCE_ALLELE = r"^[ACGTN]*$"
 (VRS's zero-length literal). Not `*`, `<*>`, a symbolic allele, a breakend or an ambiguity code."""
 
 
+def genotype_count(alleles: pl.Expr, ploidy: pl.Expr) -> pl.Expr:
+    """VCF's number of genotypes for a Number=G list, C(alleles + ploidy - 1, ploidy), for ploidy 1 to 4;
+    null beyond, and where either side is null."""
+    a = alleles.cast(pl.Int64)
+    return (
+        pl.when(ploidy == 1).then(a)
+        .when(ploidy == 2).then(a * (a + 1) // 2)
+        .when(ploidy == 3).then(a * (a + 1) * (a + 2) // 6)
+        .when(ploidy == 4).then(a * (a + 1) * (a + 2) * (a + 3) // 24)
+        .otherwise(None)
+    )  # fmt: skip
+
+
 def unstated_sequence_alt() -> pl.Expr:
     """True where a `calls` row's source REF states no base (`ref_check = unstated`, F23) and one of its
     ALTs is a sequence allele: that ALT was spelled against the `N`, not against `ref`, so no reader

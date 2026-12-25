@@ -29,9 +29,11 @@ from just_vcf import (
     load,
     pgen_samples,
     resolve_ref,
+    sex_chromosome_evidence,
     sniff,
 )
-from just_vcf.loaders.pgen import Provisional, read_pgen_header, read_pvar_header, scan
+from just_vcf.loaders import pgen as pgen_loader
+from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, scan, sex_of
 from just_vcf.schema import CALLS, FACETS
 
 ASSET = Path(__file__).resolve().parent.parent / "assets" / "pgen"
@@ -270,6 +272,23 @@ def test_plink_codes_are_human_contigs_unless_a_chr_set_says_otherwise(tmp_path:
     assert any("declares a chromosome set" in w for w in cattle.warnings)
 
 
+def test_split_par_names_are_the_x_pseudo_autosomal_region(tmp_path: Path) -> None:
+    """RM360: `plink2 --split-par` moves X's PAR rows to `PAR1` and `PAR2`, which PLINK reads as its code 25 (XY).
+    They load on `XY`, the contig PLINK's 25 maps to, placed on X by `resolve_ref` and read as PAR by `karyotype`,
+    with their names in `contig_map`; under a `##chrSet` they stay as named, as the codes do."""
+    variants = [
+        Variant("PAR1", 60001, "p1", "A", "G", [HET]),
+        Variant("X", 2781480, "x1", "C", "T", [HOM_ALT]),
+        Variant("PAR2", 155701383, "p2", "G", "A", [HET]),
+    ]
+    human = load(write_fileset(tmp_path, "par", variants, ["S"]))
+    assert human.calls.collect().select("chrom", "pos").rows() == [("X", 2781480), ("XY", 60001), ("XY", 155701383)]
+    contig_map = human.facets.collect()["contig_map"][0].to_list()
+    assert {entry["source"]: entry["chrom"] for entry in contig_map} == {"PAR1": "XY", "PAR2": "XY", "X": "X"}
+    other = load(write_fileset(tmp_path, "set", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
+    assert sorted(other.calls.collect()["chrom"].to_list()) == ["PAR1", "PAR2", "X"]
+
+
 def test_phase_is_read_for_hets_only(tmp_path: Path) -> None:
     variants = [
         Variant("1", 100, "rs1", "A", "G", [HET, HET, HOM_ALT], alt_first=[False, True]),
@@ -309,6 +328,29 @@ def test_a_multi_allelic_row_keeps_every_alt(tmp_path: Path) -> None:
     assert calls["gt"].to_list() == [[1, 1]] and calls["gt_alleles"].to_list() == [["G", "G"]]
 
 
+SECOND_ALT = [(0, 2), (1, 2), (2, 2), (1, 1), (0, 1), None, (0, 0)]
+"""Every genotype over two ALTs: each category, patched and not (RM360 item 3)."""
+
+
+@pytest.mark.parametrize("provisional", [1, 2], ids=["ref_known", "ref_provisional"])
+def test_genotypes_over_a_second_alt_are_read(tmp_path: Path, provisional: int) -> None:
+    """A multi-allelic record (pgenlib's patch track, written byte by byte) reads every call over the second ALT:
+    indices where REF is known, letters where it is provisional (a site of one-base alleles), a missing call
+    `[null, null]`. The sample list's order is its own, so a patch read against the wrong sample shows."""
+    samples = [f"S{index}" for index in range(len(SECOND_ALT))]
+    variants = [Variant("1", 100, "rs1", "A", "G,T", [], pairs=SECOND_ALT)]
+    path = write_fileset(tmp_path, "second", variants, samples, variable=True, provisional=provisional)
+    alleles = ["A", "G", "T"]
+    for sample, pair in zip(samples, SECOND_ALT):
+        calls = calls_of(path, sample)
+        want = list(pair) if pair is not None else [None, None]
+        assert calls["gt_alleles"].to_list() == [[None if i is None else alleles[i] for i in want]], sample
+        if provisional == 1:
+            assert calls["gt"].to_list() == [want] and calls["alts"].to_list() == [["G", "T"]], sample
+        else:
+            assert calls["gt"].to_list() == [None] and calls["alts"].to_list() == [None], sample
+
+
 def test_the_build_comes_from_the_pvar_header(tmp_path: Path) -> None:
     inferred = load(ASSET / "example.pgen").facets.collect().row(0, named=True)
     assert (inferred["assembly_label"], inferred["assembly_label_basis"]) == ("GRCh37", "inferred")
@@ -337,8 +379,8 @@ def test_dropped_fields_name_the_columns_not_carried(tmp_path: Path) -> None:
     psam = "#FID\tIID\tPAT\tMAT\tSEX\tPHENO1\nF\tS\t0\t0\t1\t-9\n"
     path = write_fileset(tmp_path, "cols", ONE, ["S"], pvar_columns=("CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO"), psam=psam)
     facet = load(path).facets.collect().row(0, named=True)
-    assert facet["dropped_fields"] == ["pvar.QUAL", "pvar.FILTER", "pvar.INFO", "psam.FID", "psam.PAT", "psam.MAT", "psam.SEX", "psam.PHENO1"]
-    assert facet["sample"] == "S"
+    assert facet["dropped_fields"] == ["pvar.QUAL", "pvar.FILTER", "pvar.INFO", "psam.FID", "psam.PAT", "psam.MAT", "psam.PHENO1"]
+    assert facet["sample"] == "S" and facet["ploidy_statements"] == ["SEX=1"]
 
 
 def test_an_imputation_the_pvar_header_names_types_the_facet(tmp_path: Path) -> None:
@@ -462,3 +504,156 @@ def test_unused_contig_lines_do_not_leak_into_rows(tmp_path: Path) -> None:
     facet = load(ASSET / "example.pgen").facets.collect().row(0, named=True)
     assert facet["contig_map"] == [{"source": "1", "chrom": "1"}]
     assert GRCH37_CONTIGS[0] in (ASSET / "example.pvar").read_text()
+
+
+GRCH38_SEX = ("##contig=<ID=1,length=248956422>", "##contig=<ID=2,length=242193529>", "##contig=<ID=X,length=156040895>", "##contig=<ID=Y,length=57227415>")
+"""GRCh38's lengths: the build is inferred, so its PARs place the X and Y rows."""
+SEX_SAMPLES = {"MALE": "1", "FEMALE": "2", "UNSTATED": "0"}
+SEX_ROWS = [
+    Variant("1", 1000, "a1", "A", "G", [HOM_ALT] * 3),
+    Variant("X", 100_000, "par", "A", "G", [HOM_ALT] * 3),
+    Variant("X", 3_000_000, "x1", "C", "T", [HOM_ALT] * 3),
+    Variant("X", 4_000_000, "x2", "G", "A", [HET] * 3),
+    Variant("X", 5_000_000, "x3", "T", "C", [MISSING] * 3),
+    Variant("X", 6_000_000, "x4", "T", "C", [HOM_REF] * 3),
+    Variant("Y", 3_000_000, "y1", "A", "C", [HOM_ALT] * 3),
+]
+"""An autosome, X inside GRCh38's PAR1, X outside it (hom ALT, het, missing, hom REF) and Y outside its PARs."""
+
+
+def sex_fileset(tmp_path: Path, name: str = "sex", meta: tuple[str, ...] = GRCH38_SEX, rows: list[Variant] = SEX_ROWS) -> Path:
+    psam = "#IID\tSEX\n" + "".join(f"{iid}\t{sex}\n" for iid, sex in SEX_SAMPLES.items())
+    return write_fileset(tmp_path, name, rows, list(SEX_SAMPLES), meta=meta, psam=psam)
+
+
+def gts(loaded) -> dict[tuple[str, int], list]:
+    return {(row["chrom"], row["pos"]): row["gt"] for row in loaded.calls.collect().iter_rows(named=True)}
+
+
+def test_a_male_x_and_y_outside_the_pars_are_haploid_as_the_psam_sex_states(tmp_path: Path) -> None:
+    """RM360 item 2: plink2 writes a male's haploid call as a homozygous pair. Where the `.psam` says SEX=1, the
+    homozygous and missing calls on X and Y outside the build's PARs load haploid; a het there keeps both alleles
+    (counted), a PAR row and an autosome stay pairs, and a stored dosage on a haploid row is withheld."""
+    path = sex_fileset(tmp_path)
+    male = load(path, sample="MALE")
+    facet = male.facets.collect().row(0, named=True)
+    assert facet["assembly_label"] == "GRCh38" and facet["ploidy_statements"] == ["SEX=1"]
+    assert "psam.SEX" not in facet["dropped_fields"]
+    assert gts(male) == {
+        ("1", 1000): [1, 1], ("X", 100_000): [1, 1], ("X", 3_000_000): [1], ("X", 4_000_000): [0, 1],
+        ("X", 5_000_000): [None], ("X", 6_000_000): [0], ("Y", 3_000_000): [1],
+    }  # fmt: skip
+    letters = {(row["chrom"], row["pos"]): row["gt_alleles"] for row in male.calls.collect().iter_rows(named=True)}
+    assert letters[("X", 3_000_000)] == ["T"] and letters[("X", 5_000_000)] == [None]
+    assert any("4 row(s) on X and Y outside the pseudo-autosomal regions written haploid" in w for w in male.warnings)
+    assert any("1 heterozygous call(s) on X and Y outside the pseudo-autosomal regions kept as two alleles" in w for w in male.warnings)
+    for sample, sex in (("FEMALE", "2"), ("UNSTATED", "0")):
+        other = load(path, sample=sample)
+        assert other.facets.collect()["ploidy_statements"].to_list() == [[f"SEX={sex}"]]
+        assert all(len(gt) == 2 for gt in gts(other).values()), sample
+
+
+def test_karyotype_reads_x_ploidy_only_where_the_psam_states_sex(tmp_path: Path) -> None:
+    """A male's X reads haploid (the producer's statement from SEX, never evidence), a female's diploid, and one of
+    unstated SEX has its X and Y ploidy withheld (`ploidy_unstated`), never read from pairs."""
+    path = sex_fileset(tmp_path)
+    male, female, unstated = (sex_chromosome_evidence(load(path, sample=s))[0] for s in SEX_SAMPLES)
+    assert (male.ploidy["x_nonpar"].one, male.ploidy["x_nonpar"].two) == (3, 1)
+    assert (female.ploidy["x_nonpar"].one, female.ploidy["x_nonpar"].two) == (0, 4)
+    assert "x_nonpar" not in unstated.ploidy and "y_nonpar" not in unstated.ploidy
+    assert unstated.x_heterozygosity is None and unstated.reason == "ploidy_unstated"
+    assert male.reason != "ploidy_unstated" and female.reason != "ploidy_unstated"
+
+
+def test_without_a_build_or_split_pars_a_male_x_is_read_as_plink_reads_it(tmp_path: Path) -> None:
+    """With no build to place the PARs and no PAR1/PAR2 rows, PLINK reads a male's whole X as haploid: so is it read,
+    with a warning that X rows inside the PARs, if any, are read haploid too. Split PAR rows stay pairs on XY."""
+    rows = [*SEX_ROWS, Variant("PAR1", 100_001, "p1", "A", "G", [HOM_ALT] * 3)]
+    male = load(sex_fileset(tmp_path, "nobuild", meta=(), rows=rows), sample="MALE")
+    assert male.facets.collect()["assembly_label"].to_list() == [None]
+    got = gts(male)
+    assert got[("X", 100_000)] == [1] and got[("XY", 100_001)] == [1, 1]
+    assert not any("inside the PARs" in w for w in male.warnings), "split PAR rows: X holds no PAR row"
+    unsplit = load(sex_fileset(tmp_path, "unsplit", meta=()), sample="MALE")
+    assert gts(unsplit)[("X", 100_000)] == [1]
+    assert any("PARs are not split" in w for w in unsplit.warnings)
+
+
+@pytest.mark.parametrize("value", ["1", "M", "m"])
+def test_sex_spellings(value: str) -> None:
+    assert sex_of(value) is Sex.MALE
+
+
+@pytest.mark.parametrize("value", ["0", "NA", "-9", "", "U", "male", None])
+def test_any_other_sex_value_is_unknown_never_female(value: str | None) -> None:
+    assert sex_of(value) is Sex.UNKNOWN
+
+
+PVAR_INFO_META = (
+    *GRCH37_CONTIGS,
+    '##INFO=<ID=END,Number=1,Type=Integer,Description="End position">',
+    '##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated imputation accuracy">',
+    '##INFO=<ID=ER2,Number=1,Type=Float,Description="Empirical imputation accuracy">',
+    '##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">',
+)
+PVAR_INFO_ROWS = [
+    Variant("1", 100, "rs1", "A", "G", [HET], info="R2=0.9;ER2=0.8;AF=0.1"),
+    Variant("1", 200, "del", "C", "<DEL>", [HET], info="END=5000;AF=0.01"),
+    Variant("1", 300, "rs3", "G", "T", [HOM_ALT], info="."),
+    Variant("0", 1, "unplaced", "A", "G", [HET], info="R2=0.1"),
+    Variant("2", 400, "rs4", "T", "C,G", [HET], info="R2=0.5,0.6"),
+    Variant("2", 500, "rs5", "T", "C", [HET], info="AF=0.2;R2=0.7"),
+    Variant("2", 600, "rs6", "T", "C", [HET], info="R2=."),
+]
+"""An SNV with imputation qualities, a symbolic deletion with END, an empty INFO, a row on chromosome 0 (dropped:
+the rows after it must still meet their own INFO), a multi-allelic row writing one R2 per ALT, R2 not first, and an R2
+of `.` (missing, as a VCF reads it)."""
+
+
+def test_pvar_info_gives_an_svs_end_and_the_imputation_qualities(tmp_path: Path) -> None:
+    """RM360 item 3: polars-bio reads no `.pvar` INFO, so the loader reads it: INFO END is a symbolic allele's
+    extent (by the VCF loader's rule), R2/DR2 and ER2 are `imputation_r2` and `imputation_empirical_r2`, several R2
+    on one row are withheld, counted. The keys read leave `dropped_fields`; the others are listed by name."""
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO")
+    path = write_fileset(tmp_path, "info", PVAR_INFO_ROWS, ["S"], meta=PVAR_INFO_META, pvar_columns=columns, variable=True)
+    loaded = load(path)
+    calls = loaded.calls.collect().sort("chrom", "pos")
+    assert calls.select("pos", "end_pos").rows() == [(100, 100), (200, 5000), (300, 300), (400, 400), (500, 500), (600, 600)]
+    r2 = calls["imputation_r2"].to_list()
+    assert r2[0] == pytest.approx(0.9) and r2[1:4] == [None, None, None] and r2[4] == pytest.approx(0.7) and r2[5] is None
+    assert calls["imputation_empirical_r2"].to_list()[0] == pytest.approx(0.8)
+    assert calls["imputation_empirical_r2"].null_count() == 5
+    assert any("1 INFO R2 value(s) withheld" in w for w in loaded.warnings)
+    assert not any("not a number" in w or "names another CHROM or POS" in w for w in loaded.warnings)
+    facet = loaded.facets.collect().row(0, named=True)
+    assert facet["dropped_fields"] == ["pvar.QUAL", "pvar.FILTER", "pvar.INFO/AF"]
+    assert facet["callset_type"] == "imputed"
+
+
+def test_pvar_info_is_not_read_where_the_pvar_has_none(tmp_path: Path) -> None:
+    """No INFO column (or a headerless `.pvar`): every row keeps REF's own extent and no imputation quality."""
+    plain = load(write_fileset(tmp_path, "plain", PVAR_INFO_ROWS, ["S"], meta=GRCH37_CONTIGS, variable=True)).calls.collect()
+    assert plain["imputation_r2"].null_count() == plain.height and (plain["end_pos"] == plain["pos"]).all()
+
+
+def test_pvar_info_that_does_not_meet_its_row_is_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control for the INFO read: its lines are met with polars-bio's rows by index, and checked by CHROM and POS.
+    Shifted by one line, no row meets its own, so no INFO is read and the rows are counted."""
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+    path = write_fileset(tmp_path, "shifted", PVAR_INFO_ROWS, ["S"], meta=PVAR_INFO_META, pvar_columns=columns, variable=True)
+    read = pgen_loader.info_columns
+    monkeypatch.setattr(pgen_loader, "info_columns", lambda *args: read(*args).with_columns(pl.col("_variant") + 1))
+    loaded = load(path)
+    calls = loaded.calls.collect()
+    assert calls["imputation_r2"].null_count() == calls.height and (calls["end_pos"] == calls["pos"]).all()
+    assert any(f"{calls.height} row(s) whose .pvar line, read for its INFO, names another CHROM or POS" in w for w in loaded.warnings)
+
+
+def test_pvar_info_meets_its_rows_past_one_batch(tmp_path: Path) -> None:
+    """Past polars-bio's 100,000-row batches each row keeps its own INFO: an R2 that is the row's position."""
+    count = 150_001
+    variants = [Variant("1", index + 1, ".", "A", "G", [HET], info=f"R2={(index + 1) / 1_000_000}") for index in range(count)]
+    meta = (*GRCH37_CONTIGS, '##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated imputation accuracy">')
+    calls = calls_of(write_fileset(tmp_path, "long", variants, ["S"], meta=meta, pvar_columns=("CHROM", "POS", "ID", "REF", "ALT", "INFO")))
+    assert calls.height == count
+    assert ((calls["imputation_r2"] * 1_000_000).round().cast(pl.Int64) == calls["pos"].cast(pl.Int64)).all()

@@ -107,7 +107,12 @@ _EXTENSIONS = frozenset({"fa", "fasta", "fna", "gz", "bgz", "bz2"})
 _BWAKIT = frozenset({"hs38", "hs38a", "hs38dh"})
 """bwakit's GRCh38 references: `run-gen-ref` builds all three from NCBI's full analysis set."""
 _GATK_BUNDLE = ("homo", "sapiens", "assembly38")
-"""The GATK bundle's `Homo_sapiens_assembly38`: its six masked chromosomes' dictionary md5s are NCBI's (docs/PROVENANCE.md)."""
+"""The GATK bundle's `Homo_sapiens_assembly38`: its six masked chromosomes' dictionary md5s are NCBI's (docs/PROVENANCE.md).
+DRAGEN-GATK's `Homo_sapiens_assembly38_masked` is that FASTA with its alt and HLA contigs masked further: its
+dictionary states the same six md5s (RM343)."""
+_MASKED_FURTHER = frozenset({"masked", "maskedgrc", "grc", "exclusions"})
+"""Words that say an edition is masked beyond the analysis sets: GIAB's `maskedGRC` sets (the GRC's exclusions
+on chr9, chr13, chr16, chr21 and chrX, RM343), DRAGEN-GATK's `_masked` (its alt and HLA contigs)."""
 
 
 def names_masked_edition(reference: str | None) -> bool:
@@ -125,7 +130,7 @@ def names_masked_edition(reference: str | None) -> bool:
     words = [word for word in _WORD.split(reference.lower()) if word]
     if any(word in _BWAKIT for word in words):
         return True
-    if tuple(words[:3]) == _GATK_BUNDLE and set(words[3:]) <= _EXTENSIONS:
+    if tuple(words[:3]) == _GATK_BUNDLE and set(words[3:]) <= _EXTENSIONS | {"masked"}:
         return True
     analysis_set = bool({"analysisset", "fullanalysisset"} & set(words)) or any(
         (a, b) == ("analysis", "set") for a, b in zip(words, words[1:])
@@ -214,6 +219,95 @@ def masking(
     found.contigs = tuple(sorted(chosen, key=lambda chrom: CONTIG_RANK[chrom]))
     if not found.contigs:
         found.basis = None
+    elif named and names_masked_further(reference):
+        found.warnings.append(
+            f"{why}, masked further than those sets (GIAB's maskedGRC, DRAGEN-GATK's _masked): only the sets' own spans are "
+            "read as no-call; its other masked spans are not known here, and the silence there reads as before"
+        )
+    return found
+
+
+def names_masked_further(reference: str | None) -> bool:
+    """Whether `reference` names an edition built from the analysis sets and masked beyond them (RM343):
+    GIAB's `maskedGRC` sets, which add the GRC's exclusions (on chr9, chr13, chr16, chr21 and chrX), and
+    DRAGEN-GATK's `Homo_sapiens_assembly38_masked`, which masks its alt and HLA contigs. Such an edition
+    holds the 49 spans, since masking further only adds `N`; what else it masks is not in the package."""
+    if not names_masked_edition(reference) or reference is None:
+        return False
+    words = {word for part in reference.split("/") for word in _WORD.split(part.lower()) if word}
+    return bool(_MASKED_FURTHER & words)
+
+
+def span_block() -> pl.Expr:
+    """True on a block as `masked_blocks` makes it: `no_call`, no GQ, depth or likelihoods, and exactly one
+    masked span of its contig. Used where the frames are written out (`span_blocks`), never to read evidence."""
+    table = masked_contigs()
+    on_span = pl.any_horizontal(
+        [(pl.col("chrom") == chrom) & (pl.col("pos") == first) & (pl.col("end_pos") == last) for chrom, contig in table.items() for first, last in contig.spans]
+    )
+    bare = pl.col("gq").is_null() & pl.col("dp_min").is_null() & (pl.col("gl").is_null() | (pl.col("gl").list.len() == 0))
+    return (pl.col("kind") == BlockKind.NO_CALL.value) & bare & on_span
+
+
+def span_blocks(blocks: pl.LazyFrame) -> dict[str, int]:
+    """The masked contigs whose every span `blocks` holds as a `span_block`, each with how many blocks
+    those are (one per span, more where a span's block is repeated). Where one span of a contig is
+    missing, the contig is not a mask the facet holds, and its blocks are left as any other block."""
+    table = masked_contigs()
+    found = blocks.filter(span_block()).group_by("chrom").agg(pl.col("pos").n_unique().alias("spans"), pl.len().alias("blocks")).collect()
+    return {row["chrom"]: row["blocks"] for row in found.iter_rows(named=True) if row["spans"] == len(table[row["chrom"]].spans)}
+
+
+@dataclass
+class Restated:
+    """What a writer restates of a facet's masked spans in the header it writes (RM342)."""
+
+    reference: str | None
+    """The `##reference=` value to write: the facet's `reference`, or None where none is written."""
+    restated: tuple[str, ...] = ()
+    """The contigs whose spans a load of the written header derives again (`masking`): their span blocks
+    are not written as records, and are not lost."""
+    blocks: int = 0
+    """How many span blocks of `restated` contigs are left out so."""
+    warnings: list[str] = field(default_factory=list)
+
+
+def restate(facet: dict, held: dict[str, int], contigs: list[dict], *, other_blocks: bool) -> Restated:
+    """What to write so that a load of the written file reads the facet's masked spans as the facet does.
+
+    `held` is `span_blocks` of the facet's blocks, `contigs` the `##contig` lines the writer declares
+    (`name`, `length`, `md5`, as written), `other_blocks` whether the file holds blocks of any other kind,
+    in which case `load` reads it as a gVCF and derives no spans, so none is restated. The written header
+    carries no caller line and no liftover, so a load of it decides by the reference's name and the md5s
+    alone. Where the facet holds no span blocks and that decision would mask contigs whose silence the facet
+    reads as reference (it was not masked at load: a recorded liftover, two references named), `##reference=`
+    is left out, with a warning. An md5 that alone would mask is written all the same, being the sequence's
+    identity, and so is the name beside span blocks the facet does hold (a contig declared twice at load);
+    each with a warning that a load of the file reads those spans as no-call."""
+    reference = facet["reference"]
+    label = facet["assembly_label"]
+    reads_reference = facet["absence_means"] in ("weak_reference", "reference")
+    if other_blocks:
+        return Restated(reference=reference)
+    found = Restated(reference=reference)
+    reload = masking(reference, contigs, label)
+    extra = sorted(set(reload.contigs) - set(held), key=lambda chrom: CONTIG_RANK[chrom])
+    if extra and reads_reference:
+        if not held and set(extra) - set(masking(None, contigs, label).contigs):
+            found.reference = None
+            found.warnings.append(
+                f"##reference not written: it names the hard-masked {EDITION}, whose spans on {', '.join(extra)} this facet "
+                "reads as its silence (they were not masked at load); a load of the written file would read them as no-call"
+            )
+            reload = masking(None, contigs, label)
+            extra = sorted(set(reload.contigs) - set(held), key=lambda chrom: CONTIG_RANK[chrom])
+        if extra:
+            found.warnings.append(
+                f"the written header states the hard-masked {EDITION} on {', '.join(extra)}, whose spans this facet reads as "
+                "its silence (they were not masked at load); a load of the written file reads them as no-call"
+            )
+    found.restated = tuple(chrom for chrom in reload.contigs if chrom in held)
+    found.blocks = sum(held[chrom] for chrom in found.restated)
     return found
 
 

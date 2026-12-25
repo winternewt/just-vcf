@@ -785,9 +785,15 @@ as a row always does before a block; the load's warning counts such rows. Stated
 edition built from those sets (`masked.names_masked_edition`: NCBI's set names, UCSC's `hg38.analysisSet`,
 GIAB's and ENCODE's renamings, the 1000 Genomes' `GRCh38_full_analysis_set_plus_decoy_hla`, bwakit's
 `hs38`/`hs38a`/`hs38DH`, the GATK bundle's `Homo_sapiens_assembly38`; of names joined by `/`, `GRCh38/hs38DH`, any one), or a `##contig` md5 equals the
-masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name says. Never assumed: a
+masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name says. Editions masked
+further than the sets hold the same 49 spans, since masking only adds `N`, and are read so, with a warning
+that what else they mask is not read (RM343, `masked.names_masked_further`): DRAGEN-GATK's
+`Homo_sapiens_assembly38_masked` (the GATK bundle's FASTA with alt and HLA contigs masked; its dictionary states
+NCBI's six md5s) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's exclusions masked too, on chr9, chr13,
+chr16, chr21 and chrX). Never assumed: a
 reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
-nothing (Ensembl 100 to 109 masked chrY's PARs; a stated md5 is the only way such a file is told). Where
+nothing (Ensembl's releases 79 to 109 write chrY's PARs as `N`, and that chrY's md5 is NCBI's masked chrY's,
+measured; a stated md5 is the only way such a file is told). Where
 the header declares contigs, only the declared masked ones are read. A contig whose `##contig` line states
 another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
 warning, where the header records a liftover (the rows were moved from another reference), where
@@ -798,7 +804,23 @@ facet later read as an exome or of unknown type gets them too, where they say no
 already did. A gVCF's silence outside its blocks is unknown already, and its own blocks are left as they
 are. The store's collection
 is not a source for this: `ref_seqcol_digest` is matched to the facet by length unless the header states
-md5s, and where it does those md5s answer.
+md5s, and where it does those md5s answer. `ReferenceStore.masked_contigs(digest)` lists a collection's
+sequences whose md5 is a masked chromosome's (RM343): it says which sequences are masked, never which edition
+or release a collection is, and `load` does not read it.
+
+**Written out, the edition is restated, not the spans (RM342).** `write_vcf` writes the facet's `reference` as
+`##reference=` (as held: a base name, `<file>`, names joined by `/`) beside the `##contig` md5s the facet
+stated, and declares every masked contig, row or not. The span blocks are never written as records, with
+`blocks=True` or not: written as `./.` blocks they would be blocks of the file's own, which a load reads as a
+gVCF (`absence_means = blocks`), turning the silence everywhere else unknown. Where they are the facet's only
+blocks, a load of the file derives the same blocks from the header (`VcfWritten.blocks_restated`); beside
+blocks of the facet's own it derives none and reads the spans as outside its blocks, unknown either way, and
+they are counted in `blocks_not_written` with a warning. A facet whose header named the edition but that the
+load did not mask (a recorded liftover, two references named; the written header carries neither) gets no
+`##reference` line, with a warning, so the reload reads the spans as the facet does. `write_vcf_zarr` writes the
+same `reference` into `vcf_meta_information` and names the spans apart from the blocks a store lacks
+(`blocks_restated`), since a store lacking any block reads its absence as unknown; it keeps no md5, so spans
+stated by md5 alone are among the blocks it lacks.
 
 **Absence is per variant class.** `weak_reference` and `reference` hold only for the classes in the facet's
 `variant_classes`; for any other class, absence is unknown. A small-variant caller that wrote no

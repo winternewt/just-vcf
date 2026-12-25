@@ -4,6 +4,38 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Masked GRCh38 editions checked and named: DRAGEN-GATK's and GIAB's, Ensembl's chrY, the store's masked sequences**
+  (RM343, RM332's residuals). DRAGEN-GATK's `Homo_sapiens_assembly38_masked` (its dictionary states NCBI's six masked
+  md5s; it masks only alt and HLA contigs further) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's
+  exclusions masked too; their words now reach `facets.reference`, which withheld them as `<file>`) state the 49 spans
+  by name, with a warning that what else they mask is not read (`masked.names_masked_further`). Ensembl's chrY is
+  NCBI's masked chrY by md5 in releases 79 to 109 (measured; 76 to 78 hold another md5, 110 on are unmasked), so a
+  stated md5 masks it, pinned by a test. `ReferenceStore.masked_contigs(digest)` lists a collection's sequences whose md5
+  is a masked chromosome's (read-only, additive; `load` does not read it). Tests pin that none of the 15,289 packaged
+  GRCh38 relatedness sites falls in a span (somalier's `--unknown` never meets them), and that `concordance` and
+  `consensus` read a masked facet's silence there as a no-call, not reference. Why UCSC's 2bit copies of chr21 and chr22
+  give other md5s than NCBI's `M5:` is settled: NCBI's sequences hold 3 and 5 IUPAC codes, which a 2bit writes as `N`
+  (re-derived from GenBank, docs/PROVENANCE.md). Minor: `masked_contigs` added; a facet naming one of those editions now
+  gets its spans.
+
+- **A written facet keeps its edition, and a load of the file reads the same masked spans** (RM342, RM343 item 7).
+  `write_vcf` wrote no `##reference`, so a facet loaded from a hard-masked GRCh38 edition (RM332) came back from its own
+  VCF without its spans, reading 14.2 Mb as reference; with `blocks=True` the spans went out as `./.` blocks, and the
+  reload read the file as a gVCF (`absence_means = blocks`), the silence everywhere else unknown. Now the header writes
+  the facet's `reference` as `##reference=` beside the `##contig` md5s it stated, and declares every masked contig, row
+  or not. The span blocks are never written as records: where they are the facet's only blocks the header restates them
+  and a load derives the same blocks again (`VcfWritten.blocks_restated`, not counted in `blocks_not_written`); beside
+  blocks of the facet's own the file reads as a gVCF either way, and they are counted as not written, with a warning. A
+  facet whose header named the edition but which the load did not mask (a recorded liftover, two references named)
+  gets no `##reference` line, with a warning, since the written header carries neither. `write_vcf_zarr` writes the same
+  `reference` into `vcf_meta_information` and names the spans apart in a warning and `VcfZarrWritten.blocks_restated`:
+  counted among the blocks a store lacks, they made its reload read absence as unknown. The round trip the
+  default suite runs uses a one-contig chrY store for `blocks=True`; the one on a genome-shaped file over a full-length
+  GRCh38 collection (opt-in, `JUST_VCF_TEST_REFERENCE_DIR`), comparing `reference_support` and `query.carries` at three
+  points of each of the 49 spans and beside each, with and without blocks, has not completed a run yet (stopped twice
+  on a saturated disk). **Values change**: a written VCF of any facet with a `reference` gains a `##reference` line (new bytes, so a
+  new `facet_id` on reload), and a masked facet's write counts fewer blocks not written. Patch.
+
 - **The weakest-block grade over a span is read once per block, not once per base** (RM344 item 2). `span_blocks`, in
   the shape `consensus` and `readings` call it, evaluated the block rule's phred of every base's block; it now carries
   a block row id and grades each block picked over a span once. On a synthetic contig of 20 million blocks and 600,000

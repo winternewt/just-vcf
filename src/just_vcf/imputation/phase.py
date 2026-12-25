@@ -11,15 +11,18 @@ then `repeats` times on halves of its people, and writes the full panel's answer
   as reference (`callset.absence_support`); in a facet with reference blocks, only the places a `ref` block
   covers whole. A stated reference block is **not** sent without that switch: a gVCF and a plain VCF of one person then
   send the same kind of place, and a calibration measured on one holds for the other.
-- **What comes back.** A returned genotype that is not the one sent leaves the row unphased and is counted
-  (P2). Every heterozygote is phased or has one reason (TP4). A heterozygote is a call of two copies that
+  Two alternates of one kind at one position, each on a copy of its own, are one genotype of two alternates however many rows
+  state it (`_two_at_one_base`): none of them is sent. A variant that only overlaps another stays.
+- **What comes back.** A returned genotype that is not the one sent, or one whose order the engine does not state, leaves the row
+  unphased; the former is counted (P2). A break the engine reports starts a new set, whichever place it falls on. Every heterozygote is phased or has one reason (TP4). A heterozygote is a call of two copies that
   differ; a half-call, a haploid call and one of three copies or more are none, and have no reason.
-- **Phase sets** are kind `ps`, one per contig, named by the position of the first place. A join is between
+- **Phase sets** are kind `ps`, one per set of the engine's, named by the position of the first place. A join is between
   neighbouring places of a set; `agree` of `repeats` runs kept it, a rank. Its quality comes from a measured
-  table alone (`fit_join_calibration`), and is null without one (P3).
-- **Phase the input already had** (from reads, P7) is taken off every row of the derived facet and kept in
-  `sites.reads_*`: its sets are named by positions as the panel's are, so left in place the two could merge.
-  The input facet still holds it. A haploid call stays phased (it has one copy), in no named set.
+  table alone (`fit_join_calibration`), measured under the run's own protocol, and is null without one (P3).
+- **Phase the input already had** is taken off every row of the derived facet: its sets are named by positions as the
+  panel's are, so left in place the two could merge. The input facet still holds it. It is kept in `sites.reads_*` as a second
+  witness (P7) only where it is known to come from reads (`READ_PHASERS`, or a hapLink): phase from another panel is no witness, and one of
+  unknown origin is withheld and counted. A haploid call stays phased (it has one copy), in no named set.
 - Which haplotype is first is arbitrary and says nothing about either parent (P6).
 
 A run whose every contig finished is kept in the cache with its tables and its record, and the same call reads
@@ -31,7 +34,6 @@ import hashlib
 import json
 import logging
 import math
-import os
 import random
 import shutil
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -64,7 +66,7 @@ from just_vcf.imputation.contract import (
     phase_block,
 )
 from just_vcf.imputation.genetic_map import GeneticMap
-from just_vcf.imputation.panel import open_panel, subset_panel
+from just_vcf.imputation.panel import families, open_panel, pedigree_of, subset_panel
 from just_vcf.imputation.runner import job_folder
 from just_vcf.links import NORMALIZED, PHASED_FROM, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches
@@ -89,12 +91,19 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-PHASE_VERSION = 1
+PHASE_VERSION = 2
 """Part of the derived `facet_id`: bumped whenever the rules here change what `phase_from_panel` or
 `cut_weak_joins` writes."""
 
 ASSEMBLY = "GRCh38"
 """The one assembly the extra's panels and maps are on."""
+
+READ_PHASERS = ("CGAPipeline", "DRAGEN", "DeepVariant", "GATK HaplotypeCaller", "GATK ReadBackedPhasing", "HapCUT2", "WhatsHap")
+"""The programs, as `facets.phasing_method` names them, that phase a person from that person's own reads. Grows as `just_vcf.source`
+learns to read more of them. Eagle and SHAPEIT, which it reads too, phase from a panel."""
+
+READS_ROLE = cache.READS_ROLE
+"""The `role` of the reads facet's root file in `derivation_inputs`."""
 
 SHARE_BANDS = (0.0, 0.5, 0.75, 0.9, 1.0)
 DISTANCE_BANDS = (1_000, 10_000, 100_000, 2**32 - 1)
@@ -111,9 +120,15 @@ BOUND = 0.95
 _VERSIONS = {"SCHEMA_VERSION": SCHEMA_VERSION, "PHASE_VERSION": PHASE_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT}
 _GROUPS = ("calls", "sites", "joins", "record")
 _KEY = ["pos", "ref", "alt"]
+_PROTOCOL = ["engine", "engine_version", "engine_sha256", "panel", "silence_as_reference", "repeats"]
+_CELL = ["max_distance", "min_maf", "min_agree_share"]
 _NOTHING_CAN_RUN = frozenset({FailureReason.ENGINE_NOT_FOUND, FailureReason.ENGINE_CHANGED, FailureReason.NO_ISOLATION})
 """Failures of the program or the system, not of one contig: raised, since no other contig could stand."""
+_NO_HALF = "no_panel_half"
+"""Beside `FailureReason`'s values: a repeat that had no half of the panel to run on."""
 _NAMED_KINDS = [PhaseSetKind.PSL.value, PhaseSetKind.CGI_HAPLINK.value]
+NAMED_BY_READS = PhaseSetKind.CGI_HAPLINK.value
+"""The kind of phase set that is read evidence by itself: a hapLink joins alleles seen on one molecule."""
 _CLASS_OF = {AlleleKind.SNV: VariantClass.SNV, AlleleKind.INDEL: VariantClass.INDEL}
 
 
@@ -152,12 +167,14 @@ def phase_from_panel(
     `loaded` holds one GRCh38 facet whose REF was read (`resolve_ref`) and which `normalize` made; every other
     is refused with `ValueError`. Which calls pass is the caller's to decide first: no FILTER is read here.
     `contigs` limits the run (default: every contig the panel and the facet share). `reads` is another facet
-    of the same person whose phase came from reads; given, it answers `reads_*` instead of the input's own phase.
-    `calibration` is a `JOIN_CALIBRATION` table; rows for another engine, version or number of repeats are not used.
+    of the same person whose phase came from reads; given, it answers `reads_*` instead of the input's own phase. It is refused
+    where nothing says that its phase is from reads (`READ_PHASERS`).
+    `calibration` is a `JOIN_CALIBRATION` table; a row measured under any other protocol (engine, version and digest, panel name and release,
+    silence, repeats) is not used, and a table that states one cell twice is refused.
 
-    `folder` holds the job folders and keeps the two halves of the panel for the next person (same panel and
-    `seed`); without it the halves are made for this call alone. A contig whose run fails is in
-    `record.contigs` with its reason and the others stand; one of whose repeats fails keeps its phase, its
+    `folder` holds the job folders and keeps the halves of the panel's contigs for the next person (same panel and
+    `seed`; processes that share it make each half once); without it the halves are made for this call alone. A contig whose run fails is in
+    `record.contigs` with its reason and the others stand; one of whose repeats fails, or has no half of the panel to run on, keeps its phase, its
     joins counted over the repeats that finished and without a quality. `EngineError` is raised only where no contig could run.
     """
     facet = _checked(loaded, panel, repeats)
@@ -187,8 +204,9 @@ def phase_from_panel(
             "contigs": None if names is None else sorted(names),
             "silence_as_reference": silence_as_reference,
             "calibration": None if calibration is None else _table_digest(calibration),
-            "reads": read_facet,
+            "reads": None if read_facet is None else read_facet["facet_id"],
         }
+        origins = [] if read_facet is None else [read_facet]
         facet_id = _derived_id(options)
         keyed = [staged]
         if read_phase is not None:
@@ -199,13 +217,13 @@ def phase_from_panel(
             loaded.blocks.select("chrom", "pos", "end_pos", "kind").sort("chrom", "pos", "end_pos", "kind").sink_parquet(keyed[-1])
         settings = {**facet, "_options": options, "_run": {"threads": threads, "memory_gb": memory_gb}}
 
-        with cache.spilling(_entry(facet_id), cache.PHASE_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id), _GROUPS) as spill:
+        with cache.spilling(_entry(facet_id), cache.PHASE_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id, origins), _GROUPS) as spill:
             key = spill.key(keyed, settings)
             done = spill.find(key)
             if done is None:
                 run = _Run(
                     facet=facet, panel=panel, engine=engine, maps=maps, seed=seed, repeats=repeats, planned=frozenset(planned),
-                    silent=keyed[-1] if silence_as_reference else None, calibration=calibration, read_phase=read_phase,
+                    silent=keyed[-1] if silence_as_reference else None, calibration=calibration, read_backed=_read_backed(facet), read_phase=read_phase,
                     threads=threads, memory_gb=memory_gb, work=work, keep=work if folder is None else folder,
                 )
                 tables = run.all_contigs(staged, sizes)
@@ -216,7 +234,7 @@ def phase_from_panel(
         if done is None:
             # Another facet than the whole result, under its own id: what is missing is part of what it is.
             facet_id = _derived_id({**options, "failed": failures})
-            with cache.spilling(_entry(facet_id), cache.PHASE_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id), _GROUPS) as spill:
+            with cache.spilling(_entry(facet_id), cache.PHASE_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id, origins), _GROUPS) as spill:
                 files = _write(spill.stage, facet_id, staged, sizes, tables, record)
                 key = spill.key([*keyed, *files["calls"], *files["sites"], *files["joins"]], settings)
                 done = spill.find(key) or spill.commit(key, files, run.warnings(tables))
@@ -227,6 +245,7 @@ def phase_from_panel(
         {"role": PANEL_ROLE, "name": f"{panel.name} {panel.release}", "sha256": panel.digest},
         {"role": "engine", "name": f"{engine.name} {engine.version}", "sha256": engine.sha256},
         *([{"role": "genetic_map", "name": None, "sha256": _digest(options["genetic_map"])}] if maps else []),
+        *[{"role": READS_ROLE, "name": None, "sha256": sha256} for sha256 in sorted(set().union(*(cache.root_sources(one)[0] for one in origins)))],
         *([{"role": "calibration", "name": None, "sha256": options["calibration"]}] if calibration is not None else []),
     ]
     return Phased(
@@ -338,29 +357,66 @@ def _genotype_columns(rows: pl.DataFrame) -> pl.DataFrame:
     ).with_columns((pl.col("_two_alternates") | pl.col("_differ")).alias("_het"))
 
 
-def _read_phase_columns() -> list[pl.Expr]:
-    """`reads_phase_set` and `reads_first_is_alt` of a row's own phase. A PS set orders copies by GT slot. A PSL or
-    hapLink name is one copy: the first copy is then the one named by the lower of the row's names, and the
-    set is `<kind>:<name>`, so no set of one kind is read as another's. Null where the phase of either copy is not stated."""
+def _two_at_one_base(rows: pl.DataFrame) -> pl.DataFrame:
+    """`rows` (one contig, an alternate each) with `_two_alternates` true as well where another row carries another alternate of the same
+    kind at the position: both replace the base there, or both are insertions or deletions after it. One copy holds one of the two, so
+    they are the two copies' alleles whatever order the genotypes are written in. A base change beside an insertion or deletion after it can be on
+    one copy, and so can variants that overlap from two positions: left-aligned one by one, an indel in a repeat may move over a base
+    changed beside it."""
+    after = _true((pl.col("_ref").str.head(1) == pl.col("_alt").str.head(1)) & (pl.col("_ref").str.len_bytes() != pl.col("_alt").str.len_bytes()))
+    carried = pl.col("_allele") & _true(pl.col("gt").list.max() > 0)
+    spelled = pl.when(carried).then(pl.concat_str("_ref", pl.lit(">"), "_alt"))
+    rows = rows.with_columns(after.alias("_after"), spelled.alias("_spelled"))
+    others = pl.col("_spelled").min().over("pos", "_after") != pl.col("_spelled").max().over("pos", "_after")
+    return rows.with_columns((pl.col("_two_alternates") | (carried & _true(others))).alias("_two_alternates")).drop("_after", "_spelled")
+
+
+def _read_backed(facet: Mapping[str, object]) -> bool:
+    """Whether the facet says that its phase was read off the person's own reads."""
+    method = facet["phasing_method"]
+    return isinstance(method, str) and any(method == name or method.startswith(f"{name} ") for name in READ_PHASERS)
+
+
+_WITNESS = ("reads_phase_set", "reads_first_is_alt", "_reads_alt", "_reads_ref")
+
+
+def _read_phase_columns(backed: bool) -> list[pl.Expr]:
+    """`_WITNESS`: what a row's own phase says as the reads' answer. `_reads_alt` and `_reads_ref` name the copy the alternate and the
+    other allele are on, which is what two rows are compared by. A PS set orders copies by GT slot. A PSL or hapLink name is one copy, and
+    `reads_phase_set`, which holds one name, is then `<kind>:<the lower of the row's names>`, its copy called the first.
+    Null where the phase of either copy is not stated and, unless `backed`, on every row but a hapLink's, which is a molecule by definition."""
+    usable = [NAMED_BY_READS] if not backed else _NAMED_KINDS
     phased = [_true(_slot("phased", slot)) for slot in (0, 1)]
-    named = [pl.when(phased[slot] & _true(_slot("phase_set_kinds", slot).cast(pl.String).is_in(_NAMED_KINDS))).then(_slot("phase_sets", slot)) for slot in (0, 1)]
+    kinds = [_slot("phase_set_kinds", slot).cast(pl.String) for slot in (0, 1)]
+    named = [pl.when(phased[slot] & _true(kinds[slot].is_in(usable))).then(pl.concat_str(kinds[slot], pl.lit(":"), _slot("phase_sets", slot))) for slot in (0, 1)]
     lower = pl.min_horizontal(named)
     is_named = lower.is_not_null() & ~_true(named[0] == named[1])
-    by_slot = phased[0] & phased[1] & named[0].is_null() & named[1].is_null() & (pl.col("phased").list.len() == 2)
-    alt_first = pl.when(_slot("gt", 0) > 0).then(True).when(_slot("gt", 1) > 0).then(False)
-    kind = pl.coalesce(*[pl.when(named[slot].is_not_null()).then(_slot("phase_set_kinds", slot).cast(pl.String)) for slot in (0, 1)])
+    no_name = ~_true(kinds[0].is_in(_NAMED_KINDS)) & ~_true(kinds[1].is_in(_NAMED_KINDS))
+    by_slot = pl.lit(backed) & phased[0] & phased[1] & no_name & (pl.col("phased").list.len() == 2)
+    ps = pl.coalesce(_slot("phase_sets", 0), _slot("phase_sets", 1))
+    a, b = _true(_slot("gt", 0) > 0), _true(_slot("gt", 1) > 0)
+    alt_slot = pl.when(pl.col("_het") & (a != b)).then(pl.when(a).then(0).otherwise(1))
+    copy = [pl.when(is_named).then(named[slot]).when(by_slot).then(pl.concat_str(pl.lit("ps:"), ps.fill_null(""), pl.lit(f"/{slot}"))) for slot in (0, 1)]
+    first = pl.when(is_named & _true(named[1] == lower)).then(1).otherwise(0)
     return [
-        pl.when(is_named).then(pl.concat_str(kind, pl.lit(":"), lower)).when(by_slot).then(pl.coalesce(_slot("phase_sets", 0), _slot("phase_sets", 1))).alias("reads_phase_set"),
-        pl.when(pl.col("_het") & is_named)
-        .then(pl.when(_true(named[0] == lower)).then(alt_first).otherwise(~alt_first))
-        .when(pl.col("_het") & by_slot)
-        .then(alt_first)
-        .alias("reads_first_is_alt"),
+        pl.when(is_named).then(lower).when(by_slot).then(ps).alias("reads_phase_set"),
+        pl.when(is_named | by_slot).then(alt_slot == first).alias("reads_first_is_alt"),
+        pl.when(alt_slot == 0).then(copy[0]).when(alt_slot == 1).then(copy[1]).alias("_reads_alt"),
+        pl.when(alt_slot == 0).then(copy[1]).when(alt_slot == 1).then(copy[0]).alias("_reads_ref"),
     ]
 
 
-def _reads(reads: Loaded, facet: dict, schema_version: str) -> tuple[pl.DataFrame, str]:
-    """The phase another facet of the person states, by allele: one row per heterozygote stated once."""
+def _reads_in_cis() -> pl.Expr:
+    """What the reads say of a place and the one before it: the alternates share a copy (or the other alleles do), or one's
+    alternate is on the copy of the other's other allele. Null where no copy is shared, or the two answers contradict."""
+    alt, ref = pl.col("_reads_alt"), pl.col("_reads_ref")
+    cis = _true(alt == alt.shift(1)) | _true(ref == ref.shift(1))
+    trans = _true(alt == ref.shift(1)) | _true(ref == alt.shift(1))
+    return pl.when(cis != trans).then(cis)
+
+
+def _reads(reads: Loaded, facet: dict, schema_version: str) -> tuple[pl.DataFrame, dict]:
+    """The phase another facet of the person read from reads, by allele, one row per heterozygote stated once; and that facet."""
     other = _one_facet(reads, "reads")
     label = f"the reads facet {other['facet_id']}"
     if reads.schema_version != schema_version:
@@ -369,19 +425,23 @@ def _reads(reads: Loaded, facet: dict, schema_version: str) -> tuple[pl.DataFram
         raise SubjectError(f"facet {facet['facet_id']} and {label} carry different subjects")
     if other["assembly_label"] != facet["assembly_label"] or other["ref_seqcol_digest"] is None:
         raise ValueError(f"{label} must be on {ASSEMBLY} with its REF read (resolve_ref)")
-    if other["relation"] == PHASED_FROM:
-        raise ValueError(f"{label} was phased from a panel, not from reads")
     columns = ["chrom", "pos", "ref", "ref_check", "alts", "gt", "gt_alleles", "split_signal", "phased", "phase_sets", "phase_set_kinds"]
     rows = _genotype_columns(reads.calls.select(columns).filter(pl.col("alts").list.len() == 1).collect())
+    backed = _read_backed(other)
     stated = (
-        rows.with_columns(_read_phase_columns())
+        rows.with_columns(_read_phase_columns(backed))
         .filter(pl.col("_ref_read"))
-        .select("chrom", "pos", pl.col("ref").str.to_uppercase(), pl.col("alts").list.first().str.to_uppercase().alias("alt"), "reads_phase_set", "reads_first_is_alt")
+        .select("chrom", "pos", pl.col("ref").str.to_uppercase(), pl.col("alts").list.first().str.to_uppercase().alias("alt"), *_WITNESS)
         .unique(subset=["chrom", *_KEY], keep="none")
         .filter(pl.col("reads_first_is_alt").is_not_null())
         .sort("chrom", *_KEY)
     )
-    return stated, other["facet_id"]
+    if not backed and stated.is_empty():
+        raise ValueError(
+            f"{label}: nothing says that its phase is from the person's reads (phasing method: {other['phasing_method'] or 'not stated'}); "
+            "phase from a panel, or of unknown origin, is no second witness"
+        )
+    return stated, other
 
 
 def _merged(spans: pl.DataFrame, gap: int = 0) -> pl.DataFrame:
@@ -429,6 +489,8 @@ class _Tables(BaseModel):
     phases: pl.DataFrame
     """`row`, `_first` (copies of the alternate on the first haplotype), `_set`, `_quality`, per phased row."""
     from_silence: int
+    silence_disagrees: int
+    """Places sent from silence that came back carrying the alternate."""
     unread_phase: int
 
 
@@ -437,43 +499,49 @@ class _Run:
 
     def __init__(
         self, *, facet: dict, panel: Panel, engine: Engine, maps: dict[str, Path], seed: int, repeats: int, planned: frozenset[str], silent: Path | None,
-        calibration: pl.DataFrame | None, read_phase: pl.DataFrame | None, threads: int, memory_gb: float, work: Path, keep: Path,
+        calibration: pl.DataFrame | None, read_phase: pl.DataFrame | None, read_backed: bool, threads: int, memory_gb: float, work: Path, keep: Path,
     ) -> None:
         self.facet, self.panel, self.engine, self.maps, self.seed, self.repeats = facet, panel, engine, maps, seed, repeats
         self.planned, self.silent, self.read_phase = planned, silent, read_phase
         self.threads, self.memory_gb, self.work, self.keep = threads, memory_gb, work, keep
-        self.cells = None if calibration is None else _cells_for(calibration, engine, repeats)
+        self.read_backed = read_backed
+        self.cells = None if calibration is None else _cells_for(calibration, engine, panel, silent is not None, repeats)
         self.contigs: list[ContigRun] = []
         self.settings: dict[str, str] = {}
         self.failed_repeats: dict[str, list[str]] = {}
-        self._halves: tuple[Panel, Panel] | None = None
+        self.from_silence = self.silence_disagrees = 0
+        self._sides: tuple[frozenset[str], frozenset[str]] | None = None
+        self._halves: dict[tuple[str, int], Panel | None] = {}
 
     def all_contigs(self, staged: Path, sizes: dict[str, int]) -> _Tables:
         sites, joins, phases = [PHASE_SITES.to_frame()], [JOINS.to_frame()], [_PHASES.to_frame()]
-        offset = from_silence = unread = 0
+        offset = unread = 0
         for chrom in _canonical(sizes):
             rows = _contig_rows(staged, [chrom], offset, _SITE_COLUMNS)
             offset += rows.height
-            table, target, silent, lost = self._read(chrom, rows)
-            from_silence, unread = from_silence + silent, unread + lost
+            table, target, lost = self._read(chrom, rows)
+            unread += lost
             table, contig_joins, contig_phases = self._phase(chrom, table, target)
             sites.append(table.select(PHASE_SITES.names()).cast(dict(PHASE_SITES)))
             joins.append(contig_joins)
             phases.append(contig_phases)
-        return _Tables(sites=pl.concat(sites), joins=pl.concat(joins), phases=pl.concat(phases), from_silence=from_silence, unread_phase=unread)
+        return _Tables(
+            sites=pl.concat(sites), joins=pl.concat(joins), phases=pl.concat(phases), from_silence=self.from_silence, silence_disagrees=self.silence_disagrees,
+            unread_phase=unread,
+        )
 
     def _panel_sites(self, chrom: str, panel: Panel) -> pl.DataFrame:
         columns = ["pos", "ref", "alt", "kind", "ac", "an"]
         return pl.scan_parquet(panel.sites).filter(pl.col("chrom") == chrom).select(columns).collect().with_row_index("_order")
 
-    def _read(self, chrom: str, rows: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, int, int]:
-        """One contig's `PHASE_SITES` before any run, `TARGET` for the full panel, how many of its rows come from
-        silence, and how many rows state a phase that could not be read."""
+    def _read(self, chrom: str, rows: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, int]:
+        """One contig's `PHASE_SITES` before any run, `sent` saying what would go in; `TARGET` for the full panel; and how
+        many rows state a phase that is not read as the reads'."""
         held = chrom in self.panel.contigs
         panel = self._panel_sites(chrom, self.panel) if held else pl.DataFrame(schema={"_order": pl.UInt32, "pos": pl.UInt32, "ref": pl.String, "alt": pl.String, "kind": pl.String, "ac": pl.UInt32, "an": pl.UInt32})
-        table = _genotype_columns(rows).with_columns(_read_phase_columns())
+        table = _genotype_columns(rows).with_columns(_read_phase_columns(self.read_backed))
         stated = _true(pl.col("phased").list.eval(_true(pl.element())).list.any()) & pl.col("_het")
-        lost = table.select((stated & pl.col("reads_first_is_alt").is_null()).sum()).item()
+        lost = 0 if self.read_phase is not None else table.select((stated & pl.col("reads_first_is_alt").is_null()).sum()).item()
         nothing = pl.lit([None], dtype=pl.List(pl.String))
         table = table.with_columns((pl.col("alts").list.len() == 1).fill_null(False).alias("_one_alt"), pl.when(_true(pl.col("alts").list.len() > 0)).then(pl.col("alts")).otherwise(nothing).alias("alt"))
         table = table.explode("alt", empty_as_null=False).with_columns(pl.col("ref").str.to_uppercase().alias("_ref"), pl.col("alt").str.to_uppercase().alias("_alt"))
@@ -481,6 +549,7 @@ class _Run:
         table = table.with_columns((pl.col("_ref_read") & sequence).alias("_allele")).with_columns(
             (pl.col("_allele") & (pl.len().over("pos", "_ref", "_alt", "_allele") > 1)).alias("_repeated")
         )
+        table = _two_at_one_base(table)
         found = panel.select("pos", pl.col("ref").alias("_ref"), pl.col("alt").alias("_alt"), pl.col("ac").alias("panel_ac"), pl.col("an").alias("panel_an"), "_order")
         table = table.join(found, on=["pos", "_ref", "_alt"], how="left", maintain_order="left").join(
             panel.select("pos").unique().with_columns(pl.lit(True).alias("_position")), on="pos", how="left", maintain_order="left"
@@ -491,9 +560,9 @@ class _Run:
             *[pl.when("_allele").then(pl.col(name)).alias(name) for name in ("panel_ac", "panel_an")],
         )
         if self.read_phase is not None:
-            given = self.read_phase.filter(pl.col("chrom") == chrom).select("pos", pl.col("ref").alias("_ref"), pl.col("alt").alias("_alt"), pl.col("reads_phase_set").alias("_set"), pl.col("reads_first_is_alt").alias("_first"))
-            table = table.join(given, on=["pos", "_ref", "_alt"], how="left", maintain_order="left").with_columns(
-                pl.when(pl.col("_differ") & pl.col("_allele")).then(pl.col("_set")).alias("reads_phase_set"), pl.when(pl.col("_differ") & pl.col("_allele")).then(pl.col("_first")).alias("reads_first_is_alt")
+            given = self.read_phase.filter(pl.col("chrom") == chrom).select("pos", pl.col("ref").alias("_ref"), pl.col("alt").alias("_alt"), *_WITNESS)
+            table = table.drop(_WITNESS).join(given, on=["pos", "_ref", "_alt"], how="left", maintain_order="left").with_columns(
+                pl.when(pl.col("_differ") & pl.col("_allele")).then(pl.col(name)).alias(name) for name in _WITNESS
             )
         usable = pl.col("_one_alt") & pl.col("_allele") & pl.col("_known") & ~pl.col("_two_alternates") & ~pl.col("_repeated")
         within = _true((_slot("gt", 0) <= 1) & (_slot("gt", 1) <= 1))
@@ -513,14 +582,12 @@ class _Run:
             reason.alias("reason"),
         )
         target = table.filter("sent").select("_order", "pos", pl.col("_ref").alias("ref"), pl.col("_alt").alias("alt"), pl.col("_copies").alias("copies"), pl.col("row").alias("source_row"))
-        silent = 0
         if self.silent is not None and chrom in self.planned:
             blocks = pl.scan_parquet(self.silent).filter(pl.col("chrom") == chrom).collect()
             by_blocks = self.facet["absence_means"] == AbsenceMeans.BLOCKS.value
             places = _silent_places(panel, rows, blocks, _silence_classes(self.facet), by_blocks)
-            silent = places.height
             target = pl.concat([target, places.select("_order", *_KEY, pl.lit(0, dtype=pl.UInt8).alias("copies"), pl.lit(None, dtype=pl.UInt32).alias("source_row"))])
-        return table, target.sort("_order").drop("_order").with_columns(pl.lit(chrom).alias("chrom")).select(TARGET.names()), silent, lost
+        return table, target.sort("_order").drop("_order").with_columns(pl.lit(chrom).alias("chrom")).select(TARGET.names()), lost
 
     def _phase(self, chrom: str, table: pl.DataFrame, target: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
         """The full panel's run and the repeats on one contig, read into its sites, joins and phases."""
@@ -529,8 +596,10 @@ class _Run:
             return table, JOINS.to_frame(), _PHASES.to_frame()
         hets = target.filter(pl.col("copies") == 1).height
         if not hets:
+            # Nothing to phase: no engine is run, so nothing was sent.
             self.contigs.append(ContigRun(chrom=chrom, state=ContigState.DONE))
-            return table, JOINS.to_frame(), _PHASES.to_frame()
+            return table.with_columns(pl.lit(False).alias("sent")), JOINS.to_frame(), _PHASES.to_frame()
+        self.from_silence += target["source_row"].null_count()
         try:
             main, answer, sha256 = self._run(chrom, self.panel, target, self.seed)
         except EngineError as error:
@@ -540,11 +609,15 @@ class _Run:
             self.contigs.append(ContigRun(chrom=chrom, state=ContigState.FAILED, reason=error.reason, sent=target.height))
             failed = pl.when(pl.col("_het") & pl.col("sent")).then(pl.lit(UnphasedReason.CONTIG_NOT_PHASED.value)).otherwise(pl.col("reason"))
             return table.with_columns(failed.alias("reason")), JOINS.to_frame(), _PHASES.to_frame()
+        self.silence_disagrees += answer.filter(pl.col("source_row").is_null() & pl.col("_disagrees")).height
         runs: list[ProgramRun] = [main.run]
         self.settings = self.settings or dict(main.settings)
         votes = []
         for index in range(self.repeats):
-            half = self._half(index % 2)
+            half = self._half(chrom, index % 2)
+            if half is None:
+                self.failed_repeats.setdefault(chrom, []).append(_NO_HALF)
+                continue
             wanted = self._panel_sites(chrom, half).select("_order", *_KEY)
             part = target.join(wanted, on=_KEY, how="inner").sort("_order").select(TARGET.names())
             if part.filter(pl.col("copies") == 1).height < 2:
@@ -575,7 +648,7 @@ class _Run:
         )
         frequency = pl.col("panel_ac") / pl.col("panel_an")
         places = table.filter(_true(pl.col("phased"))).select(
-            "row", "pos", "_first", "_block", pl.min_horizontal(frequency, 1 - frequency).alias("_maf"), "reads_phase_set", "reads_first_is_alt"
+            "row", "pos", "_first", "_block", pl.min_horizontal(frequency, 1 - frequency).alias("_maf"), "_reads_alt", "_reads_ref"
         )
         if places.is_empty():
             return table, JOINS.to_frame(), _PHASES.to_frame()
@@ -604,12 +677,10 @@ class _Run:
             # Null where a repeat lacks either place or does not join them: it counts neither for the join nor against it.
             pl.sum_horizontal(pl.lit(0, dtype=pl.UInt32), *[vote.is_not_null().cast(pl.UInt32) for vote in kept]).alias("repeats"),
             pl.sum_horizontal(pl.lit(0, dtype=pl.UInt32), *[_true(vote).cast(pl.UInt32) for vote in kept]).alias("agree"),
-            pl.when(pl.col("reads_phase_set").eq_missing(pl.col("reads_phase_set").shift(1)))
-            .then(pl.col("reads_first_is_alt") == pl.col("reads_first_is_alt").shift(1))
-            .alias("reads_in_cis"),
+            _reads_in_cis().alias("reads_in_cis"),
         ).filter(pl.col("_set") == pl.col("_set").shift(1))
-        quality = pl.lit(None, dtype=pl.UInt16) if self.cells is None or chrom in self.failed_repeats else _quality(self.cells)
-        joins = joins.with_columns(quality.alias("quality")).select(JOINS.names()).cast(dict(JOINS))
+        stated = None if self.cells is None or chrom in self.failed_repeats else join_cells(joins, self.cells)["quality"]
+        joins = joins.with_columns(pl.lit(None, dtype=pl.UInt16).alias("quality") if stated is None else stated).select(JOINS.names()).cast(dict(JOINS))
         phases = places.select("row", "_first", "_set").join(
             joins.select(pl.col("row_b").alias("row"), pl.col("quality").alias("_quality")), on="row", how="left", maintain_order="left"
         )
@@ -617,7 +688,7 @@ class _Run:
 
     def _run(self, chrom: str, panel: Panel, target: pl.DataFrame, seed: int) -> tuple[EngineResult, pl.DataFrame, str | None]:
         """One engine run; per place sent and returned, `_first`, the copies of the alternate on the first haplotype where
-        the place came back with the genotype sent, `_disagrees` (P2) and `_block`, the engine's own phase set, which a
+        the place came back with the genotype sent and in a stated order, `_disagrees` (P2) and `_block`, the engine's own phase set, which a
         place we leave out may start; and the output's digest. The run's
         folder goes with it: it holds the person's genotypes."""
         folder = self.work / f"run-{_slug(chrom)}-{seed}"
@@ -631,42 +702,45 @@ class _Run:
             sha256 = cache.file_sha256(result.vcf) if result.vcf.is_file() else None
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        rows = result.rows.with_columns(phase_block()).filter(_true(pl.col("sent"))).select(*_KEY, "hap1", "hap2", "phase_block").cast({name: ENGINE_ROWS[name] for name in _KEY})
+        # Before anything is left out: a break may stand on a place that is. One the engine does not deny is one.
+        rows = result.rows.with_columns(pl.col("starts_set").fill_null(True)).with_columns(phase_block())
+        rows = rows.filter(_true(pl.col("sent"))).select(*_KEY, "hap1", "hap2", "phased", "phase_block").cast({name: ENGINE_ROWS[name] for name in _KEY})
         if rows.select(_KEY).is_duplicated().any():
             raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, f"contig {chrom}: a place sent came back more than once")
         same = _true(pl.col("hap1") + pl.col("hap2") == pl.col("copies"))
         answer = target.join(rows, on=_KEY, how="inner", maintain_order="left").select(
-            "source_row", pl.when(same).then(pl.col("hap1")).alias("_first"), (~same).alias("_disagrees"), pl.col("phase_block").alias("_block")
+            "source_row", pl.when(same & _true(pl.col("phased"))).then(pl.col("hap1")).alias("_first"), (~same).alias("_disagrees"), pl.col("phase_block").alias("_block")
         )
         return result, answer, sha256
 
-    def _half(self, index: int) -> Panel:
-        if self._halves is None:
-            people = pl.read_parquet(self.panel.people)
-            sides = panel_halves(people, seed=self.seed)
-            self._halves = (self._kept_half(sides[0], "a"), self._kept_half(sides[1], "b"))
-        return self._halves[index]
+    def _half(self, chrom: str, index: int) -> Panel | None:
+        """One contig of one half of the panel, or None where it cannot be made: half the people may show no variation at
+        the few places a small contig has. The main run stands without it."""
+        if (chrom, index) not in self._halves:
+            if self._sides is None:
+                self._sides = panel_halves(pedigree_of(self.panel), pl.read_parquet(self.panel.people)["sample"].to_list(), seed=self.seed)
+            try:
+                self._halves[chrom, index] = self._kept_half(chrom, self._sides[index])
+            except ValueError as error:
+                logger.warning("contig %s: half %d of the panel cannot be used: %s", chrom, index + 1, error)
+                self._halves[chrom, index] = None
+        return self._halves[chrom, index]
 
-    def _kept_half(self, people: frozenset[str], side: str) -> Panel:
-        """One half of the panel: read back where an earlier run with this panel and seed finished it, else made. A
-        note names the finished folder and is moved into place last, so half a half is never read."""
+    def _kept_half(self, chrom: str, people: frozenset[str]) -> Panel:
+        """One contig of one half: read back where an earlier run with this panel and seed made it, else made. The lock
+        holds other processes back until it is there, so none makes it again."""
         root = self.keep / "panel-halves"
         root.mkdir(parents=True, exist_ok=True)
-        name = _digest({"panel": self.panel.digest, "people": sorted(people), "version": PHASE_VERSION})[:24]
-        note = root / f"{name}.json"
-        if note.is_file():
-            made = json.loads(note.read_text())
-            if (root / made["folder"]).is_dir():
-                half = open_panel(root / made["folder"])
-                if half.digest == made["digest"]:
+        folder = root / _digest({"panel": self.panel.digest, "contig": chrom, "people": sorted(people), "version": PHASE_VERSION})[:24]
+        with cache.locked(folder.with_name(f"{folder.name}.lock")):
+            if folder.exists():
+                half = _opened(folder)
+                if half is not None:
                     return half
-            logger.warning("panel half %s is not what was written; made again", side)
-        folder = root / f"{name}-{os.getpid()}-{os.urandom(4).hex()}"
-        half = subset_panel(self.panel, folder, keep=people, relatives=False, threads=self.threads)
-        draft = root / f"{folder.name}.draft"
-        draft.write_text(json.dumps({"folder": folder.name, "digest": half.digest}))
-        os.replace(draft, note)
-        return half
+                logger.warning("a half of the panel is not what was written; made again")
+                shutil.rmtree(folder)
+            # A half may lack a record the build left out over somebody in the other half: it is only ever voted with.
+            return subset_panel(self.panel, folder, keep=people, relatives=False, contigs=[chrom], allow_lost=True, threads=self.threads)
 
     def failures(self) -> dict[str, object]:
         """What did not finish, by contig: empty for a whole result."""
@@ -683,10 +757,15 @@ class _Run:
         disagree = tables.sites["genotype_disagrees"].sum()
         if disagree:
             found.append(f"{disagree} row(s) came back from the engine with another genotype than was sent; the row's own stands")
-        if tables.unread_phase:
+        if tables.silence_disagrees:
+            found.append(f"{tables.silence_disagrees} place(s) sent as reference because the facet is silent there came back with the alternate")
+        if tables.unread_phase and self.read_backed:
             found.append(f"{tables.unread_phase} heterozygous row(s) state a phase that names no copy of both alleles; not read as the reads' phase")
+        elif tables.unread_phase:
+            method = self.facet["phasing_method"] or "not stated"
+            found.append(f"{tables.unread_phase} heterozygous row(s) state a phase not known to be from reads (phasing method: {method}); not read as the reads' phase")
         if self.cells is not None and self.cells.is_empty():
-            found.append("the calibration has no row for this engine, version and number of repeats; no join has a quality")
+            found.append("the calibration has no row for this engine, panel, use of silence and number of repeats; no join has a quality")
         return found
 
 
@@ -694,6 +773,13 @@ _SITE_COLUMNS = (
     "chrom", "pos", "end_pos", "ref", "ref_check", "alts", "gt", "gt_alleles", "split_signal", "phased", "phase_sets", "phase_set_kinds", "facet_id", "source_ref",
 )
 _PHASES = pl.Schema({"row": pl.UInt32, "_first": pl.UInt8, "_set": pl.String, "_quality": pl.UInt16})
+
+
+def _opened(folder: Path) -> Panel | None:
+    try:
+        return open_panel(folder)
+    except (OSError, ValueError):
+        return None
 
 
 def _slug(chrom: str) -> str:
@@ -708,27 +794,14 @@ def _contig_rows(staged: Path, chroms: list[str], offset: int, columns: Sequence
     return rows.with_columns(pl.int_range(offset, offset + pl.len(), dtype=pl.UInt32).alias("row"))
 
 
-def panel_halves(people: pl.DataFrame, *, seed: int) -> tuple[frozenset[str], frozenset[str]]:
-    """The panel's people (`PANEL_PEOPLE`) in two random halves, each family whole in one of them. A family is
-    everyone joined by a `family` name or by being parent and child, through any number of steps."""
-    parent = {name: name for name in people["sample"].to_list()}
-
-    def root(name: str) -> str:
-        while parent[name] != name:
-            parent[name] = parent[parent[name]]
-            name = parent[name]
-        return name
-
-    named: dict[str, str] = {}
-    for person in people.select("sample", "family", "father", "mother").iter_rows(named=True):
-        ties = [named.setdefault(person["family"], person["sample"])] if person["family"] is not None else []
-        for tie in [*ties, *(person[role] for role in ("father", "mother") if person[role] in parent)]:
-            parent[root(tie)] = root(person["sample"])
-    families: dict[str, list[str]] = {}
-    for name in sorted(parent):
-        families.setdefault(root(name), []).append(name)
+def panel_halves(pedigree: pl.DataFrame, samples: Sequence[str], *, seed: int) -> tuple[frozenset[str], frozenset[str]]:
+    """The panel's people (`samples`) in two random halves, each family whole in one of them. Families are read from the whole pedigree
+    (`panel.pedigree_of`), so that people joined only through somebody the panel does not hold stay together."""
+    groups: dict[str, list[str]] = {}
+    for name, group in families(pedigree, sorted(samples)).iter_rows():
+        groups.setdefault(group, []).append(name)
     # The larger families first, so that single people even the halves out.
-    order = sorted(families.values(), key=lambda members: members[0])
+    order = sorted(groups.values(), key=lambda members: members[0])
     random.Random(seed).shuffle(order)
     order.sort(key=len, reverse=True)
     sides: tuple[list[str], list[str]] = ([], [])
@@ -872,6 +945,7 @@ def _record(run: _Run, tables: _Tables, options: dict) -> RunRecord:
             "heterozygous": int(rows["phased"].count()),
             "phased": int(rows["phased"].sum()),
             "genotype_disagrees": int(rows["genotype_disagrees"].sum()),
+            "genotype_disagrees_from_silence": tables.silence_disagrees,
             **{reason.value: int(reasons.get(reason.value, 0)) for reason in UnphasedReason},
         },
         contigs=tuple(run.contigs),
@@ -958,7 +1032,8 @@ def _set_names(starts: pl.DataFrame, places: pl.DataFrame) -> pl.DataFrame:
 
 
 def fit_join_calibration(
-    joins_with_truth: pl.DataFrame, *, engine: str | None = None, engine_version: str | None = None, repeats: int | None = None, min_joins: int = MIN_JOINS
+    joins_with_truth: pl.DataFrame, *, engine: str | None = None, engine_version: str | None = None, engine_sha256: str | None = None, panel: str | None = None,
+    silence_as_reference: bool | None = None, repeats: int | None = None, min_joins: int = MIN_JOINS,
 ) -> pl.DataFrame:
     """The `JOIN_CALIBRATION` table measured on joins whose phase is known.
 
@@ -972,8 +1047,8 @@ def fit_join_calibration(
     lower agreement has enough, is pooled with its neighbour below. Pooled cells are one row, from the lowest
     share they hold, with their joins together.
 
-    `JOINS` does not name its engine, so the caller does; a table without a name is applied to no run. `repeats`
-    is the number asked for, by default the most any join was counted over."""
+    `JOINS` does not say under which protocol it was made, so the caller does: the engine's name, version and digest, the panel (`panel_label`),
+    and whether silence was sent as reference. A table that lacks one of them is applied to no run. `repeats` is the number asked for, by default the most any join was counted over."""
     needed = ["agree", "repeats", "distance", "min_maf", "right"]
     missing = [name for name in needed if name not in joins_with_truth.columns]
     if missing:
@@ -999,7 +1074,7 @@ def fit_join_calibration(
         for frequency in range(len(MAF_BANDS)):
             measured = [(share, *counts.get((distance, frequency, index), (0, 0))) for index, share in enumerate(SHARE_BANDS)]
             for share, joins, wrong in _pooled(measured, min_joins):
-                rows.append((engine, engine_version, asked, share, distance, MAF_BANDS[frequency], joins, wrong, _phred(joins, wrong, min_joins)))
+                rows.append((engine, engine_version, engine_sha256, panel, silence_as_reference, asked, share, distance, MAF_BANDS[frequency], joins, wrong, _phred(joins, wrong, min_joins)))
     return pl.DataFrame(rows, schema=JOIN_CALIBRATION, orient="row")
 
 
@@ -1064,27 +1139,46 @@ def binomial_at_most(n: int, k: int, p: float) -> float:
     return min(1.0, math.exp(top) * total)
 
 
+def panel_label(panel: Panel) -> str:
+    """The panel as a calibration names it: a person left out of it changes its digest, not what was measured on it."""
+    return f"{panel.name} {panel.release}"
+
+
 def _calibration(table: pl.DataFrame) -> pl.DataFrame:
     missing = [name for name in JOIN_CALIBRATION.names() if name not in table.columns]
     if missing:
         raise ValueError(f"the calibration lacks {', '.join(missing)}")
-    order = ["engine", "engine_version", "repeats", "max_distance", "min_maf", "min_agree_share"]
-    return table.select(JOIN_CALIBRATION.names()).cast(dict(JOIN_CALIBRATION)).sort(order, nulls_last=True)
+    table = table.select(JOIN_CALIBRATION.names()).cast(dict(JOIN_CALIBRATION)).sort(*_PROTOCOL, *_CELL, nulls_last=True)
+    if table.select(*_PROTOCOL, *_CELL).is_duplicated().any():
+        raise ValueError("the calibration states one cell of one protocol more than once; which quality holds cannot be told")
+    return table
 
 
-def _cells_for(calibration: pl.DataFrame, engine: Engine, repeats: int) -> pl.DataFrame:
-    """The calibration's rows for this engine, its version and this number of repeats, the first to match first."""
-    return calibration.filter(
-        _true((pl.col("engine") == engine.name) & (pl.col("engine_version") == engine.version) & (pl.col("repeats") == repeats))
-    ).sort("max_distance", "min_maf", "min_agree_share", descending=[False, True, True])
+def _cells_for(calibration: pl.DataFrame, engine: Engine, panel: Panel, silence_as_reference: bool, repeats: int) -> pl.DataFrame:
+    """The calibration's rows measured under this run's protocol."""
+    protocol = dict(zip(_PROTOCOL, (engine.name, engine.version, engine.sha256, panel_label(panel), silence_as_reference, repeats), strict=True))
+    return calibration.filter(pl.all_horizontal(_true(pl.col(name) == value) for name, value in protocol.items()))
 
 
-def _quality(cells: pl.DataFrame) -> pl.Expr:
-    """A join's quality: its cell's, the first of `cells` that holds it (the smallest distance, then the highest
-    frequency, then the highest share it reaches); null where that cell states none, or no repeat ranked the join."""
-    found: pl.Expr = pl.lit(None, dtype=pl.UInt16)
-    share = _share()
-    for cell in reversed(cells.rows(named=True)):
-        holds = (pl.col("distance") <= cell["max_distance"]) & (pl.col("min_maf") >= pl.lit(cell["min_maf"], dtype=pl.Float32)) & (share >= pl.lit(cell["min_agree_share"], dtype=pl.Float32))
-        found = pl.when(_true(holds)).then(pl.lit(cell["quality"], dtype=pl.UInt16)).otherwise(found)
-    return found
+def join_cells(joins: pl.DataFrame, calibration: pl.DataFrame) -> pl.DataFrame:
+    """Per row of `joins` (`JOINS`, in its order) the cell of `calibration` it belongs to: `cell`, the index of that row of
+    `calibration` as given, and its `quality`.
+
+    A join is in the cell with the smallest `max_distance` that holds it, then the highest `min_maf` and then the highest
+    `min_agree_share` it reaches. `cell` is null where no cell holds the join or no repeat ranked it; `quality` is null there and where its cell
+    states none. `calibration` is a `JOIN_CALIBRATION` table of one protocol; one of several, or one that states a cell twice, is refused."""
+    _calibration(calibration)
+    if calibration.select(_PROTOCOL).n_unique() > 1:
+        raise ValueError("the calibration holds more than one protocol; choose the rows of one")
+    cells = calibration.with_row_index("_cell").sort(_CELL, descending=[False, True, True])
+    share, cell, quality = _share(), pl.lit(None, dtype=pl.UInt32), pl.lit(None, dtype=pl.UInt16)
+    for row in reversed(cells.rows(named=True)):
+        holds = _true(
+            (pl.col("distance") <= row["max_distance"])
+            & (pl.col("min_maf") >= pl.lit(row["min_maf"], dtype=pl.Float32))
+            & (share >= pl.lit(row["min_agree_share"], dtype=pl.Float32))
+        )
+        cell = pl.when(holds).then(pl.lit(row["_cell"], dtype=pl.UInt32)).otherwise(cell)
+        quality = pl.when(holds).then(pl.lit(row["quality"], dtype=pl.UInt16)).otherwise(quality)
+    # Beside the joins' own columns, so that a table without rows gives as many nulls as there are joins.
+    return joins.select("distance", "min_maf", "agree", "repeats").with_columns(cell.alias("cell"), quality.alias("quality")).select("cell", "quality")

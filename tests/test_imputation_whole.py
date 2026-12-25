@@ -18,13 +18,13 @@ from just_vcf.imputation.contract import Panel, PlaceState  # noqa: E402
 from just_vcf.imputation.genetic_map import GeneticMap  # noqa: E402
 from just_vcf.imputation.glimpse import Glimpse2  # noqa: E402
 from just_vcf.imputation.panel import subset_panel  # noqa: E402
-from just_vcf.imputation.phase import cut_weak_joins, phase_from_panel  # noqa: E402
+from just_vcf.imputation.phase import Phased, cut_weak_joins, phase_from_panel  # noqa: E402
 from just_vcf.imputation.view import impute_chip, imputed_facet, joined_view  # noqa: E402
 from just_vcf.formats.spec import Family  # noqa: E402
 from just_vcf.loading import Loaded  # noqa: E402
 from just_vcf.schema import FACETS  # noqa: E402
-from imputation_fixtures import CONTIG, FIRST_POS, StubEngine, make_panel  # noqa: E402
-from test_imputation_phase import facet_of, genotypes, person_rows  # noqa: E402
+from imputation_fixtures import CONTIG, FIRST_POS, STEP, StubEngine, make_panel  # noqa: E402
+from test_imputation_phase import Changed, calibration, facet_of, genotypes, person_rows, run  # noqa: E402
 from test_imputation_view import Marker, chip_facet  # noqa: E402
 
 PERSON = "P007"
@@ -111,13 +111,44 @@ def test_beagle_imputes_a_synthetic_person_better_than_frequency_does(imputation
     assert back["gp"].null_count() == 0 and back.sort("pos", "gp").equals(facet.calls.select("pos", "gp", "dosage").collect().sort("pos", "gp"))
 
 
+def comes_back(phased: Phased, path: Path) -> None:
+    """The written file read again says what the facet says, and its joins, made again from `PS`, `PQ` and the genotypes, are the result's."""
+    write_vcf(phased.loaded, path)
+    # An unphased row has no set, which the fixture spells as a null per copy and the loader as null.
+    columns = ["pos", "alts", "gt", "phased", pl.col("phase_sets").list.first().alias("set"), "phase_quality"]
+    back = load(path).calls.select(columns).collect()
+    assert back.equals(phased.loaded.calls.select(columns).collect())
+    placed = back.filter(pl.col("set").is_not_null())
+    linked = placed.with_columns(
+        pl.col("pos").shift(1).alias("pos_a"), pl.col("pos").alias("pos_b"), (pl.col("gt") == pl.col("gt").shift(1)).alias("in_cis"), pl.col("phase_quality").alias("quality"),
+        (pl.col("set") == pl.col("set").shift(1)).alias("same"),
+    ).filter("same")
+    edges = ["pos_a", "pos_b", "in_cis", "quality"]
+    assert linked.select(edges).equals(phased.joins.select(edges))
+
+
+def test_a_measured_quality_survives_the_written_file(people: tuple, tmp_path: Path) -> None:
+    """P3, TP3: the qualities the run itself stated, both kinds of them, through a write and a read, whole and cut."""
+    panel, sites, pair = people
+    third = pl.col("pos") % (3 * STEP) == FIRST_POS % (3 * STEP)
+    flipped = [pl.when(third).then("hap2").otherwise("hap1").alias("hap1"), pl.when(third).then("hap1").otherwise("hap2").alias("hap2")]
+    engine = Changed(sites, pair, main_seed=11, change=lambda rows: rows.with_columns(flipped))
+    phased = run(facet_of(person_rows(sites, pair)), panel, engine, repeats=2, calibration=calibration(2, quality=25))
+    assert set(phased.joins["quality"].drop_nulls()) == {25, 3}
+    comes_back(phased, tmp_path / "phased.vcf.gz")
+    cut = cut_weak_joins(phased, 10)
+    assert 0 < cut.joins.height < phased.joins.height and set(cut.joins["quality"]) == {25}
+    comes_back(cut, tmp_path / "cut.vcf.gz")
+
+
 @pytest.mark.parametrize("name", ["beagle", "glimpse2"])
 def test_a_real_engine_phases_a_synthetic_person(imputation_dir: Path, people: tuple, flat_map: GeneticMap, tmp_path: Path, name: str) -> None:
     """The whole phasing path: TP1 and the written file, with `PQ` and the sets surviving a write and a read."""
     panel, sites, pair = people
     person = facet_of(person_rows(sites, pair))
     engine = Beagle(imputation_dir / "bin" / "beagle.jar") if name == "beagle" else Glimpse2(imputation_dir / "bin")
-    phased = phase_from_panel(person, panel, engine, genetic_map=flat_map, seed=3, repeats=2, folder=tmp_path / "work")
+    table = calibration(2, quality=20)(engine, panel)
+    phased = phase_from_panel(person, panel, engine, genetic_map=flat_map, seed=3, repeats=2, calibration=table, folder=tmp_path / "work")
     assert genotypes(phased.loaded) == genotypes(person)
     first = {tuple(row): a for row, a in zip(sites.select(KEY).iter_rows(), pair[0], strict=True)}
     known = {row["row"]: first[tuple(row[k] for k in KEY)] for row in phased.sites.filter(pl.col("phased")).iter_rows(named=True)}
@@ -126,10 +157,7 @@ def test_a_real_engine_phases_a_synthetic_person(imputation_dir: Path, people: t
     assert joins.height > 50 and wrong / joins.height < 0.15, f"{wrong} of {joins.height} joins wrong"
     assert (joins["repeats"] > 0).any() and (joins["agree"] <= joins["repeats"]).all()
 
-    stated = phased.model_copy(update={"joins": joins.with_columns(pl.lit(20, dtype=pl.UInt16).alias("quality"))})
-    assert cut_weak_joins(stated, 20).joins.height == joins.height and cut_weak_joins(stated, 21).joins.is_empty()
-    write_vcf(phased.loaded, tmp_path / "phased.vcf.gz")
-    # An unphased row has no set, which the fixture spells as a null per copy and the loader as null.
-    columns = ["pos", "alts", "gt", "phased", pl.col("phase_sets").list.first(), "phase_quality"]
-    assert load(tmp_path / "phased.vcf.gz").calls.select(columns).collect().equals(phased.loaded.calls.select(columns).collect())
+    assert joins["quality"].to_list() == [None if not n else 20 if agree == n else 3 for agree, n in joins.select("agree", "repeats").iter_rows()] and joins["quality"].max() == 20
+    comes_back(phased, tmp_path / "phased.vcf.gz")
+    comes_back(cut_weak_joins(phased, 20), tmp_path / "cut.vcf.gz")
     assert int(joins["pos_a"].min()) >= FIRST_POS and set(joins["chrom"]) == {CONTIG}

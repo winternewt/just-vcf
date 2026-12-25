@@ -284,11 +284,12 @@ def _read_all(
     versions = {"READINGS_VERSION": READINGS_VERSION, "CONSENSUS_VERSION": CONSENSUS_VERSION, "SCHEMA_VERSION": SCHEMA_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT}
     cache.sweep_stale(cache.READINGS_SPILL, versions)
     entry = hashlib.sha256(json.dumps({"facets": ids, "options": options}, sort_keys=True).encode()).hexdigest()[:32]
+    roots = [cache.root_sources(row) for row in rows]
     origin = cache.Origin(
         source_sha256=None,
         source_path=None,
-        source_sha256s=tuple(sorted({row["source_sha256"] for row in rows if row["source_sha256"]})),
-        source_paths=tuple(sorted({row["source_path"] for row in rows if row["source_path"]})),
+        source_sha256s=tuple(sorted(set().union(*(digests for digests, _ in roots)))),
+        source_paths=tuple(sorted(set().union(*(paths for _, paths in roots)))),
     )
     counts = _Counts(len(ids))
     patterns: list[pl.DataFrame] = []

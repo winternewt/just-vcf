@@ -3514,8 +3514,8 @@ frame stops working when its files go.
   `<name>.json`, its manifest, and `<name>.lock`, an OS file lock the writer holds while it writes.
   The manifest names the root source (sha256 and resolved path), which every derived facet carries
   down from its parent, so a genome's derived spills go with its copies. An entry read from several facets
-  (`readings_spill`) names every parent's root source (`source_sha256s`, `source_paths`, fields an older version
-  ignores), and goes with any one of them.
+  (`readings_spill`, a `phase_spill` given a second facet's read phase, and every spill made from such a facet) names each
+  root source (`source_sha256s`, `source_paths`, fields an older version ignores), and goes with any one of them.
 - An entry of an older version is removed when the step that owns its kind next runs (`load` for
   copies and load spills). Older means no version key ahead of the running version's and at least
   one behind, compared numerically (`0.0.9` is behind `0.0.11`); a key the running version has and

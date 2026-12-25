@@ -6,6 +6,7 @@ one that knows the haplotypes, one that answers at random (the control), and one
 """
 
 import math
+import multiprocessing
 import random
 from collections import Counter
 from itertools import count
@@ -18,13 +19,17 @@ pysam = pytest.importorskip("pysam")
 
 from imputation_fixtures import CONTIG, FIRST_POS, STEP, StubEngine, digest, make_panel  # noqa: E402
 
-from just_vcf import cis_phased_blocks  # noqa: E402
+from just_vcf import cis_phased_blocks, clear_cache  # noqa: E402
+from just_vcf import cache as cache_module  # noqa: E402
 from just_vcf.imputation.contract import (  # noqa: E402
     JOIN_CALIBRATION, JOINS, PHASE_SITES, ContigState, EngineError, EngineJob, EngineResult, FailureReason, Panel, PanelContig, UnphasedReason,
 )
 from just_vcf.imputation.phase import (  # noqa: E402
-    DISTANCE_BANDS, MIN_JOINS, SHARE_BANDS, Phased, binomial_at_most, cut_weak_joins, error_bound, fit_join_calibration, panel_halves, phase_from_panel,
+    DISTANCE_BANDS, MIN_JOINS, READ_PHASERS, SHARE_BANDS, Phased, binomial_at_most, cut_weak_joins, error_bound, fit_join_calibration, join_cells, panel_halves,
+    panel_label, phase_from_panel,
 )
+import just_vcf.imputation.phase as phase_module  # noqa: E402
+from just_vcf.imputation.panel import open_panel  # noqa: E402
 from just_vcf.links import NORMALIZED, PHASED_FROM, link_disagreements  # noqa: E402
 from just_vcf.loading import Loaded  # noqa: E402
 from just_vcf.schema import BLOCKS, CALLS, FACETS, canonical_order, conform  # noqa: E402
@@ -91,6 +96,8 @@ def run(person: Loaded, panel: Panel, engine: StubEngine, **options: object) -> 
     if not hasattr(engine, "_numbered"):
         engine._numbered = True
         engine.sha256 = f"{next(_programs):064x}"
+    if callable(options.get("calibration")):
+        options["calibration"] = options["calibration"](engine, panel)
     return phase_from_panel(person, panel, engine, **{"genetic_map": None, "seed": 11, "repeats": 4, **options})
 
 
@@ -279,7 +286,7 @@ def test_a_genotype_the_engine_changed_leaves_ours_and_is_counted(panel: tuple) 
 
 
 class Broken(StubEngine):
-    """The true phase, but not linked at the heterozygotes in `at` (positions): `phased` is false there, and from there on
+    """The true phase, but not linked at the heterozygotes in `at` (positions): a set starts there, and from there on
     the copies are the other way round, as a window that could not be linked comes. `seeds`: only those runs break."""
 
     def __init__(self, *args: object, at: list[int], seeds: frozenset[int] | None = None, **kwargs: object) -> None:
@@ -293,7 +300,7 @@ class Broken(StubEngine):
         start = pl.col("pos").is_in(self.at) & (pl.col("hap1") != pl.col("hap2"))
         turned = start.cum_sum() % 2 == 1
         rows = result.rows.with_columns(
-            (pl.col("phased") & ~start).alias("phased"),
+            (pl.col("starts_set") | start).alias("starts_set"),
             pl.when(turned).then("hap2").otherwise("hap1").alias("hap1"), pl.when(turned).then("hap1").otherwise("hap2").alias("hap2"),
         )
         return result.model_copy(update={"rows": rows})
@@ -316,6 +323,97 @@ def test_a_break_the_engine_reports_starts_a_new_set_and_joins_nobody(panel: tup
     first = truth_first(sites, pair)
     known = {r["row"]: first[(r["chrom"], r["pos"], r["ref"], r["alt"])] for r in broken.sites.filter(pl.col("phased")).iter_rows(named=True)}
     assert all((known[a] == known[b]) == cis for a, b, cis in broken.joins.select("row_a", "row_b", "in_cis").iter_rows())
+
+
+class Rewritten(StubEngine):
+    """Every run's rows as `change` makes them."""
+
+    def __init__(self, *args: object, change: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self.change = change
+
+    def run(self, job: EngineJob) -> EngineResult:
+        result = super().run(job)
+        return result.model_copy(update={"rows": self.change(result.rows)})
+
+
+def test_an_order_the_engine_does_not_state_is_never_read(panel: tuple) -> None:
+    """P3: a `0/1` that comes back says neither what copy the alternate is on nor that a set starts there."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    person = facet_of(person_rows(sites, pair))
+    whole = run(person, source, StubEngine(sites, pair))
+    places = whole.sites.filter(pl.col("phased") & pl.col("pos").is_unique()).sort("row")
+    pos = places["pos"][places.height // 2]
+    # As written the order is the wrong one: read, it would be seen in both joins.
+    at = pl.col("pos") == pos
+    swap = [pl.when(at).then("hap2").otherwise("hap1").alias("hap1"), pl.when(at).then("hap1").otherwise("hap2").alias("hap2")]
+    unordered = run(person, source, Rewritten(sites, pair, change=lambda rows: rows.with_columns(*swap, (pl.col("phased") & ~at).alias("phased"))))
+
+    lost = unordered.sites.filter(at & pl.col("sent"))
+    assert lost.select("phased", pl.col("reason").cast(pl.String), "genotype_disagrees").rows() == [(False, "engine_left_unphased", False)]
+    assert unordered.joins.filter((pl.col("pos_a") == pos) | (pl.col("pos_b") == pos)).is_empty()
+    assert unordered.joins.height == whole.joins.height - 1 and unordered.joins["phase_set"].n_unique() == 1
+    first = truth_first(sites, pair)
+    known = {r["row"]: first[(r["chrom"], r["pos"], r["ref"], r["alt"])] for r in unordered.sites.filter(pl.col("phased")).iter_rows(named=True)}
+    assert all((known[a] == known[b]) == cis for a, b, cis in unordered.joins.select("row_a", "row_b", "in_cis").iter_rows())
+    # A break that stands on such a place is a break all the same, and one the engine leaves open is not taken for a link.
+    for start in (at, pl.when(~at).then(False)):
+        broken = run(person, source, Rewritten(sites, pair, change=lambda rows, start=start: rows.with_columns((pl.col("phased") & ~at).alias("phased"), start.alias("starts_set"))))
+        assert broken.joins.height == whole.joins.height - 2 and broken.joins["phase_set"].n_unique() == 2
+
+
+def test_a_break_on_a_place_that_is_left_out_is_still_a_break(panel: tuple) -> None:
+    """P2, P3: a homozygote sent and returned heterozygous is left out; its neighbours are joined only if the engine joined them."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    person = facet_of(person_rows(sites, pair))
+    whole = run(person, source, StubEngine(sites, pair), repeats=0)
+    inside = pl.col("pos").is_between(whole.joins["pos_b"].min(), whole.joins["pos_a"].max(), closed="none")
+    pos = whole.sites.filter(pl.col("sent") & pl.col("phased").is_null() & inside)["pos"][0]
+    at = pl.col("pos") == pos
+
+    def returned(starts: bool) -> Phased:
+        change = [pl.when(at).then(0).otherwise("hap2").cast(pl.UInt8).alias("hap2"), (at & starts).alias("starts_set")]
+        return run(person, source, Rewritten(sites, pair, change=lambda rows: rows.with_columns(change)), repeats=0)
+
+    linked, broken = returned(False), returned(True)
+    assert linked.record.markers["genotype_disagrees"] == broken.record.markers["genotype_disagrees"] == 1
+    assert linked.joins.equals(whole.joins)
+    over = (pl.col("pos_a") < pos) & (pl.col("pos_b") > pos)
+    assert whole.joins.filter(over).height == 1 and broken.joins.filter(over).is_empty() and broken.joins.height == whole.joins.height - 1
+
+
+def test_two_alternates_at_one_base_are_two_alternates_however_they_are_written(panel: tuple, tmp_path: Path) -> None:
+    """P1, TP4: rows that say one copy cannot hold both are never sent, whatever slot each writes its alternate in."""
+    source, _ = panel
+    sites = sites_of(source)
+    pairs = [part for _, part in sites.group_by("pos", maintain_order=True) if part.height == 2]
+    single = [row for row in sites.filter(pl.col("pos").is_unique() & (pl.col("kind") == "snv")).iter_rows(named=True)]
+    x, y, z = single[3], single[4], single[5]
+    longer = {**x, "alt": x["ref"] + "T", "kind": "indel"}, {**x, "ref": x["ref"] + "GG", "alt": x["ref"], "kind": "indel"}
+    spanning = {**y, "pos": y["pos"] - 2, "ref": "AC" + y["ref"], "alt": "A", "kind": "indel"}
+    both = pl.concat([sites, pl.DataFrame([*longer, spanning], schema=sites.schema)]).sort("chrom", "pos", maintain_order=True)
+    held = source.model_copy(update={"sites": tmp_path / "sites.parquet", "digest": "a" * 64})
+    both.write_parquet(held.sites)
+
+    def reasons(*rows: tuple[dict, list[int]]) -> dict[str, str | None]:
+        listed = [call(s["chrom"], s["pos"], s["ref"], s["alt"], gt) for s, gt in [*rows, (z, [0, 1])]]
+        phased = run(facet_of(listed), held, StubEngine(both), repeats=0)
+        assert phased.sites.filter(pl.col("phased").is_not_null() & (pl.col("phased") == pl.col("reason").is_not_null())).is_empty()
+        return {(row["pos"], row["alt"]): None if row["phased"] else row["reason"] or "not sent" for row in phased.sites.iter_rows(named=True) if not (row["pos"] == z["pos"])}
+
+    one, other = pairs[0].rows(named=True)
+    for gts in (([0, 1], [0, 1]), ([0, 1], [1, 0]), ([1, 0], [0, 1])):
+        assert set(reasons((one, gts[0]), (other, gts[1])).values()) == {"two_alternates"}
+    # Three copies of an alternate at one base cannot be: neither row is believed, and the homozygote has no reason to give.
+    assert reasons((one, [1, 1]), (other, [0, 1])) == {(one["pos"], one["alt"]): "not sent", (one["pos"], other["alt"]): "two_alternates"}
+    assert reasons((one, [0, 0]), (other, [0, 1])) == {(one["pos"], one["alt"]): "not sent", (one["pos"], other["alt"]): None}
+    # An insertion and a deletion after one base are two alternates of it; a base change beside either is not, nor a deletion over a changed base.
+    assert set(reasons((longer[0], [0, 1]), (longer[1], [0, 1])).values()) == {"two_alternates"}
+    assert set(reasons((x, [0, 1]), (longer[0], [0, 1])).values()) == {None}
+    assert set(reasons((x, [0, 1]), (longer[1], [1, 0])).values()) == {None}
+    assert set(reasons((spanning, [0, 1]), (y, [0, 1])).values()) == {None}
 
 
 def test_a_repeat_that_breaks_at_a_join_says_nothing_of_it(panel: tuple) -> None:
@@ -447,6 +545,101 @@ def test_a_failed_repeat_keeps_the_phase_and_withholds_its_quality(panel: tuple)
     assert part.record.contigs[0].state is ContigState.DONE and any("1 of 4 repeat(s) failed" in warning for warning in part.record.warnings)
 
 
+def test_a_half_without_variation_does_not_lose_the_main_result(tmp_path: Path) -> None:
+    """P3: two people who differ make a panel, and either alone makes none. The phase stands, unranked."""
+    full, haplotypes = make_panel(tmp_path / "full", people=40)
+    everyone = pl.read_parquet(full.people)
+    # The people whose copies are equal at every place: a half of such people alone varies nowhere.
+    raw = tmp_path / "two" / "chr22.vcf"
+    raw.parent.mkdir()
+    sites = sites_of(full).filter(pl.col("pos").is_unique()).head(30)
+    names = ["P002", "P003"]
+    header = ["##fileformat=VCFv4.2", f"##contig=<ID=chr{CONTIG},length=50818468>", '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+              "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", *names])]
+    raw.write_text("\n".join(header + [f"chr{CONTIG}\t{s['pos']}\t.\t{s['ref']}\t{s['alt']}\t.\tPASS\t.\tGT\t0|0\t1|1" for s in sites.iter_rows(named=True)]) + "\n")
+    path = Path(pysam.tabix_index(str(raw), preset="vcf", force=True))
+    contig = full.contigs[CONTIG].model_copy(update={"path": path, "index": Path(f"{path}.tbi"), "sha256": digest(path), "records": 30})
+    counts = sites.with_columns(pl.lit(2, dtype=pl.UInt32).alias("ac"), pl.lit(4, dtype=pl.UInt32).alias("an"))
+    counts.write_parquet(tmp_path / "two" / "sites.parquet")
+    everyone.filter(pl.col("sample").is_in(names)).write_parquet(tmp_path / "two" / "people.parquet")
+    small = Panel(name="two", release="1", assembly_label="GRCh38", folder=raw.parent, sites=raw.parent / "sites.parquet", people=raw.parent / "people.parquet", contigs={CONTIG: contig}, digest="b" * 64)
+    person = facet_of([call(s["chrom"], s["pos"], s["ref"], s["alt"], [0, 1]) for s in sites.iter_rows(named=True)])
+    phased = run(person, small, StubEngine(counts), calibration=calibration(4, quality=25))
+
+    assert phased.sites["phased"].all() and phased.joins.height == 29
+    assert phased.joins["quality"].null_count() == 29 and phased.joins["repeats"].max() == 0
+    assert phased.record.contigs[0].state is ContigState.DONE
+    assert any("4 of 4 repeat(s) failed (no_panel_half)" in warning for warning in phased.record.warnings)
+
+
+def _phase_in_a_process(folder: Path, number: int, start: object, made: object) -> None:
+    source, haplotypes = make_panel(folder / f"panel-{number}")
+    real = phase_module.subset_panel
+
+    def counted(*args: object, **kwargs: object) -> Panel:
+        with made.get_lock():
+            made.value += 1
+        return real(*args, **kwargs)
+
+    phase_module.subset_panel = counted
+    start.wait()
+    sites = sites_of(source)
+    # A person each: one result would be waited for in the cache, and the halves never raced for.
+    person = facet_of([{**row, "facet_id": f"person-{number}"} for row in person_rows(sites, haplotypes[PERSON])], facet_id=f"person-{number}")
+    run(person, source, StubEngine(sites, haplotypes[PERSON]), folder=folder / "shared")
+
+
+def test_processes_that_share_a_folder_make_each_half_once(tmp_path: Path) -> None:
+    context = multiprocessing.get_context("spawn")
+    start, made = context.Barrier(3), context.Value("i", 0)
+    workers = [context.Process(target=_phase_in_a_process, args=(tmp_path, number, start, made)) for number in range(3)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(110)
+    assert [worker.exitcode for worker in workers] == [0, 0, 0]
+    assert made.value == 2
+
+
+def test_only_the_contigs_asked_for_are_halved_and_a_damaged_half_is_made_again(tmp_path: Path, panel: tuple) -> None:
+    source, haplotypes = panel
+    both = two_contigs(source, tmp_path / "two")
+    sites, double = sites_of(both), [one + one for one in haplotypes[PERSON]]
+    rows = person_rows(sites_of(source), haplotypes[PERSON])
+    person = facet_of([*rows, *({**row, "chrom": "21"} for row in rows)])
+    folder = tmp_path / "work"
+    whole = run(person, both, StubEngine(sites, double), contigs=["21"], folder=folder)
+    halves = [path.parent for path in (folder / "panel-halves").rglob("panel.json")]
+    assert len(halves) == 2 and all((half / "chr21.vcf.gz").is_file() and not (half / "chr22.vcf.gz").exists() for half in halves)
+    (halves[0] / "sites.parquet").write_bytes(b"cut short")
+    assert run(person, both, StubEngine(sites, double), contigs=["21"], folder=folder).joins.equals(whole.joins)
+    assert all(open_panel(half).contigs.keys() == {"21"} for half in halves)
+
+
+def test_a_contig_with_no_heterozygote_is_not_run_and_says_nothing_was_sent(panel: tuple) -> None:
+    """P1: that a row could have gone in is not that it did."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    person = facet_of([row for row in person_rows(sites, pair) if row["gt"] == [1, 1]])
+    engine = StubEngine(sites, pair)
+    for silence in (False, True):
+        phased = run(person, source, engine, silence_as_reference=silence)
+        assert engine.jobs == [] and phased.sites.height > 0 and not phased.sites["sent"].any()
+        assert phased.record.markers["sent"] == phased.record.markers["sent_from_silence"] == phased.record.contigs[0].sent == 0
+
+
+def test_an_alternate_returned_where_silence_was_sent_is_counted_apart(panel: tuple) -> None:
+    """P2: such a place is no row of the person's, so it is missed among the rows."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    rows = person_rows(sites, pair)
+    free = [s["pos"] for s in sites.filter(pl.col("pos").is_unique() & (pl.col("kind") == "snv")).iter_rows(named=True) if s["pos"] not in {row["pos"] for row in rows}][:3]
+    change = pl.when(pl.col("pos").is_in(free)).then(1).otherwise("hap1").cast(pl.UInt8).alias("hap1")
+    phased = run(facet_of(rows), source, Rewritten(sites, pair, change=lambda out: out.with_columns(change)), silence_as_reference=True, repeats=0)
+    assert phased.record.markers["genotype_disagrees"] == 0 and phased.record.markers["genotype_disagrees_from_silence"] == 3
+    assert any(warning.startswith("3 place(s) sent as reference") for warning in phased.loaded.warnings)
+
+
 def test_a_program_that_cannot_run_at_all_is_raised(panel: tuple) -> None:
     source, haplotypes = panel
     sites = sites_of(source)
@@ -496,14 +689,28 @@ def test_nothing_of_the_person_is_left_beside_the_panel_halves(panel: tuple, tmp
 def test_repeats_alternate_over_two_halves_that_keep_families_whole(panel: tuple) -> None:
     source, haplotypes = panel
     people = pl.read_parquet(source.people)
-    halves = panel_halves(people, seed=11)
+    everybody = people["sample"].to_list()
+    halves = panel_halves(people, everybody, seed=11)
     trio = {"P000", "P001", people["sample"][-1]}
 
     assert halves[0].isdisjoint(halves[1]) and halves[0] | halves[1] == set(people["sample"])
     assert sorted(map(len, halves)) == [20, 20]
     for seed in range(20):
-        assert any(trio <= half for half in panel_halves(people, seed=seed))
-    assert panel_halves(people.reverse(), seed=11) == halves and panel_halves(people, seed=12) != halves
+        assert any(trio <= half for half in panel_halves(people, everybody, seed=seed))
+    assert panel_halves(people.reverse(), everybody[::-1], seed=11) == halves and panel_halves(people, everybody, seed=12) != halves
+
+    # Brothers whose parents are not in the panel, and an uncle joined through a grandparent nobody listed, are one family too.
+    apart = people.with_columns(
+        pl.when(pl.col("sample").is_in(["P010", "P011"])).then(pl.lit("absent father")).when(pl.col("sample") == "P012").then(pl.lit("absent grandfather")).otherwise("father").alias("father"),
+        pl.when(pl.col("sample") == "P011").then(pl.lit("P013")).when(pl.col("sample") == "P013").then(pl.lit("absent grandmother")).when(pl.col("sample") == "P012").then(pl.lit("absent grandmother")).otherwise("mother").alias("mother"),
+    )
+    assert all(any({"P010", "P011", "P012", "P013"} <= half for half in panel_halves(apart, everybody, seed=seed)) for seed in range(20))
+    # P013, who joins the brothers to their uncle, is in the pedigree but not in the panel.
+    held = [name for name in everybody if name != "P013"]
+    for seed in range(20):
+        halves_without = panel_halves(apart, held, seed=seed)
+        assert halves_without[0] | halves_without[1] == set(held) and any({"P010", "P011", "P012"} <= half for half in halves_without)
+    assert not all(any({"P010", "P011", "P012", "P013"} <= half for half in panel_halves(people, everybody, seed=seed)) for seed in range(20))
 
     sites = sites_of(source)
     engine = StubEngine(sites, haplotypes[PERSON])
@@ -584,6 +791,10 @@ def test_a_facet_that_is_not_ready_is_refused(panel: tuple, stated: dict, messag
 # --- the reads' own phase ------------------------------------------------------------------------------
 
 
+BY_READS = "WhatsHap 1.7"
+"""A `phasing_method` as `load` writes one for a file phased from reads."""
+
+
 def with_read_phase(rows: list[dict], first: dict[tuple, int], names: list[str | None]) -> list[dict]:
     """The single-alternate heterozygotes phased as `first` says, in sets of `names`, a run of rows each."""
     hets = [i for i, row in enumerate(rows) if row["gt"] == [0, 1]]
@@ -603,7 +814,7 @@ def test_phase_from_reads_is_kept_apart_and_never_joined_with_the_panels(panel: 
     # The first name is the one the panel's own set will have, the last none (the implicit set).
     start = next(row["pos"] for row in rows if row["gt"] == [0, 1])
     names = [str(start), "7", None]
-    person = facet_of(with_read_phase(rows, first, names))
+    person = facet_of(with_read_phase(rows, first, names), phasing_method=BY_READS)
     before = person.calls.collect()
     phased = run(person, source, StubEngine(sites, pair))
 
@@ -620,7 +831,7 @@ def test_phase_from_reads_is_kept_apart_and_never_joined_with_the_panels(panel: 
 
     # The same phase given as another facet of the person is read the same; the input's own then is not.
     unphased = facet_of(rows)
-    other = facet_of([{**row, "facet_id": "reads"} for row in with_read_phase(rows, first, names)], facet_id="reads", relation=None)
+    other = facet_of([{**row, "facet_id": "reads"} for row in with_read_phase(rows, first, names)], facet_id="reads", relation=None, phasing_method=BY_READS)
     given = run(unphased, source, StubEngine(sites, pair), reads=other)
     assert given.sites.equals(phased.sites) and given.joins.equals(phased.joins)
     assert given.record.datasets["reads_facet"] == "reads"
@@ -637,19 +848,86 @@ def test_a_named_haplotype_is_read_by_its_name_not_its_slot(panel: tuple) -> Non
     rows = [row for row in person_rows(sites, pair) if row["gt"] == [0, 1]][:3]
     kinds = {"phased": [True, True], "phase_set_kinds": ["psl", "psl"]}
     turned = {"gt": [1, 0], "gt_alleles": [rows[1]["alts"][0], rows[1]["ref"]]}
-    person = facet_of([{**rows[0], **kinds, "phase_sets": ["a", "b"]}, {**rows[1], **turned, **kinds, "phase_sets": ["b", "a"]}, {**rows[2], **kinds, "phase_sets": ["b", "a"]}])
+    person = facet_of([{**rows[0], **kinds, "phase_sets": ["a", "b"]}, {**rows[1], **turned, **kinds, "phase_sets": ["b", "a"]}, {**rows[2], **kinds, "phase_sets": ["b", "a"]}], phasing_method=BY_READS)
     phased = run(person, source, StubEngine(sites, pair))
     assert phased.joins["reads_in_cis"].to_list() == [True, False]
     assert set(phased.sites["reads_phase_set"]) == {"psl:a"}
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "cis"),
+    [
+        (["a", "b"], ["c", "b"], True), (["a", "b"], ["b", "c"], False), (["a", "b"], ["a", None], True), (["a", None], [None, "a"], False),
+        (["a", "b"], ["c", "d"], None), (["b", "z"], ["a", "b"], False), (["a", None], [None, "b"], None),
+    ],
+)
+def test_two_places_are_compared_by_any_copy_they_share(panel: tuple, before: list, after: list, cis: bool | None) -> None:
+    """P7: both rows write `0|1`; one shared name is enough, whichever of a row's two names it is."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    rows = [row for row in person_rows(sites, pair) if row["gt"] == [0, 1]][:2]
+    for kind, method in (("psl", BY_READS), ("cgi_haplink", None)):
+        named = [{**row, "phased": [n is not None for n in names], "phase_sets": names, "phase_set_kinds": [None if n is None else kind for n in names]} for row, names in zip(rows, (before, after), strict=True)]
+        assert run(facet_of(named, phasing_method=method), source, StubEngine(sites, pair), repeats=0).joins["reads_in_cis"].to_list() == [cis]
+        other = facet_of([{**row, "facet_id": "reads"} for row in named], facet_id="reads", relation=None, phasing_method=method)
+        assert run(facet_of(rows), source, StubEngine(sites, pair), repeats=0, reads=other).joins["reads_in_cis"].to_list() == [cis]
+
+
+@pytest.mark.parametrize("method", ["Eagle 2.4", "SHAPEIT4 4.1.3", "stub 1", "WhatsHapper 1", None])
+def test_phase_not_known_to_be_from_reads_is_no_witness(panel: tuple, method: str | None) -> None:
+    """P7, charter 9: the origin has to be known. What is withheld is counted, and a second facet of it is refused."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    rows = with_read_phase(person_rows(sites, pair), truth_first(sites, pair), ["7"])
+    stated = sum(row["phased"] == [True, True] for row in rows)
+    phased = run(facet_of(rows, phasing_method=method), source, StubEngine(sites, pair), repeats=0)
+    for column in (phased.sites["reads_phase_set"], phased.sites["reads_first_is_alt"], phased.joins["reads_in_cis"]):
+        assert column.null_count() == column.len()
+    assert any(warning.startswith(f"{stated} heterozygous row(s) state a phase not known to be from reads") for warning in phased.loaded.warnings)
+    other = facet_of([{**row, "facet_id": "reads"} for row in rows], facet_id="reads", relation=None, phasing_method=method)
+    with pytest.raises(ValueError, match="no second witness"):
+        run(facet_of(person_rows(sites, pair)), source, StubEngine(sites, pair), repeats=0, reads=other)
+    for known in READ_PHASERS:
+        seen = run(facet_of(rows, phasing_method=f"{known} 1.0"), source, StubEngine(sites, pair), repeats=0)
+        assert seen.sites["reads_first_is_alt"].count() == stated
+
+
+def test_clearing_either_source_removes_what_was_read_from_both(panel: tuple, tmp_path: Path) -> None:
+    """P7: the second facet's phase is in the spill, in what is cut from it and in what later steps make of it."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    rows = person_rows(sites, pair)
+    digests = {"input": "1" * 64, "reads": "2" * 64}
+    for wanted in digests:
+        person = facet_of(rows, source_sha256=digests["input"], source_path=str(tmp_path / "input.vcf"))
+        phase = [{**row, "facet_id": "reads"} for row in with_read_phase(rows, truth_first(sites, pair), ["7"])]
+        reads = facet_of(phase, facet_id="reads", relation=None, phasing_method=BY_READS, source_sha256=digests["reads"], source_path=str(tmp_path / "reads.vcf"))
+        phased = run(person, source, StubEngine(sites, pair), repeats=0, reads=reads)
+        cut = cut_weak_joins(phased, 1)
+        later = cache_module.derived_origin(cut.loaded.facets.collect().row(0, named=True), "later")
+        assert later.source_sha256s == tuple(sorted(digests.values())) and len(later.source_paths) == 2
+        # A facet that left the cache still names the file by digest.
+        for by in (digests[wanted], tmp_path / f"{wanted}.vcf"):
+            assert {entry.facet_id for entry in clear_cache(by, dry_run=True).removed} >= {one.loaded.facets.collect()["facet_id"][0] for one in (phased, cut)}
+        assert clear_cache(digests[wanted]).removed
+        alone = cache_module.root_sources(phased.loaded.facets.collect().row(0, named=True))[0]
+        assert alone == set(digests.values())
+        clear_cache()
+
+
 # --- quality, and cutting by it --------------------------------------------------------------------------
 
 
-def calibration(repeats: int, *, quality: int | None, engine: str = "stub", version: str = "1") -> pl.DataFrame:
-    """A table that gives joins every repeat kept `quality`, and every other 3."""
-    cells = [(engine, version, repeats, 1.0, DISTANCE_BANDS[-1], 0.0, 900, 0, quality), (engine, version, repeats, 0.0, DISTANCE_BANDS[-1], 0.0, 900, 400, 3)]
-    return pl.DataFrame(cells, schema=JOIN_CALIBRATION, orient="row")
+def calibration(repeats: int, *, quality: int | None, silence: bool = False, **other: object) -> object:
+    """A table that gives joins every repeat kept `quality`, and every other 3, measured under the protocol of the engine and panel it
+    is called with; `other` states one part of the protocol otherwise."""
+
+    def table(engine: StubEngine, panel: Panel) -> pl.DataFrame:
+        protocol = {"engine": engine.name, "engine_version": engine.version, "engine_sha256": engine.sha256, "panel": panel_label(panel), "silence_as_reference": silence, "repeats": repeats, **other}
+        cell = {**protocol, "max_distance": DISTANCE_BANDS[-1], "min_maf": 0.0, "joins": 900}
+        return pl.DataFrame([{**cell, "min_agree_share": 1.0, "wrong": 0, "quality": quality}, {**cell, "min_agree_share": 0.0, "wrong": 400, "quality": 3}], schema=JOIN_CALIBRATION)
+
+    return table
 
 
 @pytest.fixture
@@ -664,7 +942,7 @@ def ranked(panel: tuple) -> tuple[Phased, Loaded]:
     return run(person, source, engine, calibration=calibration(4, quality=25)), person
 
 
-def test_quality_comes_from_the_table_of_this_engine_and_repeats_alone(panel: tuple, ranked: tuple) -> None:
+def test_quality_comes_from_the_table_of_this_protocol_alone(panel: tuple, ranked: tuple) -> None:
     """P3: never the count's own formula; null without a table that was measured on such runs."""
     phased, person = ranked
     joins = phased.joins
@@ -679,10 +957,48 @@ def test_quality_comes_from_the_table_of_this_engine_and_repeats_alone(panel: tu
 
     source, haplotypes = panel
     engine = StubEngine(sites_of(source), haplotypes[PERSON])
-    for other in (calibration(5, quality=25), calibration(4, quality=25, engine="another"), calibration(4, quality=25, version="2")):
+    others = [
+        calibration(5, quality=25), calibration(4, quality=25, silence=True), calibration(4, quality=25, engine="another"), calibration(4, quality=25, engine_version="2"),
+        calibration(4, quality=25, engine_sha256="c" * 64), calibration(4, quality=25, panel="synthetic 2"), calibration(4, quality=25, engine_sha256=None),
+    ]
+    for other in others:
         unranked = run(person, source, engine, calibration=other)
         assert unranked.joins["quality"].null_count() == unranked.joins.height and unranked.record.calibration is None
         assert any("no row for this engine" in warning for warning in unranked.loaded.warnings)
+    # The two uses of silence in one table: each run reads its own.
+    for silence, best in ((False, 25), (True, 9)):
+        joined = pl.concat([calibration(4, quality=25)(engine, source), calibration(4, quality=9, silence=True)(engine, source)])
+        assert set(run(person, source, engine, calibration=joined, silence_as_reference=silence).joins["quality"].drop_nulls()) == {best}
+    twice = pl.concat([calibration(4, quality=25)(engine, source), calibration(4, quality=9)(engine, source)])
+    with pytest.raises(ValueError, match="more than once"):
+        run(person, source, engine, calibration=twice)
+
+
+def test_a_join_is_given_its_cell_by_distance_then_frequency_then_agreement() -> None:
+    """P3: the rule of `JOIN_CALIBRATION`, each join's cell found here by trying the rows one by one."""
+    fitted = fit_join_calibration(measured([(12, 900, 0), (11, 900, 40), (3, 900, 500)]))
+    # A null quality is an answer: a join of that cell never falls through to a wider one.
+    table = fitted.with_columns(pl.when((pl.col("min_agree_share") == 1.0) & (pl.col("max_distance") == 1_000)).then(None).otherwise(pl.int_range(pl.len()) + 1).cast(pl.UInt16).alias("quality")).sample(fraction=1.0, shuffle=True, seed=4)
+    draw = random.Random(2)
+    rows = [{"distance": draw.choice([1, 1_000, 1_001, 99_999, 5_000_000]), "min_maf": draw.choice([0.001, 0.01, 0.2]), "repeats": n, "agree": draw.randint(0, n)} for n in (draw.choice([0, 1, 12]) for _ in range(300))]
+    joins = pl.DataFrame(rows, schema={"distance": pl.UInt32, "min_maf": pl.Float32, "agree": pl.UInt32, "repeats": pl.UInt32})
+    expected = []
+    for row in joins.iter_rows(named=True):
+        fits = [
+            (cell["max_distance"], -cell["min_maf"], -cell["min_agree_share"], index)
+            for index, cell in enumerate(table.iter_rows(named=True))
+            if row["repeats"] and row["distance"] <= cell["max_distance"] and row["min_maf"] >= cell["min_maf"] and pl.Series([row["agree"] / row["repeats"]], dtype=pl.Float32)[0] >= cell["min_agree_share"]
+        ]
+        expected.append(min(fits)[-1] if fits else None)
+    got = join_cells(joins, table)
+    assert got.schema == {"cell": pl.UInt32, "quality": pl.UInt16} and got["cell"].to_list() == expected
+    assert got["quality"].to_list() == [None if cell is None else table["quality"][cell] for cell in expected]
+    assert got.filter(pl.col("cell").is_not_null() & pl.col("quality").is_null()).height > 0
+    assert join_cells(joins, table.clear())["cell"].null_count() == joins.height and join_cells(joins.clear(), table).is_empty()
+    with pytest.raises(ValueError, match="more than one protocol"):
+        join_cells(joins, pl.concat([table, table.with_columns(pl.lit("another").alias("engine"))]))
+    with pytest.raises(ValueError, match="more than once"):
+        join_cells(joins, pl.concat([table, table]))
 
 
 def test_a_cut_never_joins_and_changes_no_genotype(ranked: tuple) -> None:
@@ -735,13 +1051,15 @@ def test_phased_blocks_follow_the_cut(ranked: tuple) -> None:
 
 
 def test_two_sets_that_start_at_one_position_keep_apart(tmp_path: Path) -> None:
-    """TP3: a set's name is a position, so two alternates of one place cut from each other need two names."""
-    source, haplotypes = make_panel(tmp_path / "panel")
-    sites = sites_of(source)
-    pos = next(p for p, n in Counter(sites["pos"]).items() if n == 2)
-    rows = [call(CONTIG, s["pos"], s["ref"], s["alt"], [0, 1]) for s in sites.filter(pl.col("pos") >= pos).head(4).iter_rows(named=True)]
-    assert [row["pos"] for row in rows][:2] == [pos, pos]
-    phased = run(facet_of(rows), source, StubEngine(sites), repeats=0)
+    """TP3: a set's name is a position, so a base change and an insertion after it, cut from each other, need two names."""
+    source, _ = make_panel(tmp_path / "panel")
+    single = sites_of(source).filter(pl.col("pos").is_unique() & (pl.col("kind") == "snv"))[5:8]
+    inserted = single[:1].with_columns((pl.col("ref") + "T").alias("alt"), pl.lit("indel").cast(single.schema["kind"]).alias("kind"))
+    sites = pl.concat([single[:1], inserted, single[1:]])
+    held = source.model_copy(update={"sites": tmp_path / "sites.parquet", "digest": "a" * 64})
+    sites.write_parquet(held.sites)
+    pos = single["pos"][0]
+    phased = run(facet_of([call(CONTIG, s["pos"], s["ref"], s["alt"], [0, 1]) for s in sites.iter_rows(named=True)]), held, StubEngine(sites), repeats=0)
     assert set_sizes(phased.loaded) == {str(pos): 4}
     names = set_sizes(cut_weak_joins(phased, 0).loaded)
     assert set(names.values()) == {1} and len(names) == 4 and str(pos) in names
@@ -832,8 +1150,13 @@ def test_a_fitted_table_ranks_the_run_it_was_fitted_on(ranked: tuple, panel: tup
     sites, pair = sites_of(source), haplotypes[PERSON]
     # Every tenth disputed join is called wrong, many times over so that the cells hold enough.
     joins = phased.joins.filter(pl.col("repeats") > 0).with_columns(((pl.col("agree") == pl.col("repeats")) | (pl.col("row_b") % 2 == 0)).alias("right"))
-    table = fit_join_calibration(pl.concat([joins] * MIN_JOINS), engine="stub", engine_version="1", repeats=4)
     engine = StubEngine(sites, pair)
+
+    def table(engine: StubEngine, panel: Panel) -> pl.DataFrame:
+        return fit_join_calibration(
+            pl.concat([joins] * MIN_JOINS), engine="stub", engine_version="1", engine_sha256=engine.sha256, panel=panel_label(panel), silence_as_reference=False, repeats=4
+        )
+
     again = run(person, source, engine, calibration=table)
     assert again.joins.filter(pl.col("repeats") > 0)["quality"].null_count() < again.joins.height
     assert again.record.calibration is not None

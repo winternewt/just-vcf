@@ -55,6 +55,7 @@ removes anything a frame reads: it reuses the generation an earlier run committe
 content, or commits another beside it, and never rewrites or removes a complete one.
 """
 
+import glob
 import hashlib
 import json
 import logging
@@ -64,7 +65,7 @@ import re
 import shutil
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -161,7 +162,7 @@ class CacheEntry(BaseModel):
     parent_facet_id: str | None = None
     """The facet a derived spill was made from."""
     source_sha256s: tuple[str, ...] = ()
-    """Of an entry read from several facets (`readings_spill`), every parent's root source sha256, sorted:
+    """Of an entry read from several facets (`readings_spill`, a `phase_spill` given a reads facet and what is made from it), every parent's root source sha256, sorted:
     `clear_cache(source=...)` matches any of them. Empty for an entry of one source, which `source_sha256`
     names. An older version reading a manifest with these fields ignores them."""
     source_paths: tuple[str, ...] = ()
@@ -191,10 +192,35 @@ class Origin(BaseModel):
     source_paths: tuple[str, ...] = ()
 
 
-def derived_origin(facet: dict, facet_id: str) -> Origin:
+READS_ROLE = "reads"
+"""The `role`, in `facets.derivation_inputs`, of the root file of a second facet whose phase was read into this one
+(`just_vcf.imputation.phase`)."""
+
+
+def root_sources(facet: Mapping[str, object]) -> tuple[frozenset[str], frozenset[str]]:
+    """Every root source `facet` (a `facets` row) holds data of: their sha256s and their paths. A facet row names one; the
+    others, where a step read a second facet, are in the manifests of the facet's own cache entries, which every
+    derived step hands on, and as sha256s in its `derivation_inputs` (a facet kept in a store has no entry)."""
+    digests = {facet["source_sha256"], *(one["sha256"] for one in facet["derivation_inputs"] or [] if one["role"] == READS_ROLE)}
+    paths = {facet["source_path"]}
+    for path in sorted((cache_dir() / "frames").glob(f"{glob.escape(str(facet['facet_id']))}-*.json")):
+        manifest = _read_manifest(path)
+        if manifest is not None:
+            digests |= {manifest.source_sha256, *manifest.source_sha256s}
+            paths |= {manifest.source_path, *manifest.source_paths}
+    return frozenset(digests - {None}), frozenset(paths - {None})
+
+
+def derived_origin(facet: dict, facet_id: str, others: Sequence[dict] = ()) -> Origin:
     """The origin of a spill a derived step writes from `facet` (a `facets` row): its root source,
-    carried down every derived facet, and `facet` itself as the parent."""
+    carried down every derived facet, and `facet` itself as the parent. `others` are further facets the step read
+    data from. Where there is more than one root source, all are named, so clearing any of them finds the entry."""
+    held = [root_sources(one) for one in (facet, *others)]
+    digests, paths = (frozenset().union(*(one[side] for one in held)) for side in (0, 1))
+    several = len(digests) > 1 or len(paths) > 1
     return Origin(
+        source_sha256s=tuple(sorted(digests)) if several else (),
+        source_paths=tuple(sorted(paths)) if several else (),
         source_sha256=facet["source_sha256"],
         source_path=facet["source_path"],
         member=facet["member"],
@@ -750,6 +776,16 @@ def _acquire(lock_path: Path, *, blocking: bool) -> int | None:
         current = _stat(lock_path)
         if current is not None and (current.st_dev, current.st_ino) == (held.st_dev, held.st_ino):
             return handle
+        _release(handle)
+
+
+@contextmanager
+def locked(lock_path: Path) -> Iterator[None]:
+    """Hold `lock_path`, waiting for any other process that does. The file stays: another may be waiting on it."""
+    handle = _acquire(lock_path, blocking=True)
+    try:
+        yield
+    finally:
         _release(handle)
 
 

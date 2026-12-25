@@ -98,7 +98,7 @@ def make_panel(folder: Path, *, seed: int = 1, people: int = 40, places: int = 2
 
 class StubEngine:
     """Answers as an engine would, without running one. `truth`: the person's two haplotypes in the panel's record order,
-    returned as the phase; without it the first copy takes every alternate. `leave_out_probabilities`, `wrong_genotype`
+    returned as the phase; without it the first copy takes every alternate it has room for: of two alternates at one base, the second is on the other copy. `leave_out_probabilities`, `wrong_genotype`
     (every nth sent heterozygote comes back homozygous) and `unmarked` (filled places not marked imputed) each break one promise."""
 
     name, version, map_format = "stub", "1", "plink"
@@ -114,7 +114,7 @@ class StubEngine:
     def run(self, job: EngineJob) -> EngineResult:
         self.jobs.append(job)
         sent = {(row["pos"], row["ref"], row["alt"]): row["copies"] for row in job.target.iter_rows(named=True)}
-        rows, hets = [], 0
+        rows, hets, taken = [], 0, None
         for i, site in enumerate(self.sites.iter_rows(named=True)):
             key = (site["pos"], site["ref"], site["alt"])
             was_sent = key in sent
@@ -126,7 +126,8 @@ class StubEngine:
                 hets += copies == 1
                 if copies == 1 and self.wrong_genotype and hets % self.wrong_genotype == 0:
                     copies = 0
-                first = self.truth[0][i] if self.truth and copies == 1 else int(copies > 0)
+                first = self.truth[0][i] if self.truth and copies == 1 else int(copies > 0 and not (copies == 1 and (site["pos"], site["kind"], 1) == taken))
+                taken = (site["pos"], site["kind"], first)
                 pair, ap = (first, copies - first), (float(first), float(copies - first))
             else:
                 pair, ap = (int(p > 0.5), int(p > 0.5)), (round(p, 2), round(p, 2))

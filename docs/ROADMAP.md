@@ -129,7 +129,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM373 — `load` deadlocks on polars 1.x with a small thread pool
-**State:** building; on branch rm373-sink-deadlock · **Owner:** lead
+**State:** building; built on branch rm373-sink-deadlock (df32df7), merges after the RM367+RM374 batch · **Owner:** lead
 
 Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
 polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25

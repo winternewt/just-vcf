@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm325-consumer-layouts · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
@@ -28,7 +28,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm342-343-masked-editions · **Owner:** lead
 
 Severity: medium · Status: not started; RM332's residual 1
 
@@ -40,7 +40,7 @@ run the round trip RM332 could not: load, write, reload on a full-length GRCh38 
 `reference_support` and `query` answers inside the spans before and after.
 
 ## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm342-343-masked-editions · **Owner:** lead
 
 Severity: low · Status: not started; RM332's residuals 2–5, 7–9
 
@@ -61,7 +61,7 @@ Severity: low · Status: not started; RM332's residuals 2–5, 7–9
 What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
 
 ## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm344-361-spans-readings · **Owner:** lead
 
 Severity: low · Status: not started; RM339's residuals
 
@@ -74,7 +74,7 @@ Severity: low · Status: not started; RM339's residuals
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
 ## RM345 — `###` header keys other than `reference` and `contig` go unread
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM340's residual 3
 
@@ -142,7 +142,7 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
 ## RM360 — PLINK 2 filesets after RM358: real files, haploid calls, what is not read
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm360-362-loader-residuals · **Owner:** lead
 
 Severity: medium · Status: not started; RM358's residuals
 
@@ -156,7 +156,7 @@ polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 ref
 seat files it upstream once checked against PLINK 2's spec.
 
 ## RM361 — The N-way reading after RM323
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm344-361-spans-readings · **Owner:** lead
 
 Severity: low · Status: not started; RM323's residuals
 
@@ -173,7 +173,7 @@ Severity: low · Status: not started; RM323's residuals
    whole process's.
 
 ## RM362 — VCF Zarr stores after RM359
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm360-362-loader-residuals · **Owner:** lead
 
 Severity: low · Status: not started; RM359's residuals
 
@@ -202,7 +202,7 @@ checks on `aadr_ho`. Tests with a control that must fail (people of a held group
 Size: a builder's day plus the download.
 
 ## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; RM357's residuals
 
@@ -261,8 +261,20 @@ confident regions; written outside them counted apart; the same run's gVCF says 
 VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
 hundred and the question returns to the person.
 
+## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM364's residuals
+
+(1) `--output-chr chr26` names (`chr23` to `chr26`) stay as written in VCFs and `.pvar` files; map them under the same rule
+as the bare codes. (2) A non-human PLINK 1.9 VCF cut to contigs 1 to 26 (no `##chrSet`, which PLINK 1.9 never writes) cannot
+be told from a human one; the same holds for a headerless `.pvar`/`.bim` the PLINK 2 loader reads: state it in SCHEMA, or
+use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-read facet with no rows on a coded contig.
+(4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
+why not.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 3
 
@@ -273,7 +285,7 @@ RM335's objection, which the proposal answers: the genotype names no allele the 
 Size: a few hours.
 
 ## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 4
 
@@ -281,7 +293,7 @@ Severity: low · Status: not started; the pm's proposal, item 4
 length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
 
 ## RM354 — liftover: a `*` allele carried beside a sequence ALT
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 5
 

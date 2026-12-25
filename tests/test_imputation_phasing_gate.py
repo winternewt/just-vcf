@@ -515,8 +515,8 @@ def test_the_file_an_engine_run_reads_holds_no_phase(key_file: Path, tmp_path: P
     assert {record[8] for record in records} == {"GT:DP:GQ"}
     assert [record[9].split(":")[0] for record in records] == ["/".join(sorted(gt.replace("|", "/").split("/"))) for *_, gt, _ in RECORDS]
     calls = load(path).calls.collect()
-    assert calls["phased"].explode().fill_null(False).any() is False
-    assert calls["phase_sets"].explode().drop_nulls().is_empty()
+    assert calls["phased"].explode(empty_as_null=False).fill_null(False).any() is False
+    assert calls["phase_sets"].explode(empty_as_null=False).drop_nulls().is_empty()
     assert sorted(calls["pos"]) == sorted(record[1] for record in RECORDS)
 
 

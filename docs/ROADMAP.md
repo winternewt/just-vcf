@@ -99,21 +99,6 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
 before and after. RM348's first item (the held-out curve) waits on this.
 
-## RM373 — `load` deadlocks on polars 1.x with a small thread pool
-**State:** building; merging on merge-rm373 · **Owner:** lead
-
-Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
-polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
-
-`loading._spill_files` sinks calls and blocks at once through one `pl.collect_all([... sink_parquet(lazy=True), ...])`
-with both staging parquets open. On polars 1.44.2 with POLARS_MAX_THREADS at 1 or 2 every process sits in a futex wait
-there for good (`tests/test_callset.py::test_load_types_a_genome_vcf_...` and `::test_load_keeps_blocks_deciding_absence_
-on_a_typed_gvcf` hang; 3 and 4 threads pass, polars 2.1 runs at 1). Gate it on the major as CLAUDE.md §5 does: on 1.x, sink
-one after the other (or whatever ends the wait without reading the source twice where that can be avoided), and check
-every other joint `collect_all` of sinks in src for the same. A test that runs a load in a subprocess with
-POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code and pass on the new. Ships as a patch
-(0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
-
 ## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
 **State:** building; on branch rm375-370-store-followups · **Owner:** lead
 

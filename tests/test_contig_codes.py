@@ -541,6 +541,28 @@ def test_query_reads_a_code_as_each_facet_read_its_contigs(tmp_path: Path) -> No
     assert by_name[vcf_id].rows == 0 and by_name[vcf_id].carried is not True
 
 
+def test_query_reads_a_fileset_s_format_where_its_rows_name_no_code(tmp_path: Path) -> None:
+    """Fails on the unfixed code (RM368 item 3): PLINK 2 names X `X` by default, so a fileset read with the codes has
+    no row on a coded contig, its `contig_map` shows none read, and `carries(chrom="23")` asked it for a contig 23 it
+    does not have. A fileset's format is PLINK's own, so `23` is read as X there unless the facet shows another set: a
+    code kept as itself (a `##chrSet`, or a contig too long to be human) or a contig numbered past 26. The controls: a
+    cattle fileset (contigs to 29, its X named `X`) and a VCF PLINK did not write keep 23 as contig 23."""
+    named = [Variant("1", 100, "rs1", "A", "G", [HET]), Variant("X", 200, "rs2", "C", "T", [HET])]
+    human = load(write_fileset(tmp_path, "human", named, ["S"]))
+    (answer,) = query(human).carries(chrom="23", pos=200, ref="C", alt="T")
+    assert (answer.carried, answer.rows) == (True, 1), answer
+    cattle_variants = [*named, Variant("29", 300, "rs3", "A", "G", [HET])]
+    cattle = load(write_fileset(tmp_path, "cattle", cattle_variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
+    (answer,) = query(cattle).carries(chrom="23", pos=200, ref="C", alt="T")
+    assert answer.rows == 0 and answer.carried is not True, answer
+    headed = load(write_fileset(tmp_path, "headed", named, ["S"], meta=("##contig=<ID=1,length=1000>", "##contig=<ID=26,length=5000000>")))
+    (answer,) = query(headed).carries(chrom="23", pos=200, ref="C", alt="T")
+    assert answer.rows == 0 and answer.carried is not True, answer
+    vcf_loaded = load(plink_vcf(tmp_path / "other.vcf", None, contigs=["1", "X"]))
+    (answer,) = query(vcf_loaded).carries(chrom="23", pos=1000, ref="A", alt="G")
+    assert answer.rows == 0, answer
+
+
 # RM364 item 4: site tables, CGI's native files, the key=value table and Nirvana's JSON keep their chromosome field as
 # written, so a file of theirs can name contigs past 22; the callset type their rows would give is then withheld, as a
 # VCF's is. Each format gets a dense synthetic file whose rows the inference types (`panel`) on 22 autosomes and X.

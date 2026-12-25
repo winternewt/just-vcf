@@ -2941,7 +2941,13 @@ contig is longer than the human one its code numbers, by its `##contig` length w
 its highest position in every case, so a headerless `.pvar` or `.bim` is read so too (a warning says why). Under any
 `##chrSet` line the codes are contigs of their own, as written, with a warning (no form of the line is read as human,
 so a human set declared that way keeps its codes too: unknown, never a guess). A headerless non-human `.pvar` or
-`.bim` cut to contigs 1 to 25 within those lengths cannot be told from a human one, as for a VCF. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
+`.bim` cut to contigs 1 to 25 within those lengths cannot be told from a human one, as for a VCF. A reader asked a coded name
+(`query(...).carries(chrom="23")`, `query.asked_chrom`) reads a fileset's facet by its format where its rows name no
+code (PLINK 2 names X `X` by default): `23` is X unless the facet shows another set, a code kept as itself in its
+`contig_map`, a contig numbered past 26, or a `##contig` too long to be human (`loading.fileset_reads_codes`, RM368).
+The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no code and nothing past 26
+reads as human there; and a VCF PLINK wrote keeps no trace of its `##source`, so its facet with no coded row reads
+`23` as contig 23. Either would take a facet field recording the reading. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)
 

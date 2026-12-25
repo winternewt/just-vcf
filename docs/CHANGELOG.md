@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`query(...).carries(chrom="23")` reads a PLINK 2 fileset's facet by its format** (RM368 item 3). PLINK 2 names X
+  `X` by default, so such a facet has no coded row and its `contig_map` showed no code read: asked `23`, it answered
+  for a contig 23 it does not have. A fileset is PLINK's own, so `23` is now X there unless the facet shows another set
+  (a code kept as itself, a contig past 26, a `##contig` too long to be human; `loading.fileset_reads_codes`). A VCF
+  PLINK wrote with no coded row still reads `23` as contig 23: its facet keeps no trace of its `##source`. **Values
+  change** for `carries` asked by a code against such a fileset. Patch.
 - **`RESOLVE_VERSION` stays 15 after RM364's stated-length reading** (RM368 item 4). `resolve_ref` checks only the
   contigs a facet has rows on, and for those `schema.header_chrom` and the old reading name the same contig on every
   facet the loaders make of a PLINK file; they differ only for a coded `##contig` with no row of its name beside rows

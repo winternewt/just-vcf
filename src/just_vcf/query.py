@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from just_vcf.callset import CLASS_UNSAID, absence_is_reference, blocks_per_probe, class_gate, reads_per_probe, row_class_expr, variant_class_expr
 from just_vcf.intervals import NO_CALL_REACHES, SPAN, SpanReading, span_blocks
-from just_vcf.loading import PLINK_CODED_FORMATS, Loaded, load
+from just_vcf.loading import PLINK_CODED_FORMATS, Loaded, fileset_reads_codes, load
 from just_vcf.schema import (
     CONTIG_RANK,
     AbsenceMeans,
@@ -723,13 +723,16 @@ def asked_chrom(facet: Mapping, chrom: str) -> str:
     A spelling the facet's `contig_map` holds names the contig it was read as (`23` is X in an array export
     that wrote 23, and 23 in a VCF that kept it). Another spelling reads by `schema.canonical_chrom`, with
     PLINK's codes where the facet was read with them: its format always reads them (`loading.PLINK_CODED_FORMATS`),
-    or its `contig_map` shows them read (`schema.reads_plink_codes`: a PLINK 2 fileset or a VCF PLINK wrote).
-    A facet that read no code and holds no coded contig reads `23` as contig 23."""
+    its `contig_map` shows them read (`schema.reads_plink_codes`: a PLINK 2 fileset or a VCF PLINK wrote), or it is a
+    PLINK 2 fileset whose facet shows no other set (`loading.fileset_reads_codes`, RM368: PLINK 2 names X `X` by
+    default, so its facet often has no coded row). A VCF that read no code and holds no coded contig reads `23` as
+    contig 23, a VCF PLINK wrote included: its facet keeps no trace of the `##source` it was read by."""
     mapping = facet.get("contig_map") or []
     for entry in mapping:
         if entry["source"] == chrom:
             return entry["chrom"]
-    return canonical_chrom(chrom, plink_codes=facet.get("format_id") in PLINK_CODED_FORMATS or reads_plink_codes(mapping))
+    coded = facet.get("format_id") in PLINK_CODED_FORMATS or reads_plink_codes(mapping) or fileset_reads_codes(facet)
+    return canonical_chrom(chrom, plink_codes=coded)
 
 
 class _Asked:

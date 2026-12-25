@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import zlib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -33,6 +33,7 @@ from just_vcf.schema import (
     CONTIG_RANK,
     FACETS,
     LINKS,
+    PLINK_CODE_NAMES,
     SCHEMA_VERSION,
     AbsenceMeans,
     AssemblyLabelBasis,
@@ -64,6 +65,26 @@ PLINK_CODED_FORMATS: frozenset[str] = rsid_table.FORMATS | table.FORMATS
 """Formats whose loader always reads PLINK's codes 23 to 26 as X, Y, XY and MT (`schema.PLINK_CONTIG_CODES`): PLINK's
 `--recode 23` table and the array exports. A PLINK 2 fileset and a VCF PLINK wrote read them only by their header
 (`loaders.pgen`, `schema.plink_numbered_vcf`), which their `contig_map` shows (`schema.reads_plink_codes`)."""
+
+
+
+def fileset_reads_codes(facet: Mapping) -> bool:
+    """Whether a facet of a PLINK 2 fileset was read with PLINK's codes, from the facet alone (RM368 item 3), for a
+    reader asked a coded name where the facet has no row on a coded contig (PLINK 2 names X `X` by default). A
+    fileset is PLINK's own, so its codes are read unless the facet shows another set (`pgen_human`): a code kept as
+    itself in its `contig_map` (a `##chrSet`, or a contig too long to be human), or a contig numbered past 26 among
+    its rows' or header's. The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no
+    code and nothing past 26 reads as human here (docs/SCHEMA.md). False for any other format."""
+    if facet.get("format_id") not in pgen.FORMATS:
+        return False
+    mapping = facet.get("contig_map") or []
+    if any(PLINK_CODE_NAMES.get(entry["source"]) and entry["chrom"] == entry["source"] for entry in mapping):
+        return False
+    declared = facet.get("header_contigs") or []
+    if codes_longer_than_human({contig["name"]: contig["length"] for contig in declared}):
+        return False
+    return plink_human_set([], [*(entry["source"] for entry in mapping), *(contig["name"] for contig in declared)])
+
 
 SPILL_ROW_GROUP = 200_000
 """Rows per parquet row group in a spill. Small enough that a contig filter skips most of the file."""

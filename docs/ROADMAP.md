@@ -99,20 +99,6 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
 before and after. RM348's first item (the held-out curve) waits on this.
 
-## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
-
-Severity: medium · Status: not started; RM374's residuals
-
-(1) A repaired store keeps its collection digest, so resolve and VRS results cached while a sequence was damaged are still
-cache hits: key a cached result on the sequences' verified md5s as well, or have `verify()` name and drop the entries made
-from a sequence it finds damaged (known: 6 resolve and 6 VRS entries in each of /cache/just-dna-cache/rm347/cache-new and
-cache-old; the default cache's `frames/` was not counted). (2) Only `resolve_ref` checks: `liftover` reads its target
-collection unchecked, `normalize`, `mint_vrs_ids` and `write_vcf` do not check again, and an array's build inference samples
-bases before the check. (3) gtars 0.12.1 panics on a byte that is not UTF-8 in a raw-mode store (worked round in RM374): the
-correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dispersion counts (`data/output/atlas_dispersion/`)
-on the rebuilt store with a fresh cache, about four hours.
-
 ## RM376 — PLINK residuals after RM368
 **State:** building; on branch rm372-369-376-plink · **Owner:** lead
 

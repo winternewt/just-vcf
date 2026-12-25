@@ -19,6 +19,11 @@ were copied with their times kept. Every other file has a birth time equal to it
 does not prove it was written on `/data`. The rm337 chain is dated 2026-12-24, yet it holds UCSC's edition
 from before 2026-12-15 (below), so it came from an older copy.
 
+For the files with no digest, birth times are the only evidence. RM322's store files were born on `/data` 34 to
+464 seconds before the manifest records each facet as added, which is when the add wrote them. Every file in
+the 107 entries of the default cache and RM322's cache was born between its manifest's `created` and `last_used`.
+So both were written in place on `/data`, not copied there (the two empty `pgen/` entries hold no file to date).
+
 ## The table
 
 | File (under `/data/just-dna-cache/`) | Source of truth | Result |

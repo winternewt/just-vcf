@@ -315,8 +315,9 @@ Severity: medium · Found 2026-12-25 checking `/data` after the NTFS copy (RM379
 A person store's `manifest.json` (`store.StoredFacet`) keeps each facet's id, the time it was added and its
 warnings. A cache entry's manifest (`cache.CacheEntry`) keeps its input's sha256 (`source_sha256`), the version
 keys and `size_bytes`. Neither records a digest of the parquet files it holds. A generation's key
-(`cache.content_key`) digests the bytes the step staged, and for `load`'s spill those are the unsorted sink,
-which is deleted once the sorted parts are written. So the key cannot be checked against the files at rest. When
+(`cache.content_key`) digests the bytes the step staged. For `load`, `resolve_ref`, `normalize` and `liftover`
+those bytes are the step's input (for `load`, the unsorted sink), which is deleted once the parts are written.
+Only `readings` keys the parts it keeps. So for most entries the key cannot be checked against the files at rest. When
 `/data` was checked after the copy, RM322's store (48 parquet files) and the two caches (109 entries) could be
 compared only by total size. All sizes were equal, but equal sizes do not show that the bytes are intact. A
 damaged refget store at least reads back as damaged through `verify` (RM374). A damaged facet in a store reads
@@ -328,9 +329,9 @@ Why each repair that comes to mind is wrong as it stands:
 - *Hash each file as it is committed and keep the sha256 in the manifest:* that is one more read of every file
   written, on top of F43's five or so passes. Unless the digest is taken from the bytes on their way out, it
   hashes what the page cache holds, not what reached the disk.
-- *Check against the generation key:* for `load`'s spill the key covers bytes that no longer exist. For a
-  derived step it also covers the facet row and the step's versions, so the check would have to rebuild the
-  step's inputs to recompute it.
+- *Check against the generation key:* for every step but `readings` the key covers input bytes that no longer
+  exist. Even for `readings` it also covers the facets' ids and the options, so the check would have to rebuild
+  them to recompute the key.
 - *Store the order-free row digest `Store` already computes (`store._digest`):* `store.py` keeps it out of the
   manifest on purpose, because polars' row hash is not stable across releases. A store read after a polars
   upgrade would read as damaged.

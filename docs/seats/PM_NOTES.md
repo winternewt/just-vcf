@@ -32,7 +32,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
 - **D11, ancestry "fits no group":** accepted, RM363, the lead is building it. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
 - **0.2.2 is on PyPI since 2026-12-25 08:24 CET** (D15, D16; uploaded by this seat, hashes as the lead's, clean installs on polars 1.44.2 and 2.1.0). just-prs's lead told. D16's grant is used up.
-- **/data gave back a damaged file** (the lead, 654931577, 2026-12-25: GRCh37 chr7 of a store there). The phasing trial's files sit on that disk: check their checksums before anyone reuses them.
+- **/data gave back a damaged file** (the lead, 654931577, 2026-12-25: GRCh37 chr7 of a store there). The phasing trial's files sit on that disk: checked 2026-12-25 08:30 CET, all 39 compressed files and the engines pass their checksums (the plain BED, JSON and index files have none).
 - **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). D16's token grant covers 0.2.2 only.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.

@@ -84,6 +84,17 @@ What is written, and the rules it follows:
   FORMAT GT, GQ, MIN_DP and GL where the frame holds them (it holds no block DP). GT is `0/0` for a
   `ref` block and `./.` for a `no_call` one, at the block's own `ploidy` (its GT's, schema 0.0.29), else
   the ploidy its GL implies, else the ploidy of the contig's calls; `load` reads the ploidy back. Blocks and calls are merged one contig at a time, by position, calls first.
+- **A hard-masked edition** (RM332) is written as `##reference=`, the facet's `reference` as held (a
+  base name, `<file>`, names joined by `/`), beside the `##contig` md5s the facet stated, so a load of
+  the file reads the same edition (RM342). The no-call blocks `load` made over its masked spans are not
+  the caller's and are never written as records, with `blocks=True` or not: where they are the only
+  blocks, the header restates them and a load derives them again (`blocks_restated`); `./.` records
+  would make the file read as a gVCF, its silence everywhere else unknown. Beside blocks of the facet's
+  own, a load reads the file as a gVCF and derives none, and reads the spans as outside its blocks; those
+  span blocks are counted in `blocks_not_written`, with a warning. Every masked contig is declared, row or
+  not, since a load masks only declared contigs. A facet the load did not mask though its header named the
+  edition (a recorded liftover, two references named: the written header holds neither) gets no
+  `##reference` line, with a warning (`masked.restate`).
 - **Contig names** are written as stored (the canonical `chrom`), with the `chr` prefix (`MT` becomes
   `chrM`), or as the source spelled them (`contig_map`). The header's `##contig` lines follow the same
   names and the rows' order. A breakend ALT's mate (`t[p[` and the other three forms, `p` being
@@ -127,6 +138,7 @@ from typing import BinaryIO
 import polars as pl
 from pydantic import BaseModel, ConfigDict
 
+from just_vcf import masked
 from just_vcf.bgzf import BgzfWriter
 from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_renamed
 from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, EVIDENCE_INFO_KEY, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
@@ -395,9 +407,13 @@ class VcfWritten(BaseModel):
     rows_skipped: dict[str, int]
     """Rows left out under `resolved_only=True`, per reason. Empty when nothing was left out."""
     blocks_not_written: int
-    """Blocks not written: all of them without `blocks=True`, else the ones counted in `rows_skipped`."""
+    """Blocks not written: all of them without `blocks=True`, else the ones counted in `rows_skipped`;
+    never the masked spans the header restates (`blocks_restated`)."""
     warnings: tuple[str, ...] = ()
     blocks_written: int = 0
+    blocks_restated: int = 0
+    """The no-call blocks over a hard-masked edition's spans (RM332) left out because the header restates
+    the edition (`##reference`, the `##contig` md5s) and `load` derives them again from it (RM342)."""
     index_path: Path | None = None
     """The tabix index written beside a BGZF file (`<path>.tbi`); None when none was written."""
 
@@ -447,6 +463,12 @@ def write_vcf(
     `reference` (a store or its directory; default the store at `reference_dir()`), from the
     collection `resolve_ref` read the facet's REF from. A facet whose REF was not read is refused;
     a block whose base cannot be read counts as `block_ref_unread`.
+
+    The header writes the facet's `reference` as `##reference=`. The no-call blocks `load` made over a
+    hard-masked edition's spans (RM332) are never written as records, with `blocks=True` or not: the
+    header restates the edition, and a load of the file derives the same blocks from it, where they are
+    the only blocks it holds (`blocks_restated`). Written as `./.` blocks, they would make the file read
+    as a gVCF, its silence everywhere else unknown (`masked.restate`).
     """
     path = Path(path)
     if index and not compress:
@@ -465,22 +487,31 @@ def write_vcf(
     calls = loaded.calls.with_columns(_unwritable().alias("_unwritable"))
     stats = _scan(calls)
     skipped = {reason: stats[f"n_{reason}"] for reason in _UNWRITABLE_REASONS if stats[f"n_{reason}"]}
-    plan = _block_plan(loaded, facet, calls, reference, block_allele) if blocks else None
+    # The blocks `load` made over a masked edition's spans are not the facet's own and are never written
+    # as records (RM342): the header restates the edition instead.
+    held = masked.span_blocks(loaded.blocks)
+    own_blocks = loaded.blocks.filter(~(pl.col("chrom").is_in(list(held)) & masked.span_block())) if held else loaded.blocks
+    plan = _block_plan(own_blocks, facet, calls, reference, block_allele) if blocks else None
     if plan is not None and plan.unreadable:
         skipped["block_ref_unread"] = plan.unreadable
     if skipped and not resolved_only:
         raise UnwritableRowsError(facet_id, skipped)
     block_count = loaded.blocks.select(pl.len()).collect().item()
-    blocks_written = block_count - plan.unreadable if plan is not None else 0
+    own_count = block_count - sum(held.values())
+    blocks_written = own_count - plan.unreadable if plan is not None else 0
 
     # A breakend's mate is a contig of the file too (VCF 4.3 §1.4.7): it gets a `##contig` line and the
     # name CHROM would get, through the one mapping (F30); under `source`, a contig only ALTs name
     # keeps their spelling.
     mates = stats["mate_chroms"] or []
-    chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else [])})
+    # A masked contig is declared even without a row, since `load` reads only the declared ones (RM342).
+    chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else []), *held})
     names = _contig_names(contig_names, facet, chroms, mates)
     extra, warnings = extra_written(loaded.calls.collect_schema(), loaded.extra_declarations, stats["v45"], "write_vcf")
     warnings += named_codes_warning(names)
+    restated = masked.restate(facet, held, names.contigs, other_blocks=bool(blocks_written))
+    warnings += restated.warnings
+    unrestated = sum(held.values()) - restated.blocks
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -540,17 +571,22 @@ def write_vcf(
             f"target writes another base than the source's block or 0/0 record, RM355), tagged INFO/{EVIDENCE_INFO_KEY}: "
             "no caller called them variants, and a reader that ignores the key takes them for calls"
         )
-    if block_count and plan is None:
+    if own_count and plan is None:
         warnings.append(
-            f"{block_count} reference/no-call block(s) not written: pass blocks=True, with the reference store REF "
+            f"{own_count} reference/no-call block(s) not written: pass blocks=True, with the reference store REF "
             "was read from, to write them as gVCF reference blocks"
+        )
+    if unrestated:
+        warnings.append(
+            f"{unrestated} no-call block(s) over hard-masked spans not written: the file holds blocks of the facet's own, so "
+            "a load reads it as a gVCF and derives no spans; it reads them as outside its blocks, unknown as before"
         )
 
     in_blocks = plan.has if plan is not None and blocks_written else {}
     declared = [key for key in _FORMAT_DESCRIPTIONS if stats[f"has_{key}"] or in_blocks.get(key, False)]
     header_stats = {**stats, "has_END": stats["has_END"] or bool(blocks_written)}
     alt_lines = [f'##ALT=<ID={block_allele.value.strip("<>")},Description="{_BLOCK_ALT_DESCRIPTION}">'] if blocks_written else []
-    header = _header(facet, sample_name, names, declared, header_stats, alt_lines, extra)
+    header = _header(facet, sample_name, names, declared, header_stats, alt_lines, extra, restated.reference)
     rows = calls.filter(pl.col("_unwritable").is_null()) if skipped else calls
     if flags := [declaration.name for declaration in extra if declaration.type == "Flag"]:
         unknown = rows.select(pl.col(EXTRA).struct.field(name).is_null().sum().alias(name) for name in flags).collect().row(0, named=True)
@@ -565,7 +601,7 @@ def write_vcf(
         batches: Iterator[pl.DataFrame] = lines.collect_batches()
     else:
         _check_order(rows.select("chrom", "pos"))
-        _check_order(loaded.blocks.select("chrom", "pos"))
+        _check_order(own_blocks.select("chrom", "pos"))
         batches = _interleaved(lines, plan, names.mapping)
 
     # Written beside the target and moved over it at the end, so a refused or failed write leaves no
@@ -601,8 +637,9 @@ def write_vcf(
         sha256=sink.digest.hexdigest(),
         rows_written=written - blocks_written,
         rows_skipped=skipped,
-        blocks_not_written=block_count - blocks_written,
+        blocks_not_written=block_count - blocks_written - restated.blocks,
         blocks_written=blocks_written,
+        blocks_restated=restated.blocks,
         warnings=tuple(warnings),
         index_path=index_path if indexer is not None else None,
     )
@@ -1047,7 +1084,14 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
 
 
 def _header(
-    facet: dict, sample: str, names: _Names, declared: list[str], stats: dict, alt_lines: list[str], extra: list[ExtraDeclaration]
+    facet: dict,
+    sample: str,
+    names: _Names,
+    declared: list[str],
+    stats: dict,
+    alt_lines: list[str],
+    extra: list[ExtraDeclaration],
+    reference: str | None = None,
 ) -> str:
     lines = [
         f"##fileformat={VCF_VERSION_PSL if stats['v45'] else VCF_VERSION}",
@@ -1058,6 +1102,9 @@ def _header(
     for key in ("source_sha256", "format_id", "derived_from", "relation", "assembly_label"):
         if facet[key] is not None:
             lines.append(f"##just_vcf_{key}={facet[key]}")
+    if reference:
+        # The facet's `reference`, a base name or `<file>` (`source`), so a load reads the same edition (RM342).
+        lines.append(f"##reference={reference}")
     filters = stats["filters"] or []
     lines.append('##FILTER=<ID=PASS,Description="All filters passed">')
     lines += [
@@ -1293,7 +1340,7 @@ class _BlockPlan:
     has: dict[str, bool]
 
 
-def _block_plan(loaded: Loaded, facet: dict, calls: pl.LazyFrame, reference: "ReferenceStore | Path | str | None", allele: BlockAllele) -> _BlockPlan:
+def _block_plan(frame: pl.LazyFrame, facet: dict, calls: pl.LazyFrame, reference: "ReferenceStore | Path | str | None", allele: BlockAllele) -> _BlockPlan:
     """Check that each block's REF base can be read, contig by contig, before anything is written."""
     digest = facet["ref_seqcol_digest"]
     if digest is None:
@@ -1320,7 +1367,7 @@ def _block_plan(loaded: Loaded, facet: dict, calls: pl.LazyFrame, reference: "Re
     }
     lengths = {chrom: contig.length for chrom, contig in contigs.items()}
     readable = pl.col("pos").cast(pl.Int64) <= pl.col("chrom").replace_strict(lengths, default=0, return_dtype=pl.Int64)
-    blocks = loaded.blocks.with_columns(readable.alias("_readable"))
+    blocks = frame.with_columns(readable.alias("_readable"))
     summary = (
         blocks.select(
             (~pl.col("_readable")).sum().alias("unreadable"),

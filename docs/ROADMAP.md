@@ -9,72 +9,8 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** building; built on branch rm325-consumer-layouts (8fe9cb5), merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
-e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
-`snps-2026-12-23/REPORT.md`
-
-Refused though the file holds everything a facet needs: 23andMe with two allele columns; FTDNA Family Finder
-(`# name,chromosome,position,allele1,allele2`); tellmeGen, two forms; Mapmygenome, current and older; ADNTRO;
-Diagnomics; Sano direct-to-consumer; a "PLINK" text table; CircleDNA (an exome, `A/A` genotypes). One rule may cover
-several, not tried: a 4-column rsid table whose column row is not a `#` comment. Loads but loses something: WeGene's
-stated build 37 is not read, and WeGene, 23Mofang, DNA.Land and MyHeritage get vendor null. Doubled tabs: `snps` repairs
-them, we drop the rows with a counted warning (3 of 8 in its AncestryDNA sample).
-
-Limit: `snps`'s samples are invented and their headers shortened, so they show layouts, not full real headers. Each
-format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
-one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
-
-## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
-**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; RM332's residual 1
-
-`write_vcf` writes no `##reference` line, so a facet loaded from a masked GRCh38 edition (RM332) comes back from its own
-VCF with the edition's name gone, and with it the masked spans, unless the `##contig` md5s were stated. With
-`blocks=True` the spans go out as `./.` blocks and the reload reads `absence_means = blocks`, which is a different
-reading of the same evidence. Write the facet's `reference` into the header (and keep `##contig` md5s where known), then
-run the round trip RM332 could not: load, write, reload on a full-length GRCh38 collection in `resolve_ref`, and compare
-`reference_support` and `query` answers inside the spans before and after.
-
-## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
-**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM332's residuals 2–5, 7–9
-
-1. The store records no edition: a gtars alias maps to one collection, an edition (Ensembl primary_assembly against
-   toplevel) can be several. A read-only "masked contigs by md5" on `ReferenceStore` would be additive; the Ensembl
-   release needs a place of its own.
-2. Ensembl 100–109's chrY is caught by md5 alone, and that its md5 equals NCBI's masked chrY (`ce3e3110…`) is unchecked.
-3. Editions masked further (GIAB's `maskedGRC` sets, DRAGEN-GATK's `Homo_sapiens_assembly38_masked`, DRAGEN's own hg38)
-   are not recognised by name, though they hold the same 49 spans and more.
-4. somalier's `--unknown` path (`somalier.py`) reads `weak_reference` silence through and never sees the spans; 0 of the
-   15,289 packaged GRCh38 sites fall inside them today, so a test pins that rather than a fix.
-5. The md5s derived from UCSC's 2bit copies of chr21 and chr22 differ from NCBI's `M5:`; the cause is unstated. Only
-   NCBI's values ship.
-6. `concordance` and `consensus` were not run on a masked facet; they read a no-call block before the absence rule, so
-   they should answer unknown there. A test each.
-7. `write_vcf_zarr` counts the spans among the blocks it cannot write, so its warning count grows for a masked facet:
-   say so in its warning, or name the spans apart.
-What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
-
-## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
-**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM339's residuals
-
-1. `query.carries` runs a small polars pipeline per facet for a REF span several blocks tile: about 5× the common case
-   (45–49 ms), measured on a synthetic gVCF. A batch `carries`, or a shortcut where no block reaches the span, would cut it.
-2. The weakest-block grade carries GL lists through the join over every block, about 25% on top of the call. Carrying a
-   block row id and joining the grade after the pick should be cheaper; measure on the HG002 pair RM339 used.
-3. `query` keeps its own reading where blocks overlap (a no-call block over any base answers `no_call_block`; `gq` only
-   where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
-   aligning them changes `query`'s answers. Look again if a consumer meets the difference.
-
 ## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
-**State:** building; on branch rm347-368-atlas-plink-names · **Owner:** lead
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM327's and RM334's residuals
 
@@ -114,50 +50,6 @@ step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_bl
 one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
-
-## RM360 — PLINK 2 filesets after RM358: real files, haploid calls, what is not read
-**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; RM358's residuals
-
-RM358's loader was built on filesets written byte by byte from pgenlib's headers and polars-bio's reader; no plink2-written
-fileset has been read. (1) Read just-dna-lite's public PLINK 2 filesets (S14; their URLs through the correspondence seat)
-and check which header control bytes plink2 writes and how it writes a haploid call. (2) If plink2 writes a haploid call
-as a homozygous pair, a male's X reads diploid: `karyotype` reads `gt` length as ploidy, so a PGEN facet's ploidy must be
-withheld from it, or read from the `.psam`'s SEX where stated, never inferred from pairs. (3) Not read: `.pvar` INFO (an
-SV's END, per-row R2), mode 0x11 phase sets, HDS, `PAR1`/`PAR2` names, multi-allelic genotypes over a second ALT (read by
-polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 refuse the whole fileset; the correspondence
-seat files it upstream once checked against PLINK 2's spec.
-
-## RM361 — The N-way reading after RM323
-**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM323's residuals
-
-1. A facet silent at an allele is read at the least spelling any facet wrote, so adding a facet can change another's
-   reading (`site` became `other_span` where DRAGEN pads REF). Read each silent facet at the allele's VRS-normalised
-   span instead, or state the dependence in docs/SCHEMA.md with the HG002 count.
-2. `covered` maps to state `other` whatever covers the allele, RefCall and `./.` rows included, so "called something
-   else" is not always true; split it by what covers it.
-3. `consensus` still meets indels by spelling where `readings` meets them by VRS id; switch it (a `CONSENSUS_VERSION`
-   bump) so the two agree on real data (RM323 measured 0.7% and 1.2% differences on HG002 chr22, mostly `covered` and
-   spelling).
-4. Mixed minted and unminted facets meet by spelling for the unminted ones, with a warning only.
-5. `readings`'s own memory on a large contig (chr1, 12 facets) is unmeasured; RM323's 6.1 GB peak on chr22 is the
-   whole process's.
-
-## RM362 — VCF Zarr stores after RM359
-**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM359's residuals
-
-1. `keep_fields` is refused for a store (its extra arrays go to `dropped_fields`).
-2. Zipped stores are not recognised.
-3. GL/GP lists at a ploidy above 2 keep their padding as nulls, with no count to cut them to.
-4. The filter-flag count loops over variants in Python, chunk by chunk; a store's stats are not cached as a VCF's are.
-5. No store with samples written by another tool (bio2zarr) has been loaded; the only outside store here is sites-only.
-6. The loader reads contigs and filter flags with its own reader where polars-bio returns none; it goes when polars-bio
-   returns them (the correspondence seat's ledger names the upstream gaps).
 
 ## RM363 — An ancestry estimate says when the person fits none of the panel's groups
 **State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
@@ -219,7 +111,7 @@ VCF missing a stretch, which must show invented rows. The figures go into the op
 hundred and the question returns to the person.
 
 ## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
-**State:** building; on branch rm347-368-atlas-plink-names · **Owner:** lead
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM364's residuals
 
@@ -279,7 +171,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM373 — `load` deadlocks on polars 1.x with a small thread pool
-**State:** urgent · **Owner:** lead
+**State:** building; on branch rm373-sink-deadlock · **Owner:** lead
 
 Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
 polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
@@ -292,6 +184,23 @@ one after the other (or whatever ends the wait without reading the source twice 
 every other joint `collect_all` of sinks in src for the same. A test that runs a load in a subprocess with
 POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code and pass on the new. Ships as a patch
 (0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
+
+## RM374 — Reference store integrity: returned bases checked against their recorded md5s
+**State:** building; on branch rm374-store-integrity · **Owner:** lead
+
+Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
+2026-12-25
+
+The refget store at /data/just-dna-cache/rm327/reference returns GRCh37 chr7 with md5 9c02691b… where the store recorded
+618366e9… at write time: 11,455 non-DNA letters (R, Y, U) between 111,848,154 and 143,840,544 and plain substitutions, read
+back from the failing /data disk. `resolve_ref` trusts the md5 recorded at write, so the damage showed only as 47 REF
+mismatches and 48 indels without a VRS id (RM347: the atlas's indel shortfall against October came from this, not gtars).
+(1) A `ReferenceStore.verify()` (and a CLI command) that recomputes each sequence's md5 from the bases the store returns and
+reports every mismatch by name, length and count of non-ACGTN letters; `resolve_ref` refuses, or marks unresolved, a contig
+whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and how often to check: every open costs a full
+read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
+named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
+which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

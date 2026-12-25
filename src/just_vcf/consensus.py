@@ -10,7 +10,9 @@ are in docs/SCHEMA.md ("A consensus posterior"); in short:
 
 1. **The unit is one ALT allele**, as in `concordance` and the atlas: a row is `(chrom, pos, REF,
    ALT)`, and its vector is over the copies of that ALT (0, 1, 2 diploid; 0, 1 haploid), which is VCF
-   genotype order over `[REF, ALT]`. A multi-allelic site gives one row per ALT, each a marginal.
+   genotype order over `[REF, ALT]`. A multi-allelic site gives one row per ALT, each a marginal. Alleles
+   meet by VRS id where the parents minted one, as `readings` meets them (RM361): two spellings of one
+   indel are one row, at the least of the stating rows' minimal spellings (`_allele_sites`).
 2. **What each facet says** about an allele: a row stating it (its vector where it has one, else its
    genotype); one row at the position over the same REF span without it (zero copies, `site`), unless
    the facet carries no allele of the allele's class (none among its `variant_classes` where it wrote
@@ -43,7 +45,7 @@ import json
 import logging
 import math
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from enum import Enum
 from itertools import combinations
 from pathlib import Path
@@ -107,7 +109,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 13
+CONSENSUS_VERSION = 14
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -124,7 +126,9 @@ whose REF is longer than a base only where every base of the REF span reads `ref
 several `ref` blocks tile that span, the weakest of them by the block rule grades the vote, where the
 block over the first base did, RM339; 13: a row `liftover` derived from a reference call, `evidence_basis =
 ref_block` on a `calls` row, speaks with its method's silence error as its block would, not its genotype error,
-counted in the support's `derived`, RM355)."""
+counted in the support's `derived`, RM355; 14: alleles meet by VRS id, as the N-way reading and `concordance`
+meet them, one row per allele however the parents spell it, at the least of the stating rows' minimal
+spellings, where indels met by spelling as written, RM361)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -812,6 +816,117 @@ def _stated_alleles(evidence: pl.DataFrame) -> pl.DataFrame:
     return exploded.filter(pl.col("variant_class").is_in(list(_SMALL)))
 
 
+def _minimal_spelling(frame: pl.DataFrame) -> pl.DataFrame:
+    """`frame` (`pos`, `_ref_key`, `alt`) with `_mpos`, `_mref`, `_malt`: each spelling at its least, a common
+    suffix trimmed, then a common prefix, while both alleles keep a base, so an indel keeps its anchor
+    (RM361). `GA`→`GTA` is `G`→`GT`, `CG`→`CGT` is `G`→`GT` a base later, `CA`→`TA` the SNV `C`→`T`. The
+    alleles are compared upper-cased, as VRS reads them, and `alt` keeps its own case. No base is shifted
+    across a repeat: that needs the contig's sequence."""
+    ref, alt = pl.col("_mref"), pl.col("_malt")
+    both = (ref.str.len_chars() > 1) & (alt.str.len_chars() > 1)
+    work = frame.with_columns(pl.col("pos").cast(pl.Int64).alias("_mpos"), pl.col("_ref_key").alias("_mref"), pl.col("alt").alias("_malt"))
+    # The suffix first, then the prefix, a base at a time over every row that still can be trimmed: a padded
+    # spelling has a base or two to lose, so the loops run a few times at most.
+    for prefix in (False, True):
+        while True:
+            same = ref.str.slice(0, 1) == alt.str.slice(0, 1).str.to_uppercase() if prefix else ref.str.slice(-1) == alt.str.slice(-1).str.to_uppercase()
+            trim = (both & same).fill_null(False)
+            if not work.select(trim.any()).item():
+                break
+            work = work.with_columns(
+                pl.when(trim).then(ref.str.slice(1) if prefix else ref.str.slice(0, ref.str.len_chars() - 1)).otherwise(ref).alias("_mref"),
+                pl.when(trim).then(alt.str.slice(1) if prefix else alt.str.slice(0, alt.str.len_chars() - 1)).otherwise(alt).alias("_malt"),
+                pl.when(trim & pl.lit(prefix)).then(pl.col("_mpos") + 1).otherwise(pl.col("_mpos")).alias("_mpos"),
+            )
+    return work
+
+
+def _allele_sites(stated: list[pl.DataFrame], chrom: str, *, meet: str, read: list[pl.DataFrame] | None = None) -> tuple[pl.DataFrame, Callable[[pl.DataFrame], pl.DataFrame]]:
+    """The alleles of one contig and how a facet's stated alleles meet them (RM323, RM361): `sites`
+    (`_allele`, `pos`, `_ref_key`, `alt`, `variant_class`, `_vid`, `_site`, `chrom`, and `_read` where `read`
+    is given) and `keyed`, which gives a frame of stated alleles (`_stated_alleles`) `_allele`, the key it
+    meets them by: under `meet = "vrs"` the VRS id in its ALT's slot, else the id a stated row of the same
+    minimal spelling (`_minimal_spelling`) carries, else that spelling; under `spelling` (the tests'
+    control, as `consensus` met alleles before RM361) its spelling as written, alone. Trimming keeps a
+    spelling's VRS allele, so two rows of one minimal spelling are one allele, minted or not: a padded
+    `GA`→`GTA` without an id meets `G`→`GT`.
+
+    Every row of `stated` (each facet's stated alleles, filtered and no-call rows included) keys the
+    spelling-to-id map and spells the alleles: an allele's own spelling, where a facet that does not state
+    it is read, is the least `(pos, REF, ALT)` of the minimal spellings of the rows stating it, and its
+    class is that spelling's. With `read` (the rows `consensus` reads, a subset of `stated` per facet), only
+    the alleles some row of `read` states are sites, `_read` saying whether one of those rows had its REF
+    read; the spelling is still the least over every stating row, so the N-way reading and `consensus` read
+    a silent facet at the same spelling. Sites are in canonical order, two alleles of one spelling (the
+    control's) by their key."""
+    columns = ("pos", "_ref_key", "alt", "variant_class", "_vid", "_ref_read")
+    union = _minimal_spelling(pl.concat([frame.select(columns) for frame in stated]))
+    written = pl.concat_str([pl.col("pos").cast(pl.String), pl.col("_ref_key"), pl.col("alt")], separator=":")
+    minimal = pl.concat_str([pl.col("_mpos").cast(pl.String), pl.col("_mref"), pl.col("_malt").str.to_uppercase()], separator=":")
+    by_spelling = union.filter(pl.col("_vid").is_not_null()).group_by(minimal.alias("_spell")).agg(pl.col("_vid").min().alias("_spell_vid"))
+
+    def keyed(frame: pl.DataFrame) -> pl.DataFrame:
+        if meet == "spelling":
+            return frame.with_columns((pl.lit("spelling:") + written).alias("_allele"))
+        trimmed = frame if "_mpos" in frame.columns else _minimal_spelling(frame)
+        return (
+            trimmed.with_columns(minimal.alias("_spell"))
+            .join(by_spelling, on="_spell", how="left", maintain_order="left")
+            .with_columns(pl.coalesce("_vid", "_spell_vid", pl.lit("spelling:") + pl.col("_spell")).alias("_allele"))
+            .select(*frame.columns, "_allele")
+        )
+
+    sites = (
+        keyed(union)
+        .sort("_mpos", "_mref", "_malt")
+        .group_by("_allele", maintain_order=True)
+        .agg(pl.col("_mpos", "_mref", "_malt").first(), pl.col("_vid").min())
+        .select(
+            "_allele", pl.col("_mpos").cast(union.schema["pos"]).alias("pos"), pl.col("_mref").alias("_ref_key"), pl.col("_malt").alias("alt"),
+            variant_class_expr(pl.col("_mref"), pl.col("_malt")).cast(union.schema["variant_class"]).alias("variant_class"), "_vid",
+        )
+    )  # fmt: skip
+    if read is not None:
+        speaking = keyed(pl.concat([frame.select(columns) for frame in read])).group_by("_allele").agg(pl.col("_ref_read").any().alias("_read"))
+        sites = sites.join(speaking, on="_allele", how="inner")
+    sites = sites.sort("pos", "_ref_key", "alt", "_allele").with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_site"), pl.lit(chrom).alias("chrom"))
+    return sites, keyed
+
+
+def _refuse_mixed_ids(pieces: list[Loaded], rows: list[dict], what: str) -> None:
+    """Refuse facets of which some carry VRS ids and some carry none where one of the latter states an
+    indel or an MNV (RM361). Alleles meet by id, and a row with none by its spelling, so such a facet's
+    indel spelled otherwise than the minted facets spell it would be two alleles, each read where the
+    facet did not write it: a `ref` block there reads `reference` beside its own call. A facet stating SNVs
+    alone is read, since a single base has one spelling and meets the minted rows' ids. Ids withheld for
+    some alleles of a minted facet (charter 4) are not refused, nor a facet `mint_vrs_ids` ran on that had
+    every id withheld: its `vrs_errors` say so, and minting it again would change nothing. One pass over each facet's rows, before any
+    contig is read."""
+    ref = pl.coalesce("ref", "source_ref")
+    sequence = pl.element().str.contains(r"^[ACGTNacgtn]*$")
+    longer = (
+        (ref.str.len_chars() > 1) & pl.col("alts").list.eval(sequence & (pl.element().str.len_chars() > 0)).list.any()
+    ) | pl.col("alts").list.eval(sequence & (pl.element().str.len_chars() != 1)).list.any()
+    found = pl.collect_all(
+        [
+            piece.calls.select(
+                (pl.col("vrs_allele_ids").is_not_null() | pl.col("vrs_errors").is_not_null()).any().alias("minted"), longer.fill_null(False).any().alias("longer")
+            )
+            for piece in pieces
+        ]
+    )
+    minted = [frame["minted"][0] for frame in found]
+    if not any(minted):
+        return
+    unminted = [row["facet_id"] for row, is_minted, frame in zip(rows, minted, found) if not is_minted and frame["longer"][0]]
+    if unminted:
+        raise ValueError(
+            f"{len(unminted)} of {len(rows)} facet(s) carry no VRS ids and state an indel or MNV, beside facets that carry them: "
+            f"{', '.join(unminted)}. Alleles meet by VRS id, so such an indel spelled otherwise would read as two alleles in {what}; "
+            "run mint_vrs_ids on those facets first"
+        )
+
+
 def _copies_of(gt_alleles: str, alt: str) -> pl.Expr:
     """Copies of the row's `alt` among the haplotypes of `gt_alleles` (two slots at most are counted)."""
     slots = [(pl.col(gt_alleles).list.get(i, null_on_oob=True) == pl.col(alt)).fill_null(False).cast(pl.Int8) for i in range(2)]
@@ -891,7 +1006,7 @@ the row states none). A block graded by its GQ (`BlockGrade.GQ`) is hard at zero
 
 _DETAIL = pl.Schema(
     {"_part": pl.String, "_vid": pl.String, "_fpos": pl.UInt32, "_fref": pl.String, "_falt": pl.String, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
-     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64, "_derived_row": pl.Boolean}
+     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64, "_derived_row": pl.Boolean, "_cover_state": pl.String}
 )  # fmt: skip
 """What `_readings(detail=True)` adds for the N-way reading (`just_vcf.readings`, RM323): `_part`, which of
 the three readings answered (`stated`, `site`, `absence`, the last also for a block); the row read (a
@@ -900,7 +1015,56 @@ position, its `_fpos`), its genotype `_gt` and `filters`, whatever its filters s
 (`_conf`, `_basis`, `genotype_evidence`'s); of a block, its grade by the block rule (`_conf`, `_basis`) and
 its GQ (`_bgq`), over a REF span the least GQ of the blocks tiling it, which need not be the weakest
 block's by the block rule (RM339) that `_conf` grades; `_derived_row`, whether the row read is one `liftover`
-derived from a reference call (RM355), filtered or not."""
+derived from a reference call (RM355), filtered or not; of an allele inside another record (`covered`), that
+record (`_fpos`, `_gt`, `_filters`, `_conf`, `_basis`) and `_cover_state`, the N-way state it gives
+(`_cover_reading`, RM361)."""
+
+
+def _cover_reading(probe: pl.DataFrame, evidence: pl.DataFrame, chrom: str) -> pl.DataFrame:
+    """Of each allele of `probe` inside another record of the facet (`_covered`), the record that answers
+    for it and the N-way state it gives (RM361): `_cover_state`, and the record's position, genotype,
+    filters and grade (`_fpos`, `_gt`, `_filters`, `_cover_conf`, `_cover_basis`).
+
+    A record that failed a filter (DeepVariant's `RefCall`) gives `filtered`, whatever its genotype; a
+    passing one holding an allele other than its REF on a haplotype (a deletion held, `1/.` included) gives
+    `other`; a passing one with a haplotype uncalled and none holding an allele gives `no_call`; a passing call of REF on every haplotype gives
+    `reference` where its span holds the allele's whole REF span, and `not_looked` where it holds only
+    part of it (it says nothing of the rest, as a block over part of a span says nothing, RM329). Where
+    several records cover the allele, a passing one answers before a filtered one, and among passing ones
+    an allele held before a call of REF, before a no-call; then the first in file order."""
+    empty = pl.DataFrame(schema={"_site": pl.UInt32, "_cover_state": pl.String, "_fpos": pl.UInt32, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
+                                 "_cover_conf": pl.Float64, "_cover_basis": pl.String})  # fmt: skip
+    asked = probe.filter(pl.col("_covered")).select(
+        "_site", pl.lit(chrom).alias("chrom"), "_at", (pl.col("_at") + pl.col("_ref_key").str.len_chars().cast(pl.Int64) - 1).alias("_last")
+    )
+    if asked.is_empty():
+        return empty
+    records = evidence.select(
+        pl.lit(chrom).alias("chrom"), "_row", pl.col("pos").cast(pl.Int64).alias("_rstart"), pl.coalesce("end_pos", "pos").cast(pl.Int64).alias("_rend"),
+        pl.col("_ref_key").alias("_rref"), "gt_alleles", "filters", "confidence", pl.col("grade_basis").cast(pl.String).alias("_rbasis"),
+    )  # fmt: skip
+    hits = covering(asked.lazy(), records.lazy(), [chrom], at="_at", start="_rstart", end="_rend").filter(pl.col("_rstart") < pl.col("_at"))
+    holds = pl.any_horizontal(
+        [(pl.col("gt_alleles").list.get(i, null_on_oob=True).str.to_uppercase() != pl.col("_rref")).fill_null(False) for i in range(2)]
+    )
+    rank = (
+        pl.when(~_passes(pl.col("filters"))).then(3)
+        .when(holds).then(0)
+        .when(~_fully_called("gt_alleles")).then(2)
+        .otherwise(1)
+    )  # fmt: skip
+    picked = hits.with_columns(rank.alias("_rank")).sort("_site", "_rank", "_row").unique("_site", keep="first", maintain_order=True)
+    state = (
+        pl.when(pl.col("_rank") == 3).then(pl.lit("filtered"))
+        .when(pl.col("_rank") == 2).then(pl.lit("no_call"))
+        .when(pl.col("_rank") == 0).then(pl.lit("other"))
+        .when(pl.col("_rend") >= pl.col("_last")).then(pl.lit("reference"))
+        .otherwise(pl.lit("not_looked"))
+    )  # fmt: skip
+    return picked.select(
+        pl.col("_site").cast(pl.UInt32), state.alias("_cover_state"), pl.col("_rstart").cast(pl.UInt32).alias("_fpos"), pl.col("gt_alleles").alias("_gt"),
+        pl.col("filters").alias("_filters"), pl.col("confidence").cast(pl.Float64).alias("_cover_conf"), pl.col("_rbasis").alias("_cover_basis"),
+    )  # fmt: skip
 
 
 def _readings(
@@ -918,22 +1082,20 @@ def _readings(
     duplicates: Counter,
     part_spans: Counter,
     block_grade: BlockGrade = BlockGrade.LIKELIHOODS,
-    key: tuple[str, ...] = ("pos", "_ref_key", "alt"),
     detail: bool = False,
 ) -> pl.DataFrame:
     """What one facet says about each allele of `sites` on `chrom` (`_READING`). `part_spans` counts, per
     facet, the alleles whose position a `ref` block covers and the rest of whose REF span it does not.
 
-    `key` is what a stated row meets an allele of `sites` by: its spelling, as the consensus meets them,
-    or the N-way reading's allele key (`readings`, RM323: a VRS id where there is one). A facet that does
-    not state an allele is read at the spelling `sites` gives it. With `detail`, each reading carries
+    A stated row (of `stated`, keyed by `_allele_sites`' `keyed`) meets an allele of `sites` by `_allele`: a
+    VRS id where there is one (RM323, RM361). A facet that does not state an allele is read at the spelling
+    `sites` gives it. With `detail`, each reading carries
     `_DETAIL` too, what the N-way reading gives out: the row read, its genotype, filters and grade, and
     the block's; and a vector is turned into copies for a filtered row and for a posterior as well (the
     N-way reading weighs nothing, so neither `pass_only` nor `gp_as` hides one)."""
-    key = list(key)
-    mine = stated.sort("_row").unique(subset=key, keep="first", maintain_order=True)
+    mine = stated.sort("_row").unique(subset="_allele", keep="first", maintain_order=True)
     duplicates[facet["facet_id"]] += stated.height - mine.height
-    hit = sites.select("_site", *key).join(mine, on=key, how="inner")
+    hit = sites.select("_site", "_allele").join(mine, on="_allele", how="inner")
     vector = pl.col("grade_basis").cast(pl.String).is_in([GradeBasis.GL.value, GradeBasis.GQ.value]) | (
         (pl.col("grade_basis").cast(pl.String) == GradeBasis.GP.value) & pl.lit(gp_as is GpReading.LIKELIHOOD or detail)
     )
@@ -1048,6 +1210,8 @@ def _readings(
     )
     probe = silent.sort("_at").join_asof(spans.select("_start", "_reach"), left_on="_at", right_on="_start", strategy="backward", allow_exact_matches=False)
     probe = probe.with_columns((pl.col("_reach").is_not_null() & (pl.col("_reach") >= pl.col("_at"))).alias("_covered"))
+    if detail:
+        probe = probe.join(_cover_reading(probe, evidence, chrom), on="_site", how="left", maintain_order="left")
     # Every block over the position (a lifted facet keeps overlapping ones), then the one
     # `reference_support` answers with, its GQ and likelihoods breaking what ties remain.
     blocks = piece.blocks.select(
@@ -1108,7 +1272,8 @@ def _readings(
     absence_detail = [
         pl.lit("absence").alias("_part"),
         pl.when(~pl.col("_covered") & is_ref).then(pl.col("_least_gq")).alias("_bgq"),
-        pl.when(pl.col("_covered")).then(None)
+        "_cover_state", "_fpos", "_gt", "_filters",
+        pl.when(pl.col("_covered")).then(pl.col("_cover_basis"))
         .when(is_ref).then(pl.coalesce(rule, pl.lit(GradeBasis.BLOCK.value)))
         .when(probe_block).then(None)
         .when(part & (pl.col(SPAN) == SpanReading.NO_CALL.value)).then(pl.lit(GradeBasis.NO_CALL.value))
@@ -1116,7 +1281,8 @@ def _readings(
         .when(pl.col("_kind").is_not_null()).then(pl.lit(GradeBasis.NO_CALL.value))
         .when(absent_reference).then(pl.lit(GradeBasis.ABSENT_REFERENCE.value))
         .otherwise(pl.lit(GradeBasis.ABSENT_UNKNOWN.value)).alias("_basis"),
-        pl.when(~pl.col("_covered") & is_ref).then(_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)).alias("_conf"),
+        pl.when(pl.col("_covered")).then(pl.col("_cover_conf"))
+        .when(is_ref).then(_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)).alias("_conf"),
     ] if detail else []  # fmt: skip
     absence_reading = probe.select(
         *absence_detail,
@@ -1321,7 +1487,9 @@ def consensus(
     they differ (default: `reference_dir()`).
     Facets that state one library (`stated_library`) are named in a warning, one line per library, and
     facets that state none, where another does, are counted as unknown: both are weighed as independent
-    all the same (RM324).
+    all the same (RM324). Alleles meet by VRS id where the parents carry ids (RM361), so parents some of
+    which carry ids are refused (`ValueError`) where one carrying none states an indel or an MNV: run
+    `mint_vrs_ids` on it first.
     `atlas` is a `method_atlas` table; its pair rates become per-method rates (`method_error_rates`,
     rows of `scope`). `regions` places each allele in its region classes, and a facet is weighted by
     the highest rate among them; without it, by its `all` rate. A facet whose caller the atlas never
@@ -1343,6 +1511,19 @@ def consensus(
     `source_alleles = [REF, ALT]`, `gp` the posterior over 0..ploidy copies (VCF genotype order over
     `[REF, ALT]`), `gt` the most probable, `ref` the REF where a parent read it from the reference.
     """
+    return _consensus(
+        person, atlas=atlas, regions=regions, prior=prior, default_rate=default_rate, scope=scope, pass_only=pass_only, gp_as=gp_as,
+        gq_on_reference=gq_on_reference, block_grade=block_grade, force=force, reference=reference, meet="vrs",
+    )  # fmt: skip
+
+
+def _consensus(
+    person: Person | Loaded | Iterable[Loaded], *, atlas: pl.DataFrame | None, regions: RegionSet | None, prior: str | AlleleFrequencyPrior,
+    default_rate: float | None, scope: str | None, pass_only: bool, gp_as: GpReading | str, gq_on_reference: bool, block_grade: BlockGrade | str,
+    force: bool, reference: "ReferenceStore | Path | str | None", meet: str,
+) -> Consensus:
+    """`consensus`, with how alleles meet: `vrs` (the rule), or `spelling` (as it met them before RM361; the
+    tests' control)."""
     gp_as = GpReading(gp_as)
     block_grade = BlockGrade(block_grade)
     table = prior if isinstance(prior, AlleleFrequencyPrior) else None
@@ -1354,6 +1535,8 @@ def consensus(
     rows = [piece.facets.collect().row(0, named=True) for piece in pieces]
     warnings += _shared_libraries(rows)
     label, digest, shared = _assembly(rows, reference, warnings)
+    if meet == "vrs":
+        _refuse_mixed_ids(pieces, rows, "a consensus")
     if regions is not None and regions.assembly_label != label:
         raise ValueError(f"the regions are on {regions.assembly_label}, the facets on {label}; lift one first")
     if table is not None and table.assembly_label != label:
@@ -1409,7 +1592,7 @@ def consensus(
     calls_out, support_out = [], []
     covered, alleles = 0, 0
     for chrom in contigs:
-        evidence = [_evidence(piece, chrom, gq_on_reference) for piece in pieces]
+        evidence = [_evidence(piece, chrom, gq_on_reference, vrs=True) for piece in pieces]
         stated = [_stated_alleles(frame) for frame in evidence]
         reads = [
             frame.filter(
@@ -1418,19 +1601,16 @@ def consensus(
             )
             for frame in stated
         ]
-        union = pl.concat([frame.select("pos", "_ref_key", "alt", "variant_class", pl.col("_ref_read").alias("_read")) for frame in reads]) if reads else None
-        if union is None or union.is_empty():
+        if not reads or all(frame.is_empty() for frame in reads):
             continue
-        sites = (
-            union.group_by("pos", "_ref_key", "alt", "variant_class").agg(pl.col("_read").any())
-            .sort("pos", "_ref_key", "alt")
-            .with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_site"), pl.lit(chrom).alias("chrom"))
-        )  # fmt: skip
+        # Alleles meet by VRS id, as the N-way reading meets them (RM361): one row per allele however the
+        # parents spell it, at the least of their minimal spellings.
+        sites, keyed = _allele_sites(stated, chrom, meet=meet, read=reads)
         site_rates = _site_rates(sites, rates, regions)
         per_facet = []
         for piece, row, frame, own in zip(pieces, rows, evidence, stated):
             reading = _readings(
-                sites, frame, own, piece, row, chrom, declared[row["facet_id"]], pass_only=pass_only, gp_as=gp_as, force=force, duplicates=duplicates,
+                sites, frame, keyed(own), piece, row, chrom, declared[row["facet_id"]], pass_only=pass_only, gp_as=gp_as, force=force, duplicates=duplicates,
                 part_spans=part_spans, block_grade=block_grade,
             ).with_columns(pl.lit(row["facet_id"]).alias("_facet"))
             per_facet.append(reading)

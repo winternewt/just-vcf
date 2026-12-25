@@ -7,7 +7,8 @@ hundreds of thousands), so an outer block can cover a position past an inner one
 can cover one position. `covering` finds every covering interval either way, at the as-of join's cost
 where nothing overlaps; `nearest_block` picks the one block that answers for a position, and
 `span_blocks` reads that block at every base of a span (an allele's REF longer than a base), the one
-rule `concordance`, `consensus` and `query` read a span by.
+rule `concordance` and `consensus` read a span by (`query` reads one span's few blocks off a list, by a
+reading its tests check against this one, RM344).
 `contig_join` pairs the rows of two frames on one contig by inequalities alone, as the range joins
 here do.
 """
@@ -20,6 +21,7 @@ import polars as pl
 from just_vcf.schema import BlockKind
 
 _REACHES = "_reaches_next"
+_BLOCK = "_block_row"
 
 
 def covering(probes: pl.LazyFrame | pl.DataFrame, intervals: pl.LazyFrame, contigs: Iterable[str], *, at: str, start: str, end: str) -> pl.DataFrame:
@@ -112,7 +114,7 @@ class SpanReading(str, Enum):
     GAP = "gap"
     """No base's block is a `no_call` block, and a base has no block over it while another has one."""
     NONE = "none"
-    """No base has a block over it. `query` asks of spans no block may reach. `concordance` and
+    """No base has a block over it. `query` reads spans no block may reach (off its list). `concordance` and
     `consensus` ask only where a `ref` block covers the first base, so they meet it only where that
     block is a probe-shaped one-base block `one_base_ref_silent` leaves out: `consensus` never sends
     such an allele, and `concordance` has already read it `class_not_carried`."""
@@ -120,11 +122,6 @@ class SpanReading(str, Enum):
 
 SPAN = "_span"
 """`span_blocks`' column: a `SpanReading` value."""
-
-NO_CALL_REACHES = "_no_call_reaches"
-"""`span_blocks`' column with `no_call_reaching`: whether a `no_call` block covers a base of the span,
-whether or not it is the block `nearest_block` picks there."""
-
 
 def span_blocks(
     probes: pl.DataFrame,
@@ -140,8 +137,6 @@ def span_blocks(
     then: Sequence[str | pl.Expr] = (),
     weakest: pl.Expr | None = None,
     carry: Mapping[str, str] | None = None,
-    no_call_reaching: bool = False,
-    alone: Mapping[str, str] | None = None,
     least: Mapping[str, str] | None = None,
 ) -> pl.DataFrame:
     """One row per `key` of `probes` (`chrom`, and the closed span `at..last`, Int64): `SPAN`, how
@@ -161,36 +156,35 @@ def span_blocks(
     all, so the span withholds it too; ties go to the block over the earliest base. Read where `SPAN` is
     `ref`; elsewhere what they hold says nothing.
 
-    `query`'s `carries` reads the span with two facts more, each over every block reaching it rather
-    than the one picked per base, so its answers stay what they were before it read the span here
-    (RM339): with `no_call_reaching`, `NO_CALL_REACHES`; with `alone`, the columns (`{column: alias}`)
-    of the one `ref` block that covers every base of the span by itself, null where none or several do.
-
     With `least` (`{column: alias}`), the least value of each column over the `ref` blocks picked over the
     span's bases, nulls aside: the N-way reading's `block_gq`, the lowest GQ a block over the span states,
     which the weakest block by the block rule need not hold (RM323).
 
     One base per row, so the cost is the spans' summed length, read through `covering` like the
     positions themselves."""
-    carry, alone, least = dict(carry or {}), dict(alone or {}), dict(least or {})
-    out_schema = {key: probes.schema[key], SPAN: pl.String, **({NO_CALL_REACHES: pl.Boolean} if no_call_reaching else {})}
+    carry, least = dict(carry or {}), dict(least or {})
+    out_schema = {key: probes.schema[key], SPAN: pl.String}
     kinds = pl.col(kind).cast(pl.String)
-    keep = [*carry, *alone, *least, *[name for item in then if isinstance(item, pl.Expr) for name in item.meta.root_names()], *[item for item in then if isinstance(item, str)]]
-    if weakest is not None:
-        keep += weakest.meta.root_names()
+    keep = [*carry, *least, *[name for item in then if isinstance(item, pl.Expr) for name in item.meta.root_names()], *[item for item in then if isinstance(item, str)]]
+    graded = weakest is not None and bool(carry)
+    if graded:
+        keep += weakest.meta.root_names()  # type: ignore[union-attr]
+        keep.append(_BLOCK)
     keep = [name for name in dict.fromkeys(keep) if name not in ("chrom", start, end, kind)]
     if probes.is_empty():
         schema = blocks.collect_schema()
-        return pl.DataFrame(schema={**out_schema, **{alias: schema[column] for named in (carry, alone, least) for column, alias in named.items()}})
-    bases = probes.select(key, "chrom", *([at, last] if alone else []), pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
+        return pl.DataFrame(schema={**out_schema, **{alias: schema[column] for named in (carry, least) for column, alias in named.items()}})
+    bases = probes.select(key, "chrom", pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
+    if graded:
+        # Each block's row id, so the grade is read once per block over a span, not once per base. Cut to
+        # the spans' contigs first: a row index above the scan would keep the contig filter from reaching it.
+        blocks = blocks.filter(pl.col("chrom").is_in(sorted(set(bases["chrom"].to_list())))).with_row_index(_BLOCK)
     if one_base_ref_silent:
         blocks = blocks.filter(~((kinds == BlockKind.REF.value) & (pl.col(start) == pl.col(end))))
     hits = covering(bases, blocks.select("chrom", start, end, kind, *keep), bases["chrom"].unique().to_list(), at="_base", start=start, end=end)
     chosen = nearest_block(hits, [key, "_base"], start=start, end=end, kind=kind, then=then)
     per = chosen.group_by(key).agg((kinds == BlockKind.NO_CALL.value).any().alias("_no_call"), (kinds == BlockKind.REF.value).sum().alias("_ref_bases"))
     read = probes.select(key, (pl.col(last) - pl.col(at) + 1).alias("_bases")).join(per, on=key, how="left")
-    if no_call_reaching:
-        read = read.join(hits.group_by(key).agg((kinds == BlockKind.NO_CALL.value).any().alias(NO_CALL_REACHES)), on=key, how="left")
     read = (
         read.select(
             key,
@@ -198,30 +192,23 @@ def span_blocks(
             .when(pl.col("_ref_bases") == pl.col("_bases")).then(pl.lit(SpanReading.REF.value))
             .when(pl.col("_ref_bases").is_null()).then(pl.lit(SpanReading.NONE.value))
             .otherwise(pl.lit(SpanReading.GAP.value)).alias(SPAN),
-            *([pl.col(NO_CALL_REACHES).fill_null(False)] if no_call_reaching else []),
         )
     )  # fmt: skip
-    if alone:
-        # A block over every base covers the first; each block over it is one row of `hits` there, an
-        # exact repeat included, so counting them there counts the blocks.
-        whole = (
-            hits.filter((pl.col("_base") == pl.col(at)) & (kinds == BlockKind.REF.value) & (pl.col(end) >= pl.col(last)))
-            .group_by(key)
-            .agg(pl.len().alias("_alone"), *[pl.col(column).first().alias(alias) for column, alias in alone.items()])
-        )
-        read = read.join(whole, on=key, how="left", maintain_order="left").with_columns(
-            *[pl.when(pl.col("_alone") == 1).then(pl.col(alias)).alias(alias) for alias in alone.values()]
-        ).drop("_alone")
     if least:
         lowest = chosen.filter(kinds == BlockKind.REF.value).group_by(key).agg(*[pl.col(column).min().alias(alias) for column, alias in least.items()])
         read = read.join(lowest, on=key, how="left", maintain_order="left")
-    if weakest is None or not carry:
+    if not graded:
         return read
-    graded = (
+    # The blocks picked over a span's bases, each once at its earliest base (a long span lies in a few
+    # blocks), then graded: the weakness, over a block's likelihoods a list evaluation, is read once per
+    # block where it was read once per base (RM344).
+    weakest_block = (
         chosen.filter(kinds == BlockKind.REF.value)
-        .with_columns(weakest.alias("_weakness"))
+        .sort(key, "_base")
+        .unique([key, _BLOCK], keep="first", maintain_order=True)
+        .with_columns(weakest.alias("_weakness"))  # type: ignore[union-attr]
         .sort([key, "_weakness", "_base"], nulls_last=False, maintain_order=True)
         .unique(key, keep="first", maintain_order=True)
         .select(key, *[pl.col(column).alias(alias) for column, alias in carry.items()])
     )
-    return read.join(graded, on=key, how="left", maintain_order="left")
+    return read.join(weakest_block, on=key, how="left", maintain_order="left")

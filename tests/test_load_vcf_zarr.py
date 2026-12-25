@@ -17,6 +17,7 @@ import gzip
 import json
 import shutil
 import struct
+import zipfile
 from pathlib import Path
 
 import polars as pl
@@ -25,6 +26,7 @@ import pytest
 from just_vcf import ContigNames, KeepFieldsError, MultiSampleError, NoSampleError, VcfZarrStoreError, load, sniff, vcf_samples, write_vcf_zarr
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.formats import get_spec
+from just_vcf.loaders import vcf as vcf_loader
 from just_vcf.loaders import vcf_zarr as vcf_zarr_loader
 from just_vcf.loaders.vcf_zarr import contigs, filter_flag_counts, open_store, store_sha256
 from just_vcf.loading import Loaded
@@ -189,22 +191,44 @@ def test_split_rows_come_back_flagged(tmp_path: Path) -> None:
     assert back.facets.collect()["split_marker"].to_list() == ["JUST_VCF_SPLIT"]
 
 
-def test_kept_fields_written_to_the_store_are_listed_as_dropped(tmp_path: Path) -> None:
-    """`keep_fields` does not read a store's own arrays yet: the arrays `write_vcf_zarr` wrote for them are
-    named in `dropped_fields`, and asking for them is refused, not answered with nulls."""
-    path = tmp_path / "kept.vcf"
+KEPT_META = (
+    '##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP">\n'
+    '##INFO=<ID=XA,Number=A,Type=Integer,Description="Per ALT">\n'
+    '##FORMAT=<ID=JDP,Number=1,Type=Integer,Description="Depth">\n'
+    '##FORMAT=<ID=JAD,Number=R,Type=Integer,Description="Per allele">\n'
+)
+KEPT = ["info.DB", "info.XA", "format.JAD", "format.JDP"]
 
-    text = vcf_text(["1\t100\t.\tA\tG\t50\tPASS\tDB\tGT:JDP\t0/1:12"], fmt=("GT",)).replace(
-        "#CHROM",
-        '##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP">\n##FORMAT=<ID=JDP,Number=1,Type=Integer,Description="Depth">\n#CHROM',
-    )
-    path.write_text(text)
-    loaded = load(path, keep_fields=["info.DB", "format.JDP"])
+
+def test_kept_fields_come_back_from_the_store_they_were_written_to(tmp_path: Path) -> None:
+    """RM362 (1): `keep_fields` reads a store's own INFO and FORMAT arrays into `extra`, as a VCF's keys are read:
+    the fields `write_vcf_zarr` wrote come back as they were (a flag, a per-ALT and a per-allele list cut to the
+    row's own count past a wider row's padding, a missing value null), with their declarations, and leave
+    `dropped_fields`; without `keep_fields` they stay listed there; a key the store has no array for is all null
+    in `extra`, said so."""
+    path = tmp_path / "kept.vcf"
+    records = [
+        "1\t100\t.\tA\tG\t50\tPASS\tDB;XA=3\tGT:JDP:JAD\t0/1:12:5,7",
+        "1\t200\t.\tA\tG,T\t50\tPASS\tXA=1,2\tGT:JDP:JAD\t1/2:.:0,4,6",
+        "1\t300\t.\tC\tT\t50\tPASS\t.\tGT:JDP\t0/0:9",
+    ]
+    path.write_text(vcf_text(records, fmt=("GT",)).replace("#CHROM", KEPT_META + "#CHROM"))
+    loaded = load(path, keep_fields=KEPT)
+    want = loaded.calls.collect()["extra"]
+    assert want.struct.field("format.JAD").to_list() == [[5, 7], [0, 4, 6], None]
     store = write_vcf_zarr(loaded, tmp_path / "kept.vcz").path
-    assert {"variant_DB", "call_JDP"} <= {child.name for child in store.iterdir()}
-    assert load(store).facets.collect()["dropped_fields"].to_list() == [["INFO/DB", "FORMAT/JDP"]]
-    with pytest.raises(KeepFieldsError, match="VCF Zarr"):
-        load(store, keep_fields=["format.JDP"])
+    assert {"variant_DB", "variant_XA", "call_JDP", "call_JAD"} <= {child.name for child in store.iterdir()}
+    assert load(store).facets.collect()["dropped_fields"].to_list() == [["INFO/DB", "INFO/XA", "FORMAT/JAD", "FORMAT/JDP"]]
+    back = load(store, keep_fields=KEPT)
+    got = back.calls.collect()["extra"]
+    assert got.struct.fields == want.struct.fields
+    for field in want.struct.fields:
+        assert got.struct.field(field).to_list() == want.struct.field(field).to_list(), field
+    assert back.facets.collect()["dropped_fields"].to_list() == [[]]
+    assert [(d.name, d.number, d.type) for d in back.extra_declarations] == [(d.name, d.number, d.type) for d in loaded.extra_declarations]
+    absent = load(store, keep_fields=["format.NOPE"])
+    assert absent.calls.collect()["extra"].struct.field("format.NOPE").null_count() == len(records)
+    assert any("format.NOPE" in warning and "no array" in warning for warning in absent.warnings)
 
 
 def test_a_copy_of_a_store_is_the_same_facet_and_a_changed_one_is_not(tmp_path: Path) -> None:
@@ -552,3 +576,118 @@ def test_a_store_whose_small_arrays_cannot_be_read_keeps_its_rows_and_withholds_
     assert facet["header_contigs"] is None and facet["assembly_label"] is None and facet["sorted_name_length_pairs_digest"] is None
     assert any(warning.startswith("contigs: the store's contig_id") for warning in back.warnings)
     assert any("filter flags are in a codec just-vcf does not read" in warning for warning in back.warnings)
+
+
+def test_genotype_lists_above_diploid_are_cut_to_the_rows_own_count(tmp_path: Path) -> None:
+    """RM362 (3): a store's G dimension is as wide as its widest row, so a triploid row beside a wider one is
+    padded. The list is cut to C(alleles + ploidy - 1, ploidy) at the ploidy GT gives the row, and comes back
+    as it was written; a diploid and a haploid row keep their cut as before."""
+    records = [
+        "1\t100\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t0/1:-0.1,-1,-2:.",
+        "1\t200\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t0/1/1:-0.1,-1,-2,-3:0.1,0.2,0.3,0.4",
+        "1\t300\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t1:-0.1,-1:.",
+        "1\t400\t.\tA\tG,T\t.\tPASS\t.\tGT:GL:GP\t0/1/2:.:" + ",".join(["0.1"] * 10),
+        "1\t500\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t0/0/1/1:-0.1,-1,-2,-3,-4:.",
+    ]
+    loaded = loaded_from(tmp_path, records, fmt=("GT", "GL", "GP"))
+    original = loaded.calls.collect()
+    assert original["gt"].list.len().to_list() == [2, 3, 1, 3, 4]
+    back = load(write_vcf_zarr(loaded, tmp_path / "out.vcz").path).calls.collect()
+    for column in ("gl", "gp"):
+        assert back[column].to_list() == original[column].to_list(), column
+
+
+def _write_flags(store: Path, ids: list[str], rows: list[list[bool]], chunk: int, absent: tuple[int, ...] = (), fill: bool | None = None) -> None:
+    """Replace a store's `filter_id` and `variant_filter` with `ids` and one flag row per variant, uncompressed,
+    `chunk` variants a chunk (the last padded to a whole chunk, as Zarr writes it), the chunks in `absent` not
+    written (read as the fill value)."""
+    width = len(ids)
+    for name in ("filter_id", "variant_filter"):
+        shutil.rmtree(store / name, ignore_errors=True)
+        (store / name).mkdir()
+    text = struct.pack("<I", width) + b"".join(struct.pack("<I", len(i.encode())) + i.encode() for i in ids)
+    meta = {"chunks": [max(width, 1)], "compressor": None, "dtype": "|O", "fill_value": None, "filters": [{"id": "vlen-utf8"}],
+            "order": "C", "shape": [width], "zarr_format": 2}  # fmt: skip
+    (store / "filter_id" / ".zarray").write_text(json.dumps(meta))
+    if width:
+        (store / "filter_id" / "0").write_bytes(text)
+    meta = {"chunks": [chunk, width], "compressor": None, "dimension_separator": ".", "dtype": "|b1", "fill_value": fill,
+            "filters": None, "order": "C", "shape": [len(rows), width], "zarr_format": 2}  # fmt: skip
+    (store / "variant_filter" / ".zarray").write_text(json.dumps(meta))
+    for index, start in enumerate(range(0, len(rows), chunk)):
+        if index in absent:
+            continue
+        part = rows[start : start + chunk] + [[False] * width] * (chunk - len(rows[start : start + chunk]))
+        (store / "variant_filter" / f"{index}.0").write_bytes(bytes(int(flag) for row in part for flag in row))
+
+
+FLAG_CASES = {
+    "pass_and_others": (["PASS", "q10", "s50"], [[True, False, False], [False, False, False], [False, True, True], [True, False, False], [False, False, True]], 2, ()),
+    "no_pass_id": (["q10", "s50"], [[False, False], [True, False], [False, True], [False, False], [True, True]], 2, ()),
+    "no_filter_ids": ([], [[], [], []], 2, ()),
+    "an_absent_chunk": (["PASS", "q10"], [[True, False], [False, True], [True, False], [True, False], [False, False]], 2, (1,)),
+    "an_absent_chunk_filled_true": (["PASS", "q10"], [[True, False], [False, False], [False, False], [True, False], [False, False]], 2, (1,)),
+    "one_chunk_at_the_edge": (["PASS", "q10"], [[True, False], [False, False], [False, True], [True, True]], 4, ()),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(FLAG_CASES))
+def test_filter_flags_are_counted_row_by_row(tmp_path: Path, case: str) -> None:
+    """RM362 (4): the counts `filter_flag_counts` gives, against the flags as written (an absent chunk read as
+    its fill value): rows with no flag set, and rows with the PASS flag. A refactor's check: the per-variant
+    loop it replaced gave the same counts on every case."""
+    ids, rows, chunk, absent = FLAG_CASES[case]
+    fill = case.endswith("_filled_true") or None
+    store = tmp_path / "flags.vcz"
+    shutil.copytree(EXAMPLE, store)
+    _write_flags(store, ids, rows, chunk, absent, fill)
+    read = [[bool(fill)] * len(ids) if index // chunk in absent else row for index, row in enumerate(rows)]
+    counts = filter_flag_counts(open_store(store))
+    assert counts is not None
+    assert counts.rows_without_flag == sum(1 for row in read if not any(row))
+    assert counts.rows_with_pass == (sum(1 for row in read if row[ids.index("PASS")]) if "PASS" in ids else 0)
+
+
+def _zipped(store: Path, path: Path, prefix: str) -> Path:
+    """`store`'s files in a zip at `path`, each under `prefix` (`""`: the store's root at the zip's root, as Zarr's
+    ZipStore writes it; `"name.vcz/"`: the store's folder zipped whole)."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+        for file in sorted(p for p in store.rglob("*") if p.is_file()):
+            archive.write(file, prefix + file.relative_to(store).as_posix())
+    return path
+
+
+@pytest.mark.parametrize("prefix", ["", "example.vcz/"], ids=["root", "folder"])
+def test_a_zipped_store_is_recognised_and_refused_by_name(tmp_path: Path, prefix: str) -> None:
+    """RM362 (2): polars-bio 0.37.0 reads a store only as a directory ("VCF Zarr path is not a directory store"),
+    so a zipped one is recognised by its root attributes and refused with its own reason, not read as an archive
+    of unknown members and not extracted."""
+    path = _zipped(EXAMPLE, tmp_path / "example.vcz.zip", prefix)
+    found = sniff(path)
+    assert found and found.format == "vcf_zarr" and found.layers == ("zip",)
+    assert found.evidence == ("vcf_zarr_version 0.4",)
+    for read in (load, vcf_samples):
+        with pytest.raises(VcfZarrStoreError) as refused:
+            read(path)
+        assert (refused.value.reason, refused.value.version) == ("zipped", "0.4")
+    # Only the zip's root, or the one folder every member sits in, is read as a store's root: a store two folders
+    # down, or beside another top-level member, leaves the zip an archive of members, as before.
+    assert sniff(_zipped(EXAMPLE, tmp_path / "deep.zip", "deep/er/")).format != "vcf_zarr"
+    beside = _zipped(EXAMPLE, tmp_path / "beside.zip", "example.vcz/")
+    with zipfile.ZipFile(beside, "a") as archive:
+        archive.writestr("notes.txt", "a note\n")
+    assert sniff(beside).format != "vcf_zarr"
+
+
+def test_keep_fields_refuses_a_stores_split_marker(tmp_path: Path) -> None:
+    """As for a VCF: a kept key the store's header reads as a split marker (bcftools norm's `--old-rec-tag`
+    Description, here written onto a kept array's attributes) is refused, since `calls.split_signal` carries it."""
+    path = tmp_path / "kept.vcf"
+    path.write_text(vcf_text(["1\t100\t.\tA\tG\t50\tPASS\tXO=1|50|A|G,T|1\tGT\t0/1"], fmt=("GT",)).replace(
+        "#CHROM", '##INFO=<ID=XO,Number=1,Type=String,Description="Old record">\n#CHROM'))
+    store = write_vcf_zarr(load(path, keep_fields=["info.XO"]), tmp_path / "kept.vcz").path
+    attrs = json.loads((store / "variant_XO" / ".zattrs").read_text())
+    (store / "variant_XO" / ".zattrs").write_text(json.dumps({**attrs, "description": vcf_loader.BCFTOOLS_OLD_REC}))
+    assert load(store).facets.collect()["split_marker"].to_list() == ["XO"], "the store's header reads XO as the marker"
+    with pytest.raises(KeepFieldsError, match="marks a split record"):
+        load(store, keep_fields=["info.XO"])

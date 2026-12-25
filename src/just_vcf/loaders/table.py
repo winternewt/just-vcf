@@ -1,8 +1,10 @@
 """Load the vendor genotype tables that are not 23andMe-shaped into `calls` rows.
 
-Covers AncestryDNA, FamilyTreeDNA (both comma and space-separated exports), the vendor-neutral
-`RSID,CHROMOSOME,POSITION,RESULT` table (MyHeritage and Vitagene exports land there), Color
-`discovery_genotypes.csv`, deCODEme, Genos, and Illumina GenomeStudio Final Reports. Every format is read
+Covers AncestryDNA, FamilyTreeDNA (both comma and space-separated exports, and Family Finder's commented CSV),
+MyHeritage, the vendor-neutral `RSID,CHROMOSOME,POSITION,RESULT` table (Vitagene exports, and MyHeritage's without
+its preamble), Color `discovery_genotypes.csv`, deCODEme, Genos, Illumina GenomeStudio Final Reports and GenomeStudio
+tables with R's column names, 23andMe's allele-per-column export, CircleDNA's sequencing table, Mapmygenome,
+Diagnomics, and any table found by its column line alone (RM325). Every format is read
 through its `FormatSpec`: where the column names are, their alias spellings, the delimiter, the
 coordinate convention and the no-call spellings. Columns are found by name, never by position, except
 where the format names none (Genos without a `##Columns=` line).
@@ -37,6 +39,7 @@ from just_vcf.loaders.text import (
     lines,
     one_field_alleles,
     single_position_end,
+    slashed_alleles,
     two_field_alleles,
 )
 from just_vcf.loaders.vcf import MultiSampleError
@@ -50,17 +53,32 @@ FORMATS: frozenset[str] = frozenset(
         "ftdna",
         "ftdna_space",
         "rsid_result_csv",
+        "myheritage",
         "color_genotypes",
         "decodeme",
         "genos",
         "illumina_final_report",
+        "genomestudio_table",
+        "23andme_alleles",
+        "ftdna_famfinder",
+        "circledna",
+        "mapmygenome",
+        "diagnomics",
+        "named_genotype_table",
     }
 )
 """Format ids this loader reads."""
 
+_NAMED = ("mapmygenome", "diagnomics", "named_genotype_table")
+"""Tables found by their column line alone (RM325): an id, a chromosome, a position, and a genotype in one field
+or one allele per column, whichever the file names."""
+
 _COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A"}
 
-_NO_CALL_WIDTH: dict[str, int] = {"ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "illumina_final_report": 2}
+_NO_CALL_WIDTH: dict[str, int] = {
+    "ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "myheritage": 2, "illumina_final_report": 2,
+    **dict.fromkeys(_NAMED, 2),
+}
 """Formats whose no-call spelling is a token in a field that holds two letters on every called row
 (`---`, a Final Report's `-`): it stands for two missing alleles. See `one_field_alleles`."""
 
@@ -69,21 +87,53 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "ftdna": ("rsid", "chromosome", "position", "genotype"),
     "ftdna_space": ("rsid", "chromosome", "position", "genotype"),
     "rsid_result_csv": ("rsid", "chromosome", "position", "genotype"),
+    "myheritage": ("rsid", "chromosome", "position", "genotype"),
     "color_genotypes": ("rsid", "chromosome", "position", "genotype"),
     "decodeme": ("rsid", "chromosome", "position", "strand", "genotype"),
     "genos": ("chromosome", "begin", "end", "rsid", "genotype"),
     "illumina_final_report": ("snp_name", "chromosome", "position", "genotype_plus"),
+    "genomestudio_table": ("rsid", "chromosome", "position", "allele1_plus", "allele2_plus"),
+    "23andme_alleles": ("rsid", "chromosome", "position", "allele1", "allele2"),
+    "ftdna_famfinder": ("rsid", "chromosome", "position", "allele1", "allele2"),
+    "circledna": ("rsid", "chromosome", "position", "genotype"),
+    **dict.fromkeys(_NAMED, ("rsid", "chromosome", "position", "genotype")),
 }
 """The canonical columns each format needs, by `ColumnSpec` name."""
 
-_PER_ALLELE: dict[str, tuple[str, str, str]] = {"illumina_final_report": ("genotype_plus", "allele1_plus", "allele2_plus")}
+_PER_ALLELE: dict[str, tuple[str, str, str]] = {
+    "illumina_final_report": ("genotype_plus", "allele1_plus", "allele2_plus"),
+    **dict.fromkeys(_NAMED, ("genotype", "allele1", "allele2")),
+}
 """A required one-field genotype the file may write one allele per column instead: the field, then the two
 columns that stand in for it where the file lacks it. Report Wizard writes a Final Report's plus-strand
-alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file."""
+alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file. A table
+found by its column line names one or the other (`rsid … genotype`, `rsid … allele_1 allele_2`)."""
+
+_SLASHED = frozenset({"circledna"})
+"""Formats whose genotype field joins its alleles with `/` (CircleDNA's `A/G`), read by `text.slashed_alleles`."""
+
+SEQUENCED = frozenset({"circledna"})
+"""Formats whose rows come from sequencing, not an array: their contigs are named as the pipeline's reference names
+them, so PLINK's codes 23 to 26 are not read into them (`text.chrom_columns`, RM357)."""
+
+_PAIRED: dict[str, tuple[str, str]] = {
+    **dict.fromkeys(("ancestrydna", "23andme_alleles", "ftdna_famfinder"), ("allele1", "allele2")),
+    "genomestudio_table": ("allele1_plus", "allele2_plus"),
+}
+"""Formats that always write one allele per column, and the two columns read."""
+
+_ID_FALLBACK: dict[str, str] = {"genomestudio_table": "snp_name"}
+"""The id column read where the file has no `rsid` column: a GenomeStudio table without `rsID` names its probes in
+`SNP Name` only."""
+
+_PAIR_NO_CALL: dict[str, tuple[str, ...]] = {**dict.fromkeys(_NAMED, ("-", "0", ".")), "genomestudio_table": ("-", "--")}
+"""No-call spellings in an allele column where they differ from the format's one-field ones: a table found by its
+column line may write `-` (Sano's export), AncestryDNA's `0` or `.`; none is an allele letter."""
 
 _CONSUMED: dict[str, tuple[str, ...]] = {
     "color_genotypes": ("sample_id", "reference_version"),
     "illumina_final_report": ("sample_id",),
+    "genomestudio_table": ("sample_id",),
 }
 """Columns read beyond the required ones; every other column of the file is listed as dropped."""
 
@@ -233,20 +283,27 @@ def _split(data: bytes, spec: FormatSpec) -> tuple[list[str] | None, pl.DataFram
         if starts.is_empty():
             raise TableLayoutError(f"{spec.id}: no [{spec.section}] section")
         text = text.filter(pl.col("n") > starts[0])
+    commented = _commented_names(text, blank, comment, spec) if spec.header is HeaderMode.COMMENTED else None
     text = text.filter(~blank & ~comment)
     names: list[str] | None = None
-    if spec.header in (HeaderMode.LINE, HeaderMode.SECTION):
+    if commented is not None:
+        names, delimiter = commented
+    elif spec.header in (HeaderMode.LINE, HeaderMode.SECTION):
         if text.is_empty():
             raise TableLayoutError(f"{spec.id}: no column line")
         header = text["line"][0]
         text = text.slice(1)
-        delimiter = spec.delimiter if spec.delimiter not in (None, " ") else ("\t" if "\t" in header else ",")
-        names = [name.strip().strip('"') for name in header.split(delimiter)]
+        delimiter = spec.delimiter if spec.delimiter not in (None, " ") else _delimiter_of(header)
+        names = [name.strip().strip('"') for name in (header.split() if delimiter == _BLANKS else header.split(delimiter))]
     else:
         delimiter = spec.delimiter or "\t"
         names = _meta_columns(meta, delimiter)
 
     line = pl.col("line")
+    if delimiter == _BLANKS:
+        # A column line separated by blanks (a Sano export): every row is split at runs of blanks.
+        line = line.str.strip_chars().str.replace_all(r"\s+", "\t")
+        delimiter = "\t"
     if spec.delimiter == " ":
         # FTDNA's space-separated export turns into quoted comma rows near its end: each row is read by
         # its own shape.
@@ -254,6 +311,31 @@ def _split(data: bytes, spec: FormatSpec) -> tuple[list[str] | None, pl.DataFram
         delimiter = ","
     rows = text.select(line.str.split(delimiter).list.eval(pl.element().str.strip_chars(' \t"')).alias("fields"))
     return names, rows, meta
+
+
+_BLANKS = "blanks"
+"""What `_delimiter_of` answers for a column line separated by runs of spaces."""
+
+
+def _delimiter_of(header: str) -> str:
+    """The delimiter a column line uses, for a format that allows more than one: tab, else comma, else runs of
+    blanks."""
+    if "\t" in header:
+        return "\t"
+    return "," if "," in header else _BLANKS
+
+
+def _commented_names(text: pl.DataFrame, blank: pl.Expr, comment: pl.Expr, spec: FormatSpec) -> tuple[list[str], str]:
+    """The names on the last comment line before the first data line (`HeaderMode.COMMENTED`: FTDNA Family Finder's
+    `# name,chromosome,…`), with the delimiter they are split by; refused where no comment line precedes the data."""
+    first = text.filter(~blank & ~comment)["n"]
+    before = text.filter(comment & (pl.col("n") < (first[0] if first.len() else len(text))))["line"]
+    if before.is_empty():
+        raise TableLayoutError(f"{spec.id}: no commented column line")
+    header = before[-1].removeprefix(spec.comment_prefix or "").strip()
+    delimiter = spec.delimiter or _delimiter_of(header)
+    split = header.split() if delimiter == _BLANKS else header.split(delimiter)
+    return [name.strip().strip('"') for name in split], delimiter
 
 
 def _meta_columns(meta: list[str], delimiter: str) -> list[str] | None:
@@ -290,6 +372,8 @@ def _required(spec: FormatSpec, columns: dict[str, int]) -> tuple[str, ...]:
     its two columns where the file lacks the field and has either of them (so a half pair is refused
     naming the column it lacks)."""
     required = _REQUIRED[spec.id]
+    if spec.id in _ID_FALLBACK and "rsid" not in columns and _ID_FALLBACK[spec.id] in columns:
+        required = tuple(_ID_FALLBACK[spec.id] if name == "rsid" else name for name in required)
     if spec.id in _PER_ALLELE:
         field, *pair = _PER_ALLELE[spec.id]
         if field not in columns and any(name in columns for name in pair):
@@ -300,9 +384,10 @@ def _required(spec: FormatSpec, columns: dict[str, int]) -> tuple[str, ...]:
 def _allele_pair(spec: FormatSpec, columns: list[str]) -> tuple[str, str] | None:
     """The two columns holding one allele each in this frame, or None where the genotype is one field.
 
-    AncestryDNA always writes two; a Final Report does where its one field is absent (`_PER_ALLELE`)."""
-    if spec.id == "ancestrydna":
-        return ("allele1", "allele2")
+    AncestryDNA, 23andMe's allele layout and FTDNA Family Finder always write two (`_PAIRED`); a Final Report and a
+    table found by its column line do where the one field is absent (`_PER_ALLELE`)."""
+    if spec.id in _PAIRED:
+        return _PAIRED[spec.id]
     if spec.id in _PER_ALLELE:
         field, first, second = _PER_ALLELE[spec.id]
         if field not in columns:
@@ -312,8 +397,8 @@ def _allele_pair(spec: FormatSpec, columns: list[str]) -> tuple[str, str] | None
 
 def _strand_hint(spec: FormatSpec, columns: dict[str, int]) -> str:
     """For a Final Report with no plus-strand alleles at all: which strands its allele columns are on."""
-    plus = _PER_ALLELE.get(spec.id, ())
-    if spec.id == "illumina_final_report" and not any(name in columns for name in plus):
+    plus = (*_PER_ALLELE.get(spec.id, ()), *_PAIRED.get(spec.id, ()))
+    if spec.id in ("illumina_final_report", "genomestudio_table") and not any(name in columns for name in plus):
         named = sorted(name for name in columns if name.startswith(("allele1_", "allele2_")))
         if named:
             return (
@@ -395,17 +480,20 @@ def _single_site(frame: pl.DataFrame, spec: FormatSpec, table: Table) -> pl.Data
     frame = _positions(frame, "position", offset, table).with_columns(pl.col("_pos").cast(pl.UInt32).alias("pos"))
     if (pair := _allele_pair(spec, frame.columns)) is not None:
         first, second = pair
-        frame = frame.with_columns(two_field_alleles(first, second, spec.no_call).alias("gt_alleles"),
+        frame = frame.with_columns(two_field_alleles(first, second, _PAIR_NO_CALL.get(spec.id, spec.no_call)).alias("gt_alleles"),
                                    (pl.col(first) + pl.col(second)).alias("source_gt"))
     else:
         genotype = "genotype_plus" if spec.id == "illumina_final_report" else "genotype"
-        alleles = one_field_alleles(genotype, spec.no_call, _NO_CALL_WIDTH.get(spec.id))
+        if spec.id in _SLASHED:
+            alleles = slashed_alleles(genotype)
+        else:
+            alleles = one_field_alleles(genotype, spec.no_call, _NO_CALL_WIDTH.get(spec.id))
         frame = frame.with_columns(alleles.alias("gt_alleles"), pl.col(genotype).alias("source_gt"))
     if spec.id == "decodeme":
         frame = _plus_strand(frame, table)
-    rsid = "snp_name" if spec.id == "illumina_final_report" else "rsid"
+    rsid = "snp_name" if spec.id == "illumina_final_report" or "rsid" not in frame.columns else "rsid"
     return frame.with_columns(
-        *chrom_columns("chromosome", plink_codes=True),
+        *chrom_columns("chromosome", plink_codes=spec.id not in SEQUENCED),
         single_position_end("gt_alleles", "pos").alias("end_pos"),
         ids_expr(rsid).alias("ids"),
     )

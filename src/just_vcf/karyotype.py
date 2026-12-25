@@ -109,8 +109,10 @@ from enum import Enum
 import polars as pl
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from just_vcf.assembly import PAR_BOUNDS
 from just_vcf.coverage import Coverage, Resolution
 from just_vcf.links import LIFTOVER_TO, MULTI_PARENT_RELATIONS, SINGLE_PARENT_RELATIONS
+from just_vcf.loaders import pgen
 from just_vcf.loading import Loaded
 from just_vcf.person import Person
 from just_vcf.schema import (
@@ -130,42 +132,8 @@ from just_vcf.schema import (
 # GIAB's are not the PAR the sequence shows. GRCh36 (NCBI36, hg18): PARs from Ensembl 54's assembly
 # exceptions, the X-degenerate Y lifted from GRCh37's through UCSC's hg19ToHg18 chain. tests/test_karyotype.py
 # re-derives every set from the files carried in assets/. The derivations are just-vcf's own, not a
-# GIAB, T2T, Ensembl or UCSC product.
-
-PAR_BOUNDS: dict[str, dict[str, tuple[tuple[int, int], tuple[int, int]]]] = {
-    "GRCh36": {
-        "X": ((1, 2_709_520), (154_584_238, 154_913_754)),
-        "Y": ((1, 2_709_520), (57_443_438, 57_772_954)),
-    },
-    "GRCh37": {
-        "X": ((60_001, 2_699_520), (154_931_044, 155_270_560)),
-        "Y": ((10_001, 2_649_520), (59_034_050, 59_373_566)),
-    },
-    "GRCh38": {
-        "X": ((10_001, 2_781_479), (155_701_384, 156_030_895)),
-        "Y": ((10_002, 2_781_479), (56_887_903, 57_217_415)),
-    },
-    "T2T-CHM13": {
-        "X": ((1, 2_394_410), (153_925_835, 154_259_566)),
-        "Y": ((1, 2_458_320), (62_122_810, 62_460_029)),
-    },
-}
-"""PAR1 and PAR2 per build and chromosome, 1-based closed. GRCh38 and T2T-CHM13: from the first to the
-last base of GIAB's `chr{X,Y}_PAR` intervals on each arm (GIAB leaves assembly gaps out, so its PAR file is fragmented).
-
-GRCh37: the two `PAR` rows of Ensembl's GRCh37 `assembly_exception` table (Y 10,001-2,649,520 and
-59,034,050-59,373,566 on X 60,001-2,699,520 and 154,931,044-155,270,560), which are NCBI's published
-PARs, PAR2 running on through the 10 kb telomere gap to each chromosome's end. Not GIAB's: on hg19's
-sequence X and Y are identical at every base of these PARs and of nothing past them, while GIAB's Y
-PAR1 runs 100,286 bases on into Y-only sequence (SRY among it; 26% identical to X, chance) and its
-PAR2 starts 99,421 bases late, leaving sequence identical to X outside the PAR. GIAB's X PAR starts
-are also each one base late (docs/PROVENANCE.md).
-
-GRCh36: GIAB has no NCBI36 set. The bounds are NCBI36's published PARs as Ensembl 54 (the last
-Ensembl release on NCBI36) records them, its `assembly_exception` rows of type `PAR` (Y 1-2,709,520
-and 57,443,438-57,772,954 on X 1-2,709,520 and 154,584,238-154,913,754; Ensembl coordinates are
-1-based closed, as here). Checked on hg18's own sequence: X and Y are identical at every base inside
-each PAR and no closer than chance in the kilobase outside it (docs/PROVENANCE.md)."""
+# GIAB, T2T, Ensembl or UCSC product. The PAR bounds (`PAR_BOUNDS`) live in `just_vcf.assembly`, where the
+# PLINK 2 loader reads them too (RM360), and are re-exported here.
 
 X_DEGENERATE_Y: dict[str, tuple[tuple[int, int], ...]] = {
     "GRCh36": (
@@ -374,6 +342,7 @@ UNKNOWN_REASONS: frozenset[str] = frozenset(
         "copies_uncounted",
         "vendor_asserted",
         "no_calls_not_written",
+        "ploidy_unstated",
     }
 )
 """Why an answer is unknown. An open vocabulary: a new kind of evidence brings new reasons.
@@ -420,7 +389,16 @@ UNKNOWN_REASONS: frozenset[str] = frozenset(
 - `copies_uncounted`: the X lines agree on more than two copies, but none counts them (the calls'
   X depth above two copies' band, with no coverage line): `x_copies` is `two_or_more`, the karyotype
   unknown.
+- `ploidy_unstated`: a facet of a format that writes every call as two alleles (`PAIRED_HARDCALL_FORMATS`,
+  a PLINK 2 fileset) whose sample's sex is not stated (`ploidy_statements` holds no male or female SEX):
+  its X and Y pairs say nothing of ploidy, so their ploidy and heterozygosity are withheld, never read
+  from the pairs (RM360).
 """
+
+PAIRED_HARDCALL_FORMATS: frozenset[str] = frozenset(pgen.FORMATS)
+"""Formats whose every call is written as two alleles, a haploid one as a homozygous pair: PLINK 2's
+`pgen`. Its loader writes a male's X and Y outside the PARs haploid by the `.psam`'s SEX, which it keeps in
+`ploidy_statements` (`loaders.pgen.stated_sex`); where no sex is stated, `ploidy_unstated`."""
 
 
 ASSEMBLY_LABEL_SOURCES: frozenset[str] = frozenset({"stated", "contig_lengths", "rows", "liftover"})
@@ -730,7 +708,7 @@ def sex_chromosome_evidence(
     """
     facets = loaded.facets.select(
         "facet_id", "assembly_label", "assembly_label_basis", "relation", "header_contigs", "vcf_version", "ref_seqcol_digest",
-        "callset_type", "caller", "ploidy_statements", "vendor", "content_filter",
+        "callset_type", "caller", "ploidy_statements", "vendor", "content_filter", "format_id",
     ).collect()
     measured = measure_coverage(coverage) if coverage is not None else None
     return tuple(
@@ -748,6 +726,7 @@ def sex_chromosome_evidence(
             ref_seqcol_digest=facet["ref_seqcol_digest"],
             vendor=facet["vendor"],
             content_filter=ContentFilter(facet["content_filter"]) if facet["content_filter"] is not None else None,
+            sex_ploidy_unstated=facet["format_id"] in PAIRED_HARDCALL_FORMATS and pgen.stated_sex(facet["ploidy_statements"]) is pgen.Sex.UNKNOWN,
         )
         for facet in facets.iter_rows(named=True)
     )
@@ -1071,6 +1050,7 @@ def estimate(
     ref_seqcol_digest: str | None = None,
     vendor: str | None = None,
     content_filter: ContentFilter | None = None,
+    sex_ploidy_unstated: bool = False,
 ) -> SexChromosomeEvidence:
     """Turn `measure`'s numbers into the evidence and the estimate (rules in the module docstring).
 
@@ -1081,10 +1061,14 @@ def estimate(
     came from; they are carried, and decide nothing. `vendor` is the facet's `facets.vendor`: with
     `array_y` None it decides whether an array facet's Y probes are read (`ARRAY_Y_VENDORS`).
     `content_filter` is the facet's `facets.content_filter`: a whole genome cut to a class other than
-    SNVs is measured and not estimated (`filtered_content`)."""
+    SNVs is measured and not estimated (`filtered_content`). `sex_ploidy_unstated` says the facet's X and Y
+    calls are pairs whatever their ploidy (`PAIRED_HARDCALL_FORMATS` with no stated sex): their ploidy and
+    heterozygosity are withheld, `ploidy_unstated`."""
     groups = measured["groups"]
     empty = {"rows": 0, "one": 0, "two": 0, "more": 0}
     names = ["autosomes", "x_nonpar", "y_nonpar", "par", "mt"] if measured["supported"] else ["autosomes", "mt"]
+    if sex_ploidy_unstated:
+        names = [name for name in names if name not in ("x_nonpar", "y_nonpar")]
     ploidy = {name: GtPloidyCounts(**{key: int(groups.get(name, empty)[key]) for key in ("one", "two", "more")}) for name in names}
     base = {
         "facet_id": facet_id,
@@ -1133,6 +1117,13 @@ def estimate(
         )
     if not measured["supported"]:
         return unknown("unsupported_build", f"no PAR bounds or Y region set for {assembly_label} (only {', '.join(sorted(REGION_BUILDS))})")
+    if sex_ploidy_unstated:
+        return unknown(
+            "ploidy_unstated",
+            "every call of this format is written as two alleles, a haploid one as a homozygous pair, and the sample's "
+            "sex is not stated (no male or female SEX in its .psam): its X and Y ploidy and heterozygosity are withheld",
+            region_set=REGION_SET[assembly_label],
+        )
 
     x, y, auto = groups.get("x_nonpar", {}), groups.get("y_nonpar", {}), groups.get("autosomes", {})
     x_het = _heterozygosity(x, "")

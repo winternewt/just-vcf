@@ -638,10 +638,70 @@ SOAPSNP_CNS = FormatSpec(
     ),
 )
 
+GENOMESTUDIO_TABLE = FormatSpec(
+    id="genomestudio_table",
+    family=Family.GENOTYPE_TABLE,
+    vendor="Illumina",
+    description=(
+        "A GenomeStudio genotype table with no `[Header]` or `[Data]` section, its column names in R's spelling "
+        "(`SNP.Name`, `Allele1...Plus`, `Sample.ID`): Mapmygenome's older export."
+    ),
+    detection=Detection(
+        patterns=(r"\ASNP[ .]Name\t(?:[^\t\n]*\t)*?Allele1\.\.\.(?:Top|Forward|Design|AB|Plus)(?:\t|$)",),
+    ),
+    comment_prefix=None,
+    delimiter="\t",
+    header=HeaderMode.LINE,
+    columns=(
+        {"name": "snp_name", "dtype": pl.String, "description": "probe name: an rsid or a manifest name",
+         "aliases": ("SNP Name", "SNP.Name")},
+        {"name": "rsid", "dtype": pl.String, "description": "the probe's rsid, where the export has the column",
+         "aliases": ("rsID",)},
+        {"name": "sample_id", "dtype": pl.String, "description": "lab sample id", "aliases": ("Sample.ID",)},
+        {"name": "allele1_top", "dtype": pl.String, "description": "allele 1 on Illumina's TOP strand", "aliases": ("Allele1...Top",)},
+        {"name": "allele2_top", "dtype": pl.String, "description": "allele 2 on Illumina's TOP strand", "aliases": ("Allele2...Top",)},
+        {"name": "gc_score", "dtype": pl.Float64, "description": "GenCall confidence, 0-1", "aliases": ("GC.Score",)},
+        {"name": "allele1_forward", "dtype": pl.String, "description": "allele 1, dbSNP forward strand",
+         "aliases": ("Allele1...Forward",)},
+        {"name": "allele2_forward", "dtype": pl.String, "description": "allele 2, dbSNP forward strand",
+         "aliases": ("Allele2...Forward",)},
+        {"name": "allele1_plus", "dtype": pl.String, "description": "allele 1 on the plus strand", "aliases": ("Allele1...Plus",)},
+        {"name": "allele2_plus", "dtype": pl.String, "description": "allele 2 on the plus strand", "aliases": ("Allele2...Plus",)},
+        {"name": "chromosome", "dtype": pl.String, "description": "1-22, X, Y, XY, MT; 0 = unmapped", "aliases": ("Chr",)},
+        {"name": "position", "dtype": pl.Int64, "description": "manifest position, 1-based", "aliases": ("Position",)},
+    ),
+    genotype_encoding=(
+        "one allele per column on each strand the export names (Top, Forward, Design, AB, Plus); only Plus is the "
+        "genomic plus strand, and only Plus is read. `--` or `-` in an allele column is a missing allele"
+    ),
+    no_call=("-", "--"),
+    notes=(
+        "Specified from the synthetic samples of the `snps` package (apriha/snps at e5f50eb7; RM325), which reads "
+        "them as Mapmygenome's older export; no real export was available. The file names no vendor, so the spec "
+        "claims GenomeStudio's layout, as `illumina_final_report` does, not Mapmygenome.",
+        "R's `make.names` spelling: `SNP Name` or `SNP.Name`, `Allele1 - Plus` as `Allele1...Plus`, `Sample ID` as "
+        "`Sample.ID`. One export has an `rsID` column beside `SNP Name`, the other has none.",
+        "The row's id is `rsID` where the export has it, else `SNP Name`.",
+        "The loader needs `Chr`, `Position` and both Plus columns; an export with only Top, Forward or Design "
+        "alleles is refused (`TableLayoutError`), since putting those on the plus strand needs the manifest.",
+        "No build is stated: the positions are the manifest's, whose build the file does not name.",
+        "A sample column: `load(sample=…)` picks one where it holds several, as for a Final Report.",
+    ),
+    example=(
+        "SNP Name\trsID\tSample.ID\tAllele1...Top\tAllele2...Top\tGC.Score\tAllele1...Forward\t"
+        "Allele2...Forward\tAllele1...Plus\tAllele2...Plus\tChr\tPosition\n"
+        "rs3094315\trs3094315\t1\tA\tG\t0.92\tT\tC\tA\tG\t1\t752566\n"
+        "rs3131972\trs3131972\t1\tA\tA\t0.88\tT\tT\tA\tA\t1\t752721\n"
+        "rs12124819\trs12124819\t1\t--\t--\t0\t--\t--\t--\t--\t1\t776546\n"
+        "rs11240777\trs11240777\t1\tG\tG\t0.95\tG\tG\tG\tG\t1\t798959\n"
+    ),
+)
+
 SPECS: tuple[FormatSpec, ...] = (
     NIRVANA_JSON,
     ILLUMINA_FINAL_REPORT,
     ILLUMINA_FINAL_REPORT_HEADERLESS,
+    GENOMESTUDIO_TABLE,
     GET_EVIDENCE_GFF,
     COLOR_VARIANT_SET,
     FTDNA_BIGY,

@@ -14,7 +14,7 @@ polars-bio reads the store (`scan_vcf_zarr`'s provider, registered under a name 
   alone), so what an absent one would say is unknown, and the loader fills those facet columns as null.
 - **The spec's sentinels become nulls**: an integer -1 (missing) or -2 (padding), a float NaN, a
   string `.` or `""`. A list is cut to the row's own count where its Number gives one (R, A, and G
-  for a haploid or diploid GT), and a list of nothing but missing values is null, as the writer writes
+  at the ploidy of the row's own GT, 1 to 4), and a list of nothing but missing values is null, as the writer writes
   a null list. A float's missing (`0x7F800001`) and padding (`0x7F800002`) NaNs keep their payloads
   through polars-bio, but the loader does not tell them apart: every NaN is null, and float padding is
   dropped only by that cut to the row's count.
@@ -25,6 +25,9 @@ polars-bio reads the store (`scan_vcf_zarr`'s provider, registered under a name 
   one the standard library reads: when no row lacks a flag, `PASS` is PASS; when no row has the PASS
   flag, it is FILTER `.`; when both occur, or the flags cannot be read, a `PASS` is withheld (null),
   counted, never read as either.
+- **`keep_fields`** reads the store's own `variant_<KEY>` and `call_<KEY>` arrays into `extra`, by the
+  declarations the header writes for them (RM362); the text reader's Type refusals do not apply
+  (`Header.typed`).
 - **GT** is polars-bio's rendering of the integer genotypes, not text the file wrote, so `source_gt`
   stays null (as for a BCF); a row the source had no GT for was written as missing alleles, and reads
   as `./.` at the store's ploidy.
@@ -49,7 +52,8 @@ from polars_bio.context import ctx
 from polars_bio.polars_bio import InputFormat, ReadOptions, VcfZarrReadOptions, py_get_table_schema, py_register_table
 
 from just_vcf.formats import VCF_ZARR_FORMAT as VCF_ZARR
-from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, shape_records
+from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, kept_keys, shape_records, stats_versions
+from just_vcf.schema import genotype_count
 from just_vcf.sniff import vcf_zarr_attributes
 
 FORMATS: frozenset[str] = frozenset({VCF_ZARR})
@@ -85,10 +89,10 @@ _INT_SENTINELS = (-1, -2)
 
 
 class VcfZarrStoreError(ValueError):
-    """A directory recognised as a VCF Zarr store that polars-bio cannot read: another Zarr format than
-    2, another `vcf_zarr_version` than 0.4, or a root whose metadata does not parse.
+    """A VCF Zarr store polars-bio cannot read: another Zarr format than 2, another `vcf_zarr_version`
+    than 0.4, a root whose metadata does not parse, or a store zipped (polars-bio reads a directory only).
 
-    `reason` says which (`no_attributes`, `zarr_format_3`, `version`) and `version` is the store's
+    `reason` says which (`no_attributes`, `zarr_format_3`, `version`, `zipped`) and `version` is the store's
     `vcf_zarr_version` as written, so a caller can say why without printing the message, which names the
     directory."""
 
@@ -224,6 +228,18 @@ def read_small(store: Store, name: str) -> list | None:
 def _chunks(store: Store, name: str) -> Iterator[list | None] | None:
     """`name`'s chunks in order, each as its flat values cut to the array's shape (None for a chunk whose
     codec cannot be read); None where the array is absent or `_readable` refuses it."""
+    raw = _raw_chunks(store, name)
+    if raw is None:
+        return None
+    dtype, fill = store.arrays[name]["dtype"], store.arrays[name].get("fill_value")
+    return ([fill] * size if absent else None if part is None else _decode(dtype, part)[:size] for size, part, absent in raw)
+
+
+def _raw_chunks(store: Store, name: str) -> Iterator[tuple[int, bytes | None, bool]] | None:
+    """`name`'s chunks in order, each as (its value count within the array's shape, its decompressed
+    bytes, whether its file is absent): None for the bytes of a chunk whose codec cannot be read, and of
+    one that is absent, which is the array's `fill_value` throughout. None where the array is absent or
+    `_readable` refuses it."""
     meta = store.arrays.get(name)
     if meta is None or not _readable(meta):
         return None
@@ -231,15 +247,14 @@ def _chunks(store: Store, name: str) -> Iterator[list | None] | None:
     width = shape[1] if len(shape) == 2 else 1
     separator = meta.get("dimension_separator", ".")
 
-    def each() -> Iterator[list | None]:
+    def each() -> Iterator[tuple[int, bytes | None, bool]]:
         for index, start in enumerate(range(0, shape[0], chunks[0])):
             rows = min(chunks[0], shape[0] - start)
             chunk = store.path / name / separator.join([str(index), *("0" for _ in shape[1:])])
             if not chunk.is_file():
-                yield [meta.get("fill_value")] * (rows * width)
+                yield rows * width, None, True
                 continue
-            raw = _decompress(meta.get("compressor"), chunk.read_bytes())
-            yield None if raw is None else _decode(meta["dtype"], raw)[: rows * width]
+            yield rows * width, _decompress(meta.get("compressor"), chunk.read_bytes()), False
 
     return each()
 
@@ -284,25 +299,38 @@ class FilterFlags:
 
 def filter_flag_counts(store: Store) -> FilterFlags | None:
     """The rows with no filter flag set and the rows with the PASS flag set, counted from
-    `variant_filter` a chunk at a time; None where it or `filter_id` is in a codec `read_small` cannot
-    read."""
+    `variant_filter`'s bytes a chunk at a time, one pass per filter id, never per variant (a chunk file that
+    is absent is its fill value throughout); None where it or `filter_id` is in a codec `read_small` cannot
+    read, or `variant_filter` is not one flag byte per filter id."""
     ids = read_small(store, "filter_id")
-    chunks = _chunks(store, "variant_filter")
-    if ids is None or chunks is None:
+    chunks = _raw_chunks(store, "variant_filter")
+    if ids is None or chunks is None or store.arrays["variant_filter"].get("dtype") != "|b1":
         return None
     width = len(ids)
-    pass_index = ids.index("PASS") if "PASS" in ids else None
-    without = with_pass = 0
-    for part in chunks:
-        if part is None:
-            return None
-        rows = len(part) // width if width else 0
-        without += sum(1 for row in range(rows) if not any(part[row * width : (row + 1) * width]))
-        if pass_index is not None:
-            with_pass += sum(1 for flag in part[pass_index::width] if flag)
     if not width:
         # No filter ids at all: every variant has no flag set.
-        without = store.arrays["variant_filter"]["shape"][0]
+        return FilterFlags(rows_without_flag=store.arrays["variant_filter"]["shape"][0], rows_with_pass=0)
+    pass_index = ids.index("PASS") if "PASS" in ids else None
+    without = with_pass = 0
+    fill = bool(store.arrays["variant_filter"].get("fill_value"))
+    for size, part, absent in chunks:
+        rows = size // width
+        if absent:
+            # The fill value throughout: every flag set where it is true, none where it is false or null.
+            without += 0 if fill else rows
+            with_pass += rows if fill and pass_index is not None else 0
+            continue
+        if part is None:
+            return None
+        part = part[:size]
+        # A row has a flag set where any of its bytes is not 0: OR the filter ids' columns together, as big
+        # integers (one byte per row, so no carry crosses rows), and count the rows left 0.
+        anyflag = 0
+        for column in range(width):
+            anyflag |= int.from_bytes(part[column::width], "big")
+        without += anyflag.to_bytes(rows, "big").count(0)
+        if pass_index is not None:
+            with_pass += rows - part[pass_index::width].count(0)
     return FilterFlags(rows_without_flag=without, rows_with_pass=with_pass)
 
 
@@ -356,16 +384,20 @@ def header(store: Store, sample_ids: list[str], store_contigs: list[dict] | None
     if "call_genotype" in store.arrays:
         meta.append(f"##FORMAT=<ID=GT,Number=1,Type=String,Description={_quoted('Genotype')}>")
     columns = ["CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", *(["FORMAT", *sample_ids] if sample_ids else [])]
-    return _parse_header(meta, columns)
+    parsed = _parse_header(meta, columns)
+    parsed.typed = True
+    return parsed
 
 
 def dropped_fields(parsed: Header) -> list[str]:
     """The store's INFO and FORMAT arrays the frames do not carry, namespaced as a VCF's are (`INFO/DB`,
-    `FORMAT/JDP`), INFO first, each sorted. Unlike a VCF's (`loaders.vcf.dropped_fields`), no carried key
-    is left out for a declaration polars-bio's text reader refuses: a store's arrays are typed, and read as
-    they are (a VCF 4.3 store's float `call_CN` is carried, where a 4.3 file declaring CN Float is not)."""
-    info = [f"INFO/{key}" for key in parsed.info if key not in INFO_KEYS and key not in parsed.split_markers]
-    fmt = [f"FORMAT/{key}" for key in parsed.format if key not in FORMAT_KEYS]
+    `FORMAT/JDP`), INFO first, each sorted; one `keep_fields` read into `extra` is carried (`kept_keys`).
+    Unlike a VCF's (`loaders.vcf.dropped_fields`), no carried key is left out for a declaration polars-bio's
+    text reader refuses: a store's arrays are typed, and read as they are (a VCF 4.3 store's float `call_CN`
+    is carried, where a 4.3 file declaring CN Float is not)."""
+    kept = set(kept_keys(parsed))
+    info = [f"INFO/{key}" for key in parsed.info if key not in INFO_KEYS and key not in parsed.split_markers and f"INFO/{key}" not in kept]
+    fmt = [f"FORMAT/{key}" for key in parsed.format if key not in FORMAT_KEYS and f"FORMAT/{key}" not in kept]
     return sorted(info) + sorted(fmt)
 
 
@@ -416,15 +448,16 @@ def _n_alleles() -> pl.Expr:
 def _count(number: str, has_gt: bool) -> pl.Expr | None:
     """A list's own count on its row by its Number, or None where the Number gives none: G needs the
     row's ploidy, so a store without `call_genotype` gives no count for it (`to_rows` then withholds a
-    G list it cannot check, counted)."""
+    G list it cannot check, counted). The ploidy is the row's own, from the separators polars-bio renders
+    in its GT (a diploid row of a triploid store reads `0/1`, its padding left out), and the count is
+    `schema.genotype_count`'s, null past ploidy 4, where the list is kept uncut."""
     alleles = _n_alleles()
     if number == "R":
         return alleles
     if number == "A":
         return alleles - 1
     if number == "G" and has_gt:
-        ploidy = pl.col("fmt_GT").str.count_matches(r"[/|]") + 1
-        return pl.when(ploidy == 1).then(alleles).when(ploidy == 2).then(alleles * (alleles + 1) // 2)
+        return genotype_count(alleles, pl.col("fmt_GT").str.count_matches(r"[/|]") + 1)
     return None
 
 
@@ -460,12 +493,27 @@ class Records:
 
     frame: pl.LazyFrame
     warnings: tuple[str, ...]
+    request: dict = field(default_factory=dict)
+    """What polars-bio was asked for (INFO and FORMAT keys, the sample): in the cached stats' key."""
+
+
+def stats_key(store_digest: str, read: Records) -> str:
+    """Everything `scan_stats` over a store's records depends on, hashed (sha256, hex), as
+    `loaders.vcf.stats_key` hashes a VCF's: the store's content digest (`store_sha256`, which fixes its
+    arrays, its attributes and so the header and the filter flags read from them), the request, and
+    `vcf.stats_versions()`, whose code digest covers this module (`vcf._STATS_CODE`). The sample enters
+    only this hash."""
+    inputs = {"format": VCF_ZARR, "store": store_digest, "request": read.request, "versions": stats_versions()}
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def records(store: Store, parsed: Header, sample: str) -> Records:
     """One sample's records, shaped as `loaders.vcf.read_records` shapes a VCF's (`shape_records`)."""
+    kept = kept_keys(parsed)
     info = [key for key in INFO_KEYS if key in parsed.info and key != "END"] + sorted(parsed.split_markers)
-    fmt = [key for key in FORMAT_KEYS if key in parsed.format]
+    info += [name.split("/", 1)[1] for name in kept if name.startswith("INFO/")]
+    info = list(dict.fromkeys(info))
+    fmt = [key for key in FORMAT_KEYS if key in parsed.format] + [name.split("/", 1)[1] for name in kept if name.startswith("FORMAT/")]
     end_array = "END" in parsed.info
     if end_array:
         info.append("END")
@@ -506,7 +554,8 @@ def records(store: Store, parsed: Header, sample: str) -> Records:
         ref_end = pl.col("start").cast(pl.Int64) + pl.col("ref").str.len_chars().cast(pl.Int64) - 1
         columns.append(pl.when(pl.col("end").cast(pl.Int64) != ref_end).then(pl.col("end").cast(pl.Int64)).alias("info_END"))
     frame = frame.with_columns(columns).drop([name for name in ("genotypes", *info) if name in schema.names()], strict=False)
-    return Records(frame=shape_records(frame, parsed), warnings=tuple(warnings))
+    request = {"info": sorted(info), "format": sorted(fmt), "sample": sample}
+    return Records(frame=shape_records(frame, parsed), warnings=tuple(warnings), request=request)
 
 
 def _pass_reading(store: Store) -> tuple[pl.Expr, str | None]:

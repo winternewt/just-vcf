@@ -24,7 +24,7 @@ The cache (`cache_dir()`) holds seven directories of entries:
   given any one of those genomes removes it.
 - `stats/<key>/`: one `scan_stats` result (`stats.json`, kind `scan_stats`), the counts a VCF load's
   warnings and facet take from a polars-bio pass over the records, so a load run again skips that
-  pass (F26). `<key>` digests what the pass depends on: the bytes polars-bio reads, the source, the
+  pass (F26); a VCF Zarr store's likewise (`loaders.vcf_zarr.stats_key`, RM362). `<key>` digests what the pass depends on: the bytes polars-bio reads, the source, the
   request, the header's shape, the part, the reader's built-in definitions (`READER_DEFINITIONS`),
   `STATS_VERSION`, the polars and polars-bio versions and a digest of the loader's own code
   (`_STATS_CODE`) (`loaders.vcf.stats_key`). The last four are the entry's version keys, and the

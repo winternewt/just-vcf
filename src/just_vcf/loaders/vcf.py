@@ -492,6 +492,9 @@ class Header:
     keep: tuple[str, ...] = ()
     """The keys `load`'s `keep_fields` asks for, namespaced as the header names them (`INFO/DP`), in
     `keep_fields`' order (`keep_names`). Set by the loader; `kept_keys` says which are read."""
+    typed: bool = False
+    """The declarations were written from typed arrays (a VCF Zarr store's, `loaders.vcf_zarr.header`), not
+    read as text: polars-bio's text reader's refusals of a declared Type (`unfollowable_kept`) do not apply."""
 
     @property
     def version_tuple(self) -> tuple[int, int] | None:
@@ -866,6 +869,8 @@ def unfollowable_kept(header: Header) -> dict[str, str]:
     VCF version (4.3, 4.4, 4.5) holds a definition of, declared with another Type (`READER_DEFINITIONS`),
     which the reader refuses as it refuses a carried one (`refused_types`). The structural copy leaves
     their lines out, as it does any key not carried."""
+    if header.typed:
+        return {}
     version = header.version_tuple or (0, 0)
     definitions = READER_DEFINITIONS.get(version, {})
     found = {}
@@ -1713,11 +1718,15 @@ never a stale count. 2: the imputation quality keys' counts (`_imputation_qualit
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
 
-_STATS_CODE = hashlib.sha256(Path(__file__).read_bytes() + Path(text_loader.__file__).read_bytes()).hexdigest()
-"""A digest of this module's source and `loaders/text.py`'s, which hold `scan_stats`, `read_records`
-and every helper they call: in the cached stats' key and manifest (`stats_versions`), so an edit to
-either that does not bump `STATS_VERSION` still never reads a count an older edit computed, and the
-sweep retires the entry that edit's predecessor wrote (`STATS_DIGESTS`)."""
+_STATS_CODE = hashlib.sha256(
+    Path(__file__).read_bytes() + Path(text_loader.__file__).read_bytes() + Path(__file__).with_name("vcf_zarr.py").read_bytes()
+).hexdigest()
+"""A digest of this module's source, `loaders/text.py`'s and `loaders/vcf_zarr.py`'s, which hold
+`scan_stats`, `read_records`, `vcf_zarr.records` (a VCF Zarr store's records, RM362) and every helper
+they call: in the cached stats' key and manifest (`stats_versions`), so an edit to any of them that does
+not bump `STATS_VERSION` still never reads a count an older edit computed, and the sweep retires the
+entry that edit's predecessor wrote (`STATS_DIGESTS`). The store loader's source is read by its path,
+since it imports this module."""
 
 STATS_DIGESTS: frozenset[str] = frozenset({"STATS_CODE"})
 """The keys of `stats_versions` that are digests, not version numbers: the sweep retires an entry whose

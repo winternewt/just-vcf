@@ -2,7 +2,8 @@
 
 Covers every format of `just_vcf.formats.rsid_tables` that has positions: 23andMe (tab and
 spreadsheet-resaved comma), Living DNA, SelfDecode, PLINK `--recode 23`, Genes for Good (measured and
-imputed) and the two preamble-less fallbacks. Each row becomes one `calls` row (SCHEMA.md): the
+imputed), WeGene, 23Mofang, DNA.Land, ADNTRO, tellmeGen's commented form (RM325) and the two preamble-less
+fallbacks. Each row becomes one `calls` row (SCHEMA.md): the
 genotype text verbatim in `source_gt`, one entry per written allele in `gt_alleles`, and no REF,
 because an array export writes none and REF only ever comes from the assembly sequence (charter 10).
 
@@ -52,6 +53,11 @@ FORMATS: frozenset[str] = frozenset(
         "genes_for_good_imputed",
         "rsid_table",
         "rsid_table_headerless",
+        "wegene",
+        "23mofang",
+        "dna_land",
+        "adntro",
+        "tellmegen",
     }
 )
 """Format ids this loader reads."""

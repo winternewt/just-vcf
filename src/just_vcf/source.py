@@ -869,12 +869,16 @@ T2T's `_rCRS` set carry)."""
 _REFERENCE_WORD = re.compile(
     r"\d+|[prv]\d+|ucsc|human|homo|sapiens|assembly|primary|toplevel|dna|sm|rm|genome|genomic|nt|alt|aware|masked"
     r"|decoy|hs38d1|hla|nohla|noalt|no|analysis|set|analysisset|fullanalysisset|full|plus|ebv|mt|chrm|mito|cnv|graph|rna|to|over|chain|ref|reference"
-    r"|anchor|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai",
+    r"|anchor|1000genomes|fa|fasta|fna|2bit|gz|bgz|bz2|bin|dict|fai"
+    r"|giab(?:v\d+)?|grc|exclusions|decoys|map2k3|kmt2c|kcnj18",
     re.IGNORECASE,
 )
 """The other words such a name is made of: versions, the bundles' descriptors (NCBI's decoy set
 `hs38d1`, UCSC's `analysisSet`; `cnv` and `anchor` from `hs37d5-cnv-anchor.v7`, a reference directory 6 public
-headers name, 2 of them beside a DRAGEN line), extensions."""
+headers name, 2 of them beside a DRAGEN line), extensions. And the words of GIAB's GRCh38 references
+(`GRCh38_GIABv3_no_alt_analysis_set_maskedGRC_decoys_MAP2K3_KMT2C_KCNJ18`, the 2021
+`…_no_alt_analysis_set_maskedGRC_exclusions_v2`; three genes GIAB's v3 fixes, RM343), so their names reach
+`facets.reference` and `masked` reads them."""
 
 _NAME_SEPARATOR = re.compile(r"[._+\-:/\s]+")
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")

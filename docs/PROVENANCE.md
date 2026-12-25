@@ -10,6 +10,9 @@ and `io.py` are entirely antonkulaga's, and `QualityFilters` in `module_config.p
 those are reimplemented from their behaviour, never copied, unless he gives permission. Check `git blame`
 before porting anything else from that repo.
 
+The downloads the rows below keep on `/data/just-dna-cache` were checked against their publishers' digests on
+2026-12-25, after the copy from the old NTFS disk (RM379): [DATA_DIGESTS.md](DATA_DIGESTS.md).
+
 | just-vcf module | Source | Commit | Cut | Changed |
 |---|---|---|---|---|
 | `just_vcf.loaders.vcf.scan` | just-prs `src/just_prs/vcf.py` `scan_vcf` / `_vcf_registration_key` | c424bec | eliot, `chunk_size`/`concurrent_fetches` overrides, `format_fields` | table name prefixed `just_vcf_`; the 0-based `start` it converts is checked against the file's first record on every load |

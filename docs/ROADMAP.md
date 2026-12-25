@@ -61,7 +61,7 @@ Severity: low · Status: not started; RM332's residuals 2–5, 7–9
 What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
 
 ## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
-**State:** building; on branch rm344-361-spans-readings · **Owner:** lead
+**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM339's residuals
 

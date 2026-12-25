@@ -88,7 +88,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM376 — PLINK residuals after RM368
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
 
 Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
 

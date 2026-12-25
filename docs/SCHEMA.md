@@ -4793,7 +4793,12 @@ region sets that share a name never pool into one row; `pool_counts` warns when 
 digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
 with any change to `concordance` or the atlas that changes what an allele counts as (2, RM355: an allele read from a
 derived row is left out, `derived_left_out`). Counts written
-before these columns pool with them null, as rows of their own.
+before these columns pool with them null, as rows of their own. The version is guarded (RM347): a test pair holds a site
+for every rule a count follows (match and mismatch, ploidy apart, uncalled, unreadable, one-sided and its reference
+reading, a filtered `0/0`'s miss, a derived row left out, graded by likelihoods and by posteriors, banded, SNV, indel and
+MNV, two contigs), and the digest of its counts through `concordance` and `pair_counts` is pinned per version
+(`tests/test_atlas.py`, `RULE_DIGESTS`). A change to what an allele counts as fails there until `COUNTING_RULES` is
+raised and the new digest added beside the old ones; a version's pin is never edited.
 
 **Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
 row per contig), and the atlas reports `contigs`: `autosomes` (1 to 22), `X`, `Y`, `MT` and `other`

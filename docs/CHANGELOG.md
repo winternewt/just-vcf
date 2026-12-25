@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`COUNTING_RULES` is guarded** (RM347 item 2). A test pair with a site for every rule the atlas counts by is run
+  through `concordance` and `pair_counts`, and the digest of its counts is pinned per counting-rules version: a change
+  to what an allele counts as fails until the version is raised and its digest added. Checked by breaking two rules
+  (the F22 haploid match in `concordance`, the filtered `0/0` miss in the atlas): each moves the digest. Same digest on
+  polars 2.1 and 1.44. Tests only.
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
   carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`

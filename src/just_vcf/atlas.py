@@ -125,7 +125,9 @@ decoys) as `other`."""
 COUNTING_RULES = 2
 """The version of the rules a count follows, in the key (`counting_rules`), so counts made under
 other rules never pool into one row. Raise it with any change to `concordance` or to this module that
-changes what an allele counts as; counts written before the column carry null. 2: an allele either side
+changes what an allele counts as; counts written before the column carry null. A test pins each version's
+counts of a pair holding every rule (`tests/test_atlas.py`, `RULE_DIGESTS`, RM347), so such a change fails
+until this is raised. 2: an allele either side
 read from a row `liftover` derived from a reference call (`concordance`'s `a_derived`, `b_derived`, RM355) is
 left out of every count, and counted apart (`derived_left_out`)."""
 

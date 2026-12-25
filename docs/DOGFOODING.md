@@ -307,35 +307,3 @@ A reload of the same file (as `resolve_ref` in another process needs) costs abou
 by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
 file pays it again each time; starting from the store does not.
 
-## F44 — A `pgen` load holds about 0.7 KB per variant, so one HGDP+1kGP sample needs tens of GB
-
-Severity: medium · Found 2026-12-25 reading held-out people for RM348 item 1 and RM363.
-
-`load(pgen, sample=IID)` on the PGS Catalog's `pgsc_HGDP+1kGP_v1` GRCh38 fileset (84,325,213 variants, 3,942
-samples, a 13.2 GB `.pgen` beside a 1.9 GB `.pvar.zst`) held, per process, about **9.5 GB committed** (1.6 GB
-resident, 8.0 GB swapped, peak resident 3.5 to 3.8 GB) and after 2 h 41 min had read 31 GB (`rchar`) and written
-**nothing** to its spill parquet. Six such processes, one per shard of the people to read, filled a 62 GB machine
-and made it swap; not one of them finished a single person. Measured on a machine at load 200 to 300, which
-stretches the wall time but not the memory.
-
-Where it goes, measured on synthetic filesets of the same shape (50 samples, one `load` per process, its peak
-RSS):
-
-| Variants | 100,000 | 400,000 | 1,200,000 |
-|---|---|---|---|
-| peak RSS | 320 MB | 561 MB | 1,066 MB |
-| seconds | 10.7 | 41.3 | 84.1 |
-
-That is linear: about **0.7 KB held per variant** above a base of some 250 MB, and 70 µs a variant. Straight-line
-to 84.3 million variants it is tens of GB and over an hour of CPU for one person, which is what the real run shows.
-The growth is not an in-memory fallback in our plan: `calls_rows`' physical plan over the same fileset is
-`streaming-python-scan → filter → select → with-columns` with no node marked as a fallback, and the plan itself
-builds in no time at all. So the memory is behind the scan — polars-bio's `scan_pgen` generator, or DataFusion's
-registration of the fileset — or in `sink_parquet`'s buffering of it, and that is where a fix would go. Nothing was
-changed here.
-
-Why each repair from here is wrong without that measurement: *raising `SPILL_ROW_GROUP`* changes what a flush
-costs, not what is held before the first flush; *dropping the stats pass* saves a scan, not the memory; *reading
-the `.pvar.zst` header* (zstd is not a dependency) would give the build and contigs but nothing about the memory.
-Beside the memory there is a capability gap: ancestry reads 51,802 of the 84 million variants, and nothing lets a
-caller say which sites a load should read.

@@ -15,6 +15,61 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   naming an ALT, so neither could be measured (SCHEMA, "Lifting" step 3a). **Values change** on RM355's unreleased
   output: those rows leave the lifted facet, and every lifted facet's `facet_id` moves with the version.
   `tests/test_liftover_derived_hg002.py` asserts the records stay behind and counts the caller's call there by FILTER.
+- **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
+  a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
+  held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked
+  at 15,759 MB before it, against 9,381 MB for the scan alone; the fixed load is not yet measured there. The restricted load's working parquet now flushes every 4,096 rows
+  (`pgen.RESTRICTED_ROW_GROUP`). On 5M synthetic variants at 50,000 sites the load peaks at 917 MB, where it peaked at
+  1,255 MB (the whole load: 1,593 MB). No value changes.
+
+- **`scripts/ancestry_held_out.py read` loads each person at the panels' sites only** (RM372, F44 resolved here, P34
+  upstream). It passes the union of the panels' 81,090 positions as `sites`, so the 84M variants elsewhere are never
+  written or sorted. HGDP00557: 1,811 s CPU and a peak of 15.8 GB (before the next entry's fix); the first PLINK 2-written fileset read
+  here (PLINK v2.00a4, storage mode 0x10); dosages equal
+  to the whole-fileset load's for both panels. F44 moves to docs/PREVIOUS_ISSUES.md with the measurements by stage.
+  No library change.
+
+- **A PLINK 2 fileset's MT calls load haploid** (RM369 item 5). PLINK reads MT haploid whatever the sex, and plink2
+  writes such a call as a homozygous pair, which loaded as a diploid `[1, 1]`. In a human set every sample's
+  homozygous and missing MT calls now load with one allele, counted; a het (a heteroplasmy) keeps both, counted, and a
+  stored dosage on MT is left out. Under a `##chrSet` 26 keeps its pairs. **Values change** for MT rows' `gt`,
+  `gt_alleles` and `dosage`. Patch.
+
+- **A `.pvar`'s INFO SVLEN is read** (RM369 item 6). A symbolic SV allele with no END kept REF's extent; it now ends
+  at POS + |SVLEN| and `svlen` holds the length as stated, by the VCF loader's rules, where the row's REF is stated (a
+  row of letters reads neither END nor SVLEN). An SVLEN that is not one value per ALT is read by neither, counted.
+  SVLEN leaves `dropped_fields`. **Values change** for such rows' `end_pos` and `svlen`. Patch.
+
+- **PLINK's `chrXY` is read, and `contig_names=source` keeps a `chr`-prefixed file's spelling** (RM376 items 2, 3
+  and 5). `--output-chr chrM` writes code 25 as `chrXY`: it now reads as `XY` wherever PLINK's codes are read (a human
+  `.pvar`, a VCF PLINK wrote, the array formats), and stays as named under a `##chrSet`; a facet that maps it so counts
+  as one that read the codes (`schema.reads_plink_codes`), so a VCF's load says so. Under `contig_names=source` a
+  file of `--output-chr chr26` names is written `chrX`, `chrY` and `chrM` beside `chr1` where it was `X`, `Y` and
+  `MT` (`chr25` and `chrXY` as `XY`, which has no `chr` name every reader takes); the warning names the new spelling
+  (`chr23→chrX`). A test pins that a male's fileset whose coded contig is too long to be human keeps X and Y as pairs:
+  the haploid rule follows the human reading (RM368), not only the `##chrSet` line. **Values change** for `chrXY` rows
+  and for written `chr26` files. Patch.
+
+- **`load(pgen, sites=...)`: a PLINK 2 fileset's load restricted to a list of sites** (RM372). A frame, or a parquet
+  or tab-separated file, of `chrom` and `pos` and optionally both `ref` and `alt` (a row is then kept where both are
+  among its alleles, in either order). Each kept row reads as in a load of the whole fileset: its `.pvar` index, which
+  per-variant REF flags and INFO lines are met by, is taken before the restriction, and the PLINK codes are decided on
+  every variant. The facet is its own: the list's digest enters `facet_id` and `derivation_inputs` (`role` `site_list`),
+  no `content_filter` is inferred from the subset, and a warning counts the rows kept and the sites with no row. Every
+  variant is still decoded (polars-bio's pushed-down `is_in` costs 7 to 12 ns per variant per listed value, P34), so the
+  list is a join after the scan; the rows not kept are never written, counted or sorted. Any other format given `sites`
+  is refused (`SiteListError`, exported) before it is read. Beside it, the scan-side counts (contig spans, rows on
+  chromosome 0, contig names) are one pass where they were two: polars-bio parses the whole `.pvar` again for every
+  collect. Minor (a new keyword).
+
+- **A load spill streams a part already in canonical order instead of sorting it in memory** (RM372, F44). Each part
+  of a load's spill was sorted in memory, which holds every column of the part: about 0.7 KB a row, so a contig of 6.7M
+  rows (chromosome 1 of the 84M-variant HGDP+1kGP fileset) held 5 GB or more. `canonical_parts` now sorts the part's
+  keys alone with a row index (`in_canonical_order`), and where the rows are already in order (a sorted VCF, a `.pvar`
+  in PLINK's order) streams them to the part; a part out of order is still sorted as before. Measured on synthetic
+  PLINK 2 filesets of 50 samples, peak RSS+swap of `load`: 818 to 519 MB at 400k variants, 1,404 to 930 MB at 1.2M,
+  2,974 to 1,583 MB at 3M variants on one contig. The parts hold the same rows in the same order. No value changes.
+
 - **RM327's dispersion counts recounted on the rebuilt store** (RM375). The same two CGI / freeBayes pairs on RM374's
   rebuilt GRCh37 and an empty cache give October's published totals back: indels called both 405,102 and 338,839
   (RM327's damaged store gave 11 and 13 fewer), SNVs 3,278,624 called both and 17,760 discordant on hu1B2689's pair;

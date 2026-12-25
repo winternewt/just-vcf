@@ -449,6 +449,11 @@ These were learned the expensive way in the sibling repos. Each is a prohibition
   just-prs registers under a content-hash name behind a lock (`vcf.scan_vcf`).
 - **polars-bio joins multi-allelic ALT with `|`** and decodes FILTER `.` as `""`. Handle both
   explicitly; a naive equality against an allele silently misses every multi-allelic site.
+- **Never filter a `pb.scan_pgen` frame with `is_in` over more than a handful of values.** polars-bio pushes it into
+  the PGEN reader, which checks every variant against the list one value at a time while planning the scan: 7 to 12 ns
+  per variant per value (1.2M variants: 5.7 s unfiltered, 95 s at 10,000 positions, 713 s at 50,000; 51,802 sites of
+  the 84M-variant HGDP+1kGP fileset would be 8 to 14 hours, P34). Meet a site list with a join after the scan, as
+  `loaders.pgen.restrict` does.
 - **Never strip `chr` with a plain `^chr` regex.** `chrM` becomes `M` and mtDNA silently disappears
   from any join against `MT`. Map `chrM`/`M`/`MT` explicitly.
 - **Detect compression by magic bytes, never by extension.** Real inputs include BGZF files named

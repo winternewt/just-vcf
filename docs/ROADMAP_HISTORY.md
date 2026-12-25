@@ -2608,3 +2608,49 @@ gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a743
 (4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
 collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
 
+
+## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
+**Ended:** 2026-12-25 · done in e7a1dcf, residuals: RM380
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
+
+Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
+
+A `pgen` load holds about 0.7 KB per variant above a 250 MB base and takes about 70 µs a variant (synthetic filesets of
+100k, 400k and 1.2M variants: 320, 561 and 1,066 MB peak, 10.7, 41.3 and 84.1 s), so one person of the 84.3M-variant HGDP+1kGP
+panel takes about 9.5 GB and 3.2 hours. Our plan shows no in-memory fallback, so the growth is behind the scan (polars-bio
+`scan_pgen`, its DataFusion registration) or in `sink_parquet`: find which, fix what is ours, and give the correspondence
+seat what is upstream's. Beside it, the capability ancestry lacks: a load restricted to a list of sites (ancestry reads
+51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
+before and after. RM348's first item (the held-out curve) waits on this.
+
+
+## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
+**Ended:** 2026-12-25 · done in e7a1dcf, residuals: RM380
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
+
+Severity: low · Status: not started; RM360's and RM362's residuals
+
+(1) No plink2-written fileset has been read (just-dna-lite was asked to host theirs; plink2 has no TRUST.md row). (2) A
+`.pvar` ALT of `.` refuses the whole fileset (P29). (3) For a `pgen` facet of unknown SEX, `evidence` and `writing` still
+read ploidy from `gt` length; `karyotype` withholds. (4) A male under `##chrSet` keeps pairs beside `SEX=1`. (5) MT pairs stay
+pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's extent. (7) The multi-allelic patch fixture
+covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
+bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
+
+
+## RM376 — PLINK residuals after RM368
+**Ended:** 2026-12-25 · done in e7a1dcf, residuals: RM380
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
+
+Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
+
+(1) `resolve_ref` refuses a PLINK 1.9 VCF (`length_mismatch` on the autosomes) because PLINK writes a contig's length as
+its last position plus one: read such a header's lengths as a lower bound where `schema.plink_numbered_vcf` holds, and check
+the contigs by name and bases instead. (2) `contig_names=source` on a `--output-chr chr26` file writes `X` beside `chr1`:
+write the source's own spelling for the coded contigs too. (3) Read `chrXY` (from `--output-chr chrM`) and PLINK 2's
+`PAR1`/`PAR2` names in a `.pvar`. (4) A VCF PLINK wrote with no coded row still reads `23` as contig 23 in `query`, since
+its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code reads `23` as X (pinned): both need a facet
+field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
+(5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
+coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
+

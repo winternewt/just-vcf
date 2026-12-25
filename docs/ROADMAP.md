@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** after RM372 · **Owner:** lead
+**State:** after RM372: item 1 re-reads the held-out people with the restricted load, one person at a time (RM363's six parallel shards were stopped 2026-12-25 for driving the machine into swap) · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -51,18 +51,6 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
-## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
-
-Severity: low · Status: not started; RM360's and RM362's residuals
-
-(1) No plink2-written fileset has been read (just-dna-lite was asked to host theirs; plink2 has no TRUST.md row). (2) A
-`.pvar` ALT of `.` refuses the whole fileset (P29). (3) For a `pgen` facet of unknown SEX, `evidence` and `writing` still
-read ploidy from `gt` length; `karyotype` withholds. (4) A male under `##chrSet` keeps pairs beside `SEX=1`. (5) MT pairs stay
-pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's extent. (7) The multi-allelic patch fixture
-covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
-bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
-
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
 **State:** unattended · **Owner:** lead
 
@@ -73,34 +61,6 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 (synthetic: about half on top, not the quarter RM339 measured); (3) how many alleles a repeat shift still moves under RM361's
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
-
-## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
-
-Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
-
-A `pgen` load holds about 0.7 KB per variant above a 250 MB base and takes about 70 µs a variant (synthetic filesets of
-100k, 400k and 1.2M variants: 320, 561 and 1,066 MB peak, 10.7, 41.3 and 84.1 s), so one person of the 84.3M-variant HGDP+1kGP
-panel takes about 9.5 GB and 3.2 hours. Our plan shows no in-memory fallback, so the growth is behind the scan (polars-bio
-`scan_pgen`, its DataFusion registration) or in `sink_parquet`: find which, fix what is ours, and give the correspondence
-seat what is upstream's. Beside it, the capability ancestry lacks: a load restricted to a list of sites (ancestry reads
-51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
-before and after. RM348's first item (the held-out curve) waits on this.
-
-## RM376 — PLINK residuals after RM368
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
-
-Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
-
-(1) `resolve_ref` refuses a PLINK 1.9 VCF (`length_mismatch` on the autosomes) because PLINK writes a contig's length as
-its last position plus one: read such a header's lengths as a lower bound where `schema.plink_numbered_vcf` holds, and check
-the contigs by name and bases instead. (2) `contig_names=source` on a `--output-chr chr26` file writes `X` beside `chr1`:
-write the source's own spelling for the coded contigs too. (3) Read `chrXY` (from `--output-chr chrM`) and PLINK 2's
-`PAR1`/`PAR2` names in a `.pvar`. (4) A VCF PLINK wrote with no coded row still reads `23` as contig 23 in `query`, since
-its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code reads `23` as X (pinned): both need a facet
-field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
-(5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
-coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
 
 ## RM377 — Store and masked-edition residuals after RM375 and RM370
 **State:** unattended · **Owner:** lead
@@ -127,6 +87,37 @@ with GIAB at 1 of 12. Stop writing those rows: count them under their own reason
 derived rows (341 of 341), and decide what becomes of the RM355 merge's `ref_block` case (a `0/0` naming an ALT that gains the
 target REF, 53edd08) and the older swap case (a `0/0` whose target base is its ALT becomes `1/1`) by the same evidence. Tests
 fail on main first; SCHEMA "Lifting", the CHANGELOG and `tests/test_liftover_derived_hg002.py` say it. Before 0.3.0.
+
+## RM379 — Check what just-vcf keeps on /data against stored digests (the 2026-12-24 copy from the old NTFS disk)
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; october-mx/sysadmin, 2026-12-25: /data's Btrfs scrub is clean (desk #1313), so the
+rm327 chr7 damage came in with the 2026-12-24 copy from the old NTFS disk, and anything else copied that day is suspect
+
+Check, read-only, everything under /data/just-dna-cache that just-vcf or its tests read, against a digest kept apart from
+the file: the GIAB downloads (rm337, rm351, rm355) against GIAB's published md5s; the refget stores by `just-vcf
+verify-reference` (rm351 checked 4/4 on 2026-12-25); the chains against UCSC's md5sum.txt; RM322's 12 HG002 facets
+(rm322) and the default cache's `frames/`, `pgen/` and `stats/` against their manifests' digests where the manifests keep
+one (where they do not, say so: a cache entry is rebuilt by `clear_cache`, a download is fetched again). Anything damaged is
+fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where a manifest keeps no content digest, file
+that as its own item.
+
+## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
+
+(1) `scan_pgen` keeps its parsed `.pvar` alive on purpose (so `pb.sql` can query the table; P34 gated, nothing to file):
+read through `pb.register_pgen(path, name)` and `pb.sql` instead, which the correspondence seat measured at +134 MB against
++196 MB for `scan_pgen`'s count on 1.5M synthetic variants (polars-bio 0.38.0); measure on the HGDP+1kGP panel, one run
+alone (the person, 2026-12-25: memory-heavy runs paced so they fit in RAM). (2) A site list pushed down as `chrom = c AND
+start IN (...)` per contig is exact but linear per variant (P34(b), held behind desk #848): keep the join after the scan
+unless a measurement says otherwise. (3) Read the `.pvar.zst` header's `##contig` lines (polars `scan_lines` reads zstd on
+both majors), so HGDP facets get their assembly label. (4) RM369's (3) ploidy for a facet of unknown SEX in evidence and
+writing, (4) a non-human set's PARs under `##chrSet`, (7) a three-ALT record in the test writer, (8) a VCF Zarr `keep_fields`
+key with a fixed Number above 1; RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds and (4) the facet field for how
+codes were read, each built only where its cost holds up. (5) RM372's after-figure on one real person (HGDP00557), alone on
+a quiet machine, against a whole-fileset load measured the same way.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

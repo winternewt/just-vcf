@@ -25,7 +25,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   contig its rows are read from before reading a base or reusing a spill, and refuses the facet with
   `DamagedReferenceError` (a `ReferenceMismatchError`) when one fails (SCHEMA, "A damaged store refuses the
   facet"). A match is kept per sequence file under the cache's `reference_checks/`, keyed by the file's identity,
-  so the first run on a store reads each contig it needs once. New: `DamagedReferenceError`, `SequenceCheck`,
+  so the first run on a store reads each contig it needs once; a verdict file that is not one is read again. A
+  byte that is not UTF-8 in a store that keeps bases as bytes, on which gtars 0.12.1 panics, is `unreadable`, and
+  `resolve_ref` refuses before a read reaches the panic. New: `DamagedReferenceError`, `SequenceCheck`,
   `SequenceOutcome`, `StoreVerification`. Minor.
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads

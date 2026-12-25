@@ -272,3 +272,19 @@ def test_an_unreadable_kept_verdict_is_read_again_not_trusted_and_not_a_crash(tm
         (check,) = ReferenceStore.open(tmp_path / "store").check_intact([contig]).sequences
         assert check.outcome.value == "match" and not check.from_verdict
     assert ReferenceStore.open(tmp_path / "store").check_intact([contig]).sequences[0].from_verdict
+
+
+# gtars hands pyo3 the UnicodeDecodeError it then panics over, and pyo3 reports it as unraisable: gtars' noise,
+# not ours, and the test asserts what the panic leaves the caller.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+def test_a_byte_that_is_no_text_is_unreadable_and_refuses_not_a_crash(tmp_path: Path) -> None:
+    """A store that keeps bases as bytes can return a byte that is not UTF-8: gtars 0.12.1 panics on it
+    instead of raising (pyo3's PanicException, a BaseException). `verify` reports the sequence unreadable,
+    and `resolve_ref` refuses the facet before any read reaches the panic."""
+    store = raw_store(tmp_path)
+    path = seq_file(store, "1")
+    alter(path, path.stat().st_size - len(SEQ["1"]) + 50, b"\xff\xfe")
+    result = ReferenceStore.open(tmp_path / "store").verify()
+    assert outcomes(result) == {"1": "unreadable", "2": "match", "X": "match", "MT": "match"}
+    with pytest.raises(ReferenceMismatchError, match=r"contig 1\b.*could not be read"):
+        resolve_ref(facet_on(tmp_path, ("1", "2")), ReferenceStore.open(tmp_path / "store"))

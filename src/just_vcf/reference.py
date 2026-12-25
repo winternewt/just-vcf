@@ -509,7 +509,8 @@ class ReferenceStore:
         are computed from the bases returned and compared with the md5 the store recorded and the digest it
         keeps the sequence under, and every letter other than A, C, G, T and N is counted. A sequence read
         whole whose length or digests differ is a `mismatch`; one the store could not return is
-        `unreadable` (gtars raises `KeyError` for a file missing or cut short). A sequence the store recorded
+        `unreadable` (gtars raises `KeyError` for a file missing or cut short, and panics on a byte that is not
+        UTF-8 in a store that keeps bases as bytes). A sequence the store recorded
         no md5 for is judged by its sha512t24u alone, with `md5_matches` None.
 
         Always reads: a verdict `check_intact` kept is never taken, so this is the check to run on a store
@@ -568,7 +569,12 @@ class ReferenceStore:
                 foreign = data.translate(None, b"ACGTN")
                 if foreign:
                     letters.update(foreign.decode())
-        except (KeyError, OSError) as err:
+        except BaseException as err:
+            # gtars raises KeyError for a file missing or cut short, and for a byte that is not UTF-8 in a store
+            # that keeps bases as bytes it panics (pyo3's PanicException, a BaseException; gtars 0.12.1). Both
+            # mean the store cannot return these bases. Anything else is no answer about the store.
+            if not isinstance(err, (KeyError, OSError, UnicodeDecodeError)) and not _gtars_panic(err):
+                raise
             return SequenceCheck(
                 **common, outcome=SequenceOutcome.UNREADABLE, bases_read=read, computed_md5=None, md5_matches=None,
                 digest_matches=None, letters=dict(letters), non_acgtn=sum(letters.values()),
@@ -676,6 +682,12 @@ class ReferenceStore:
         if ASSEMBLY_NAMESPACE not in self._namespaces() or assembly_label not in self.store.list_collection_aliases(ASSEMBLY_NAMESPACE):
             return None
         return self.store.get_collection_metadata_by_alias(ASSEMBLY_NAMESPACE, assembly_label).digest
+
+
+def _gtars_panic(err: BaseException) -> bool:
+    """Whether `err` is a Rust panic gtars surfaced through pyo3 (`pyo3_runtime.PanicException`), which
+    pyo3 makes a `BaseException` and does not export under a stable import path."""
+    return type(err).__module__ == "pyo3_runtime" and type(err).__name__ == "PanicException"
 
 
 def _read_verdict(path: Path) -> dict | None:

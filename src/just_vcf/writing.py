@@ -92,8 +92,10 @@ What is written, and the rules it follows:
   `drop_no_calls=True` leaves them out, with a warning saying what a load then reads there. Writing
   them alone as `./.` records was rejected: each needs a REF base (a resolved facet and its store,
   which a `blocks=False` caller did not pass), and one such record makes the file read as a gVCF,
-  its silence everywhere else unknown. A facet of any other callset type is written as before: a
-  load infers the type again from the same rows, and reads that silence as unknown.
+  its silence everywhere else unknown. The guard reads the facet's own `callset_type`, never a guess
+  at what a load of the file will infer, so a whole genome its header states (a CGI `var` file's) is
+  refused even where its rows are too few for a load to call them one. A facet of any other callset
+  type is written as before: a load infers the type from the rows, which do not show a whole genome.
 - **A hard-masked edition** (RM332) is written as `##reference=`, the facet's `reference` as held (a
   base name, `<file>`, names joined by `/`), beside the `##contig` md5s the facet stated, so a load of
   the file reads the same edition (RM342). The no-call blocks `load` made over its masked spans are not
@@ -549,8 +551,8 @@ def write_vcf(
     restated = masked.restate(facet, held, names.contigs, other_blocks=bool(blocks_written))
     warnings += restated.warnings
     unrestated = sum(held.values()) - restated.blocks
-    # A file without a single block reads its silence as a whole genome's, if the facet is one (the reload
-    # infers its type again from the same rows): its no-call blocks left out would read as weak reference
+    # A file without a single block reads its silence as a whole genome's where its rows show one, which a
+    # whole-genome facet's do: its no-call blocks left out would read as weak reference
     # there, stronger than the caller said (RM382). Writing them as `./.` records needs a REF base, and
     # makes the file a gVCF whose silence everywhere else is unknown, so they are refused instead.
     dropped_no_calls = 0

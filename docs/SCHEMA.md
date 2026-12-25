@@ -843,7 +843,10 @@ whose `callset_type` is `wgs` when the file would hold no block (`blocks=False`,
 `block_ref_unread`) and any of its no-call blocks would be left out, its own or a masked span the header does
 not restate. `blocks=True` writes them and keeps every reload honest; `drop_no_calls=True` leaves them out,
 with a warning that says the reload reads them as weak reference. A facet of any other callset type is
-written as before: the reload infers its type again from the same rows, and reads that silence as unknown.
+written as before: the reload infers its type from the rows, which do not show a whole genome, and reads
+that silence as unknown. The guard reads the facet's own `callset_type`, not a guess at the reload's, so a
+whole genome its header states (a CGI `var` or `masterVar` file's), or a lifted one, is refused even where its rows are
+too few for a load to call them one.
 
 The other repair, writing the no-call blocks alone as `./.` records with `END` while leaving the `ref` blocks
 out, was rejected though it keeps every reload honest too. It surprises the caller twice: each record needs

@@ -54,7 +54,8 @@ What is written:
 - the kept fields (`calls.extra`, RM312) `write_vcf` would write, under their declarations
   (`Loaded.extra_declarations`): `call_KEY` for a FORMAT key, `variant_KEY` for an INFO one, its
   Description the array's; Integer `<i4`, Float `<f4`, text `|O`, a Flag `|b1`; a list on
-  `alt_alleles` (Number A), `alleles` (R), `genotypes` (G) or `KEY_dim` (a fixed count, `.`). A field
+  `alt_alleles` (Number A), `alleles` (R), `genotypes` (G) or `KEY_dim` (a fixed count, recorded as
+  `NUMBER_ATTRIBUTE` in the array's `.zattrs` where above 1, or `.`). A field
   no written row holds is not written. A value that is the spec's own sentinel (an Integer -1 or -2,
   text `.` or empty), and a per-allele list that does not hold its declared count, is written missing
   on its row, counted. A key whose array name the spec uses for another field (INFO `id`, FORMAT
@@ -86,6 +87,7 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf import masked
 from just_vcf.breakends import mate_renamed
 from just_vcf.loaders.vcf import EVIDENCE_INFO_KEY, SPLIT_INFO_KEY
+from just_vcf.loaders.vcf_zarr import NUMBER_ATTRIBUTE
 from just_vcf.loading import Loaded
 from just_vcf.schema import EXTRA, SCHEMA_VERSION, ExtraDeclaration, derived_evidence
 from just_vcf.writing import (
@@ -428,10 +430,10 @@ def _write_store(
             if sizes.setdefault(dim, size) != size:
                 raise RuntimeError(f"{name}: dimension {dim} would be {size} wide beside another array's {sizes[dim]}")
 
-    def array_of(name: str, dims: list[str], dtype: str, width: tuple[int, ...], encode, fill, description: str | None = None) -> None:
+    def array_of(name: str, dims: list[str], dtype: str, width: tuple[int, ...], encode, fill, description: str | None = None, number: str | None = None) -> None:
         """One array over the variants: `encode(part)` gives a chunk's flat values, row-major."""
         sized(name, dims, [variants, *width])
-        _write_meta(root / name, [variants, *width], [chunk, *width], dtype, fill, dims, description)
+        _write_meta(root / name, [variants, *width], [chunk, *width], dtype, fill, dims, description, number)
         per_row = prod(width)
         for index, start in enumerate(range(0, variants, chunk)):
             key = ".".join([str(index), *("0" for _ in width)])
@@ -586,7 +588,7 @@ def _write_store(
         else:
             shape = (1,) if field.format else ()
             encode = lambda part, column=field.column: part[column].to_list()  # noqa: E731
-        array_of(field.name, list(field.dims), field.dtype, shape, encode, None if field.dtype == "|b1" else _fill(field.dtype), field.description)
+        array_of(field.name, list(field.dims), field.dtype, shape, encode, None if field.dtype == "|b1" else _fill(field.dtype), field.description, field.number)
     return written
 
 
@@ -626,6 +628,9 @@ class _KeptArray(BaseModel):
     format: bool
     width: int
     description: str
+    number: str | None = None
+    """A fixed Number above 1 on a dimension of the array's own (`KEY_dim`), recorded in its `.zattrs` as
+    `NUMBER_ATTRIBUTE`, since the dimension cannot tell a fixed count from `.` (RM380)."""
 
 
 def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[list[_KeptArray], list[pl.Expr], list[str]]:
@@ -715,6 +720,7 @@ def _extra_arrays(rows: pl.DataFrame, extra: list[ExtraDeclaration]) -> tuple[li
                 format=declaration.namespace == "FORMAT",
                 width=width,
                 description=declaration.description,
+                number=declaration.number if listed and dims[-1].endswith("_dim") and declaration.number.isdigit() and int(declaration.number) > 1 else None,
             )
         )
     warnings += unknown_flags_warning(unknown_flags, "write_vcf_zarr")
@@ -789,7 +795,9 @@ def _encode(dtype: str, values: list) -> bytes:
     return encoded.tobytes()
 
 
-def _write_meta(directory: Path, shape: list[int], chunks: list[int], dtype: str, fill: object, dims: list[str], description: str | None) -> None:
+def _write_meta(
+    directory: Path, shape: list[int], chunks: list[int], dtype: str, fill: object, dims: list[str], description: str | None, number: str | None = None
+) -> None:
     directory.mkdir()
     _write_json(
         directory / ".zarray",
@@ -805,7 +813,8 @@ def _write_meta(directory: Path, shape: list[int], chunks: list[int], dtype: str
             "dimension_separator": ".",
         },
     )
-    _write_json(directory / ".zattrs", {"_ARRAY_DIMENSIONS": dims, **({"description": description} if description else {})})
+    attrs = {"_ARRAY_DIMENSIONS": dims, **({"description": description} if description else {}), **({NUMBER_ATTRIBUTE: number} if number else {})}
+    _write_json(directory / ".zattrs", attrs)
 
 
 def _write_chunk(path: Path, raw: bytes) -> None:

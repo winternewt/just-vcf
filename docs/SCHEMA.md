@@ -2809,7 +2809,9 @@ one more `calls` column, `extra`, after the shared ones:
   `variant_KEY` and `call_KEY` arrays, the Description the array's, a Number A list on `alt_alleles`, R
   on `alleles`, G on `genotypes`, each as wide as its dimension, any other on `KEY_dim` (on the
   array's own `call_KEY_dim` or `variant_KEY_dim` where the writer's own `KEY_dim`, or the other
-  namespace's, is another width), as it writes CN, AD and GL; a value that is the spec's own sentinel
+  namespace's, is another width), as it writes CN, AD and GL, and a fixed Number above 1 recorded in the array's
+  `.zattrs` as `just_vcf_number`, since its own dimension cannot tell a count from `.` (RM380: the store reads it
+  back so; another tool's store of that shape stays `.`); a value that is the spec's own sentinel
   (an Integer -1 or -2, text `.` or empty) is written missing, counted, and in a list only that element,
   in its place, the rest of the list kept (audit 20: the whole list was blanked, so `XL=p,%2E` lost `p`).
 - **Other steps.** `Person.of` holds several facets' calls as one frame, and one `keep_fields` list

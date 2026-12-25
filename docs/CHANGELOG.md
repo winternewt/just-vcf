@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A VCF Zarr store's kept key of a fixed Number above 1 comes back declared as written** (RM380, RM369 item 8). Such
+  a key gets a dimension of its own in the store, as a key of `Number=.` does, so `load(store, keep_fields=...)`
+  declared it `.`. `write_vcf_zarr` now records the count in the array's `.zattrs` (`just_vcf_number`), and the loader
+  reads it back; a store another tool wrote, without it, still reads `.`, never a count guessed from the width. The
+  test fails on the code before. Patch.
+
 - **A lifted single `0/0` record no longer becomes a derived variant** (RM378, D17, amending D9; `LIFT_VERSION` 27).
   A single-base `0/0` record with no ALT over a base the target writes otherwise stays behind as
   `ref_call_mismatch_after_lift`, a new reason in `UNLIFTED_REASONS`, counted in `Lifted.reasons` and the warning per

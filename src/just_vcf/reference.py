@@ -467,19 +467,20 @@ class ReferenceStore:
         return by_canonical
 
     def masked_contigs(self, digest: str) -> dict[str, Contig]:
-        """The collection's sequences that are a hard-masked GRCh38 analysis set's chromosome, by canonical
-        `chrom` (RM343): those whose md5 is NCBI's `M5:` for that chromosome (`masked.masked_contigs`), so
-        `N` covers its masked spans. Read-only, from the store's metadata, never its bases; empty for a
+        """The collection's sequences that are a hard-masked GRCh38 chromosome, by canonical `chrom` (RM343):
+        those whose md5 is a masked sequence's of that chromosome (`masked.masked_sequences`: NCBI's `M5:` for the
+        analysis sets' six, and Ensembl 76 to 78's chrY, RM377), so `N` covers its masked spans. Read-only, from the store's metadata, never its bases; empty for a
         collection that holds none (an unmasked edition, another assembly). A chromosome the collection
         serves twice is listed where one of its sequences is the masked one.
 
         It says which sequences are masked, never which edition or release a collection is: the store
         records neither, and `masked.masking` does not read it (a facet's mask is what its header states)."""
-        table = masked.masked_contigs()
+        known = masked.masked_sequences()
         found: dict[str, Contig] = {}
         for contig in self.contigs(digest):
             chrom = canonical_chrom(contig.name)
-            if chrom in table and contig.md5.lower() == table[chrom].md5:
+            sequence = known.get(contig.md5.lower())
+            if sequence is not None and sequence.chrom == chrom:
                 found.setdefault(chrom, contig)
         return found
 

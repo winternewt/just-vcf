@@ -4,6 +4,17 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Ensembl 76 to 78's chrY is a second masked chrY** (RM377). Those releases write chrY's two PARs and 78 runs inside
+  its centromere model (203,744 bases) as `N`, md5 `a74384b1…`, where 79 to 109 write NCBI's masked chrY; a header
+  stating that md5 masked nothing before. Now it masks chrY with those 80 spans (3,304,736 bases), packaged as
+  `just_vcf/grch38_ensembl_76_78_chrY_masks.txt` (docs/PROVENANCE.md: measured against release 110; written `N` over
+  UCSC's unmasked chrY the spans give that md5). A stated md5 that is a masked sequence's takes that sequence's spans
+  whatever the name says, so the analysis sets named beside that chrY md5 mask Ensembl's chrY, not the sets' (it was
+  left unmasked, with a warning). Load warnings name the edition whose spans they read. Written out, a contig is
+  restated only where the reload masks the same sequence: `write_vcf` restates the 80 spans by the `##contig` md5,
+  `write_vcf_zarr`, which keeps no md5, counts them among the blocks it lacks. `ReferenceStore.masked_contigs` lists
+  that chrY too. Internal: `masked.masked_sequences`, `Masking.masks`, and `masked_blocks`, `rows_inside` and
+  `span_blocks` take or give the masked sequence per contig.
 - **The stale-version sweep removes resolve, normalize, VRS and lift results cached before RM375** (RM377). RM375 keyed
   those spills' generations by the store's files too, so no run finds one written before it, yet the entries' manifests
   carried the same versions and the sweep kept them. `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and

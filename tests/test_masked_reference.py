@@ -29,6 +29,7 @@ from just_vcf import (
     write_vcf,
     write_vcf_zarr,
 )
+from just_vcf import masked as masked_module
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.callset import MIN_WGS_SITES
 from just_vcf.masked import DEFLINES_FILE, MASKS_FILE, masked_contigs, names_masked_edition, names_masked_further, rows_inside
@@ -638,9 +639,9 @@ def test_no_packaged_relatedness_site_falls_in_a_span() -> None:
     panel = packaged_panel("GRCh38")
     assert panel is not None
     sites = panel.sites.select("chrom", "pos", pl.lit(None, dtype=pl.UInt32).alias("end_pos"))
-    assert rows_inside(sites.lazy(), tuple(masked_contigs())) == 0
+    assert rows_inside(sites.lazy(), masked_contigs()) == 0
     planted = pl.concat([sites, pl.DataFrame({"chrom": ["5"], "pos": [CHR5_MASK[0] + 1], "end_pos": [None]}, schema=sites.schema)])
-    assert rows_inside(planted.lazy(), tuple(masked_contigs())) == 1
+    assert rows_inside(planted.lazy(), masked_contigs()) == 1
 
 
 def test_concordance_reads_a_masked_facets_silence_as_unknown(tmp_path: Path) -> None:
@@ -680,18 +681,144 @@ def test_the_store_lists_its_masked_sequences_by_md5(tmp_path: Path) -> None:
 
 def test_the_masked_sequences_hold_n_over_the_spans(test_reference_dir: Path) -> None:
     """RM343 item 1 on a real store (`JUST_VCF_TEST_REFERENCE_DIR`): every sequence `masked_contigs` lists
-    is `N` at the start, middle and end of each masked span, and every other GRCh38 collection's sequence of
-    those chromosomes holds a base there. With an unmasked store (Ensembl) only the second half runs."""
+    is `N` at the start, middle and end of each of its sequence's masked spans, and every other GRCh38 collection's
+    sequence of those chromosomes holds a base at the analysis sets' spans. With an unmasked store (Ensembl 110 on) only
+    the second half runs; a collection with Ensembl 76 to 78's chrY lists that chrY alone (RM377)."""
     store = ReferenceStore.open(test_reference_dir)
     table = masked_contigs()
+    known = masked_module.masked_sequences()
     for digest in store.collections():
         if store.assembly_label(digest) != "GRCh38":
             continue
         listed = store.masked_contigs(digest)
-        assert set(listed) in (set(), set(table)), "an analysis-set edition masks all six"
+        assert set(listed) in (set(), set(table), {"Y"}), "an analysis-set edition masks all six, Ensembl 76 to 78 chrY alone"
+        assert set(listed) != {"Y"} or listed["Y"].md5 not in {contig.md5 for contig in table.values()}
         for chrom, served in store.contigs_by_chrom(digest).items():
             if chrom not in table or len(served) != 1:
                 continue
-            probes = [(p - 1, p) for start, end in table[chrom].spans for p in (start, (start + end) // 2, end)]
+            spans = known[listed[chrom].md5].spans if chrom in listed else table[chrom].spans
+            probes = [(p - 1, p) for start, end in spans for p in (start, (start + end) // 2, end)]
             bases = set(store.fetch(served[0], probes))
             assert (bases == {"N"}) is (chrom in listed), (digest, chrom)
+
+
+# --------------------------------------------------------------------------------------------------
+# RM377: Ensembl 76 to 78's chrY, a second masked chrY
+
+ENSEMBL_Y_M5 = "a74384b1e68246922fc0bbf00c932a0a"
+"""The md5 of Ensembl releases 76 to 78's chrY (`Homo_sapiens.GRCh38.dna.chromosome.Y.fa.gz`, uppercased with line ends
+removed, as samtools computes `M5`), measured 2026-12-25 (RM343, RM370; docs/PROVENANCE.md)."""
+Y_CENTROMERE = (10_316_945, 10_544_039)
+"""chrY's centromere model in UCSC hg38's `centromeres` table (GJ212193.1), 1-based."""
+ENSEMBL_Y_RUNS = 78
+ENSEMBL_Y_RUN_BASES = 203_744
+"""The runs Ensembl 76 to 78 write `N` inside chrY's centromere model where release 79 on writes sequence, and their
+bases, as measured against release 110 (RM370)."""
+ENSEMBL_Y_FIRST_RUN = (10_323_075, 10_323_243)
+BETWEEN_RUNS = 10_323_300
+"""A base between the measurement's first two runs (the second starts at 10,323,415): sequence in releases 76 to 78."""
+PAR_BASES = sum(end - start + 1 for start, end in Y_PARS)
+
+
+def _ensembl_y():
+    return masked_module.masked_sequences()[ENSEMBL_Y_M5]
+
+
+def test_ensembl_76_to_78s_chrY_is_packaged_as_a_second_masked_chrY() -> None:
+    """The packaged spans are the bytes docs/PROVENANCE.md records, and agree with what is known apart from them: the
+    two PARs whole, GRCh38's chrY length, and 78 runs of 203,744 bases inside chrY's centromere model, the last ending on
+    its last base. The analysis sets' table is unchanged: a named edition still masks NCBI's chrY."""
+    provenance = (Path(__file__).parents[1] / "docs" / "PROVENANCE.md").read_text()
+    digest = hashlib.sha256(resources.files("just_vcf").joinpath(masked_module.ENSEMBL_Y_FILE).read_bytes()).hexdigest()
+    assert digest in provenance
+    ensembl = _ensembl_y()
+    assert (ensembl.chrom, ensembl.length, ensembl.md5) == ("Y", GRCH38["Y"], ENSEMBL_Y_M5)
+    assert set(Y_PARS) <= set(ensembl.spans)
+    runs = [span for span in ensembl.spans if span not in Y_PARS]
+    assert (len(runs), sum(end - start + 1 for start, end in runs)) == (ENSEMBL_Y_RUNS, ENSEMBL_Y_RUN_BASES)
+    assert all(Y_CENTROMERE[0] <= start <= end <= Y_CENTROMERE[1] for start, end in runs)
+    assert runs[0] == ENSEMBL_Y_FIRST_RUN and runs[-1][1] == Y_CENTROMERE[1]
+    assert all(a[1] < b[0] for a, b in zip(ensembl.spans, ensembl.spans[1:])), "in order and apart"
+    table = masked_contigs()
+    assert table["Y"].md5 == CHR_Y_M5 and table["Y"].spans == Y_PARS
+    assert {contig.md5: contig for contig in table.values()}.items() <= masked_module.masked_sequences().items()
+    assert set(masked_module.masked_sequences()) == {contig.md5 for contig in table.values()} | {ENSEMBL_Y_M5}
+
+
+def test_ensembl_76_to_78s_chrY_md5_masks_its_own_spans(tmp_path: Path) -> None:
+    """A `##contig` md5 equal to Ensembl 76 to 78's chrY masks that sequence's spans, the centromeric runs with the PARs;
+    the bases between two runs, which those releases write as sequence, read as the silence; the warning names Ensembl's
+    edition, not the analysis sets'."""
+    loaded = _load(tmp_path / "ensembl.vcf", _header(md5s={"Y": ENSEMBL_Y_M5}))
+    assert _spans(loaded) == {"Y": list(_ensembl_y().spans)}
+    [warning] = [w for w in loaded.warnings if "hard-masked span" in w]
+    assert f"{2 + ENSEMBL_Y_RUNS} hard-masked span(s)" in warning and f"({PAR_BASES + ENSEMBL_Y_RUN_BASES:,} bases)" in warning
+    assert "Ensembl" in warning and masked_module.EDITION not in warning
+    sites = [("Y", ENSEMBL_Y_FIRST_RUN[0]), ("Y", ENSEMBL_Y_FIRST_RUN[1]), ("Y", Y_PARS[0][0] + 5), ("Y", BETWEEN_RUNS), ("5", CHR5_MASK[0])]
+    answer = _support(_genome(loaded), sites)
+    assert [answer[site] for site in sites] == [("block", "no_call_block")] * 3 + [("absence", "whole_genome_silence")] * 2
+
+
+def test_a_named_analysis_set_beside_ensembl_s_chrY_md5_masks_the_sequence_the_md5_names(tmp_path: Path) -> None:
+    """The name says the analysis set, chrY's md5 says Ensembl 76 to 78's chrY: the md5 is the sequence's identity, so
+    chrY takes that sequence's spans, the other five the sets' own, and no contig is left unmasked for its md5."""
+    loaded = _load(tmp_path / "both.vcf", _header(NO_ALT, md5s={"Y": ENSEMBL_Y_M5}))
+    table = masked_contigs()
+    assert _spans(loaded) == {**{chrom: list(contig.spans) for chrom, contig in table.items()}, "Y": list(_ensembl_y().spans)}
+    assert not [w for w in loaded.warnings if "states another md5" in w]
+    [warning] = [w for w in loaded.warnings if "hard-masked span" in w]
+    assert masked_module.EDITION in warning and "Ensembl" in warning
+
+
+def test_ensembl_s_chrY_spans_round_trip_through_write_vcf(tmp_path: Path) -> None:
+    """Written out, the `##contig` line keeps Ensembl's md5 and restates its 80 spans: none is written as a `./.` record
+    (which would read as a gVCF), and the reload masks the same spans. Beside the analysis set's name too."""
+    for name, reference in (("md5", None), ("both", NO_ALT)):
+        loaded = _load(tmp_path / f"{name}.vcf", _header(reference, md5s={"Y": ENSEMBL_Y_M5}))
+        spans = sum(len(s) for s in _spans(loaded).values())
+        written, meta, again = _written(loaded, tmp_path / f"{name}.out.vcf")
+        assert f"##contig=<ID=Y,length={GRCH38['Y']},md5={ENSEMBL_Y_M5}>" in meta
+        assert (written.blocks_restated, written.blocks_not_written, written.blocks_written) == (spans, 0, 0), name
+        assert _spans(again) == _spans(loaded), name
+        assert len(_spans(again)["Y"]) == 2 + ENSEMBL_Y_RUNS
+
+
+def test_a_zarr_store_does_not_restate_ensembl_s_chrY(tmp_path: Path) -> None:
+    """VCF Zarr keeps no contig md5, so Ensembl's chrY is not restated: by its md5 alone the reload masks nothing on Y,
+    and beside the analysis set's name it masks NCBI's two PARs, not Ensembl's 80 spans. Either way the 80 blocks count
+    among those the store lacks, and none is claimed restated."""
+    alone = _load(tmp_path / "md5.vcf", _header(md5s={"Y": ENSEMBL_Y_M5}))
+    written = write_vcf_zarr(alone, tmp_path / "md5.zarr")
+    assert (written.blocks_restated, written.blocks_not_written) == (0, 2 + ENSEMBL_Y_RUNS)
+    assert _spans(load(written.path)) == {}
+    both = _load(tmp_path / "both.vcf", _header(NO_ALT, md5s={"Y": ENSEMBL_Y_M5}))
+    others = sum(len(contig.spans) for chrom, contig in masked_contigs().items() if chrom != "Y")
+    written = write_vcf_zarr(both, tmp_path / "both.zarr")
+    assert (written.blocks_restated, written.blocks_not_written) == (others, 2 + ENSEMBL_Y_RUNS)
+    assert _spans(load(written.path))["Y"] == list(Y_PARS)
+
+
+def test_ensembl_s_chrY_is_ucsc_s_chrY_with_the_packaged_spans_written_n(tmp_path: Path, test_reference_dir: Path) -> None:
+    """Opt-in (`JUST_VCF_TEST_REFERENCE_DIR`, a store holding UCSC hg38's unmasked chrY): the packaged spans written `N`
+    over that chrY give Ensembl 76 to 78's md5, measured on Ensembl's own file, and the two PARs alone give NCBI's `M5:`.
+    A store holding the sequence so made lists it as masked."""
+    store = ReferenceStore.open(test_reference_dir)
+    unmasked = [contig for digest in store.collections() for contig in store.contigs(digest) if contig.md5 == CHR_Y_UNMASKED_M5]
+    if not unmasked:
+        pytest.skip("the store holds no unmasked chrY (UCSC hg38's)")
+    (sequence,) = store.fetch(unmasked[0], [(0, unmasked[0].length)])
+
+    def written_n(spans: tuple[tuple[int, int], ...]) -> bytes:
+        bases = bytearray(sequence.upper().encode())
+        for start, end in spans:
+            bases[start - 1 : end] = b"N" * (end - start + 1)
+        return bytes(bases)
+
+    assert hashlib.md5(written_n(Y_PARS)).hexdigest() == CHR_Y_M5
+    ensembl = written_n(_ensembl_y().spans)
+    assert hashlib.md5(ensembl).hexdigest() == ENSEMBL_Y_M5
+    fasta = tmp_path / "y.fa"
+    fasta.write_bytes(b">Y\n" + b"\n".join(ensembl[i : i + 1_000_000] for i in range(0, len(ensembl), 1_000_000)) + b"\n")
+    held = ReferenceStore.in_memory()
+    digest = held.add_fasta(fasta, assembly_label="GRCh38")
+    assert {chrom: contig.md5 for chrom, contig in held.masked_contigs(digest).items()} == {"Y": ENSEMBL_Y_M5}

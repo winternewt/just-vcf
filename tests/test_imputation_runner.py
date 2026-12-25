@@ -28,7 +28,7 @@ def offline() -> None:
 def alive(pid: int) -> bool:
     try:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] not in "ZX"
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 
@@ -159,7 +159,7 @@ def test_memory_is_that_of_the_whole_tree(tmp_path: Path, offline: None) -> None
 def test_a_run_past_its_time_is_stopped_with_all_it_started(tmp_path: Path, offline: None) -> None:
     started = time.monotonic()
     with pytest.raises(EngineError) as caught:
-        runner.run_program(["sh", "-c", "sleep 300 & echo $! > child; echo $$ > parent; sleep 300"], folder=tmp_path, timeout_s=1.5)
+        runner.run_program(["sh", "-c", "sleep 300 & echo $! > child; echo $$ > parent; sleep 300"], folder=tmp_path, timeout_s=6)
     assert caught.value.reason is FailureReason.TIMED_OUT and time.monotonic() - started < 60
     for name in ("child", "parent"):
         assert gone_soon(int((tmp_path / name).read_text()))

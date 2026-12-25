@@ -40,7 +40,7 @@ run the round trip RM332 could not: load, write, reload on a full-length GRCh38 
 `reference_support` and `query` answers inside the spans before and after.
 
 ## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm342-343-masked-editions · **Owner:** lead
 
 Severity: low · Status: not started; RM332's residuals 2–5, 7–9
 

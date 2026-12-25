@@ -8,17 +8,22 @@ import gzip
 import importlib.util
 import itertools
 import json
+import math
 import random
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import polars as pl
 import pytest
+from imputation_fixtures import FIRST_POS, StubEngine, make_panel
+from test_imputation_phase import facet_of, person_rows
 from typer.testing import CliRunner
 
 from just_vcf import load
 from just_vcf.bgzf import BgzfWriter
+from just_vcf.imputation import phase
 from just_vcf.imputation.contract import JOIN_CALIBRATION, JOINS, PANEL_PEOPLE, PHASE_SITES, ContigState, UnphasedReason
 
 _PATH = Path(__file__).resolve().parent.parent / "scripts" / "imputation_phasing_gate.py"
@@ -142,34 +147,166 @@ def test_a_join_naming_a_place_that_was_not_phased_is_refused():
 # --- people for the rule -------------------------------------------------------------------------------
 
 
+NAMES = ["A", "B", "C"]
+IN_BLOCK = 100
+"""Joins to a block of the synthetic people."""
+
+
+def labelled(joins: pl.DataFrame, person: str) -> pl.DataFrame:
+    return joins.with_columns(pl.lit(person).alias("person"), pl.lit("stub").alias("engine"), pl.lit("stated").alias("setting"), gate.distance_class().alias("distance_class"), gate.band().alias("band"))
+
+
 def person_joins(person: str, places: int, wrong_every: int, *, disputed_every: int = 10, seed: int = 1) -> pl.DataFrame:
     """Scored joins of one person: every `disputed_every`-th is disputed by 8 repeats and wrong every third time; of the
-    others every `wrong_every`-th is wrong. Blocks of 200 joins."""
+    others every `wrong_every`-th is wrong."""
     disputed = [i for i in range(1, places) if i % disputed_every == 0]
     clear = [i for i in range(1, places) if i % disputed_every]
     switches = {*disputed[::3], *(clear[wrong_every - 1 :: wrong_every] if wrong_every else [])}
     joins, sites, truth = synthetic_run(places, switches=switches, disputes=dict.fromkeys(disputed, 8), seed=seed)
-    return gate.score_joins(joins, sites, truth, (KEY,)).with_columns(
-        pl.lit(person).alias("person"), pl.lit("stub").alias("engine"), pl.lit("1").alias("engine_version"), pl.lit("stated").alias("setting"), pl.lit(REPEATS).alias("asked"),
-        ((pl.col("pos_b") - FIRST) // 1_000_000).cast(pl.Int64).alias("block"), gate.distance_class().alias("distance_class"), gate.band().alias("band"),
-    )
+    return labelled(gate.score_joins(joins, sites, truth, (KEY,)).with_columns(((pl.col("pos_b") - FIRST) // (IN_BLOCK * STEP)).cast(pl.Int64).alias("block")), person)
 
 
 def people_joins(wrong_every: dict[str, int], places: int = 4001) -> pl.DataFrame:
     return pl.concat([person_joins(person, places, every, seed=i) for i, (person, every) in enumerate(wrong_every.items())])
 
 
-def one_cell(quality: int | None) -> pl.DataFrame:
-    return pl.DataFrame([{"min_agree_share": 0.0, "max_distance": 2**32 - 1, "min_maf": 0.0, "joins": 1, "wrong": 0, "quality": quality}], schema=JOIN_CALIBRATION)
+def cell_joins(person: str, count: int, wrong: int, *, distance: int, blocks: int, agree: int = REPEATS) -> pl.DataFrame:
+    """`count` joins of one cell, `wrong` of them wrong and spread evenly, over `blocks` equal blocks."""
+    bad = {int((i + 0.5) * count / wrong) for i in range(wrong)}
+    rows = [
+        {"chrom": "22", "phase_set": "1", "row_a": i, "row_b": i + 1, "pos_a": i, "pos_b": i + 1, "distance": distance, "min_maf": 0.3, "in_cis": True, "repeats": REPEATS, "agree": agree}
+        for i in range(count)
+    ]
+    more = [pl.Series("wrong", [i in bad for i in range(count)], dtype=pl.Boolean), pl.Series("block", [i * blocks // count for i in range(count)], dtype=pl.Int64)]
+    return labelled(pl.DataFrame(rows, schema=JOINS).with_columns(more), person)
+
+
+def telling(person: str) -> pl.DataFrame:
+    """Joins too far apart to share a cell with any other here, disputed and half wrong: they make the rank tell, and show how errors cluster."""
+    return cell_joins(person, 400, 200, distance=200_000, blocks=40, agree=2)
 
 
 def control_joins(people: list[str], wrong_share: float) -> pl.DataFrame:
     """A control whose joins are wrong at `wrong_share`, evenly spread."""
-    parts = []
-    for person in people:
-        whole = person_joins(person, 2001, 0)
-        parts.append(whole.with_columns(((pl.int_range(pl.len()) * wrong_share).floor() != ((pl.int_range(pl.len()) + 1) * wrong_share).floor()).alias("wrong")))
-    return pl.concat(parts)
+    return pl.concat([cell_joins(person, 4000, round(4000 * wrong_share), distance=500, blocks=40) for person in people])
+
+
+# --- the interval ---------------------------------------------------------------------------------------------
+
+
+def test_the_beta_function_and_students_t_agree_with_published_values():
+    """The two functions every interval rests on. I_x(a, b) against its finite binomial sum, t against the printed table."""
+    for n, k, x in ((10, 3, 0.2), (200, 1, 0.01), (50, 49, 0.97), (4000, 12, 0.003)):
+        tail = sum(math.comb(n, j) * x**j * (1 - x) ** (n - j) for j in range(k, n + 1)) if n < 1000 else 1 - sum(math.comb(n, j) * x**j * (1 - x) ** (n - j) for j in range(k))
+        assert gate.incomplete_beta(k, n - k + 1, x) == pytest.approx(tail, rel=1e-9)
+    assert [round(gate.t_quantile(df), 3) for df in (1, 10, 30, 120)] == [12.706, 2.228, 2.042, 1.98]
+    assert gate.t_quantile(1e7) == pytest.approx(1.959964, abs=1e-5)
+
+
+def test_independent_joins_in_many_blocks_get_the_exact_binomial_interval():
+    """With a design effect of 1 and very many blocks the interval is Clopper and Pearson's: no error in n gives 1 - 0.025^(1/n)."""
+    low, high = gate.interval(gate.Blocks((10,) * 5000, (0,) * 5000), 1.0)
+    assert low == 0.0
+    assert high == pytest.approx(1 - 0.025 ** (1 / 50_000), rel=2e-3)
+
+
+def test_blocks_that_cannot_carry_an_interval_give_none():
+    """Audit A, blocker 2: 2,000 joins without an error in one block, whose binomial interval would pass Q30. The control beside it: the same
+    joins in 40 blocks of a person whose errors are known not to gather do pass."""
+    one_block = pl.concat([cell_joins("A", 2000, 0, distance=500, blocks=1), telling("A")]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
+    spread = pl.concat([cell_joins("A", 2000, 0, distance=500, blocks=40), telling("A")]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
+    assert 1 - 0.025 ** (1 / 2000) <= gate.LIMIT_FACTOR * 1e-3
+    assert gate.verdicts(one_block, "level").select("verdict", "high").rows() == [("open", None)]
+    assert gate.verdicts(spread, "level")["verdict"].to_list() == ["met"]
+
+
+def test_blocks_are_counted_by_what_they_hold():
+    """39 blocks of one join beside one of 2,000 are worth one block, not 40."""
+    assert gate.Blocks((2000, *[1] * 39), (0,) * 40).effective == pytest.approx(1.04, abs=0.01)
+    assert gate.interval(gate.Blocks((2000, *[1] * 39), (0,) * 40), 1.0) is None
+
+
+def test_a_level_without_an_error_takes_the_clustering_of_all_the_persons_joins():
+    """Errors that gather elsewhere in the person widen the interval of a level that shows none; a person with too few errors to tell gives none."""
+    def level(elsewhere: pl.DataFrame) -> dict:
+        joins = pl.concat([cell_joins("A", 4000, 0, distance=500, blocks=40), elsewhere]).with_columns(pl.when(pl.col("distance") == 500).then(pl.lit(30, pl.UInt16)).alias("level"))
+        return gate.verdicts(joins, "level").row(0, named=True)
+
+    gathered = telling("A").with_columns((pl.col("block") < 20).alias("wrong"))
+    assert gathered["wrong"].sum() == telling("A")["wrong"].sum()
+    assert level(gathered)["high"] > 3 * level(telling("A"))["high"]
+    few = telling("A").with_columns((pl.int_range(pl.len()) < gate.MIN_WRONG - 1).alias("wrong"))
+    assert level(few)["high"] is None and level(few)["verdict"] == "open"
+
+
+def test_the_interval_covers_clustered_errors_and_the_binomial_one_does_not():
+    """The share of draws whose upper end falls at or below the true rate, 2.5% promised: part of the table in `interval`'s docstring."""
+    draw, rate, reps = np.random.default_rng(7), 0.02, 200
+    missed = naive = 0
+    for _ in range(reps):
+        per_block, spread = draw.gamma(2, 150, 40).astype(int) + 1, draw.gamma(1, 1, 40)
+        other = draw.binomial(per_block, 0.05) + 1
+        wrong, more = draw.binomial(per_block, np.minimum(1, rate * spread)), draw.binomial(other, np.minimum(1, 0.2 * spread))
+        group = gate.Blocks(tuple(per_block.tolist()), tuple(wrong.tolist()))
+        whole = gate.Blocks(tuple((per_block + other).tolist()), tuple((wrong + more).tolist()))
+        found = gate.interval(group, gate.person_clustering(whole))
+        missed += found is not None and found[1] <= rate
+        count, errors = sum(group.joins), sum(group.wrong)
+        naive += gate.rising_root(lambda p: gate.incomplete_beta(errors + 1, count - errors, p), 0.975, 0.0, 1.0) <= rate
+    assert missed / reps <= 0.06
+    assert naive / reps >= 0.15
+
+
+def test_a_level_is_met_missed_or_open_by_its_interval():
+    """The three verdicts, each from a promise the planted share keeps, breaks, or cannot settle."""
+    clear = cell_joins("A", 4000, 80, distance=500, blocks=40)
+
+    def verdict(quality: int) -> str:
+        judged = gate.verdicts(clear.with_columns(pl.lit(quality, pl.UInt16).alias("level")), "level").row(0, named=True)
+        assert judged["promised"] == pytest.approx(10 ** (-quality / 10))
+        assert judged["limit"] == pytest.approx(gate.LIMIT_FACTOR * judged["promised"])
+        assert judged["low"] <= 0.02 <= judged["high"]
+        return judged["verdict"]
+
+    assert [verdict(quality) for quality in (15, 20, 25)] == ["met", "open", "missed"]  # allows 6.3%, 2.0% (the share itself), 0.6%
+
+
+# --- the rank --------------------------------------------------------------------------------------------------
+
+
+def test_the_separation_is_one_for_a_perfect_rank_and_a_half_for_none():
+    right, wrong = cell_joins("A", 4000, 0, distance=500, blocks=40), telling("A").with_columns(pl.lit(True).alias("wrong"))
+    perfect = gate.separation(pl.concat([right, wrong])).row(0, named=True)
+    assert (perfect["separation"], perfect["low"]) == (1.0, 1.0)
+    none = gate.separation(cell_joins("A", 4000, 2000, distance=500, blocks=40)).row(0, named=True)
+    assert (none["separation"], none["low"]) == (0.5, 0.5)
+    assert gate.separation(right).select("separation", "low").row(0) == (None, None), "no wrong join: it cannot be known"
+
+
+def test_the_separation_is_the_share_of_pairs_ranked_right():
+    """Against counting every pair by hand."""
+    draw = random.Random(4)
+    joins = cell_joins("A", 300, 0, distance=500, blocks=30).with_columns(
+        pl.Series("agree", [draw.randrange(13) for _ in range(300)], dtype=pl.UInt32), pl.Series("wrong", [draw.random() < 0.3 for _ in range(300)])
+    )
+    bad, good = (joins.filter(pl.col("wrong") == state)["agree"].to_list() for state in (True, False))
+    pairs = sum((a < b) + 0.5 * (a == b) for a in bad for b in good) / (len(bad) * len(good))
+    row = gate.separation(joins).row(0, named=True)
+    assert row["separation"] == pytest.approx(pairs)
+    assert row["low"] < row["separation"]
+
+
+def test_a_rank_that_says_nothing_offers_nothing():
+    """Audit A, blocker 3: every join agreed on, half of them wrong, a fair control. The calibration's own promise would be kept."""
+    joins = pl.concat([cell_joins(person, 4000, 2000, distance=500, blocks=40) for person in NAMES])
+    result = gate.evaluate(joins, control_joins(NAMES, 0.5), NAMES, [], protocol={})
+    assert (result["decision"], result["line"][:6]) == ("not offered", "line 3")
+    assert "calibration" not in result
+    never_wrong = pl.concat([cell_joins(person, 4000, 0, distance=500, blocks=40) for person in NAMES])
+    assert gate.evaluate(never_wrong, control_joins(NAMES, 0.5), NAMES, [])["line"].startswith("line 3")
+
+
+# --- the calibration that ships, and the decision ----------------------------------------------------------------
 
 
 def test_the_rotation_never_fits_on_the_person_it_judges():
@@ -179,125 +316,113 @@ def test_the_rotation_never_fits_on_the_person_it_judges():
     expected = {name: (part.height, int(part["wrong"].sum())) for (name,), part in joins.partition_by("person", as_dict=True).items()}
     seen = []
 
-    def recording(table: pl.DataFrame, **named: object) -> pl.DataFrame:
-        assert named == {"engine": "stub", "engine_version": "1", "repeats": REPEATS}
+    def recording(table: pl.DataFrame) -> pl.DataFrame:
         seen.append((table.height, int((~table["right"]).sum())))
-        return one_cell(len(seen))
+        return gate.as_calibration(pl.DataFrame({"min_agree_share": [0.0], "max_distance": [2**32 - 1], "min_maf": [0.0], "quality": [[30, 20, 10][len(seen) - 1]]}))
 
-    rotated = gate.held_out(joins, recording)
-    names = sorted(people)
-    assert seen == [tuple(sum(expected[other][i] for other in names if other != name) for i in (0, 1)) for name in names]
-    assert len(set(seen)) == len(names), "the folds must differ, or this test could not tell them apart"
-    stated = dict(rotated.group_by("person").agg(pl.col("stated").unique()).iter_rows())
-    assert stated == {name: [i] for i, name in enumerate(names, start=1)}
-
-
-def test_the_rotation_needs_more_than_one_person():
+    folds = gate.fold_levels(joins, recording)
+    assert seen == [tuple(sum(expected[other][i] for other in NAMES if other != name) for i in (0, 1)) for name in NAMES]
+    assert len(set(seen)) == len(NAMES), "the folds must differ, or this test could not tell them apart"
+    assert {name: set(levels) for name, levels in folds.items()} == {"A": {30}, "B": {20}, "C": {10}}
+    assert set(gate.shipped_levels(folds)) == {10}
     with pytest.raises(ValueError, match="at least two people"):
-        gate.held_out(people_joins({"A": 40}, places=101), lambda table, **_: one_cell(10))
+        gate.fold_levels(joins.filter(pl.col("person") == "A"), recording)
 
 
-def test_a_level_is_met_missed_or_open_by_its_interval():
-    """The three verdicts, each from a promise the planted share keeps, breaks, or cannot settle."""
-    joins = people_joins({"A": 50}, places=4001).filter(pl.col("agree") == REPEATS)
-    share = joins["wrong"].mean()
-
-    def verdict(rows: pl.DataFrame, quality: int) -> str:
-        judged = gate.verdicts(rows.with_columns(pl.lit(quality, pl.UInt16).alias("stated")))
-        assert judged["promised"].item() == pytest.approx(10 ** (-quality / 10))
-        assert judged["limit"].item() == pytest.approx(gate.LIMIT_FACTOR * judged["promised"].item())
-        assert judged["low"].item() <= rows["wrong"].mean() <= judged["high"].item()
-        return judged["verdict"].item()
-
-    assert share == pytest.approx(0.02, abs=0.001)
-    assert verdict(joins, 17) == "met"  # promises 2.0%, allows 4.0%
-    assert verdict(joins, 23) == "missed"  # promises 0.5%, allows 1.0%
-    assert verdict(joins, 20) == "open"  # promises 1.0%, allows 2.0%: the share itself
+def test_a_measured_quality_is_only_ever_lowered():
+    assert [gate.lowered(quality) for quality in (None, 9, 10, 24, 25, 30, 47)] == [None, None, 10, 20, 25, 30, 30]
+    assert gate.shipped_levels({"A": [30, 20, None, 25], "B": [25, 30, 10, 25]}) == [25, 20, None, 25]
 
 
-def test_a_level_with_few_joins_and_no_error_is_open_and_not_met():
-    joins = person_joins("A", 4001, 0).filter(pl.col("agree") == REPEATS)
-    few = joins.head(20).with_columns(pl.lit(20, pl.UInt16).alias("stated"))
-    assert few["wrong"].sum() == 0
-    assert gate.verdicts(few)["verdict"].to_list() == ["open"]
-    many = joins.with_columns(pl.lit(20, pl.UInt16).alias("stated"))
-    assert gate.verdicts(many)["verdict"].to_list() == ["met"]
-
-
-def test_errors_gathered_in_few_blocks_widen_the_interval():
-    """The same count of errors, spread over the blocks or packed into one: joins of a block are not independent."""
-    joins = person_joins("A", 4001, 0).filter(pl.col("agree") == REPEATS).with_row_index("i")
-    spread = joins.with_columns((pl.col("i") % 60 == 0).alias("wrong"))
-    packed = joins.with_columns((pl.col("i") < spread["wrong"].sum()).alias("wrong"))
-    one, other = (gate.with_interval(frame, ["person"]).row(0, named=True) for frame in (spread, packed))
-    assert one["wrong"] == other["wrong"] and one["blocks"] == other["blocks"]
-    assert other["high"] - other["low"] > 2 * (one["high"] - one["low"])
-    assert other["low"] <= other["share"] <= other["high"]
-
-
-def test_a_join_takes_the_cell_the_contract_names():
-    """The smallest distance that holds it, then the highest frequency and agreement it reaches; a cell without a quality states none."""
-    grid = [(1.0, 1_000, 0.05, 30), (0.5, 1_000, 0.05, 12), (0.0, 1_000, 0.0, None), (0.9, 10_000, 0.05, 20), (0.0, 10_000, 0.0, 5)]
-    table = pl.DataFrame(
-        [{"min_agree_share": share, "max_distance": distance, "min_maf": maf, "joins": 1, "wrong": 0, "quality": quality} for share, distance, maf, quality in grid], schema=JOIN_CALIBRATION
+def test_every_cell_of_the_shipped_table_holds_the_joins_a_fold_fitted_in_it():
+    """The table of single cells and a fold's own table, whose cells may be pooled, say the same of every join."""
+    joins = people_joins({"A": 50, "B": 20}, places=8001)
+    draw = random.Random(9)
+    joins = joins.with_columns(
+        pl.Series("distance", [draw.choice((1, 1000, 1001, 10_000, 10_001, 100_001)) for _ in range(joins.height)], dtype=pl.UInt32),
+        pl.Series("min_maf", [draw.choice((0.0, 0.009, 0.01, 0.049, 0.05, 0.5)) for _ in range(joins.height)], dtype=pl.Float32),
     )
-    cases = [(12, 12, 1_000, 0.05, 30), (11, 12, 999, 0.3, 12), (12, 12, 500, 0.01, None), (12, 12, 1_001, 0.05, 20), (6, 12, 5_000, 0.05, 5), (12, 12, 10_001, 0.3, None), (0, 0, 500, 0.3, None)]
-    joins = pl.DataFrame(
-        [{"agree": agree, "repeats": repeats, "distance": distance, "min_maf": maf} for agree, repeats, distance, maf, _ in cases], schema={name: JOINS[name] for name in ("agree", "repeats", "distance", "min_maf")}
-    )
-    assert gate.stated_quality(joins, table).to_list() == [case[-1] for case in cases]
+    folds = gate.fold_levels(joins)
+    for person, levels in folds.items():
+        fitted = phase.fit_join_calibration(joins.filter(pl.col("person") != person).with_columns((~pl.col("wrong")).alias("right")))
+        direct = [gate.lowered(quality) for quality in phase.join_cells(joins, fitted)["quality"]]
+        table = gate.calibration_table(levels, joins, {})
+        assert phase.join_cells(joins, table)["quality"].to_list() == direct
+        assert (table["joins"].sum(), table["wrong"].sum()) == (joins.height, joins["wrong"].sum())
+    assert any(level is not None for level in folds["A"])
 
 
-# --- the decision ------------------------------------------------------------------------------------------
+def test_a_quality_is_never_offered_on_joins_that_are_all_wrong_in_one_person():
+    """Audit A, blocker 1. In cell X all 10 joins of A are wrong and none of the others'; cell Y is alike in everybody. Without A
+    both cells look the same, and A's few errors drown; the table that ships separates X, and there every join of A's is wrong."""
+    x = [cell_joins("A", 10, 10, distance=500, blocks=10), cell_joins("B", 300, 0, distance=500, blocks=30), cell_joins("C", 300, 0, distance=500, blocks=30)]
+    y = [cell_joins(person, 10_000, 40, distance=5_000, blocks=40) for person in NAMES]
+    result = gate.evaluate(pl.concat([*x, *y, *map(telling, NAMES)]), control_joins(NAMES, 0.5), NAMES, [], protocol={})
+    quality = {row["max_distance"]: row["quality"] for row in result["calibration"].filter((pl.col("min_maf") == pl.lit(0.05, pl.Float32)) & (pl.col("min_agree_share") == 1)).iter_rows(named=True)}
+    assert quality[1_000] is None
+    # The control: the cell alike in everybody is offered, so what withholds X is X.
+    assert quality[10_000] == 20 and result["decision"] == "offered"
 
 
-def test_people_alike_get_levels_offered_and_one_unlike_person_gets_none():
-    """Gate C2 end to end with the package's own fit. The control: the same people, one of them with ten times the errors."""
-    names = ["A", "B", "C"]
-    control = control_joins(names, 0.5)
-    alike = gate.evaluate(people_joins({"A": 50, "B": 50, "C": 50}), control, names, [])
-    assert alike["decision"] == "offered", alike["line"]
-    offered = alike["levels"].filter("offered")
-    assert offered.height and (offered["offered_as"] <= offered["level"]).all()
-    assert set(alike["calibration"]["quality"].drop_nulls()) == set(offered["offered_as"])
+def test_what_is_judged_is_what_is_offered():
+    """The joins that carry an offered level in the shipped table are, person by person, the joins its verdicts counted."""
+    joins = people_joins({"A": 100, "B": 90, "C": 110})
+    protocol = {"engine": "stub", "engine_version": "1", "engine_sha256": "a", "panel": "synthetic 1", "silence_as_reference": False, "repeats": REPEATS}
+    result = gate.evaluate(joins, control_joins(NAMES, 0.5), NAMES, [], protocol=protocol)
+    assert result["decision"] == "offered", result["line"]
+    table = result["calibration"]
+    assert table.schema == JOIN_CALIBRATION and table.select(*protocol).unique().rows(named=True) == [protocol]
+    carried = joins.with_columns(phase.join_cells(joins, table)["quality"].alias("level")).drop_nulls("level").group_by("person", "level").agg(pl.len().alias("joins"), pl.col("wrong").sum())
+    judged = result["shipped"].join(result["levels"].filter("offered"), on="level", how="semi")
+    assert set(carried.rows()) == set(judged.select("person", "level", "joins", "wrong").rows())
+    assert set(judged["verdict"]) == {"met"}
 
-    unlike = gate.evaluate(people_joins({"A": 50, "B": 50, "C": 5}), control, names, [])
-    faults = " ".join(unlike["levels"].filter(~pl.col("offered"))["why_not"])
-    assert "missed on C" in faults
-    top = unlike["levels"].sort("level", descending=True).row(0, named=True)
-    assert not top["offered"]
-    assert top["offered_as"] is None
+
+def test_one_person_unlike_the_others_withholds_the_level():
+    """The control of the test above: C has twelve times the errors, which lowers the table that ships until C passes it; the one fitted without C still failed on C."""
+    result = gate.evaluate(people_joins({"A": 100, "B": 100, "C": 8}), control_joins(NAMES, 0.5), NAMES, [], protocol={})
+    assert (result["decision"], result["line"][:6]) == ("not offered", "line 4")
+    assert set(result["shipped"]["verdict"]) == {"met"}, "judged on the shipped groups alone it would have been offered"
+    assert result["levels"]["why_not"].to_list() == ["Q15 fitted without C is missed on them"]
+    assert "calibration" not in result
 
 
 def test_a_control_that_is_no_coin_toss_withholds_everything():
-    """TP2: one person outside 45% to 55% is enough, and no calibration is then left to use."""
-    names = ["A", "B", "C"]
-    joins = people_joins({"A": 50, "B": 50, "C": 50})
-    for share in (0.40, 0.60):
-        control = pl.concat([control_joins(["A", "B"], 0.5), control_joins(["C"], share)])
-        result = gate.evaluate(joins, control, names, [])
+    """TP2: one person outside 45% to 55%, or without a control, or with one in too few blocks, is enough."""
+    joins = people_joins({"A": 100, "B": 100, "C": 100})
+    few = cell_joins("C", 4000, 2000, distance=500, blocks=10)
+    for control in (pl.concat([control_joins(["A", "B"], 0.5), other]) for other in (control_joins(["C"], 0.40), control_joins(["C"], 0.60), few, control_joins(["A"], 0.5).clear())):
+        result = gate.evaluate(joins, control, NAMES, [], protocol={})
         assert (result["decision"], result["line"][:6]) == ("not offered", "line 2")
         assert result["line"].endswith("on C")
-        assert result["calibration"]["quality"].null_count() == result["calibration"].height
-    assert gate.evaluate(joins, control_joins(["A", "B"], 0.5), names, [])["line"].endswith("on C")
+        assert "calibration" not in result and not result["levels"]["offered"].any()
 
 
 def test_missing_runs_leave_the_decision_open():
-    result = gate.evaluate(people_joins({"A": 50, "B": 50}), control_joins(["A", "B"], 0.5), ["A", "B"], ["runs/C"])
+    result = gate.evaluate(people_joins({"A": 100, "B": 100}), control_joins(["A", "B"], 0.5), ["A", "B"], ["runs/C"])
     assert (result["decision"], result["line"][:6]) == ("not decided", "line 1")
 
 
-def test_a_final_level_is_offered_only_where_every_fold_stated_and_met_it():
-    joins = pl.concat([person_joins(name, 101, 0).with_columns(pl.lit(stated, pl.UInt16).alias("stated")) for name, stated in (("A", 21), ("B", 18), ("C", 25))])
-    judged = pl.DataFrame({"person": ["A", "B", "C"], "stated": [21, 18, 25], "verdict": ["met"] * 3}, schema_overrides={"stated": pl.UInt16})
-    people = ["A", "B", "C"]
-    assert gate.offered_levels(joins, judged, one_cell(23), people).select("level", "offered", "offered_as").rows() == [(23, True, 18)]
-    for verdict in ("open", "missed"):
-        one_bad = judged.with_columns(pl.when(pl.col("person") == "B").then(pl.lit(verdict)).otherwise("verdict").alias("verdict"))
-        assert gate.offered_levels(joins, one_bad, one_cell(23), people).select("offered", "why_not").rows() == [(False, f"Q18 {verdict} on B")]
-    unstated = joins.with_columns(pl.when(pl.col("person") == "C").then(None).otherwise("stated").alias("stated"))
-    assert gate.offered_levels(unstated, judged, one_cell(23), people)["offered"].to_list() == [False]
-    assert gate.offered_levels(joins.filter(pl.col("person") != "C"), judged, one_cell(23), people)["why_not"].to_list() == ["no joins of C"]
+def test_only_the_registered_plan_can_offer():
+    """The same joins that are offered under the registered plan are exploratory under any other, subset or extension."""
+    joins, control = people_joins({"A": 100, "B": 100, "C": 100}), control_joins(NAMES, 0.5)
+    assert gate.evaluate(joins, control, NAMES, [], protocol={})["decision"] == "offered"
+    assert gate.Plan().departure() is None
+    assert gate.Plan(tuple(reversed(tuple(gate.PEOPLE))), tuple(reversed(gate.ENGINES))).departure() is None, "an order is no departure"
+    for plan in (gate.Plan(people=("HG001", "HG002")), gate.Plan(engines=("beagle",)), gate.Plan(contigs=("21", "22")), gate.Plan(contigs=("21",))):
+        result = gate.evaluate(joins, control, NAMES, [], departure=plan.departure(), protocol={})
+        assert result["decision"] == "exploratory" and result["line"].startswith("line 0")
+        assert "calibration" not in result and not result["levels"]["offered"].any()
+
+
+def test_the_registered_plan_is_the_one_written_down():
+    """docs/IMPUTATION_GATES.md: chromosome 22, three people, both engines, one silence setting decides, the other on HG002 with GLIMPSE2 alone."""
+    plan = gate.Plan()
+    assert {(one.person, one.engine) for one in plan.deciding()} == set(itertools.product(("HG001", "HG002", "HG005"), ("glimpse2", "beagle")))
+    assert len(plan.deciding()) == 12 and sum(one.control for one in plan.deciding()) == 6
+    assert {one.silence for one in plan.deciding()} == {gate.DECIDING_SILENCE} == {False}
+    assert [(one.person, one.engine, one.silence, one.control) for one in plan.exploratory()] == [("HG002", "glimpse2", True, False)]
+    assert {one.contig for one in plan.runs()} == {"22"}
 
 
 # --- reported only --------------------------------------------------------------------------------------------
@@ -324,10 +449,30 @@ def test_the_majority_turns_only_the_joins_most_repeats_contradict():
     assert (row["main_run_wrong"], row["majority_wrong"], row["majority_contradicts"], row["of_these_main_run_wrong"]) == (4, 4, 2, 1)
 
 
-def test_the_separation_is_one_for_a_perfect_rank_and_a_half_for_none():
-    frame = pl.DataFrame({"engine": "stub", "setting": "stated", "person": "A", "repeats": 12, "agree": [12, 12, 2, 3], "wrong": [False, False, True, True]})
-    assert gate.separation(frame)["wrong_ranks_below_right"].item() == 1.0
-    assert gate.separation(frame.with_columns(pl.lit(7).alias("agree")))["wrong_ranks_below_right"].item() == 0.5
+def test_a_misplaced_place_is_told_from_a_lasting_switch():
+    """Two wrong joins side by side are one place on the wrong copy; one alone, or the odd one of three, turns over the rest."""
+    def shapes(joins: pl.DataFrame) -> tuple:
+        named = joins.with_columns(engine=pl.lit("stub"), setting=pl.lit("stated"), person=pl.lit("A"))
+        return gate.error_shapes(named).select("wrong", "misplaced_places", "lasting_switches", "beside_an_unscored_join").row(0)
+
+    scored = gate.score_joins(*synthetic_run(100, switches={10, 11, 30, 50, 51, 52, 70, 72}), (KEY,))
+    assert shapes(scored) == (8, 2, 4, 0)
+    assert shapes(scored.sample(fraction=1.0, shuffle=True, seed=1)) == (8, 2, 4, 0), "the order of the rows says nothing"
+    hidden = scored.with_columns(pl.when(pl.col("row_b") != 11).then(pl.col("wrong")).alias("wrong"))
+    assert shapes(hidden) == (7, 1, 5, 1)
+    apart = scored.with_columns(pl.when(pl.col("row_b") >= 11).then(pl.lit("second")).otherwise("phase_set").alias("phase_set"))
+    assert shapes(apart) == (8, 1, 6, 0), "two joins of different phase sets are no pair"
+
+
+def test_joins_with_an_indel_and_with_a_very_rare_allele_are_told_apart():
+    joins, sites, truth = synthetic_run(20)
+    sites = sites.with_columns(pl.when(pl.col("row") == 5).then(pl.lit("CA")).otherwise("alt").alias("alt"))
+    truth = truth.with_columns(pl.when(pl.col("pos") == FIRST + 5 * STEP).then(pl.lit("CA")).otherwise("alt").alias("alt"))
+    joins = joins.with_columns(pl.when(pl.col("row_b") == 9).then(pl.lit(0.0009, pl.Float32)).when(pl.col("row_b") == 10).then(pl.lit(0.001, pl.Float32)).otherwise("min_maf").alias("min_maf"))
+    marked = gate.with_kind(gate.score_joins(joins, sites, truth, (KEY,)), sites)
+    assert marked["row_b"].to_list() == joins["row_b"].to_list()
+    assert set(marked.filter(pl.col("kind") != "two base changes")["row_b"]) == {5, 6}
+    assert set(marked.filter(pl.col("rarest") == "under 0.1%")["row_b"]) == {9}
 
 
 # --- prepare ------------------------------------------------------------------------------------------------------
@@ -403,63 +548,96 @@ def test_a_key_still_being_downloaded_is_refused(key_file: Path):
         gate.read_key(key_file, ["21", "22"])
 
 
+def test_a_persons_facet_is_cut_to_the_contigs_and_keeps_what_its_genome_says(key_file: Path, tmp_path: Path):
+    """What silence means was read off the whole file, and stays; the rows of other contigs go."""
+    header, unphased, _ = gate.read_key(key_file, ["21", "22"])
+    whole = load(gate.write_vcf(tmp_path / "X.vcf.gz", header, unphased))
+    kept = gate.write_facet(whole, tmp_path / "X", ["22"])
+    cut = gate.open_facet(tmp_path / "X")
+    assert cut.facets.collect().equals(whole.facets.collect())
+    assert cut.calls.collect().equals(whole.calls.filter(pl.col("chrom") == "22").collect())
+    assert kept == cut.calls.collect().height == sum(chrom == "chr22" for chrom, *_ in RECORDS)
+
+
 # --- run ------------------------------------------------------------------------------------------------------------
+
+
+def write_prepared(out: Path, person: str, contigs: list[str], truth: pl.DataFrame, note: str = "") -> None:
+    """The files `prepare` leaves, the facet's frames standing in for real ones."""
+    folder = gate.facet_path(out, person)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in gate.FRAMES:
+        pl.DataFrame({"person": [person + note]}).write_parquet(folder / f"{name}.parquet")
+    for name in ("truth", "prepared"):
+        (out / name).mkdir(exist_ok=True)
+    truth.write_parquet(gate.truth_path(out, person))
+    made = {"input_sha256": gate.facet_digest(out, person), "truth_sha256": gate.file_sha256(gate.truth_path(out, person)), "contigs": contigs, "collection": None, "versions": {}, "counts": {}}
+    (out / "prepared" / f"{person}.json").write_text(json.dumps(made))
 
 
 @pytest.fixture
 def stubbed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     """The `run` command with the package's parts stubbed: what is under test is which runs are made, and when again."""
     out = tmp_path / "out"
-    (out / "people").mkdir(parents=True)
     for person in gate.PEOPLE:
-        gate.facet_path(out, person).write_text(person)
+        write_prepared(out, person, ["22"], gate.TRUTH.to_frame())
     people = tmp_path / "people.parquet"
-    pl.DataFrame({"sample": ["P1"]}, schema_overrides=dict(PANEL_PEOPLE)).write_parquet(people)
-    state = SimpleNamespace(out=out, calls=[], engine_sha256="a", failing=set())
+    pl.DataFrame([{"sample": "P1"}], schema=PANEL_PEOPLE).write_parquet(people)
+    state = SimpleNamespace(out=out, calls=[], engine_sha256="a", behaviour="b", failing=set())
 
-    def phase(loaded, panel, engine, **named):
-        state.calls.append((loaded, engine.name, *named["contigs"], named["silence_as_reference"], named["repeats"], panel.folder.name))
+    def phased(loaded, panel, engine, **named):
+        (contig,) = named["contigs"]
+        state.calls.append((loaded, engine.name, contig, named["silence_as_reference"], named["repeats"], "scrambled" in panel.folder.name))
         joins, sites, _ = synthetic_run(5)
         done = loaded not in state.failing
-        contig = SimpleNamespace(chrom=named["contigs"][0], state=ContigState.DONE if done else ContigState.FAILED, reason=None, sent=5, returned=5,
-                                 runs=[SimpleNamespace(peak_memory_mb=1.0, seconds=1.0)] * (1 + named["repeats"]))
-        chrom = pl.lit(named["contigs"][0]).alias("chrom")
-        return SimpleNamespace(joins=joins.with_columns(chrom), sites=sites.with_columns(chrom), record=SimpleNamespace(contigs=[contig], engine_version="1", settings={}, warnings=()))
+        ran = SimpleNamespace(chrom=contig, state=ContigState.DONE if done else ContigState.FAILED, reason=None, sent=5, returned=5, window_cm=None, retries=0,
+                              runs=[SimpleNamespace(peak_memory_mb=1.0, seconds=1.0)] * (1 + named["repeats"]))
+        chrom = pl.lit(contig).alias("chrom")
+        return SimpleNamespace(joins=joins.with_columns(chrom), sites=sites.with_columns(chrom), record=SimpleNamespace(contigs=[ran], engine_version="1", settings={}, warnings=()))
 
-    panel_at = lambda folder: SimpleNamespace(folder=folder, digest=f"digest-of-{folder.name}", people=people, contigs={"21": None, "22": None})  # noqa: E731
-    monkeypatch.setattr(gate, "phase_from_panel", phase)
-    monkeypatch.setattr(gate, "open_panel", panel_at)
-    monkeypatch.setattr(gate, "scramble_panel", lambda panel, to, *, seed: to.mkdir())
-    monkeypatch.setattr(gate, "read_facet", lambda path, reference: path.read_text())
+    monkeypatch.setattr(gate, "phase_from_panel", phased)
+    monkeypatch.setattr(gate, "open_panel", lambda folder: SimpleNamespace(folder=folder, name="p", release="1", digest=f"digest-of-{folder.name}", people=people, contigs={"21": None, "22": None}))
+    monkeypatch.setattr(gate, "scramble_panel", lambda panel, to, **_: to.mkdir())
+    monkeypatch.setattr(gate, "open_facet", lambda folder: folder.name)
     monkeypatch.setattr(gate, "make_engine", lambda name, programs: SimpleNamespace(name=name, version="1", sha256=state.engine_sha256))
+    monkeypatch.setattr(gate, "behaviour_digest", lambda: state.behaviour)
     monkeypatch.setattr(gate, "GeneticMap", SimpleNamespace(from_plink=lambda path: None))
     genetic_map = tmp_path / "map"
     genetic_map.write_text("")
 
     def invoke(*more: str):
         state.calls.clear()
-        return CliRunner().invoke(gate.app, ["run", str(out), "--panel", str(tmp_path / "panel"), "--map", str(genetic_map), "--bin", str(tmp_path), "--engine", "beagle", "--contig", "21", "--contig", "22", *more])
+        return CliRunner().invoke(gate.app, ["run", str(out), "--panel", str(tmp_path / "panel"), "--map", str(genetic_map), "--bin", str(tmp_path), *more])
 
-    state.invoke = invoke
+    state.invoke, state.map = invoke, genetic_map
     return state
 
 
-def test_a_finished_run_is_made_once_and_again_only_when_its_inputs_change(stubbed: SimpleNamespace):
+def test_a_finished_run_is_made_once_and_again_only_when_something_it_rests_on_changes(stubbed: SimpleNamespace):
+    """R5: the person's file, the engine, the map, the package's behaviour and the settings, each on its own."""
     first = stubbed.invoke()
     assert first.exit_code == 0, first.output
-    main = [call for call in stubbed.calls if not call[-1].endswith("-scrambled-1")]
-    control = [call for call in stubbed.calls if call[-1].endswith("-scrambled-1")]
-    assert len(set(main)) == len(main) == len(gate.PEOPLE) * 2 * len(gate.SETTINGS)
-    assert {call[2] for call in control} == {gate.CONTROL_CONTIG} and len(control) == len(gate.PEOPLE) * len(gate.SETTINGS)
-    assert {call[4] for call in main} == {gate.REPEATS}
+    every = len(gate.Plan().runs())
+    assert len(set(stubbed.calls)) == len(stubbed.calls) == every
+    assert {call[4] for call in stubbed.calls if not call[5]} == {gate.REPEATS} and {call[4] for call in stubbed.calls if call[5]} == {0}
 
     assert stubbed.invoke().exit_code == 0 and stubbed.calls == []
-    gate.facet_path(stubbed.out, "HG005").write_text("HG005 changed")
+    write_prepared(stubbed.out, "HG005", ["22"], gate.TRUTH.to_frame(), note=" changed")
     stubbed.invoke()
-    assert {call[0] for call in stubbed.calls} == {"HG005 changed"} and len(stubbed.calls) == 3 * len(gate.SETTINGS)
-    stubbed.engine_sha256 = "b"
+    assert {call[0] for call in stubbed.calls} == {"HG005"} and len(stubbed.calls) == sum(one.person == "HG005" for one in gate.Plan().runs())
+    stubbed.engine_sha256 = "other"
     stubbed.invoke()
-    assert len(stubbed.calls) == len(main) + len(control)
+    assert len(stubbed.calls) == every
+    stubbed.behaviour = "other"
+    stubbed.invoke()
+    assert len(stubbed.calls) == every
+    stubbed.map.write_text("other")
+    stubbed.invoke()
+    assert len(stubbed.calls) == every
+    stubbed.invoke("--threads", "3")
+    assert len(stubbed.calls) == every
+    stubbed.invoke("--threads", "3")
+    assert stubbed.calls == []
 
 
 def test_a_failed_run_is_said_and_tried_again_and_the_others_stand(stubbed: SimpleNamespace):
@@ -470,102 +648,212 @@ def test_a_failed_run_is_said_and_tried_again_and_the_others_stand(stubbed: Simp
     assert {call[0] for call in stubbed.calls} == {"HG001"}
 
 
-def test_a_panel_still_holding_a_relative_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    """R2: HG001 is in the panel as NA12878, with both parents."""
-    people = pl.DataFrame(
-        [{"sample": "NA12878", "father": "NA12891", "mother": "NA12892"}, {"sample": "NA12891"}, {"sample": "NA12892"}, {"sample": "P1"}], schema=PANEL_PEOPLE
-    )
-    people.write_parquet(tmp_path / "all.parquet")
-    base = SimpleNamespace(folder=tmp_path / "base", digest="0" * 64, people=tmp_path / "all.parquet")
+def test_a_run_goes_through_the_packages_own_phasing_and_is_scored(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """The seam to `phase_from_panel`, only the engine a stub: it answers with the person's haplotypes, turned over at one place. A run says
+    what it was asked, and the joins it writes hold one error against the haplotypes the person was made from."""
+    panel, haplotypes = make_panel(tmp_path / "panel")
+    sites = pl.read_parquet(panel.sites)
+    pair = haplotypes["P005"]
+    turned = [[one[i] if i < sites.height // 2 else other[i] for i in range(sites.height)] for one, other in (pair, pair[::-1])]
+    planned = gate.Planned("HG005", "beagle", "22", False)
+    assert gate.write_facet(facet_of(person_rows(sites, pair)), gate.facet_path(tmp_path, "HG005"), ["22"]) > 0
+    genetic_map = tmp_path / "plink.map"
+    genetic_map.write_text(f"chr22 . 0 {FIRST_POS - 1}\nchr22 . 2 {FIRST_POS + 2_000_000}\n")
+    monkeypatch.setattr(gate, "open_panel", lambda folder: panel)
+    monkeypatch.setattr(gate, "make_engine", lambda name, programs: StubEngine(sites, turned))
+    name, failure = gate.execute(gate.Task(planned, tmp_path, panel.folder, genetic_map, tmp_path, {"seed": 1, "repeats": 0}, 1, 1.0))
+    assert failure is None and name == str(planned)
 
-    def subset(left: list[str], out: Path) -> Path:
-        def make(panel, folder, *, exclude, relatives, threads):
-            assert exclude == ["NA12878"] and relatives
-            folder.mkdir()
-            people.filter(pl.col("sample").is_in(left)).write_parquet(folder / "people.parquet")
+    folder = tmp_path / planned.folder
+    joins, places = pl.read_parquet(folder / "joins.parquet"), pl.read_parquet(folder / "sites.parquet")
+    index = {row[:3]: i for i, row in enumerate(sites.select("pos", "ref", "alt").iter_rows())}
+    truth = places.filter("phased").select(pl.lit(KEY).alias("key"), "chrom", "pos", "ref", "alt", pl.lit("1").alias("phase_set")).with_columns(
+        pl.struct("pos", "ref", "alt").map_elements(lambda row: bool(pair[0][index[row["pos"], row["ref"], row["alt"]]]), return_dtype=pl.Boolean).alias("first_is_alt")
+    )
+    assert joins.height > 20
+    assert wrong_rows(joins, places, truth) == {min(joins.filter(pl.col("pos_b") >= sites["pos"][sites.height // 2])["row_b"])}
+
+
+def test_a_person_prepared_without_the_contig_or_changed_since_is_refused(tmp_path: Path):
+    write_prepared(tmp_path, "HG002", ["22"], gate.TRUTH.to_frame())
+    assert gate.prepared(tmp_path, "HG002", ["22"])["contigs"] == ["22"]
+    with pytest.raises(ValueError, match="without 21"):
+        gate.prepared(tmp_path, "HG002", ["21", "22"])
+    pl.DataFrame({"person": ["other"]}).write_parquet(gate.facet_path(tmp_path, "HG002") / "calls.parquet")
+    with pytest.raises(ValueError, match="not the ones"):
+        gate.prepared(tmp_path, "HG002", ["22"])
+
+
+def test_the_behaviour_digest_moves_with_code_and_not_with_comments(tmp_path: Path):
+    """Audit A: a changed phasing step must not be answered by an old run; a reworded comment must not cost a night of runs."""
+    source = Path(phase.__file__).parent
+    texts = {name: (source / f"{name}.py").read_text() for name in gate.PHASING_MODULES}
+
+    def digest(phase_text: str) -> str:
+        for name, text in texts.items():
+            (tmp_path / f"{name}.py").write_text(phase_text if name == "phase" else text)
+        return gate.behaviour_digest(tmp_path)
+
+    before = digest(texts["phase"])
+    assert before == gate.behaviour_digest(source)
+    assert digest(texts["phase"].replace('"""', '"""Reworded. ', 1) + "\n# a comment\n") == before
+    assert digest(texts["phase"] + "\nMIN_JOINS = 1\n") != before
+
+
+PEDIGREE = pl.DataFrame(
+    [
+        {"sample": "NA12878", "father": "NA12891", "mother": "NA12892"}, {"sample": "NA12891"}, {"sample": "NA12892"},
+        {"sample": "CHILD", "mother": "NA12878"}, {"sample": "HALF_SIBLING", "father": "NOBODY", "mother": "HG002"}, {"sample": "P1"},
+    ],
+    schema=PANEL_PEOPLE,
+)
+
+
+def held_panel(folder: Path, people: list[str]) -> SimpleNamespace:
+    folder.mkdir()
+    PEDIGREE.filter(pl.col("sample").is_in(people)).write_parquet(folder / "people.parquet")
+    return SimpleNamespace(folder=folder, digest="0" * 64, people=folder / "people.parquet")
+
+
+def test_kin_are_found_through_parents_the_panel_does_not_hold(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """R2, audit A: a person named only as somebody's parent, and one whose own row is not held, both have kin in the panel."""
+    monkeypatch.setattr(gate, "pedigree_of", lambda panel: PEDIGREE)
+    panel = held_panel(tmp_path / "all", ["NA12891", "NA12892", "CHILD", "HALF_SIBLING", "P1"])
+    assert gate.kin_in_panel(panel, gate.PEOPLE["HG001"]) == {"NA12891", "NA12892", "CHILD"}
+    assert gate.kin_in_panel(panel, gate.PEOPLE["HG002"]) == {"HALF_SIBLING"}
+    assert gate.kin_in_panel(panel, gate.PEOPLE["HG005"]) == frozenset()
+
+
+def test_hg001s_parents_are_left_out_even_where_the_table_does_not_say_they_are(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setattr(gate, "pedigree_of", lambda panel: PEDIGREE.with_columns(pl.lit(None, pl.String).alias("father"), pl.lit(None, pl.String).alias("mother")))
+    panel = held_panel(tmp_path / "all", ["NA12878", "NA12891", "NA12892", "P1"])
+    assert gate.kin_in_panel(panel, gate.PEOPLE["HG001"]) == {"NA12878", "NA12891", "NA12892"}
+
+
+def test_a_panel_still_holding_a_relative_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setattr(gate, "pedigree_of", lambda panel: PEDIGREE)
+    base = held_panel(tmp_path / "base", ["NA12878", "NA12891", "NA12892", "CHILD", "P1"])
+
+    def without(left: list[str], out: Path) -> Path:
+        def make(panel, folder, *, exclude, contigs, **_):
+            assert exclude == ["CHILD", "NA12878", "NA12891", "NA12892"] and contigs == ["22"]
+            held_panel(folder, left)
 
         monkeypatch.setattr(gate, "subset_panel", make)
         monkeypatch.setattr(gate, "open_panel", lambda folder: SimpleNamespace(people=folder / "people.parquet"))
-        return gate.panel_without(base, "HG001", out, 1)
+        return gate.panel_without(base, "HG001", ["22"], out, 1)
 
-    assert subset(["P1"], tmp_path / "good").is_dir()
-    with pytest.raises(ValueError, match="still holds 1 of the 3"):
-        subset(["P1", "NA12892"], tmp_path / "bad")
-    assert gate.panel_without(base, "HG002", tmp_path / "good", 1) == base.folder
+    assert without(["P1"], tmp_path / "good").is_dir()
+    with pytest.raises(ValueError, match="still holds 1 of the 4"):
+        without(["P1", "NA12892"], tmp_path / "bad")
+    assert gate.panel_without(base, "HG005", ["22"], tmp_path / "good", 1) == base.folder
 
 
 # --- score and report ----------------------------------------------------------------------------------------------------
 
 
-def write_runs(out: Path, wrong_every: dict[str, int], places: int = 4001) -> None:
-    """Run files as `run` leaves them, for one engine: the control's joins turn at half the places."""
-    draw = random.Random(3)
+@pytest.fixture
+def scored_runs(tmp_path: Path) -> SimpleNamespace:
+    """Every run of the registered plan as `run` leaves it, about 40 blocks of 1 cM a person; the control's joins turn at half the places."""
+    out, places, draw = tmp_path / "out", 4001, random.Random(3)
+    genetic_map = tmp_path / "plink.map"
+    genetic_map.write_text(f"chr22 . 0 {FIRST - 1_000_000}\nchr22 . 200 {FIRST + 99_000_000}\n")
+    maps = gate.map_digest(genetic_map)
+    panel = {name: SimpleNamespace(name="p", release="1", digest=name) for name in ("base", "scrambled")}
+    disputed = [i for i in range(1, places) if i % 10 == 0]
+    clear = [i for i in range(1, places) if i % 10]
+    errors = {False: {*disputed[::3], *clear[99::100]}, True: {i for i in range(1, places) if draw.random() < 0.5}}
     for seed, person in enumerate(gate.PEOPLE):
-        disputed = [i for i in range(1, places) if i % 10 == 0]
-        clear = [i for i in range(1, places) if i % 10]
-        every = wrong_every[person]
-        runs = {False: {*disputed[::3], *clear[every - 1 :: every]}, True: {i for i in range(1, places) if draw.random() < 0.5}}
-        for planned in gate.planned_runs([person], ["glimpse2"], ["22"], "22"):
-            joins, sites, truth = synthetic_run(places, switches=runs[planned.control], disputes=dict.fromkeys(disputed, 8), seed=seed)
+        made = {control: synthetic_run(places, switches=turns, disputes=dict.fromkeys(disputed, 8), seed=seed) for control, turns in errors.items()}
+        truth = made[False][2]
+        write_prepared(out, person, ["22"], pl.concat([truth.with_columns(pl.lit(name).alias("key")) for name, _ in gate.PEOPLE[person].keys]))
+        for planned in (one for one in gate.Plan().runs() if one.person == person):
+            joins, sites, _ = made[planned.control]
             folder = out / planned.folder
             folder.mkdir(parents=True)
             joins.write_parquet(folder / "joins.parquet")
             sites.write_parquet(folder / "sites.parquet")
-            key = {"engine_version": "1", "engine_sha256": "a", "repeats": 0 if planned.control else REPEATS, "base_panel_digest": "p", "map_digest": "m"}
-            record = {"key": key, "engine_version": "1", "code": "c", "threads": 2, "seconds": 10.0, "program_runs": 13, "program_seconds": 9.0, "peak_memory_mb": 100.0, "sent": places}
-            (folder / "run.json").write_text(json.dumps(record))
-        (out / "truth").mkdir(exist_ok=True)
-        keys = [name for name, _ in gate.PEOPLE[person].keys]
-        pl.concat([truth.with_columns(pl.lit(name).alias("key")) for name in keys]).write_parquet(out / "truth" / f"{person}.parquet")
+            key = gate.run_key(
+                planned, made=gate.prepared(out, person, ["22"]), base=panel["base"], clean=panel["base"], used=panel["scrambled" if planned.control else "base"],
+                engine=SimpleNamespace(name=planned.engine, version="1", sha256="a"), maps=maps, behaviour="b", threads=2, memory_gb=8.0,
+            )
+            (folder / "run.json").write_text(json.dumps({"key": key, "seconds": 10.0, "program_runs": 13, "program_seconds": 9.0, "peak_memory_mb": 100.0, "sent": places, "retries": 0}))
+
+    def score(*more: str):
+        return CliRunner().invoke(gate.app, ["score", str(out), "--map", str(genetic_map), *more])
+
+    def decisions(folder: str = "score") -> dict[str, str]:
+        return {one["engine"]: one["decision"] for one in json.loads((out / folder / "decision.json").read_text())["decisions"]}
+
+    return SimpleNamespace(out=out, map=genetic_map, score=score, decisions=decisions)
 
 
-def test_the_report_opens_with_the_decision_and_names_no_place(tmp_path: Path):
+def test_the_report_opens_with_the_decision_and_names_no_place(scored_runs: SimpleNamespace):
     """The two commands on files: the decision and its line first, no position and no phase set anywhere."""
-    out = tmp_path / "out"
-    write_runs(out, dict.fromkeys(gate.PEOPLE, 50))
-    genetic_map = tmp_path / "plink.map"
-    genetic_map.write_text(f"chr22 . 0 {FIRST - 1_000_000}\nchr22 . 100 {FIRST + 99_000_000}\n")
-    options = ["--engine", "glimpse2", "--contig", "22"]
-    scored = CliRunner().invoke(gate.app, ["score", str(out), "--map", str(genetic_map), *options], catch_exceptions=False)
-    assert scored.exit_code == 0
-    decisions = json.loads((out / "score" / "decision.json").read_text())["decisions"]
-    assert {(one["setting"], one["decision"]) for one in decisions} == {(setting, "offered") for setting in gate.SETTINGS.values()}
+    out = scored_runs.out
+    result = scored_runs.score()
+    assert result.exit_code == 0, result.exception
+    assert scored_runs.decisions() == {"glimpse2": "offered", "beagle": "offered"}
+    calibration = pl.read_parquet(out / "score" / "calibration-beagle.parquet")
+    assert calibration.schema == JOIN_CALIBRATION and calibration.select("engine", "engine_sha256", "panel", "silence_as_reference", "repeats").unique().rows() == [("beagle", "a", "p 1", False, 12)]
 
     assert CliRunner().invoke(gate.app, ["report", str(out)], catch_exceptions=False).exit_code == 0
     text = (out / "report.md").read_text()
     assert text.index("offered") < text.index("## ")
-    assert all(one["line"] in text for one in decisions)
     assert not any(str(FIRST + i * STEP) in text for i in range(4001))
-
-    # A missing run leaves its setting undecided, and only its own.
-    planned = gate.planned_runs(["HG005"], ["glimpse2"], ["22"], "22")
-    lost = next(one for one in planned if one.silence and not one.control)
-    (out / lost.folder / "run.json").unlink()
-    CliRunner().invoke(gate.app, ["score", str(out), "--map", str(genetic_map), *options], catch_exceptions=False)
-    decisions = {one["setting"]: one["decision"] for one in json.loads((out / "score" / "decision.json").read_text())["decisions"]}
-    assert decisions == {gate.SETTINGS[False]: "offered", gate.SETTINGS[True]: "not decided"}
+    for title in ("misplaced places and lasting switches", "with an insertion or deletion apart", "with a very rare allele apart"):
+        assert f"Reported only: {title}" in text or f"Reported only: single {title}" in text or f"Reported only: wrong joins {title}" in text
 
 
-def test_runs_of_two_engine_builds_are_not_scored_together(tmp_path: Path):
-    out = tmp_path / "out"
-    write_runs(out, dict.fromkeys(gate.PEOPLE, 50), places=101)
-    planned = gate.planned_runs(gate.PEOPLE, ["glimpse2"], ["22"], "22")
-    path = out / next(one for one in planned if not one.control).folder / "run.json"
+def test_a_missing_run_leaves_its_engine_undecided_and_the_exploratory_one_decides_nothing(scored_runs: SimpleNamespace):
+    plan = gate.Plan()
+    (scored_runs.out / plan.exploratory()[0].folder / "run.json").unlink()
+    assert scored_runs.score().exit_code == 0
+    assert scored_runs.decisions() == {"glimpse2": "offered", "beagle": "offered"}
+    lost = next(one for one in plan.deciding() if one.engine == "beagle" and not one.control)
+    (scored_runs.out / lost.folder / "run.json").unlink()
+    assert scored_runs.score().exit_code == 0
+    assert scored_runs.decisions() == {"glimpse2": "offered", "beagle": "not decided"}
+    assert not (scored_runs.out / "score" / "calibration-beagle.parquet").exists()
+
+
+def test_a_subset_is_scored_apart_and_offers_nothing(scored_runs: SimpleNamespace):
+    """The registered scoring and its report stay as they were."""
+    assert scored_runs.score().exit_code == 0
+    kept = (scored_runs.out / "score" / "decision.json").read_text()
+    assert scored_runs.score("--engine", "beagle").exit_code == 0
+    assert scored_runs.score("--person", "HG001", "--person", "HG002").exit_code == 0
+    assert set(scored_runs.decisions("score-exploratory").values()) == {"exploratory"}
+    assert not list((scored_runs.out / "score-exploratory").glob("calibration*"))
+    assert (scored_runs.out / "score" / "decision.json").read_text() == kept
+    assert CliRunner().invoke(gate.app, ["report", str(scored_runs.out), "--exploratory"], catch_exceptions=False).exit_code == 0
+    assert "Exploratory: this is not the registered plan" in (scored_runs.out / "report-exploratory.md").read_text()
+
+
+@pytest.mark.parametrize(
+    ("control", "name", "value"),
+    [
+        (False, "engine_sha256", "b"), (True, "engine_sha256", "b"), (True, "behaviour", "other"), (True, "base_panel_digest", "other"), (True, "threads", 3), (False, "clean_panel_digest", "other"),
+        (False, "repeats", 3), (False, "seed", 2), (True, "panel_digest", "base"), (True, "input_sha256", "other"),
+    ],
+)
+def test_runs_that_are_not_one_experiment_are_not_scored(scored_runs: SimpleNamespace, control: bool, name: str, value: object):
+    """Audit A: main runs and controls are held to each other, not each kind to itself."""
+    path = scored_runs.out / next(one for one in gate.Plan().deciding() if one.control == control).folder / "run.json"
     record = json.loads(path.read_text())
-    record["key"]["engine_sha256"] = "b"
+    assert record["key"][name] != value
+    record["key"][name] = value
     path.write_text(json.dumps(record))
-    genetic_map = SimpleNamespace(cm=lambda chrom, positions: positions.cast(pl.Float64) / 1e6)
-    with pytest.raises(ValueError, match="cannot be scored together"):
-        gate.read_runs([one for one in planned if not one.control], out, genetic_map)
+    result = scored_runs.score()
+    assert isinstance(result.exception, ValueError) and name in str(result.exception)
 
 
-def test_a_large_level_with_no_error_is_open_unless_the_highest_quality_is_limited():
-    """What the rule does with a perfect level, written down: `MAX_QUALITY` is the way out, and it only ever promises less."""
-    names = ["A", "B", "C"]
-    clean = people_joins(dict.fromkeys(names, 0)).filter(pl.col("agree") == REPEATS)
-    assert clean["wrong"].sum() == 0
-    as_it_stands = gate.verdicts(gate.held_out(clean))
-    limited = gate.verdicts(gate.held_out(clean, max_quality=25))
-    assert set(as_it_stands["verdict"]) == {"open"}
-    assert set(limited["verdict"]) == {"met"}
-    assert limited["promised"].min() > as_it_stands["promised"].max()
+def test_scoring_reads_the_map_and_the_files_the_runs_were_made_with(scored_runs: SimpleNamespace):
+    text = scored_runs.map.read_text()
+    scored_runs.map.write_text(text.replace(" 200 ", " 300 "))
+    assert "map_digest" in str(scored_runs.score().exception)
+    scored_runs.map.write_text(text)
+    assert scored_runs.score().exit_code == 0
+    truth = gate.truth_path(scored_runs.out, "HG002")
+    pl.read_parquet(truth).with_columns(~pl.col("first_is_alt")).write_parquet(truth)
+    assert "not the ones `prepare` wrote" in str(scored_runs.score().exception)

@@ -1,19 +1,36 @@
 # The imputation extra's two gates: rules fixed before any result
 
-Written 2026-12-25, before the first engine run of either gate. The numbers are constants in the scripts named here; a change after a result is a departure
+Written 2026-12-25, before the first engine run of either gate; C2's rule was changed the same day, before any run. The numbers are constants in the scripts named here; a change after a result is a departure
 and is listed in that gate's report with its reason.
 
 ## C2, phasing (RM365), `scripts/imputation_phasing_gate.py`
 
-- **People:** GIAB's HG002, HG005 and HG001. HG002 and HG005 are not in the panel. HG001 (NA12878) is, so the runs for HG001 use a panel without that person and their relatives.
+**Changed on 2026-12-25 after an audit of the script, and before any result: no engine had been run for this gate.** The first version could offer a quality on a group of joins
+nobody had judged, took joins of one block for independent ones, and did not ask whether the repeats tell right from wrong. This is the final rule; its numbers are the constants at the head of the script.
+
+- **People:** GIAB's HG002, HG005 and HG001. HG002 and HG005 are not in the panel. HG001 (NA12878) is, with both parents: the runs for HG001 use a panel without the three and all their kin,
+  found through the panel's whole pedigree, people it names only as parents included.
 - **Where:** chromosome 22 alone. The result rests on one chromosome, and the report says so.
-- **Runs:** both engines, 12 repeats on halves of the panel, seed as in the script, places where the person's file is silent not sent. On HG002 with GLIMPSE2 the same with silence
-  sent as reference: reported, never decided on.
+- **Runs that decide:** both engines on all three people, 12 repeats on halves of the panel, seed as in the script, places where the person's file is silent **not sent**
+  (`DECIDING_SILENCE`), and for each person and engine a control on a panel with its haplotypes scrambled. **Exploratory:** HG002 with GLIMPSE2, the other silence setting; reported, never decided on.
+- **Any other plan** (fewer people or engines, another chromosome) is scored apart, marked exploratory, and offers nothing. Main runs and controls are scored together only if they are one experiment:
+  the same inputs, map, panel, engine, settings and phasing code.
 - **Truth:** each person's phased GIAB key; for HG002 joins on which the two keys disagree are not scored.
-- **Pass:** a stated quality is offered only if, on each person left out of its fit, the wrong share is at most twice what it promises, by a 95% interval over 1 cM blocks.
-  "Open" counts as missed. The control, a panel with its haplotypes scrambled, must be wrong between 45% and 55% for every person.
-- **No quality above Q30 is stated**, however few joins were wrong: one person's joins cannot confirm more.
-- No level offered for an engine: that engine's phasing carries no confidence. None for either: phasing is not offered.
+- **What would ship:** for every cell of distance, frequency and agreement, the lowest quality stated by the tables fitted without one of the three people, lowered to Q30, Q25, Q20, Q15 or Q10. Below Q10, or
+  where one of the tables has too few joins, nothing is stated. No quality above Q30: one person's joins cannot confirm more.
+- **The lines, in order:**
+  1. Every planned run is there; else not decided.
+  2. The control is wrong between 45% and 55% on every person.
+  3. The rank separates: on every person the chance that a wrong join was disputed by more of the repeats than a right one is above 0.5, by its 95% interval. Where it cannot be known, nothing is offered.
+  4. A quality is offered only if on every person the wrong share is at most twice what it promises, by a 95% interval, "open" counting as missed, on two groups: the person's joins that would carry
+     the quality in the table that ships, and every group the table fitted without the person had put those joins in. The first is what is offered; the second is chosen by nothing of the person's.
+  5. No quality left for an engine: that engine's phasing carries no confidence. None for either: phasing is not offered.
+- **Reported only, never part of the decision:** single misplaced places (two wrong joins side by side) apart from lasting switches; wrong joins with an insertion or deletion, and with an
+  allele rarer than 0.1%, apart from the others; the repeats' majority; fewer repeats.
+- **The interval** is the exact binomial one for the number of independent joins a group is worth. That number comes from how the errors gather in blocks of 1 cM, in the group or in all of the person's joins,
+  whichever is worse, so a group without an error is not taken for independent joins. A group worth fewer than 20 equal blocks, or a person with fewer than 10 wrong joins in all, gets none and is open. Its
+  coverage was simulated before any run (table in the script, `interval`): a level at exactly the limit was passed in 0% to 4% of draws, against 2.5% promised, and in up to 10% at Q15 and Q10 where
+  errors sat in very few of 40 blocks.
 
 ## Arrays on real people (RM366, D14), `scripts/imputation_pgp_gate.py`
 

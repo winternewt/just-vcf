@@ -543,7 +543,16 @@ _HEADER_VERSIONS = ("SnpEffVersion", "OriginalSnpEffVersion", "gvcftools_version
 _HASHED_KEYS = frozenset({"#reference", "#contig"})
 """`###reference=` and `###contig` (F7's Veritas uploads put a third `#` on them): the build hints read
 these two keys' text (`formats.vcf`), so `reference` reads them alike. The loader still declares no
-contig from a `###contig` line, and no other `###` key is read."""
+contig from a `###contig` line, and no other `###` key is read.
+
+Why no other (RM345): counted on 2026-12-25 over the public headers on disk, 362 PGP-HMS VCFs (re-sniffed
+from the 1,075 candidates of the catalog's sniff report), the GIAB benchmark VCFs and the two Zenodo
+genomes the sibling suites use, only those two Veritas uploads carry `###` lines, with the keys `#contig`
+(186 lines), `#reference` (2) and `#FORMAT` (2, a GT declaration); no header has a `####` line. No `###` key
+names a caller or a step, so no rule reads one: a `###source` would be a meta line whose key is `#source`,
+which VCF does not define, and the only files that write a third `#` put it on declarations, which the
+loader deliberately takes none from (the `##CHROM` warning). A caller read from such a line would be a
+rule no file has tested."""
 
 
 def method_chain(meta: list[str], callers: list[Caller], caller_at: dict[str, int] | None = None) -> MethodChain:

@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
+  headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
+  carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`
+  line. `###reference` and `###contig` are read since RM340; no rule reads any other `###` key, and `source._HASHED_KEYS`
+  says why (a `###source` would be a key VCF does not define, and the files that write a third `#` put it on
+  declarations, which the loader takes none from). A test pins it. No behaviour change.
 - **Site tables, CGI's native files, the key=value table and Nirvana's JSON get no inferred callset type when their
   contigs run past 22** (RM364 item 4), as a VCF does since RM357. Their chromosome field is free text the loaders keep
   as written, so such a file can name contigs past 22; they warned of it and then typed the rows anyway (`panel` on a

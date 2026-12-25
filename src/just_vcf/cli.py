@@ -124,7 +124,7 @@ _KEEP = Annotated[
     typer.Option(
         "--keep-field",
         help="An INFO or FORMAT key to keep beside the schema's columns, as info.KEY or format.KEY (info.DP, "
-        "format.JDP); repeat it for several. VCF and gVCF only. The report counts the rows holding each, never a value.",
+        "format.JDP); repeat it for several. VCF, gVCF and VCF Zarr only. The report counts the rows holding each, never a value.",
     ),
 ]
 _REFERENCE = Annotated[

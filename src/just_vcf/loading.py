@@ -200,7 +200,8 @@ def load(
     `dropped_fields`: one list serves many files. Refused with `KeepFieldsError` (a `ValueError`), before
     the file is read: a name not shaped `info.KEY` or `format.KEY`, a name given twice, a key the frames
     carry as a column of their own (FORMAT GT, DP, AD…; INFO END, SVLEN…, named in the message), and any
-    name for a format that is not a VCF or gVCF, which has no INFO or FORMAT fields; once the header is
+    name for a format that is not a VCF, a gVCF or a VCF Zarr store (whose `variant_<KEY>` and `call_<KEY>`
+    arrays are its keys, RM362), which has no INFO or FORMAT fields; once the header is
     read, a key the file uses to mark split records. Without it (or with an empty list) `calls` has no
     `extra` column: the shared schema. It does not enter `facet_id`, which identifies the data. Each
     key read keeps its header declaration (Number, Type, Description) in `Loaded.extra_declarations`

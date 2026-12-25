@@ -103,7 +103,7 @@ print(written.rows_written, written.rows_skipped)
 
 `load` returns the facets, calls, reference blocks and links as lazy frames, and `loaded.warnings`
 counts every row it could not read, by reason. INFO and FORMAT keys the frames do not carry are listed
-in `facets.dropped_fields`; a VCF load can opt in to them, `just_vcf.load(path, keep_fields=["info.DP",
+in `facets.dropped_fields`; a VCF or VCF Zarr load can opt in to them, `just_vcf.load(path, keep_fields=["info.DP",
 "format.JDP"])`, which adds a `calls.extra` struct with one field per key and keeps each key's header
 declaration in `loaded.extra_declarations`. `write_vcf` and `write_vcf_zarr` write the kept keys back
 out under those declarations, and `normalize`, `rejoin_split` and `liftover` carry a per-ALT or
@@ -121,7 +121,7 @@ just-vcf check FILE --reference REF      # REF read from the reference; ref_chec
 just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF] [--normalize] [--lift CHAIN --target-reference FASTA] [--vrs] [--gvcf]
 ```
 
-`--keep-field` (repeatable, VCF and gVCF only) passes `keep_fields` through: `load` counts the rows
+`--keep-field` (repeatable, VCF, gVCF and VCF Zarr only) passes `keep_fields` through: `load` counts the rows
 holding each kept key, never a value, and `convert` writes them back out. `FILE` may be a VCF Zarr
 store's directory; any other directory is a usage error.
 

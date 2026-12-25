@@ -1319,7 +1319,8 @@ join after the scan (`loaders/pgen.py` `restrict`), so only the kept rows are wr
 §5 forbids `is_in` on a scan. Every variant is still decoded. RM380, after the gates' verdict on (a): the load
 registers the fileset once (`pb.register_pgen` under a name of its own) and reads both passes through `pb.sql`, then
 drops the table (`loaders/pgen.py` `registered`), so one parsed `.pvar` is held, not two per collect: on 5M synthetic
-variants, polars-bio 0.37.0, the two passes peak at 488 MB against 922 MB.
+variants, polars-bio 0.37.0, the two passes peak at 488 MB against 922 MB; on HGDP+1kGP the count alone peaks at
+5,069 MB in 158 s against the 9,381 MB above.
 
 *Asks.* (a) polars-bio: lease PGEN's scan-time registration as Cool's is, or let a scan and its collects share one
 parsed fileset. (b) datafusion-bio-formats: test a pushed IN with a hash set (DataFusion's own `InListExpr` does). (c)

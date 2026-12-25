@@ -111,16 +111,19 @@ held-out genotypes are read here, both consented-public:
   loader restricted to the panels' 81,090 positions (`load(pgen, sample=IID, sites=...)`, RM372), by
   `scripts/ancestry_held_out.py read`. The load still decodes all 84,325,213 variants (polars-bio cannot be handed
   the sites, P34), but keeps, writes and sorts only the 112,166 rows at them. One person (HGDP00557, 2026-12-25):
-  1,811 s of CPU and a peak of 15.8 GB on a machine at load 80 to 90 (2 h 26 min of wall time), above P34's floor (the
-  scan alone: 9.4 GB), the excess a synthetic run puts on the working sink's held batches, which it no longer holds
-  (`pgen.RESTRICTED_ROW_GROUP`; not yet measured on this fileset). Its dosages at both panels' sites equal
-  those RM363's whole-fileset load wrote for the same person, bit for bit. Each run still pays the `.pgen` and
+  first 1,811 s of CPU and a peak of 15.8 GB, RSS plus swap; with the working sink's small row groups
+  (`pgen.RESTRICTED_ROW_GROUP`, RM372) and the fileset registered once (RM380), 1,257 s of CPU and a peak of 5.4 GB
+  (1,335 s of wall time at four threads), below the 9.4 GB the scan alone used to take (now 5.1 GB). A whole-fileset
+  load of the same person measured the same way, alone: 2,330 s of CPU, a peak of 6.5 GB, 5,665 s of wall time on a
+  busier machine. Its dosages at both panels' sites equal those RM363's whole-fileset load wrote for the same person,
+  bit for bit, before and after RM380. The next person read took 1,409 s of CPU at the same peak (5.3 GB), 70 minutes
+  of wall time beside other agents' runs. Each run still pays the `.pgen` and
   `.pvar.zst` hashes. Since RM380 the release's `.pvar.zst` header is read, so the facet's `assembly_label` is
   GRCh38 (inferred from its `##contig` lengths; before, it was null and `infer_ancestry` would have answered
   `assembly_unknown`); the script reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects
-  them with the functions it calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
-  RM363's 45 people in six shards, on the whole-fileset load, took 3,467 to 11,730 s each, so RM348's first item is
-  still owed from HGDP+1kGP. What is below comes from the AADR fold.
+  them with the functions it calls, so the numbers are the library's placement, not a second implementation. RM363's 45 people in six shards,
+  on the whole-fileset load, took 3,467 to 11,730 s each; 31 of them were read so before the shards were stopped, and
+  RM380 read more with the restricted load (the curve below says how many). The AADR fold is the other source.
   Note who those 45 are held out of: they are HGDP people, so they are outside `1000g`'s reference samples, but 817
   of HGDP's 819 are inside `hgdp_1kg`'s, where only the KING-cut relatives are not. A curve on `hgdp_1kg` from them
   is a curve on the panel's own people unless each is left out of the vote, as the drawn-people runs leave theirs

@@ -53,12 +53,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   polars-bio 0.37.0 (the lock), two threads, peak RSS plus swap above the import for the load's two passes: 286 to 156
   MB on 1.2M synthetic variants, 922 to 488 MB on 5M, at half the CPU (12.5 to 6.8 s); the rows come in the same
   order. Loading samples one after another in one process no longer leaves a parsed `.pvar` behind each (about 350 MB
-  each at 5M variants without the drop). No value changes.
+  each at 5M variants without the drop). On the 84M-variant HGDP+1kGP release, the fileset counted with no genotype
+  read (P34's floor) peaked at 5,069 MB RSS plus swap in 158 s (166 s CPU, four threads), where `scan_pgen`'s count
+  peaked at 9,381 MB in 1,328 s (498 s CPU, two threads, a loaded machine). No value changes.
 
 - **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
   a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
   held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked
-  at 15,759 MB before it, against 9,381 MB for the scan alone; the fixed load is not yet measured there. The restricted load's working parquet now flushes every 4,096 rows
+  at 15,759 MB before it, against 9,381 MB for the scan alone; with this fix and RM380's single registration it peaks at
+  5,377 MB (1,257 s CPU, where it took 1,811 s), and a whole-fileset load of the same person at 6,511 MB (2,330 s CPU). The restricted load's working parquet now flushes every 4,096 rows
   (`pgen.RESTRICTED_ROW_GROUP`). On 5M synthetic variants at 50,000 sites the load peaks at 917 MB, where it peaked at
   1,255 MB (the whole load: 1,593 MB). No value changes.
 

@@ -40,7 +40,8 @@ GVCFS = ("HG002*.genome.vcf.gz", "HG002*.g.vcf.gz")
 STRETCH = ("21", 33_000_000, 43_000_000)
 """The control's stretch: 1-based, inclusive, on GRCh37."""
 STOP = 0.05
-"""Above this share of invented rows among those judged, D13's option goes back to the person (RM367)."""
+"""Above this share of invented rows among those judged, the option goes back to the person: the builder's reading of
+RM367's "more than a few false in a hundred", not a figure D13 states."""
 
 
 class Gvcf:

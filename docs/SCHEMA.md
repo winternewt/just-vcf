@@ -1690,10 +1690,11 @@ holding that collection and the target.
    same facet less its rows on chr21:33,000,000-43,000,000, invents 161 rows inside the stretch, where HG002 carries a
    variant the cut silenced, and none of them real (GIAB's 71 reference sites on chr21 lie within 20 kb of 46 Mb). A row inferred from
    silence is as right as the caller's silence: about 3 in 100 are false where they can be checked, and the share is
-   likely higher where the caller's coverage was poor. 12 of the 919 share their target position with a caller's row the
-   lift put there from another source base (none lies under another row's span, and no base is inferred twice); both
-   are kept, and which kind each is (a minus-strand indel re-anchored one base left, a doubly aligned stretch) was not
-   looked into. Decisions, each with what was rejected:
+   likely higher where the caller's coverage was poor. 88 of the 919 stand on a target base the chain gives two source
+   images (two source regions sent to one place, which 3b does not refuse, as blocks lifted there are both kept); 12 of
+   those share it with a caller's SNV lifted from the other image, both rows kept, and no base is inferred twice. All
+   88 lie outside GIAB's confident regions, so none is judged; whether a row there should be refused, as
+   `multiple_targets` refuses a source base with two targets, is open. Decisions, each with what was rejected:
    - Off by default, written only when asked, and marked (D13). Rejected: recovering by default, where most people's
      file would gain rows no caller wrote and some of them false; and leaving plain VCFs out, where they lose these
      variants.
@@ -1703,7 +1704,9 @@ holding that collection and the target.
      `genotype_evidence_at` materialises, never a stored one.
    - Graded below a block: `genotype_evidence` grades it `inferred_from_silence` (asserted, no vector, no number)
      before any quantity a step may have put on the row; a caller's unquantified call is `gt_only`, a bare block
-     `block`. `consensus` reads it as a derived row, with its method's silence error, as it reads the facet's silence
+     `block`. Below in that label only: no number orders it under a block. `consensus` reads it as a derived row, with
+     its method's silence error, a hard reading as a derived row from a block without GQ or likelihoods is; a derived
+     row carrying a low GQ votes more weakly than it (its GQ spreads the vote). It reads so as it reads the facet's silence
      itself, never as a call, and refuses the lifted facet beside its parent (one lineage, refused before a row is
      read). `concordance` flags it
      (`a_derived`, `b_derived`), `reference_support` answers `call` with that grade, `karyotype` reads `assay` rows

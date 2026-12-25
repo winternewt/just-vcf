@@ -58,7 +58,7 @@ from pathlib import Path
 
 import polars as pl
 
-from just_vcf import cache
+from just_vcf import cache, phase_quality
 from just_vcf.liftover import RELATION as LIFT_RELATION
 from just_vcf.links import NORMALIZED, STATED_RELATIONS, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches
@@ -85,13 +85,14 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-NORMALIZE_VERSION = 12
+NORMALIZE_VERSION = 13
 """Part of the derived `facet_id`: bumped whenever the rule changes what `normalize` emits (6: RM282's
 per-ALT SV columns split with their ALT, the intervals of a moved row cleared; 7: F19's scaffold aliases;
 8: a split row's `hq` null on each GT slot it writes `.`; 9: RM3's anchored insertion points aligned, and
 a deletion at a contig's first base anchored on the base after; 10: of two duplicates the one whose REF
 was stated and matched is kept, `_KEPT_FIRST`; 11: schema 0.0.24's per-ALT `sv_claim` split with its ALT;
-12: schema 0.0.25's per-ALT `svlen` split with its ALT).
+12: schema 0.0.25's per-ALT `svlen` split with its ALT; 13: schema 0.0.29's `phase_quality` kept only while
+the place before the row in its phase set is the same one).
 How `normalize` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (`_keyed`)."""
@@ -261,6 +262,8 @@ def _normalize_contig(
     `declarations` are the kept `extra` fields' (`Loaded.extra_declarations`), which `_split` reads."""
     if rows.is_empty():
         return rows
+    rows = phase_quality.marked(rows)
+    marks = phase_quality.marks_in(rows.columns)
     flagged = pl.col("split_signal").is_not_null()
     held = rows.filter(flagged)
     counts["flagged"] += held.height
@@ -273,7 +276,7 @@ def _normalize_contig(
     # row stays at its own place in canonical order. `extra` (keep_fields) is not what a row states
     # either: the rows of a derived facet are the same with it or without it, and a kept value the
     # duplicates disagree on is withheld on the row kept (`_extra_agreed`), as `rejoin_split` withholds one.
-    subset = [name for name in ordered.columns if name not in _POSITIONAL and name != EXTRA]
+    subset = [name for name in ordered.columns if name not in _POSITIONAL and name != EXTRA and name not in marks]
     rank = pl.col("ref_check").cast(pl.String).replace_strict(_KEPT_FIRST, return_dtype=pl.UInt8).fill_null(_KEPT_FIRST_NULL)
     keyed = ordered.with_row_index("_order").with_columns(rank.alias("_rank")).sort("_rank", maintain_order=True)
     unique = keyed.unique(subset=subset, keep="first", maintain_order=True)
@@ -283,6 +286,8 @@ def _normalize_contig(
         unique = unique.drop("_disagree")
     unique = unique.sort("_order").drop("_order", "_rank")
     counts["duplicates"] += ordered.height - unique.height
+    unique, lost = phase_quality.settled(unique)
+    counts["phase_quality_lost"] += lost
     written_ref = pl.coalesce(pl.col("ref"), pl.col("source_ref"))
     conflicts = (
         unique.group_by(pl.col("chrom"), pl.col("pos"), written_ref.alias("_ref"), pl.col("alts"))
@@ -457,7 +462,7 @@ def _split(rows: pl.DataFrame, counts: Counter[str], declarations: tuple[ExtraDe
     counts["extra_lists_unfit"] += pieces.select(pl.any_horizontal(pl.lit(False), *[~ok for ok in fit]).sum()).item()
     withheld = {name: pl.lit(None) for name in extra_list_fields(pieces.schema, declarations)}
     pieces = pieces.with_columns(extra_rebuilt(pieces.schema, {**withheld, **per_allele}))
-    return pl.concat([rows.filter(~target), pieces.select(calls_columns(pieces))], how="vertical")
+    return pl.concat([rows.filter(~target), pieces.select([*calls_columns(pieces), *phase_quality.marks_in(pieces.columns)])], how="vertical")
 
 
 def _split_per_allele(schema: pl.Schema, declarations: tuple[ExtraDeclaration, ...]) -> tuple[dict[str, pl.Expr], list[pl.Expr]]:
@@ -743,6 +748,8 @@ def _warnings(counts: Counter[str]) -> list[str]:
         )
     if counts["duplicates"]:
         lines.append(f"{counts['duplicates']} exact duplicate row(s) dropped")
+    if counts["phase_quality_lost"]:
+        lines.append(phase_quality.lost_warning(counts["phase_quality_lost"], "a row before it moved or was dropped as a duplicate"))
     if counts["extra_duplicates_disagree"]:
         lines.append(
             f"{counts['extra_duplicates_disagree']} row(s) kept of duplicates that disagree on kept value(s) in extra "

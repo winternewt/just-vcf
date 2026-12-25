@@ -41,6 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
+from just_vcf.phase_quality import in_ps_set
 from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ FORMAT_KEYS: dict[str, tuple[str, str]] = {
     "DS": ("A", "Float"),
     "FT": ("1", "String"),
     "PS": ("1", "Integer"),
+    "PQ": ("1", "Integer"),
     "PSL": ("P", "String"),
     "PSO": ("P", "Integer"),
     "PSQ": ("P", "Integer"),
@@ -114,6 +116,7 @@ WHOLE_COLUMNS: dict[str, str] = {
     "fmt_MIN_DP": "MIN_DP",
     "fmt_LEN": "LEN",
     "fmt_PS": "PS",
+    "fmt_PQ": "PQ",
     "fmt_AD": "AD",
     "fmt_PSO": "PSO",
     "fmt_PSQ": "PSQ",
@@ -134,8 +137,11 @@ UNREAD_REASONS: dict[str, str] = {
     "not_number": "not a number",
     "inexact": "too large to read exactly as a whole number",
     "negative": "negative (VCF's PS is a non-negative integer)",
+    "unphased": "on a call with no phased allele",
+    "beside_psl": "on a call whose PSL names a phase set (PSQ is the quality there)",
 }
-"""Why a value is left out → the warning's words: by `_whole_numbers`, and `negative` by `_negative_ps`.
+"""Why a value is left out → the warning's words: by `_whole_numbers`, `negative` by `_negative_ps`, and
+`unphased` and `beside_psl` by `_pq_of_a_phase`.
 `inexact`: text is read through a 64-bit float, exact for whole numbers up to 2^53, and a BCF's
 32-bit float only up to 2^24 (123456789 is stored 123456792); past that the number read may not be the
 file's."""
@@ -184,6 +190,7 @@ CARRIED_COLUMNS: dict[str, str] = {
     "FORMAT/DS": "calls.dosage",
     "FORMAT/FT": "calls.sample_filters",
     "FORMAT/PS": "calls.phase_sets",
+    "FORMAT/PQ": "calls.phase_quality",
     "FORMAT/PSL": "calls.phase_sets (and phase_set_kinds)",
     "FORMAT/PSO": "calls.phase_set_ordinals",
     "FORMAT/PSQ": "calls.phase_set_qualities",
@@ -327,7 +334,7 @@ on a sequence allele (Manta's sequence-written indels) is not kept, the sequence
 _REGISTRATION_LOCK = Lock()
 _REGISTERED: set[str] = set()
 
-REWRITE_VERSION = 20
+REWRITE_VERSION = 21
 """Bumped whenever `readable_path` changes what it writes, so a cached copy from older code is not reused.
 7: every copy has a manifest beside it (RM268), so a copy without one is from an older version.
 8: the SV keys (SVTYPE, CIPOS, CIEND, CN) are carried, so a copy declares them where the rows use
@@ -364,7 +371,9 @@ and polars-bio panics on a requested key its header does not declare.
 19: INFO SVCLAIM is carried (VCF 4.5's per-ALT claim, `sv_claim`), so a copy declares it where the rows
 use it undeclared, and a structural copy keeps it; a copy from 18 dropped its line.
 20: a payload opening with a UTF-8 BOM is copied from past the BOM (RM298); a copy from 19 wrote the
-BOM-led `##fileformat` line and the whole header after it as records, and polars-bio failed on them."""
+BOM-led `##fileformat` line and the whole header after it as records, and polars-bio failed on them.
+21: FORMAT PQ is carried (schema 0.0.29's `phase_quality`), so a copy declares it where the rows use it
+undeclared, and a structural copy keeps it; a copy from 20 dropped its line."""
 
 HASHED_COLUMN_LINE = "##CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO"
 """The VCF column line written with two `#` (F7). Read as the column line only where no `#CHROM` line
@@ -1123,7 +1132,7 @@ def _read_as_any_number(key: str, number: str) -> bool:
     return number in READ_AS_ANY_NUMBER or (key in PHASE_SET_LISTS and number == "1")
 
 
-WHOLE_KEYS = frozenset({*(f"FORMAT/{key}" for key in ("GQ", "DP", "MIN_DP", "LEN", "PS", "AD", "PSO", "PSQ", "HQ")),
+WHOLE_KEYS = frozenset({*(f"FORMAT/{key}" for key in ("GQ", "DP", "MIN_DP", "LEN", "PS", "PQ", "AD", "PSO", "PSQ", "HQ")),
                         *(f"INFO/{key}" for key in ("END", "SVLEN", "CIPOS", "CIEND"))})
 """The carried keys VCF types Integer that the frames read as whole numbers (`WHOLE_COLUMNS`, and HQ)."""
 
@@ -1461,7 +1470,7 @@ def shape_records(frame: pl.LazyFrame, header: Header, extra_info: tuple[str, ..
     """Records whose INFO keys are `info_<KEY>` and FORMAT keys `fmt_<KEY>` (one sample's values) in the
     shape `scan_stats` and `to_rows` read: each carried key's list or single value as its Number says, a
     typed null for every carried key the records lack, the whole-number keys read as whole numbers, a
-    negative PS left out. `read_records` hands polars-bio's VCF records here; the VCF Zarr loader
+    negative PS left out, a PQ kept only on a call phased by PS or the implicit set. `read_records` hands polars-bio's VCF records here; the VCF Zarr loader
     (`loaders.vcf_zarr`, RM359) its own, read from a store with the store's sentinels already nulls."""
     left_out = left_out_of_copy(header)
     # A kept key's column moves aside as polars-bio read it (`_keep:info.DP`), before any reshaping of the
@@ -1513,6 +1522,8 @@ def shape_records(frame: pl.LazyFrame, header: Header, extra_info: tuple[str, ..
         ]
     ).with_columns(pl.col("fmt_GT").cast(pl.String), pl.col("fmt_FT").cast(pl.String))
     frame = _negative_ps(_whole_numbers(frame))
+    if "fmt_PQ" in present:
+        frame = _pq_of_a_phase(frame, v44=(header.version_tuple or (0, 0)) >= (4, 4))
     if "PS" in header.format and "FORMAT/PS" in left_out:
         # Declared but not carried (a refused Type, a retry that left it out): which records wrote a PS is
         # unknown, since its values are skipped unread, so no phased record can be read as having none.
@@ -1609,7 +1620,22 @@ def _negative_ps(frame: pl.LazyFrame) -> pl.LazyFrame:
     )
 
 
-_BOUNDED = {"GQ": 2**16 - 1, "DP": 2**32 - 1, "MIN_DP": 2**32 - 1}
+def _pq_of_a_phase(frame: pl.LazyFrame, v44: bool) -> pl.LazyFrame:
+    """`frame` with PQ left out where it can speak for no phase the frame holds, each reason counted: a call with
+    no phased allele (`_unread_unphased:fmt_PQ`), and one whose PSL names a set (`_unread_beside_psl:fmt_PQ`),
+    where PS is ignored too and PSQ is the quality. A call whose PS was not read loses its PQ with its phase in
+    `to_rows`, under that reason's own count."""
+    stated = pl.col("fmt_PQ").is_not_null()
+    beside_psl = stated & _psl_present()
+    unphased = stated & ~beside_psl & ~_phased_expr(v44).list.eval(pl.element().fill_null(False)).list.any().fill_null(False)
+    return frame.with_columns(
+        pl.when(beside_psl | unphased).then(None).otherwise(pl.col("fmt_PQ")).alias("fmt_PQ"),
+        beside_psl.cast(pl.Int64).alias("_unread_beside_psl:fmt_PQ"),
+        unphased.cast(pl.Int64).alias("_unread_unphased:fmt_PQ"),
+    )
+
+
+_BOUNDED = {"GQ": 2**16 - 1, "PQ": 2**16 - 1, "DP": 2**32 - 1, "MIN_DP": 2**32 - 1}
 
 
 def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> dict:
@@ -1688,17 +1714,18 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
     return row
 
 
-STATS_VERSION = 5
+STATS_VERSION = 6
 """Bumped whenever `scan_stats` could return something else for the same file under the same request:
 its own expressions and helpers (`_hq_slots`, `_end_stats`, `_psl_stats`, `_fits`, `_alts_expr`,
 `past_alts`, `past_gt`…), how `read_records` shapes the records before the pass sees them
-(`_whole_numbers`, `_negative_ps`, the list reshaping, the PS withheld column), and how a `Part` selects
+(`_whole_numbers`, `_negative_ps`, `_pq_of_a_phase`, the list reshaping, the PS withheld column), and how a `Part` selects
 them. A key in the cached stats' manifest and in their key (`stats_key`), so a result an older version
 computed is never read, and the sweep retires its entry. The source of this module and of
 `loaders/text.py` is in the key as well (`_STATS_CODE`): an edit that forgets the bump costs a pass,
 never a stale count. 2: the imputation quality keys' counts (`_imputation_quality_stats`, RM287).
 3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`).
-5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19)."""
+5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19).
+6: PQ's counts (`_pq_of_a_phase`, and `out_PQ`; schema 0.0.29's `phase_quality`)."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
@@ -2224,6 +2251,8 @@ def to_rows(
         .alias("dosage"),
         _imputation_r2().alias("imputation_r2"),
         _one_value("ER2").alias("imputation_empirical_r2"),
+        # With the phase it speaks for: a call whose phase was withheld (an unread PS) is in no set.
+        pl.when(in_ps_set()).then(_bounded("PQ", pl.UInt16)).alias("phase_quality"),
         _bounded("GQ", pl.UInt16).alias("gq"),
         _hq(hq_type(records)),
         _bounded("DP", pl.UInt32).alias("dp"),

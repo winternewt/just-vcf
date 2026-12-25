@@ -297,8 +297,17 @@ ROUND_TRIPS = {
         tmp_path, ["1\t100\t.\tA\tG\t50\tPASS\t.\tGT\t1/0", "1\t100\t.\tA\tT\t50\tPASS\t.\tGT\t0/1"], name="split.vcf"
     ),
     "svtype": lambda tmp_path: loaded_from(tmp_path, SVTYPED, name="svtype.vcf", info=("END",)),
+    "phase_quality": lambda tmp_path: loaded_from(tmp_path, QUALIFIED, name="pq.vcf", fmt=("GT", "PS", "PQ")),
 }
 """Facets `test_each_round_trip_comes_back` compares column by column, by the fixtures they load."""
+
+QUALIFIED = [
+    "1\t100\t.\tA\tG\t50\tPASS\t.\tGT:PS:PQ\t0|1:100:.",
+    "1\t200\t.\tC\tT\t50\tPASS\t.\tGT:PS:PQ\t1|0:100:33",
+    "1\t300\t.\tG\tA\t50\tPASS\t.\tGT:PS:PQ\t0|1:.:41",
+    "1\t400\t.\tG\tA\t50\tPASS\t.\tGT\t0/1",
+]
+"""Calls in a PS set and in the implicit one, two of them with a phase quality (PQ)."""
 
 SVTYPED = ["1\t1000\tcnv\tN\t<DEL>\t.\tPASS\tSVTYPE=CNV;END=1500\tGT\t0/1", "1\t2000\tsnv\tA\tG\t.\tPASS\t.\tGT\t0/1"]
 """DRAGEN's way: SVTYPE stating a type the ALT does not (`CNV` on a `<DEL>`), which `sv_type` keeps."""

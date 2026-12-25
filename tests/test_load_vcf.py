@@ -1076,6 +1076,7 @@ _END_LINE = INFO_LINES["END"]
 _WHOLE_KEYS = [
     ("GQ", "FORMAT", "1", (), lambda p, v: f"1\t{p}\t.\tA\tG\t50\t.\t.\tGT:GQ\t0/1:{v}", "calls", "gq", lambda p, n: n, lambda p: None),
     ("DP", "FORMAT", "1", (), lambda p, v: f"1\t{p}\t.\tA\tG\t50\t.\t.\tGT:DP\t0/1:{v}", "calls", "dp", lambda p, n: n, lambda p: None),
+    ("PQ", "FORMAT", "1", (), lambda p, v: f"1\t{p}\t.\tA\tG\t50\t.\t.\tGT:PQ\t0|1:{v}", "calls", "phase_quality", lambda p, n: n, lambda p: None),
     ("AD", "FORMAT", "R", (), lambda p, v: f"1\t{p}\t.\tA\tG\t50\t.\t.\tGT:AD\t0/1:{v},4", "calls", "ad", lambda p, n: [n, 4], lambda p: [None, 4]),
     ("PSO", "FORMAT", "P", (_PSL_LINE,), lambda p, v: f"1\t{p}\t.\tA\tG\t50\t.\t.\tGT:PSL:PSO\t0|1:a,a:{v},4", "calls", "phase_set_ordinals",
      lambda p, n: [n, 4], lambda p: [None, 4]),
@@ -1341,6 +1342,7 @@ _TYPED_KEYS = [
     ("PP", "G", "0,10,20", "gp"),
     ("DS", "A", "1", "dosage"),
     ("PS", "1", "7", "phase_sets"),
+    ("PQ", "1", "30", "phase_quality"),
     ("CN", "1", "2", "copy_number"),
 ]
 

@@ -34,7 +34,8 @@ What is written:
   ploidy is written (`write_vcf`'s HQ, `Number=2`, holds two). An `hq` not one per GT slot is left out,
   counted;
 - the FORMAT fields any row has: `call_GQ`, `call_DP`, `call_AD`, `call_GL`, `call_GP`, `call_DS`,
-  `call_PS` (PS-kind phase sets, as integers), `call_FT`, `call_CN`; and the INFO fields any row has:
+  `call_PS` (PS-kind phase sets, as integers), `call_PQ` (`phase_quality`, where the row's phase is written
+  and so is the place before it in its set, as in `write_vcf`), `call_FT`, `call_CN`; and the INFO fields any row has:
   `variant_SVTYPE`, `variant_CIPOS` and `variant_CIEND` (`cipos`, `ciend`: two offsets per ALT, on a
   dimension of their own, `CIPOS_dim` and `CIEND_dim`), `variant_CN` (`alt_copy_numbers`, on
   `alt_alleles`), `variant_SVLEN` (`svlen`, the source's own lengths, unsigned as VCF 4.5 writes them,
@@ -92,6 +93,7 @@ from just_vcf.writing import (
     _has_psl,
     _mate_chroms,
     _Names,
+    _ps_phase_written,
     _ps_text,
     _unwritable,
     _UNWRITABLE_REASONS,
@@ -99,6 +101,7 @@ from just_vcf.writing import (
     _written_ref,
     extra_written,
     unknown_flags_warning,
+    with_written_phase_quality,
 )
 
 logger = logging.getLogger(__name__)
@@ -126,6 +129,7 @@ _DESCRIPTIONS = {
     "GP": "Genotype posterior probabilities",
     "DS": "Expected count of the alternate allele",
     "PS": "Phase set",
+    "PQ": "Phasing quality",
     "FT": "Sample filter",
     "CN": "Copy number of this sample",
 }
@@ -176,6 +180,7 @@ def write_vcf_zarr(
     sample_name = sample if sample is not None else facet["sample"] if facet["sample"] is not None else facet_id
 
     calls = loaded.calls.with_columns(_unwritable().alias("_unwritable"))
+    calls, pq_warnings = with_written_phase_quality(calls, _phase_written() & _ps_phase_written())
     counts = calls.select(
         *[(pl.col("_unwritable") == reason).sum().alias(reason) for reason in _UNWRITABLE_REASONS],
         # As `write_vcf` decides its header: over every row, written or not.
@@ -203,6 +208,7 @@ def write_vcf_zarr(
     position = {contig["name"]: index for index, contig in enumerate(names.contigs)}
     contig_index = {chrom: position[name] for chrom, name in names.mapping.items()}
     extra, warnings = extra_written(frame_schema, loaded.extra_declarations, counts["v45"], "write_vcf_zarr")
+    warnings += pq_warnings
     kept, kept_columns, kept_warnings = _extra_arrays(rows, extra)
     rows = rows.with_columns(kept_columns)
     if skipped:
@@ -262,6 +268,13 @@ def write_vcf_zarr(
     )
 
 
+def _phase_written() -> pl.Expr:
+    """`call_genotype_phased`: every slot after the first phased, in no PSL or hapLink set."""
+    phased = pl.col("phased").list.slice(1)
+    unphaseable = _has_haplink() | _has_psl()
+    return ~unphaseable & phased.list.len().fill_null(0).gt(0) & phased.list.eval(pl.element().fill_null(False)).list.all()
+
+
 def _columns() -> list[pl.Expr]:
     """What the export reads from each row."""
     indexable = _vectors_indexable()
@@ -279,7 +292,7 @@ def _columns() -> list[pl.Expr]:
         # A row phased by a CGI hapLink, or with a slot in a PSL set, is written unphased: no PS says
         # which set, so `true` would put it in the chromosome's implicit one. `write_vcf` writes the
         # hapLink's slots `/` and the PSL ones with PSL, which VCF Zarr has no array for.
-        (~unphaseable & phased.list.len().fill_null(0).gt(0) & phased.list.eval(pl.element().fill_null(False)).list.all()).alias("_phased"),
+        _phase_written().alias("_phased"),
         (~unphaseable & phased.list.eval(pl.element().fill_null(False)).list.any() & ~phased.list.eval(pl.element().fill_null(False)).list.all())
         .fill_null(False)
         .alias("_mixed_phase"),
@@ -302,6 +315,7 @@ def _columns() -> list[pl.Expr]:
         pl.col("dosage"),
         _ps_text().cast(pl.Int64, strict=False).alias("_PS"),
         pl.when(pl.col("sample_filters").list.len() > 0).then(pl.col("sample_filters").list.join(";")).alias("_FT"),
+        pl.col("phase_quality"),
         pl.col("copy_number"),
         pl.col("sv_type"),
         # An offset of -1 or -2 is a real CIPOS/CIEND value, but VCF Zarr's integer missing and fill:
@@ -515,7 +529,7 @@ def _write_store(
         )
     ps_max = rows["_PS"].abs().max() or 0
     ps_dtype = "<i4" if ps_max < 2**31 else "<i8"
-    scalars = (("GQ", "gq", "<i4"), ("DP", "dp", "<i4"), ("DS", "dosage", "<f4"), ("PS", "_PS", ps_dtype), ("FT", "_FT", "|O"), ("CN", "copy_number", "<f4"))
+    scalars = (("GQ", "gq", "<i4"), ("DP", "dp", "<i4"), ("DS", "dosage", "<f4"), ("PS", "_PS", ps_dtype), ("PQ", "phase_quality", "<i4"), ("FT", "_FT", "|O"), ("CN", "copy_number", "<f4"))
     for key, column, dtype in scalars:
         if rows[column].is_not_null().any():
             array_of(

@@ -460,6 +460,22 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
         frames={"facets": _add_after("aligner_version", {"stated_library": pl.String, "stated_aligner": pl.String, "stated_route": pl.String})},
         added=("facets.stated_library", "facets.stated_aligner", "facets.stated_route"),
     ),
+    MigrationStep(
+        "0.0.28",
+        "0.0.29",
+        "the phase quality of a call in a PS set: calls.phase_quality (PQ)",
+        frames={"calls": _add_after("phase_set_qualities", {"phase_quality": pl.UInt16})},
+        added=("calls.phase_quality",),
+        caveats=(
+            Caveat(
+                "calls",
+                ("phase_quality",),
+                _dropped("FORMAT/PQ"),
+                "the load left out FORMAT PQ (in dropped_fields), which 0.0.29 reads as each phased call's phase quality: "
+                f"phase_quality null here means not read, not 'the source stated none'; {_RELOAD}",
+            ),
+        ),
+    ),
 )
 """One step per schema version bump since the store shipped, in order."""
 

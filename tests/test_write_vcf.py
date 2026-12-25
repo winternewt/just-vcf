@@ -32,6 +32,7 @@ FORMAT_LINES = {
     "GP": '##FORMAT=<ID=GP,Number=G,Type=Float,Description="Posteriors">',
     "DS": '##FORMAT=<ID=DS,Number=A,Type=Float,Description="Dosage">',
     "PS": '##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">',
+    "PQ": '##FORMAT=<ID=PQ,Number=1,Type=Integer,Description="Phasing quality">',
     "FT": '##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">',
     "MIN_DP": '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Block minimum depth">',
 }
@@ -389,7 +390,7 @@ PSL_RECORDS = [
     "2\t15\t.\tG\tC\t.\tPASS\t.\tGT:PSL:PSQ\t1|0:.,1*10*1:.,7",
     "2\t20\t.\tG\tC\t.\tPASS\t.\tGT:PSL\t1|1:1*5*1,.",
 ]
-PHASE = ["phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities"]
+PHASE = ["phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "phase_quality"]
 
 
 def psl_loaded(tmp_path: Path) -> Loaded:

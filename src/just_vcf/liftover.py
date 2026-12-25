@@ -124,7 +124,7 @@ from typing import Protocol
 import polars as pl
 from pydantic import BaseModel, ConfigDict
 
-from just_vcf import cache
+from just_vcf import cache, phase_quality
 from just_vcf.breakends import parse_breakend, turned
 from just_vcf.links import LIFTOVER_TO, derived_links
 from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS, _SV_LENGTH_TYPES
@@ -146,6 +146,7 @@ from just_vcf.schema import (
     calls_columns,
     calls_schema,
     canonical_chrom,
+    canonical_order,
     empty,
     extra_declared,
     extra_lists_held,
@@ -160,7 +161,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 23
+LIFT_VERSION = 24
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -189,7 +190,8 @@ carried across and stated the person's difference on top of the assemblies' own 
 block cut at each base the target writes otherwise than the source, that base left behind as
 `ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
 sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
-where it was `no_chain_block` (RM351).
+where it was `no_chain_block` (RM351); 24: schema 0.0.29's `phase_quality` carried where the place before the row
+in its phase set is the same one on the target, null elsewhere and with the phase on another contig.
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -306,8 +308,12 @@ variant. Measured 2026-11-03 on the chains in hand: one-sided gaps under 50 base
 97% and 98% of hs1ToHg38's; two-sided gaps 20-68%. bcftools +liftover's `--max-indel-inc` (250) bounds
 another thing, how far it lets an indel's anchors drift while it realigns the indel through a gap."""
 
-PARENT_COLUMNS_KEPT = ("ids", "phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "gl", "gp", "dosage", "imputation_r2", "imputation_empirical_r2", "evidence_basis", "gq", "hq", "dp", "ad", "qual", "filters", "sample_filters", "split_signal")
-"""`calls` columns a lifted row carries from its parent as they were (phase sets and dosage aside, below).
+PHASE_COLUMNS = ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "phase_quality")
+"""The phase columns, null together on a row lifted to another contig than its source's: a PS set is keyed per
+contig. `phase_quality` is null too where the place before the row changed (`phase_quality.settled`)."""
+
+PARENT_COLUMNS_KEPT = ("ids", *PHASE_COLUMNS, "gl", "gp", "dosage", "imputation_r2", "imputation_empirical_r2", "evidence_basis", "gq", "hq", "dp", "ad", "qual", "filters", "sample_filters", "split_signal")
+"""`calls` columns a lifted row carries from its parent as they were (the phase columns and dosage aside, below).
 An imputation r² is carried on a swapped row too: the squared correlation of a dosage and the truth is
 the same whichever allele the dosage counts."""
 
@@ -1297,7 +1303,7 @@ def _lift_contig(
     elif not contig_ok:
         reason = reason.otherwise(pl.lit("chain_contig_mismatch"))
     start, end = _span(pl.col("pos"), pl.col("ref").str.len_chars())
-    work = rows.with_row_index("_row").with_columns(
+    work = phase_quality.marked(rows).with_row_index("_row").with_columns(
         reason.alias("lift_reason"), start.alias("_s0"), end.alias("_e0"), extent.alias("_sv"), liftable_breakend.alias("_bnd")
     )
 
@@ -1374,7 +1380,18 @@ def _lift_contig(
         ],
         how="vertical",
     )
+    if phase_quality.marks_in(lifted.columns):
+        # In the target's order. A row from another source contig that lands among these has no phase left, so a
+        # set's rows on the target are all here.
+        lifted, lost = phase_quality.settled(canonical_order(lifted.lazy()).collect())
+        counts["phase_quality_lost"] += lost
     return report, lifted
+
+
+def _no_rows(work: pl.DataFrame) -> pl.DataFrame:
+    """No lifted row, in the columns the builders give one: the schema's and any phase-quality marks."""
+    marks = {name: phase_quality.MARKS[name] for name in phase_quality.marks_in(work.columns)}
+    return pl.DataFrame(schema=pl.Schema({**calls_schema(work.schema), **marks}))
 
 
 _BND_PLACED = {"_bnd_alts": CALLS["alts"], "_bnd_cipos": CALLS["cipos"], "_bnd_ciend": CALLS["ciend"]}
@@ -1577,7 +1594,7 @@ def _lifted_bnd_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, count
     """The lifted `calls` rows of breakends: placed at their own position's image, REF the target's
     base, the ALTs as `_place_bnd` rewrote them, in `gt_alleles` and `source_alleles` too."""
     if work.is_empty():
-        return pl.DataFrame(schema=calls_schema(work.schema))
+        return _no_rows(work)
     moved_contig = pl.col("_q_chrom") != source_chrom
     counts["lifted"] += work.height
     counts["bnd_lifted"] += work.height
@@ -1604,9 +1621,9 @@ def _lifted_bnd_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, count
         pl.lit(None, dtype=CALLS["source_gt"]).alias("source_gt"),
         pl.lit(None, dtype=CALLS["vrs_allele_ids"]).alias("vrs_allele_ids"),
         pl.lit(None, dtype=CALLS["vrs_errors"]).alias("vrs_errors"),
-        *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
+        *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in PHASE_COLUMNS],
     )
-    return out.select(calls_columns(out))
+    return out.select([*calls_columns(out), *phase_quality.marks_in(out.columns)])
 
 
 
@@ -1716,7 +1733,7 @@ def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts
     """The lifted `calls` rows of SVs and segments: placed by both ends, REF read at the new POS, the
     ALTs as written. Few rows, so the per-row lists are rebuilt in plain Python."""
     if work.is_empty():
-        return pl.DataFrame(schema=calls_schema(work.schema))
+        return _no_rows(work)
     moved_contig = pl.col("_q_chrom") != source_chrom
     counts["lifted"] += work.height
     counts["sv_lifted"] += work.height
@@ -1755,9 +1772,9 @@ def _lifted_sv_rows(work: pl.DataFrame, facet_id: str, source_chrom: str, counts
         pl.lit(None, dtype=CALLS["source_gt"]).alias("source_gt"),
         pl.lit(None, dtype=CALLS["vrs_allele_ids"]).alias("vrs_allele_ids"),
         pl.lit(None, dtype=CALLS["vrs_errors"]).alias("vrs_errors"),
-        *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
+        *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in PHASE_COLUMNS],
     )
-    return out.select(calls_columns(out))
+    return out.select([*calls_columns(out), *phase_quality.marks_in(out.columns)])
 
 
 def _place(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame) -> pl.DataFrame:
@@ -2532,7 +2549,7 @@ def _lifted_rows(
     none in a facet the VCF loader read, `vcf`, audit 20; else no `source_ref`), counted where it decides
     the row (a swap or a minus strand)."""
     if work.is_empty():
-        return pl.DataFrame(schema=calls_schema(work.schema))
+        return _no_rows(work)
     minus = pl.col("_minus")
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
     # A row lifted across a gap of one chain has its alleles on the target already (`_place_gap`).
@@ -2596,7 +2613,7 @@ def _lifted_rows(
         # says it does (an INFO G, `.`, undeclared), is withheld there, as dosage is; a per-allele one and a
         # FORMAT per-genotype one follow (`_swap`).
         *extra_lists_withheld(work.schema, pl.col("_swap") & ~array, declarations, genotypes=True),
-        *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
+        *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in PHASE_COLUMNS],
         array.alias("_array"),
     )
     if out["_reanchor"].any():
@@ -2609,7 +2626,7 @@ def _lifted_rows(
     redo = pl.col("_array") & (pl.col("_swap") | pl.col("_minus"))
     if out.select(redo.any()).item():
         out = _derive_array_alleles(out.with_columns(redo.alias("_array")), Counter())
-    return out.select(calls_columns(out))
+    return out.select([*calls_columns(out), *phase_quality.marks_in(out.columns)])
 
 
 def _swap(rows: pl.DataFrame, declarations: tuple[ExtraDeclaration, ...] = (), counts: Counter[str] | None = None) -> pl.DataFrame:
@@ -2810,6 +2827,8 @@ def _warnings(
         lines.append(f"{counts['svlen_swapped']} swapped row(s): svlen withheld (the swapped ALT's slot now holds the old REF)")
     if counts["other_contig"]:
         lines.append(f"{counts['other_contig']} row(s) lifted to another contig than their source's; phase sets cleared on {counts['phase_cleared']}")
+    if counts["phase_quality_lost"]:
+        lines.append(phase_quality.lost_warning(counts["phase_quality_lost"], "the lift left a row before it behind or changed the order"))
     for reason, count in reasons.items():
         lines.append(f"{count} row(s) not lifted: {texts[reason]} [{reason}]")
     if counts["blocks"]:

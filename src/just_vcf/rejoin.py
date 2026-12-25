@@ -11,10 +11,11 @@ import hashlib
 import json
 from collections import Counter
 from itertools import groupby
+from pathlib import Path
 
 import polars as pl
 
-from just_vcf import cache
+from just_vcf import cache, phase_quality
 from just_vcf.links import SPLIT_REJOINED, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_parts
 from just_vcf.schema import (
@@ -30,14 +31,15 @@ from just_vcf.schema import (
     unstated_sequence_alt,
 )
 
-REJOIN_VERSION = 8
+REJOIN_VERSION = 9
 """Part of the derived `facet_id`: bumped whenever the join rule changes what it emits (2: the SV
 columns kept, RM282; 3: schema 0.0.15's `phase_set_ordinals` and `phase_set_qualities` kept where
 the split rows agree; 4: schema 0.0.19's `hq` kept where they agree; 5: `hq` joined per GT slot, so
 the rows `normalize` splits, which keep a score only on their own slots, give it back; 6: a group
 with a sequence ALT spelled against a source REF of only `N`, `ref_check = unstated`, kept as written;
 7: schema 0.0.24's per-ALT `sv_claim` joined in `alts` order; 8: schema 0.0.25's per-ALT `svlen`
-joined in `alts` order, a row stating none read as a null per ALT).
+joined in `alts` order, a row stating none read as a null per ALT; 9: schema 0.0.29's `phase_quality` kept
+where the split rows agree, null after a joined site that lost its phase).
 How `rejoin_split` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter
 `facet_id`, so neither does what a step does with it (RM312's per-allele lists changed it without one);
 the spill's key covers it instead (its key is the result's bytes)."""
@@ -45,7 +47,7 @@ the spill's key covers it instead (its key is the result's bytes)."""
 RELATION = SPLIT_REJOINED
 """The derived facet's `relation`."""
 
-_KEPT_WHEN_EQUAL = ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "dp", "qual", "sv_type", "copy_number")
+_KEPT_WHEN_EQUAL = ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "phase_quality", "dp", "qual", "sv_type", "copy_number")
 """Columns a joined row keeps only when every row of its group agrees; otherwise null (not known)."""
 
 _PER_ALT = {"cipos": 2, "ciend": 2, "alt_copy_numbers": 1, "sv_claim": 1}
@@ -75,8 +77,10 @@ def rejoin_split(loaded: Loaded) -> Loaded:
     facet = parent.row(0, named=True)
     facet_id = _derived_id(facet["facet_id"])
 
-    flagged = loaded.calls.filter(pl.col("split_signal").is_not_null()).collect()
+    calls = phase_quality.marked_lazily(loaded.calls)
+    flagged = calls.filter(pl.col("split_signal").is_not_null()).collect()
     schema = calls_schema(loaded.calls.collect_schema())
+    marks = {name: phase_quality.MARKS[name] for name in phase_quality.marks_in(flagged.columns)}
     lists = frozenset(extra_list_fields(schema, loaded.extra_declarations))
     per_allele = extra_per_allele(schema, loaded.extra_declarations)
     withheld: Counter[str] = Counter()
@@ -98,6 +102,8 @@ def rejoin_split(loaded: Loaded) -> Loaded:
         else:
             if EXTRA in schema:
                 result[EXTRA] = _joined_extra(rows, result, lists, per_allele, withheld)
+            # The group is one place already (`phase_quality.marked`): the joined row is that place.
+            result |= {name: rows[0][name] for name in marks}
             joined.append(result)
 
     warnings = []
@@ -121,8 +127,8 @@ def rejoin_split(loaded: Loaded) -> Loaded:
         # Re-sorting the parent's lazy frame per contig would replay every contig's sort for each one.
         # The rows are spilled once instead, then written again in canonical order a part at a time, as
         # `load`'s spill is (F27), so the calls are one scan with no sort when they are read.
-        rest = loaded.calls.filter(pl.col("split_signal").is_null())
-        rebuilt = pl.DataFrame(kept + joined, schema=schema).lazy()
+        rest = calls.filter(pl.col("split_signal").is_null())
+        rebuilt = pl.DataFrame(kept + joined, schema=pl.Schema({**schema, **marks})).lazy()
         entry = cache_dir() / "frames" / f"{facet_id}-{SCHEMA_VERSION}"
         with cache.spilling(entry, cache.REJOIN_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id), ("calls",)) as spill:
             staged = spill.stage / "calls.parquet"
@@ -135,7 +141,14 @@ def rejoin_split(loaded: Loaded) -> Loaded:
             if done is None:
                 parts = canonical_parts(staged, "calls")
                 staged.unlink()
-                done = spill.commit(key, {"calls": parts}, warnings)
+                settled: list[str] = []
+                if marks:
+                    # A part holds whole contigs, so whole PS sets, in the order the rows will stand in.
+                    if lost := sum(_settle(part) for part in parts):
+                        settled.append(phase_quality.lost_warning(lost, "a split site lost its phase set when its rows were joined"))
+                done = spill.commit(key, {"calls": parts}, warnings + settled)
+        # Counted while the parts were written: a reused spill gives the count of the run that wrote it.
+        warnings += [line for line in done.warnings if phase_quality.LOST in line]
         calls = pl.scan_parquet(done.files("calls"))
     else:
         calls = loaded.calls.with_columns(pl.lit(facet_id).alias("facet_id"))
@@ -153,6 +166,13 @@ def rejoin_split(loaded: Loaded) -> Loaded:
         schema_version=loaded.schema_version,
         extra_declarations=loaded.extra_declarations,
     )
+
+
+def _settle(part: Path) -> int:
+    """One spilled part rewritten with its phase qualities settled (`phase_quality.settled`); how many were nulled."""
+    rows, lost = phase_quality.settled(pl.read_parquet(part))
+    rows.write_parquet(part, row_group_size=SPILL_ROW_GROUP)
+    return lost
 
 
 REJOIN_LAYOUT = 1

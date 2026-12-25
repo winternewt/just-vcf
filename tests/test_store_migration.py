@@ -42,7 +42,7 @@ from test_unstated_ref import RECORDS
 from test_unstated_ref import vcf as unstated_vcf
 from test_unstated_ref import write_fasta as unstated_fasta
 
-VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28")
+VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29")
 """Every schema version a store can have been written under: the store shipped under 0.0.14 (merge
 6830fb7, 2026-10-23, between 0.0.14's merge 04c5db3 and 0.0.15's 8b72a46)."""
 
@@ -58,6 +58,7 @@ ADDED: dict[str, dict[str, tuple[str, ...]]] = {
     "0.0.25": {"calls": ("svlen",)},
     "0.0.27": {"calls": ("source_ref_read",)},
     "0.0.28": {"facets": ("stated_library", "stated_aligner", "stated_route")},
+    "0.0.29": {"calls": ("phase_quality",)},
 }
 """The columns each bump since the store shipped added (SCHEMA.md "Changes since sign-off")."""
 
@@ -389,7 +390,7 @@ def test_an_sv_facet_migrated_to_0024_has_its_claims_named_not_read(tmp_path: Pa
     facet_id = claims.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28"]
+    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29"]
     # Its <DEL> and <DUP> rows are named again by the step to 0.0.25: svlen was not kept before it.
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.24", "calls", ("sv_claim",), (facet_id,)),
@@ -413,7 +414,7 @@ def test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept(tmp_path: P
     facet_id = lengths.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27", "0.0.28"]
+    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29"]
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.25", "calls", ("svlen",), (facet_id,))
     ]
@@ -804,3 +805,27 @@ def test_a_migration_made_ready_before_rm309_finishes_into_a_directory_of_its_ow
     assert all(got[name].equals(expected[name]) for name in FRAMES)
 
 
+
+
+def test_a_facet_that_dropped_its_pq_is_named_by_the_step_to_0029(tmp_path: Path) -> None:
+    """A 0.0.28 load left FORMAT PQ out (in `dropped_fields`): the step adds `phase_quality` null and names that
+    facet, and only it, since a reload reads the values; a phased VCF that wrote no PQ loses nothing."""
+    records = [line.replace("GT:PS", "GT:PS:PQ") + ":37" for line in PHASED[:2]]
+    line = '##FORMAT=<ID=PQ,Number=1,Type=Integer,Description="Phasing quality">'
+    held = load(write_vcf_text(tmp_path, vcf_text(records, fmt=("GT", "PS"), extra_meta=(line,)), "pq.vcf"), subject=SUBJECT)
+    assert held.calls.collect()["phase_quality"].to_list() == [37, 37]
+    left = held.model_copy(
+        update={"facets": held.facets.with_columns(pl.concat_list("dropped_fields", pl.lit(["FORMAT/PQ"])).list.sort().alias("dropped_fields"))}
+    )
+    plain = load(write_vcf_text(tmp_path, vcf_text(PHASED, fmt=("GT", "PS")), "phased.vcf"), subject=SUBJECT)
+    root = tmp_path / "store"
+    expected = _old_store(root, "0.0.28", [left, plain])
+    facet_id = held.facets.collect()["facet_id"].item()
+
+    report = migrate_store(root)
+    assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
+        ("0.0.29", "calls", ("phase_quality",), (facet_id,))
+    ]
+    got = _read_back(Store.open(root))
+    assert all(got[name].equals(expected[name]) for name in FRAMES)
+    assert got["calls"].schema == CALLS and got["calls"]["phase_quality"].is_null().all(), "not read, never invented"

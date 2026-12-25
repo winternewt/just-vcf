@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.28.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.29.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -552,7 +552,30 @@ its own phase set. So:
   traversal order along a derivative chromosome, which VCF 4.5 asks for when a set holds a
   symbolic SV or a breakend) and `phase_set_qualities` (PSQ, the phasing evidence of each slot,
   Decision 3). A list that is not one value per PSL entry is dropped and counted. PQ, the PS
-  counterpart of PSQ, is not carried.
+  counterpart of PSQ, is `phase_quality`:
+- **The phase quality** (`phase_quality`, FORMAT `PQ`, 0.0.29, RM365) is one PHRED value per row, on a row in a PS
+  set or its chromosome's implicit one; null anywhere else. VCF defines PQ as the phred-scaled probability that a
+  heterozygote's alleles are ordered wrongly against the other members of its phase set, and leaves the measure
+  itself open. just-vcf keeps a file's value as written, and fills the column itself with one measure: the
+  confidence that the row's phase against **the place before it in its set** is right (phasing from a panel, "The
+  imputation extra", docs/IMPUTATION_EXTRA.md). A file's own value may speak for
+  more than that one join; the rule for keeping one is the same, since either way it was measured beside that place. So:
+  - **Reading.** A PQ on a call with no phased allele, or on a record whose PSL names a set (PS is ignored there
+    too, and PSQ is the quality), is not read, each counted; one outside 0..65535 or not a whole number is left
+    out, counted under that reason alone. Where a PS that could not be read withholds the phase, the quality goes
+    with it, under the PS's warning. A PQ on a reference-block record is not read.
+  - **When a step may keep it.** A quality stays only while the place before its row in the phase set is still the
+    same place; else it is null. It is never moved to another row nor combined with another. *A place* is a row of
+    the set whose genotype tells the haplotypes apart, two different called alleles: a homozygous row is none, so
+    dropping or keeping one decides nothing. The rows of one split site (`split_signal`) at one position are one
+    place, a half such as `1/.` included. A set's first row has no place before it, and keeps what it holds while
+    that stays so. The rule is `just_vcf.phase_quality`, one function for every step: `normalize` (a moved indel, a
+    dropped duplicate), `liftover` (a row left behind, an inversion, which turns the order round; and null with
+    the phase on another contig), `rejoin_split` (a site whose rows disagree on phase is no place any more) and the
+    writers (a row left out, or written without its phase). Each says in one warning how many it nulled.
+    Rejected: giving a turned pair's quality to the row now second, which is right for one inverted pair but not
+    where a third row lands between; and multiplying the qualities on either side of a dropped place, which would
+    assume the two errors independent.
 - polars-bio refuses a header that declares `Number=P` (P10), so the loader reads such a file
   through its rewritten copy with those keys declared `Number=.` (`REWRITE_VERSION` 9), with a warning;
   the count is checked against GT here. A PSL, PSO or PSQ declared `Number=1` is read the same way
@@ -960,7 +983,7 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `stated_aligner` | the aligner as the caller states it (`stated_aligner=...`, RM320), kept as written beside the header-read `aligner` and never mixed with it: neither fills the other. Where the header records an aligner that is not this one (compared case-insensitively, spaces at either end aside), both are kept and the load warns, one line per header aligner with a count of facets, choosing neither; a header that records none does not disagree. Null = not stated. Not in `facet_id`; inherited as `stated_library` is. just-vcf's own shape |
 | `stated_route` | how the reads reached the reference the calls are on, as the caller states it (`stated_route=...`, RM320): `linear` (a linear aligner, onto it), `lifted_reads` (aligned to another assembly and the alignments lifted onto it before calling), `graph_projected` (aligned to a pangenome graph and projected onto it). A constrained vocabulary, `schema.STATED_ROUTES`, that grows additively, so a string; anything else is refused with `ValueError` before the file is read. A lift of the calls is no route: that is a `liftover_to` link (Decision 12), and a lifted facet keeps its parent's route. Null = not stated. Not in `facet_id`; inherited as `stated_library` is. just-vcf's own shape |
 | `method_steps` | `list[struct{tool, version, role, options, line}]`: every step the header records, in the order the steps ran (charter 6). `role` is one of `align`, `call`, `filter`, `normalize`, `merge`, `lift`, `annotate`, `phase`, `other` (`schema.STEP_ROLES`, an open vocabulary, so a string). `options` are the step's key options as written (`-m -both`, `selectTypeToInclude=[SNP]`, `mode=SNP`), from a list kept per tool: inputs, outputs, sample names and defaults are not kept, a path or file name is written `<path>`, a reference or chain keeps its base name where it is a known reference's, as `reference` does, else `<file>`. A `tool` or `version` written as a path (`/home/<name>/bin/CrossMap`) is `<path>` too. `line` is the meta key it came from. One call step per caller name; command lines of the same caller add their options to it. Order is header order, except that steps whose line states a run date (GATK, DRAGEN, bcftools) are sorted by it among the places they hold, since htsjdk writes meta lines sorted by text. These are the steps the header records: a facet just-vcf derived (`normalize`, `liftover`, `rejoin_split`) keeps its parent's list, and what just-vcf did is in `links.provenance` (Decision 12). Each facet of a caller split (Decision 8) carries the whole file's chain, both call steps and the merge; `caller` says which half it is. `[]` = a VCF header that records no step; null = not a VCF. just-vcf's own shape (charter 2) |
-| `derived_from`, `relation` | parent facet and how: `liftover_to` (Cat-VRS, written by `liftover`), or a documented just-vcf relation (`caller_split`, `merge`, `normalized`, `split_rejoined`, `appended_export`, and `imputed_from`, which only a caller states, Decision 12). `appended_export`, like `caller_split`, has no parent: a second export appended to a file after the first, in another layout (F3), loaded as its own facet beside the first's; `derived_from` stays null, since neither export was made from the other, and the two share `source_sha256` and `member` (below, "Two exports in one file"). A facet with several parents (`merge`) has `derived_from` null and its parents in `links` (Decision 12), which also links a caller split's facets and an appended export to the first; Decision 12 states how the two agree |
+| `derived_from`, `relation` | parent facet and how: `liftover_to` (Cat-VRS, written by `liftover`), or a documented just-vcf relation (`caller_split`, `merge`, `normalized`, `split_rejoined`, `appended_export`, `phased_from`, and `imputed_from`, which only a caller states, Decision 12). `appended_export`, like `caller_split`, has no parent: a second export appended to a file after the first, in another layout (F3), loaded as its own facet beside the first's; `derived_from` stays null, since neither export was made from the other, and the two share `source_sha256` and `member` (below, "Two exports in one file"). A facet with several parents (`merge`) has `derived_from` null and its parents in `links` (Decision 12), which also links a caller split's facets and an appended export to the first; Decision 12 states how the two agree |
 | `contig_map` | `list[struct{source, chrom}]`: how this file's contig names were mapped (Decision 7) |
 | `header_contigs` | `list[struct{name, length, md5}]` from `##contig` lines. It is evidence for the assembly (RM4) and for the seqcol digest, not the digest itself |
 | `vcf_version` | from `##fileformat`. It decides how `GP` is scaled (Decision 3) |
@@ -1065,6 +1088,7 @@ With Decisions 1–5 as recommended:
 | `phase_set_kinds` | `list[Enum]` | parallel to `phase_sets`: `ps`, `psl` or `cgi_haplink`. Null where the haplotype is unphased |
 | `phase_set_ordinals` | `list[u32]` | the row has no PSL set or its PSO gave no value. Parallel to `gt_alleles`: FORMAT `PSO`, the order a haplotype's alleles are met along a derivative chromosome, on the slots in a PSL set; null elsewhere and per `.` (Decision 2) |
 | `phase_set_qualities` | `list[u16]` | the row has no PSL set or its PSQ gave no value. Parallel to `gt_alleles`: FORMAT `PSQ`, the phred quality of each slot's PSL phasing (encoded like PQ), on the slots in a PSL set; null elsewhere, per `.` (unknown quality) and out of 0..65535 |
+| `phase_quality` | `u16` | the row is in no PS or implicit set, its source wrote no PQ (or one out of 0..65535), or a step changed which place is before it in the set. FORMAT `PQ`, the phred quality of the row's phase (Decision 2, "The phase quality") |
 | `gl` | `list[f32]` | no likelihoods given |
 | `gp` | `list[f32]` | no posteriors given |
 | `dosage` | `f32` | no dosage given |
@@ -1234,7 +1258,9 @@ parquet spill of `calls`, three columns, so they cost no second parse of the VCF
   slot only (vt's `.`, `normalize`) read alike (`REJOIN_VERSION` 5; before, `hq` was kept only when
   every row's whole list agreed, which `normalize`'s rows never do at a heterozygous site).
 - `ids` and `filters` are unions (sorted; `PASS` only when no row failed a filter); `phased`, the phase
-  sets, `dp`, `qual`, `sv_type` and `copy_number` are kept when every row agrees and null otherwise.
+  sets, `phase_quality`, `dp`, `qual`, `sv_type` and `copy_number` are kept when every row agrees and null
+  otherwise. A site whose phase is null for it is no place any more, so the row after it in the phase set has
+  `phase_quality` null (Decision 2, `REJOIN_VERSION` 9).
 - The per-ALT columns, `cipos`, `ciend` (two values per ALT), `alt_copy_numbers` and `sv_claim` (one), are each
   row's values concatenated in the joined `alts` order; null when a row does not state them for each
   of its ALTs, or two rows giving one ALT disagree. `svlen` (one) is joined the same way, except that a
@@ -1266,7 +1292,8 @@ from the same collection (`ref_seqcol_digest`) of the same store. In order:
    `rejoin_split` can join it again. `source_gt` is null (no file wrote the text). `hq` keeps a slot's
    score only where its GT slot is kept (REF or this row's ALT): a score speaks for the allele in its
    slot, and the loaders give an uncalled slot none, so `1/2` with HQ `51,40` gives `[51, null]` and
-   `[null, 40]`, and a row left with no score has `hq` null (`NORMALIZE_VERSION` 8). Vectors:
+   `[null, 40]`, and a row left with no score has `hq` null (`NORMALIZE_VERSION` 8). `phase_quality` stays on
+   each split row, the site's rows being one place (Decision 2). Vectors:
    - `ad` is `[REF, ALT]`, sliced from the parent's: read counts per allele do not depend on the other
      alleles;
    - `gl` is sliced to the genotypes over `[REF, ALT]` (haploid `0, k`; diploid `0/0, 0/k, k/k`) only
@@ -1321,7 +1348,9 @@ from the same collection (`ref_seqcol_digest`) of the same store. In order:
    order alone, so of `N` → `A` and `T` → `A` over a reference `T` the `unstated` row was kept and the
    stated `match` dropped, as `C` → `A`, a `mismatch`, was). Rows that state the same allele at one position and differ in anything else (genotype,
    phasing, the likelihoods, depths, quality, filters, ids) are all kept, with a warning (charter 8).
-   Then canonical order (Decision 11).
+   Then canonical order (Decision 11). In that order a row whose place before it in its phase set is no
+   longer the same one, because an indel moved past it or a duplicate was dropped, has `phase_quality` null
+   (Decision 2, `NORMALIZE_VERSION` 13).
 
 Rows the loader flagged as one record of a pre-split site (RM270) pass through as written: run
 `rejoin_split`, then `resolve_ref`, then `normalize`. Blocks pass through unchanged.
@@ -1541,8 +1570,10 @@ holding that collection and the target.
    whose copy number, claim and length the source did not state (`LIFT_VERSION` 16 for the claim, 18
    for the length). Its `imputation_r2` and `imputation_empirical_r2` carry: the r² of a dosage does
    not depend on which allele it counts. A row
-   lifted to another contig than its source's has `phased`, `phase_sets` and `phase_set_kinds` null: a
-   PS set is keyed per contig, and two sets would otherwise merge. `ids`, `filters`, `qual`, `gq`, `dp`
+   lifted to another contig than its source's has every phase column null (`phased` to `phase_quality`): a
+   PS set is keyed per contig, and two sets would otherwise merge. On its own contig a row keeps its
+   `phase_quality` only where the place before it in its phase set is the same one on the target
+   (Decision 2, `LIFT_VERSION` 24). `ids`, `filters`, `qual`, `gq`, `dp`
    and `evidence_basis` are kept. Re-mint ids on the target with `mint_vrs_ids`.
 5. **The derived facet.** `ref_seqcol_digest` is the target collection; `assembly_label` is the
    target's label, basis `inferred` (from the collection's lengths, which the chain's target side
@@ -2267,7 +2298,7 @@ as above.
 
 **A carried integer key declared `Float` or `String` keeps only whole numbers** (2026-10-25). VCF 4.2
 reserves no Type, and a later version none for a key it holds no definition of (MIN_DP; LEN before
-4.5; PSO and PSQ before 4.4), so such a header can declare GQ, DP, MIN_DP, LEN, PS, AD, PSO, PSQ, HQ or
+4.5; PSO and PSQ before 4.4), so such a header can declare GQ, DP, MIN_DP, LEN, PS, PQ, AD, PSO, PSQ, HQ or
 INFO END, SVLEN, CIPOS or CIEND `Float` or `String`. A whole number is read as it is (`30.0` is 30); a
 number with a fraction (`30.7`) is left out, never truncated or rounded; text that is no finite number
 (`x`, `nan`) is left out; and a whole number past what the value was read through holds exactly
@@ -2498,6 +2529,7 @@ relation terms GA4GH defines.
 | `normalized` | lineage | `normalize` | just-vcf's: `to` is `from` split, left-aligned, trimmed and deduplicated |
 | `split_rejoined` | lineage | `rejoin_split` | just-vcf's: `to` is `from` with its pre-split sites joined again |
 | `imputed_from` | lineage, stated | the caller, through `state_imputed_from` | just-vcf's: `to` is an imputation server's output made from `from`, the chip (or low-pass genome) that went in (RM287). Never inferred. `provenance.step` is the tool the caller names, `step_version` its version, `derivation_inputs` the reference panel (`role` `reference_panel`, `sha256` null unless the caller has the panel's digest) |
+| `phased_from` | lineage | the imputation extra's phasing step (RM365, being built) | just-vcf's: `to` is `from` with phase predicted from a reference panel written onto its heterozygous rows. No genotype differs. Unlike `imputed_from` it is written by the step, never stated by a caller; `provenance` names the step, and `derivation_inputs` the panel |
 | `merge` | lineage, several parents | none yet | just-vcf's: `to` was made from every `from` linked to it by putting their rows together (a merge) |
 | `consensus` | lineage, several parents | `consensus` | just-vcf's: `to` holds a posterior per allele computed from every `from` linked to it (RM280); the parents keep their own calls |
 | `caller_split` | kin | `load` | just-vcf's: two facets split by caller from one merge (Decision 8), the merge itself no facet |
@@ -2979,8 +3011,8 @@ callset, and one for the person. It combines what `person_sex_chromosome_evidenc
 none of it (the result carries that tuple, verbatim, as `evidence`). Computed, not stored.
 
 - **A callset** is the person's facets joined by one-parent lineage
-  (`just_vcf.links.SINGLE_PARENT_RELATIONS`: `liftover_to`, `normalized`, `split_rejoined`, and
-  `imputed_from` where the caller stated an imputed facet's chip, read from `links` and from
+  (`just_vcf.links.SINGLE_PARENT_RELATIONS`: `liftover_to`, `normalized`, `split_rejoined`,
+  `phased_from`, and `imputed_from` where the caller stated an imputed facet's chip, read from `links` and from
   `facets.derived_from`) back to one file as loaded, its root (the chip, for an imputation), which names it
   (`root_facet_id`). The lineage is read over every id the links name, so a `load → normalize →
   liftover` chain joins its first and last facets when the person holds neither the middle nor, at
@@ -3716,6 +3748,7 @@ a step fails it.
 | 0.0.25 → 0.0.26 | none | nothing: `calls.extra` (`keep_fields`) is opt-in and a store never holds it | none |
 | 0.0.26 → 0.0.27 | calls | adds `source_ref_read` after `source_ref`, filled where the stored row proves it (the step reads each row's facet): True on a row holding a `source_ref`, and on every row of a facet the VCF loader read (it reads REF on every record); False on every row of a genotype table (`rsid_table` and `table` loaders, which read no REF), and on a row with no `source_ref` in a facet read from a file (no `derived_from`, or a stated lineage; not a consensus), where no step has cleared it; null otherwise | facets a step made from another format (a normalized or lifted Color, CGI, site-table, Nirvana or key=value facet, a lifted consensus) holding a row with no `source_ref` (`Caveat.rows`): such a row may be a stated row the step moved or one whose source stated no REF, so `source_ref_read` is null for not known and `liftover` routes it by the rule before 0.0.27, counted, until the source is loaded again and the steps repeated |
 | 0.0.27 → 0.0.28 | facets | adds `stated_library`, `stated_aligner`, `stated_route` (null) after `aligner_version` | none: no load before 0.0.28 could take a statement, so null reads as a load today that states none |
+| 0.0.28 → 0.0.29 | calls | adds `phase_quality` (null) after `phase_set_qualities` | facets whose `dropped_fields` list FORMAT `PQ`, and anything derived from them: null means not read, not "the source stated none", until the source is loaded again |
 
 A step never invents a value: an added column is null, except where the stored row itself proves its
 value (0.0.27's `source_ref_read`, the first step that reads each row's facet), and where that null (or a value an older loader
@@ -3802,7 +3835,8 @@ beside it and renamed into place.
   `[51]` is stored `51, -2` and a row of more than two alleles is written whole, where `write_vcf`'s
   `Number=2` HQ cannot hold it; an `hq` not one per GT slot (no loader writes one) is left out,
   counted; and, where any row has them, `call_GQ`, `call_DP`, `call_AD`,
-  `call_GL`, `call_GP`, `call_DS`, `call_PS` (PS-kind sets as integers), `call_FT`, `call_CN`,
+  `call_GL`, `call_GP`, `call_DS`, `call_PS` (PS-kind sets as integers), `call_PQ` (`phase_quality`, where the
+  row's phase and the place before it are written: Decision 2), `call_FT`, `call_CN`,
   `variant_SVTYPE`, `variant_CIPOS`, `variant_CIEND`, `variant_CN`, `variant_SVLEN` and
   `variant_JUST_VCF_SPLIT`. AD, GL
   and GP are written only where they are indexed over the written REF and ALTs. **A dimension has one
@@ -5194,6 +5228,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **A calls column, 0.0.29** (2026-12-25, RM365: the phase quality): `calls.phase_quality` (`u16`, after
+  `phase_set_qualities`), FORMAT `PQ` on a row in a PS or implicit set (Decision 2, "The phase quality"). The VCF and
+  VCF Zarr loaders read it (`REWRITE_VERSION` 21, `STATS_VERSION` 6), so `FORMAT/PQ` leaves `dropped_fields` and
+  `keep_fields=["format.PQ"]` is refused as carried; `write_vcf` and `write_vcf_zarr` write it. `liftover`,
+  `normalize` and `rejoin_split` keep it only while the place before the row is the same one (`LIFT_VERSION` 24,
+  `NORMALIZE_VERSION` 13, `REJOIN_VERSION` 9), so their facets get new ids. No grade reads it. A store of 0.0.28
+  migrates with it null, naming the facets that dropped a PQ. Beside it `relation` gains the documented value
+  `phased_from` (Decision 12). Minor: an added column and an added relation.
+
 - **Rule change, still 0.0.28** (2026-12-24, RM357, S13: PLINK's codes kept to the formats that use them): no column
   changes, so `SCHEMA_VERSION` stays. A VCF's, a BAM's, a coverage file's, a site table's (CASAVA, SOAPsnp, Color,
   GET-Evidence), a CGI, key=value or Nirvana file's, and `load_rows`' contig `23`, `24`, `25` or `26` keeps its name in
@@ -6013,8 +6056,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   in a `mixed` facet, array rows that are not strand-safe keep `ref` with `alts` and `gt` null
   (Decision 2), a new null combination on rows that were filled before.
 
+- **0.0.29** (2026-12-25, RM365): `calls.phase_quality` (`u16` or null), the phred quality of a row's phase in its PS
+  set (the entry at the top of this list). Additive.
+
 - **0.0.28** (2026-12-23, RM320): `facets.stated_library`, `stated_aligner`, `stated_route` (`str` or null), the
-  library, aligner and route the caller states (the entry at the top of this list).
+  library, aligner and route the caller states (the entry "Three facet columns, 0.0.28" above).
 
 - **0.0.27** (2026-12-12, RM314): `calls.source_ref_read` (`bool` or null), whether the loader read a REF from the
   source for the row (the entry at the top of this list).

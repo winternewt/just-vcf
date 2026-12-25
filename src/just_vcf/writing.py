@@ -41,7 +41,8 @@ What is written, and the rules it follows:
   those rows, the set name on each slot in it and `.` elsewhere, and PS on the others. GT then carries
   a leading `|` or `/` where the first haplotype's known phase differs from the implicit one; just-vcf's
   own load reads that phase back only where PSL names the slot's set (P4), and the rows that lose it so
-  are counted. CN is declared Float, as 4.5 reserves it, so a fractional copy number is written.
+  are counted. `phase_quality` is written as PQ where the row's phase is written as PS or the implicit set
+  and the place before it in that set is written too (`phase_quality.kept_by`); left out elsewhere, counted. CN is declared Float, as 4.5 reserves it, so a fractional copy number is written.
 - **INFO** carries `END` where `end_pos` is not the REF span (symbolic alleles), the SV keys
   `SVTYPE`, `CIPOS`, `CIEND` and `CN` from `sv_type`, `cipos`, `ciend` and `alt_copy_numbers`, and in a
   VCF 4.5 file `SVCLAIM` from `sv_claim` (4.3 has no SVCLAIM: left out there, counted, the light choice
@@ -124,6 +125,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_renamed
 from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
 from just_vcf.loading import Loaded
+from just_vcf.phase_quality import in_ps_set, kept_by
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _store_for
 from just_vcf.schema import (
     CONTIG_RANK,
@@ -160,6 +162,7 @@ _FORMAT_DESCRIPTIONS = {
     "DS": "Expected count of the alternate allele",
     "FT": "Sample filter",
     "PS": "Phase set",
+    "PQ": "Phasing quality",
     "PSL": "Phase set list",
     "PSO": "Phase set list ordinal",
     "PSQ": "Phase set list quality",
@@ -452,6 +455,7 @@ def write_vcf(
         raise ValueError("the sample name must be non-empty and hold no tab or line break")
 
     calls = loaded.calls.with_columns(_unwritable().alias("_unwritable"))
+    calls, pq_warnings = with_written_phase_quality(calls, _ps_phase_written())
     stats = _scan(calls)
     skipped = {reason: stats[f"n_{reason}"] for reason in _UNWRITABLE_REASONS if stats[f"n_{reason}"]}
     plan = _block_plan(loaded, facet, calls, reference, block_allele) if blocks else None
@@ -469,6 +473,7 @@ def write_vcf(
     chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else [])})
     names = _contig_names(contig_names, facet, chroms, mates)
     extra, warnings = extra_written(loaded.calls.collect_schema(), loaded.extra_declarations, stats["v45"], "write_vcf")
+    warnings += pq_warnings
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -699,6 +704,34 @@ def _ps_text() -> pl.Expr:
     return pl.when(_has_psl() | _has_haplink()).then(None).otherwise(value.cast(pl.Int64, strict=False)).cast(pl.String)
 
 
+def _ps_phase_written() -> pl.Expr:
+    """True where `write_vcf` writes the row's phase as PS or the implicit set: in such a set, its PS writable, and
+    a `|` in GT (or one haplotype, which VCF reads as phased)."""
+    set_writable = (pl.col("phase_sets").list.drop_nulls().list.len().fill_null(0) == 0) | _ps_text().is_not_null()
+    later = pl.col("phased").list.slice(1).list.eval(pl.element().fill_null(False)).list.any()
+    return (in_ps_set() & set_writable & (later | (pl.col("gt").list.len() == 1))).fill_null(False)
+
+
+def with_written_phase_quality(calls: pl.LazyFrame, phase_written: pl.Expr) -> tuple[pl.LazyFrame, list[str]]:
+    """`calls` (with `_unwritable`) holding a phase quality only where the file can state it, and the warnings: on a
+    row written with its phase (`phase_written`), whose place before it in the set is written with its phase too.
+    A quality beside another predecessor would read back as one measured against it."""
+    if not calls.select(pl.col("phase_quality").is_not_null().any()).collect().item():
+        return calls, []
+    writable = pl.col("_unwritable").is_null()
+    unwritten = calls.select((writable & ~phase_written & pl.col("phase_quality").is_not_null()).sum()).collect().item()
+    calls, lost = kept_by(calls, writable & phase_written)
+    warnings = []
+    if unwritten:
+        warnings.append(f"{unwritten} row(s) with a phase quality whose phase is not written as PS or the implicit set; left out of PQ")
+    if lost:
+        warnings.append(
+            f"{lost} row(s) with a phase quality whose place before them in the phase set is not written, or not with its "
+            "phase; left out of PQ, since it would read as measured against another place"
+        )
+    return calls, warnings
+
+
 def _psl_texts(ploidy: int) -> dict[str, pl.Expr]:
     """PSL, PSO and PSQ (`Number=P`, one value per GT allele) on a row with a PSL set: the set name on
     each of its slots and `.` elsewhere (unphased, or the implicit set); PSO and PSQ where the row
@@ -783,6 +816,7 @@ def _format_values(ploidy: int, v45: bool = False) -> dict[str, pl.Expr]:
         "DS": _number_text(pl.col("dosage")),
         "FT": pl.when(pl.col("sample_filters").list.len() > 0).then(pl.col("sample_filters").list.join(";")),
         "PS": _ps_text(),
+        "PQ": pl.col("phase_quality").cast(pl.String),
         **_psl_texts(ploidy),
         "CN": pl.when(_whole(pl.col("copy_number"), v45)).then(_copy_number_text(pl.col("copy_number"), v45)),
     }

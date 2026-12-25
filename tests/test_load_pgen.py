@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import polars as pl
+import polars_bio as pb
 import pytest
 from pgen_files import (
     GRCH37_CONTIGS,
@@ -17,6 +18,7 @@ from pgen_files import (
     Variant,
     example_fileset,
     write_fileset,
+    zstd_pvar,
 )
 from test_reference import SEQ, contig_lines, other, write_fasta
 from test_reference import base as ref_base
@@ -35,7 +37,7 @@ from just_vcf import (
 )
 from just_vcf import loading as loading_module
 from just_vcf.loaders import pgen as pgen_loader
-from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, scan, sex_of
+from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, registered, sex_of
 from just_vcf.schema import CALLS, FACETS
 
 ASSET = Path(__file__).resolve().parent.parent / "assets" / "pgen"
@@ -227,16 +229,42 @@ def test_scans_of_one_fileset_do_not_cross(tmp_path: Path) -> None:
     filesets of the same name in different directories."""
     path = write_fileset(tmp_path / "a", "set", VARIANTS, SAMPLES)
     twin = write_fileset(tmp_path / "b", "set", [Variant(v.chrom, v.pos, v.id, v.ref, v.alt, v.codes[::-1]) for v in VARIANTS], SAMPLES)
-    first, second, other_file = scan(path, "IND_A"), scan(path, "IND_C"), scan(twin, "IND_A")
     genotypes = lambda frame: frame.select(pl.col("genotypes").struct.field("GT").list.first()).collect().to_series().to_list()  # noqa: E731
     column = lambda sample: [None if v.codes[sample] == MISSING else list(CODE_ALLELES[v.codes[sample]]) for v in VARIANTS]  # noqa: E731
-    assert genotypes(second) == column(2)
-    assert genotypes(first) == column(0)
-    # The twin's first sample holds the first file's last sample's genotypes.
-    assert genotypes(other_file) == column(2)
+    with registered(path, "IND_A") as first, registered(path, "IND_C") as second, registered(twin, "IND_A") as other_file:
+        assert genotypes(second) == column(2)
+        assert genotypes(first) == column(0)
+        # The twin's first sample holds the first file's last sample's genotypes.
+        assert genotypes(other_file) == column(2)
     with ThreadPoolExecutor(max_workers=3) as pool:
         loads = list(pool.map(lambda sample: calls_of(path, sample)["gt"].to_list(), SAMPLES * 2))
     assert loads == [[expected_gt(v, index) for v in VARIANTS] for index in range(len(SAMPLES))] * 2
+
+
+def _tables() -> set[str]:
+    return set(pb.sql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'").collect()["table_name"].to_list())
+
+
+def test_a_load_leaves_no_table_registered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """polars-bio holds a registered fileset's parsed `.pvar` until the table is dropped (RM380): a load registers the
+    fileset once for both its passes and drops it, whether the load succeeds or fails, so loading many samples in one
+    process does not keep a parsed `.pvar` per load."""
+    path = write_fileset(tmp_path, "set", VARIANTS, SAMPLES)
+    before = _tables()
+    load(path, sample="IND_A")
+    assert _tables() == before
+
+    def fails(*args: object, **kwargs: object) -> pl.LazyFrame:
+        raise RuntimeError("stopped after the registration")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pgen_loader, "calls_rows", fails)
+        with pytest.raises(RuntimeError, match="after the registration"):
+            load(path, sample="IND_B")
+    assert _tables() == before
+    with registered(path, "IND_C") as frame:
+        assert _tables() - before and frame.select(pl.len()).collect().item() == len(VARIANTS)
+    assert _tables() == before
 
 
 def test_the_flag_bit_order_is_the_one_polars_bio_checks(tmp_path: Path) -> None:
@@ -381,11 +409,70 @@ def test_the_build_comes_from_the_pvar_header(tmp_path: Path) -> None:
     assert headerless["header_contigs"] is None and headerless["assembly_label"] is None
 
 
-def test_a_zstd_pvar_header_is_not_read(tmp_path: Path) -> None:
-    zst = tmp_path / "set.pvar.zst"
-    zst.write_bytes(b"\x28\xb5\x2f\xfd")
-    header = read_pvar_header(zst)
-    assert (header.read, header.contigs, header.meta) == (False, None, [])
+GRCH37_CHR_CONTIGS = tuple(line.replace("ID=", "ID=chr") for line in GRCH37_CONTIGS)
+"""The same lengths under `chr` names, as the HGDP+1kGP `.pvar.zst` writes its `##contig` lines above rows named `1`."""
+
+
+@pytest.mark.parametrize("meta", [GRCH37_CONTIGS, GRCH37_CHR_CONTIGS], ids=["names", "chr_names"])
+def test_a_zstd_pvar_header_is_read(tmp_path: Path, meta: tuple[str, ...]) -> None:
+    """A `.pvar.zst`'s header is read as a plain `.pvar`'s (RM380), so its `##contig` lengths give the build, whether
+    they name the contigs as the rows do or with `chr`; the rows load the same."""
+    plain = load(write_fileset(tmp_path / "plain", "set", VARIANTS, SAMPLES, meta=meta), sample="IND_B")
+    path = write_fileset(tmp_path / "zst", "set", VARIANTS, SAMPLES, meta=meta)
+    zstd_pvar(path)
+    header = read_pvar_header(path.with_suffix(".pvar.zst"))
+    assert (header.read, header.zstd, header.meta, header.columns) == (True, True, list(meta), list(pgen_loader.PVAR_FIXED))
+    loaded = load(path, sample="IND_B")
+    facet, expected = loaded.facets.collect().row(0, named=True), plain.facets.collect().row(0, named=True)
+    assert (facet["assembly_label"], facet["assembly_label_basis"]) == ("GRCh37", "inferred")
+    for name in ("assembly_label", "assembly_label_basis", "sorted_name_length_pairs_digest", "header_contigs", "contig_map", "dropped_fields"):
+        assert facet[name] == expected[name], name
+    columns = [name for name in CALLS if name != "facet_id"]
+    assert loaded.calls.collect().select(columns).equals(plain.calls.collect().select(columns))
+    assert not [warning for warning in loaded.warnings if ".pvar.zst" in warning]
+
+
+def test_a_zstd_pvar_reads_info_only_where_its_header_declares_a_key_read(tmp_path: Path) -> None:
+    """A `.pvar.zst`'s INFO column is read where its header declares END, SVLEN or an imputation quality, and left
+    unread, with a warning, where it declares none of them (RM380), which spares a second pass over the compressed
+    rows; a plain `.pvar` is read either way."""
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+    variants = [Variant("1", 100, "rs1", "A", "G", [HET], info="AC=3;R2=0.5")]
+    r2 = ('##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated Imputation Accuracy">',)
+    ac = ('##INFO=<ID=AC,Number=A,Type=Integer,Description="Alternate allele count">',)
+    read = {}
+    for name, meta, compressed in (("r2", r2, True), ("ac", ac, True), ("ac_plain", ac, False)):
+        path = write_fileset(tmp_path / name, "set", variants, ["S"], meta=meta, pvar_columns=columns)
+        if compressed:
+            zstd_pvar(path)
+        loaded = load(path)
+        read[name] = (loaded.calls.collect()["imputation_r2"].to_list(), [w for w in loaded.warnings if "INFO keys read" in w])
+    assert read["r2"] == ([0.5], [])
+    assert read["ac"][0] == [None] and len(read["ac"][1]) == 1
+    assert read["ac_plain"] == ([0.5], [])
+
+
+def test_a_zstd_pvar_cut_short_is_refused(tmp_path: Path) -> None:
+    """A `.pvar.zst` that is a zstd magic and nothing more, or a frame cut in half, cannot be read by polars-bio either:
+    refused with the fileset's error, which carries no path (RM380)."""
+    path = write_fileset(tmp_path, "set", ONE, ["S"], meta=GRCH37_CONTIGS)
+    zst = zstd_pvar(path)
+    whole = zst.read_bytes()
+    for cut in (whole[:4], whole[: len(whole) // 2]):
+        zst.write_bytes(cut)
+        with pytest.raises(PgenFilesetError, match="not a whole zstd stream"):
+            read_pvar_header(zst)
+        with pytest.raises(PgenFilesetError, match="not a whole zstd stream"):
+            load(path)
+
+
+def test_a_zstd_pvar_whose_head_is_not_text_is_not_read(tmp_path: Path) -> None:
+    path = write_fileset(tmp_path, "set", ONE, ["S"], meta=GRCH37_CONTIGS)
+    pvar = path.with_suffix(".pvar")
+    pvar.write_bytes(b"##source=\xff\xfe\n" + pvar.read_bytes())
+    zstd_pvar(path)
+    header = read_pvar_header(path.with_suffix(".pvar.zst"))
+    assert (header.read, header.zstd, header.contigs, header.meta) == (False, True, None, [])
 
 
 def test_dropped_fields_name_the_columns_not_carried(tmp_path: Path) -> None:

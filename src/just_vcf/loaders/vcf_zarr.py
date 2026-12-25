@@ -81,6 +81,11 @@ _STRUCTURAL = frozenset(
 
 _NUMBER_BY_DIMENSION = {"alt_alleles": "A", "alleles": "R", "genotypes": "G"}
 
+NUMBER_ATTRIBUTE = "just_vcf_number"
+"""The `.zattrs` key `write_vcf_zarr` records a kept field's fixed Number above 1 under (RM380): VCF Zarr gives such a
+field a dimension of its own, as it does a field of `Number=.`, so the store's shape alone cannot tell them apart.
+`loaders.vcf_zarr` reads the key back; another reader ignores it."""
+
 _TYPE_BY_KIND = {"i": "Integer", "u": "Integer", "f": "Float", "O": "String", "U": "String", "S": "String", "b": "Flag"}
 
 _STRUCT_FORMATS = {"|i1": "b", "<i2": "h", "<i4": "i", "<i8": "q", "|u1": "B", "<u2": "H", "<u4": "I", "<u8": "Q"}
@@ -354,7 +359,10 @@ def _declaration(store: Store, name: str) -> tuple[str, str, str, str] | None:
     if dims == scalar:
         number = "0" if kind == "Flag" else "1"
     else:
-        number = _NUMBER_BY_DIMENSION.get(dims[-1], ".")
+        # A fixed count `write_vcf_zarr` recorded (RM380); a dimension of the array's own is `.` otherwise.
+        stated = store.array_attrs.get(name, {}).get(NUMBER_ATTRIBUTE)
+        fixed = stated if isinstance(stated, str) and stated.isdigit() and int(stated) > 1 else None
+        number = _NUMBER_BY_DIMENSION.get(dims[-1]) or fixed or "."
     return namespace, key, number, kind
 
 

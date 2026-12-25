@@ -31,6 +31,8 @@ import struct
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pyarrow as pa
+
 HOM_REF, HET, HOM_ALT, MISSING = 0, 1, 2, 3
 """PGEN's two-bit hardcall codes."""
 
@@ -148,6 +150,17 @@ def write_fileset(
     text = psam if psam is not None else "#IID\tSEX\n" + "".join(f"{sample}\t2\n" for sample in samples)
     (directory / f"{name}.psam").write_text(text)
     return path
+
+
+def zstd_pvar(pgen: Path) -> Path:
+    """The fileset's `.pvar` replaced by a `.pvar.zst` of the same text, as the PGS Catalog ships its own (RM380); returns
+    the `.pvar.zst`. Compressed through pyarrow's zstd codec (polars-bio's dependency, not one of ours) into a
+    standard zstd frame, which polars and polars-bio both read."""
+    plain = pgen.with_suffix(".pvar")
+    compressed = pgen.with_suffix(".pvar.zst")
+    compressed.write_bytes(pa.compress(plain.read_bytes(), codec="zstd", asbytes=True))
+    plain.unlink()
+    return compressed
 
 
 EXAMPLE_VARIANTS = [

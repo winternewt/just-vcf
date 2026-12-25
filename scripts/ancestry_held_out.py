@@ -7,10 +7,10 @@ Three steps, each re-runnable from the one before:
   time and restricted to the panels' sites (`load(pgen, sample=IID, sites=...)`, RM372: the union of the panels'
   positions, so the rows of the 84M variants elsewhere are never written or sorted), and their effect-allele dosage
   at each panel's sites (`site_dosages`, the reading `infer_ancestry` makes) is kept in OUT/<panel>/<IID>.npy, with OUT/read.<shard>.tsv (IID, population,
-  broad group, the facet's assembly label, its sites read per panel, the seconds the load took). People already
-  read are skipped. The PGS Catalog's `.pvar.zst` states no build, so the facet's `assembly_label` is null and
-  `infer_ancestry` would answer `assembly_unknown`; the dosages are read the way it reads them, and the steps
-  below project them with the functions it calls (`project_dosage`, `knn_vote`, `pca.panel_fit`).
+  broad group, the facet's assembly label, its sites read per panel, the seconds the load took). People any
+  OUT/read.*.tsv names are skipped, whichever shard read them. The PGS Catalog's `.pvar.zst` header gives the facet GRCh38 by its `##contig` lengths (RM380;
+  before, its header was not read and the label was null); the dosages are read the way `infer_ancestry` reads them,
+  and the steps below project them with the functions it calls (`project_dosage`, `knn_vote`, `pca.panel_fit`).
 - `curve`: RM346's missing-sites curve on them: at each share of the sites removed at random, the projection on the
   sites read (`project_dosage`) and the one with an unread site at the panel's mean (FRAPOSA's), voted at the fine
   population and the broad group. Printed: the share placed in their own label where the panel has it, and the
@@ -82,7 +82,7 @@ from threadpoolctl import threadpool_limits  # noqa: E402
 
 from just_vcf import clear_cache, load  # noqa: E402
 from just_vcf.ancestry._projection import DEFAULT_MISSING, project_samples  # noqa: E402
-from just_vcf.ancestry.pca import knn_vote, load_pca_panel, neighbour_distance, panel_fit, project_dosage  # noqa: E402
+from just_vcf.ancestry.pca import knn_vote, load_pca_panel, neighbour_distance, panel_fit, panel_paths, project_dosage  # noqa: E402
 from just_vcf.ancestry.sites import facet_of, site_dosages  # noqa: E402
 
 SEED = 20261225
@@ -118,7 +118,8 @@ def read(
         (out / name).mkdir(parents=True, exist_ok=True)
     chosen = pl.read_csv(people, separator="\t").sort("iid")
     log = out / f"read.{shard}.tsv"
-    seen = set(pl.read_csv(log, separator="\t")["iid"].to_list()) if log.exists() else set()
+    # Anyone any log names is read already, whichever shard read them, so a run with another shard count resumes.
+    seen = {iid for done in sorted(out.glob("read.*.tsv")) for iid in pl.read_csv(done, separator="\t", infer_schema=False)["iid"].to_list()}
     for n, (iid, population, superpop) in enumerate(chosen.select("iid", "population", "superpop").iter_rows()):
         if n % shards != shard or iid in seen:
             continue
@@ -167,32 +168,43 @@ def curve(
     """The missing-sites curve on the people read: label accuracy and the share placed as with every site.
 
     `population_map` names, for a person's population, the panel populations that count as theirs
-    (`Han=CHB|CHS,...`): HGDP and 1000 Genomes sampled some of the same peoples under other labels."""
+    (`Han=CHB|CHS,...`): HGDP and 1000 Genomes sampled some of the same peoples under other labels. A person who is
+    one of the panel's reference samples (by IID) is voted with their own sample left out, as the drawn-people runs
+    leave theirs out; the panel's factors still hold them, so on such a panel the curve is not a held-out one, and the
+    first line says how many people that is."""
     model = load_pca_panel(panel_dir, panel, assembly)
     pca = model.pca
     pops, sups = model.populations.astype(str), model.superpops.astype(str)
     table, dosages = _people(out, panel)
+    reference_iids = pl.read_parquet(panel_paths(panel_dir, panel, assembly)["refpcs"], columns=["iid"])["iid"].cast(pl.String).to_numpy()
+    others = [reference_iids != iid for iid in table["iid"]]
+    inside = sum(int((~keep).sum() > 0) for keep in others)
     mapping = {key: set(value.split("|")) for key, value in (pair.split("=") for pair in population_map.split(",") if pair)}
-    own = [mapping.get(population, {population}) for population in table["population"]]
+    # A person's own label counts as well as the mapped ones: `hgdp_1kg` holds both HGDP's `Yoruba` and 1000 Genomes' `YRI`.
+    own = [mapping.get(population, set()) | {population} for population in table["population"]]
     table = table.with_columns(pl.Series("has_population", [bool(names & set(pops.tolist())) for names in own]))
     draws = _masks(pca.U.shape[0], len(dosages), seed)
     has_pop = table["has_population"].to_numpy()
     has_sup = table["superpop"].is_in(sorted(set(sups.tolist()))).to_numpy()
-    print(f"{panel}: {table.height} people, {int(has_pop.sum())} of a population it holds, {int(has_sup.sum())} of a broad group it holds")
+    print(
+        f"{panel}: {table.height} people, {int(has_pop.sum())} of a population it holds, {int(has_sup.sum())} of a broad group it holds, "
+        f"{inside} of them its own reference samples (left out of their own vote; not held out of its factors)"
+    )
     print("removed | method | population accuracy | broad accuracy | same population | same broad group")
 
-    def votes(coords: np.ndarray) -> tuple[str, str]:
-        return knn_vote(pca.pcs_ref, pops, coords, model.knn_k)[0], knn_vote(pca.pcs_ref, sups, coords, model.knn_k)[0]
+    def votes(coords: np.ndarray, keep: np.ndarray) -> tuple[str, str]:
+        reference = pca.pcs_ref[keep]
+        return knn_vote(reference, pops[keep], coords, model.knn_k)[0], knn_vote(reference, sups[keep], coords, model.knn_k)[0]
 
     with threadpool_limits(limits=1, user_api="blas"):
-        full = [votes(project_dosage(pca, dosage)) for dosage in dosages]
+        full = [votes(project_dosage(pca, dosage), keep) for dosage, keep in zip(dosages, others, strict=True)]
         for level in (float(x) for x in levels.split(",")):
             for method in ("mean", "read"):
                 pop_right = sup_right = same_pop = same_sup = 0
                 for n, (dosage, draw) in enumerate(zip(dosages, draws, strict=True)):
                     masked = np.where(draw < level, DEFAULT_MISSING, dosage)
                     coords = project_samples(pca, masked.reshape(-1, 1).copy())[0] if method == "mean" else project_dosage(pca, masked)
-                    placed = votes(coords)
+                    placed = votes(coords, others[n])
                     pop_right += placed[0] in own[n]
                     sup_right += placed[1] == table["superpop"][n]
                     same_pop += placed[0] == full[n][0]

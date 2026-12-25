@@ -111,16 +111,19 @@ held-out genotypes are read here, both consented-public:
   loader restricted to the panels' 81,090 positions (`load(pgen, sample=IID, sites=...)`, RM372), by
   `scripts/ancestry_held_out.py read`. The load still decodes all 84,325,213 variants (polars-bio cannot be handed
   the sites, P34), but keeps, writes and sorts only the 112,166 rows at them. One person (HGDP00557, 2026-12-25):
-  1,811 s of CPU and a peak of 15.8 GB on a machine at load 80 to 90 (2 h 26 min of wall time), above P34's floor (the
-  scan alone: 9.4 GB), the excess a synthetic run puts on the working sink's held batches, which it no longer holds
-  (`pgen.RESTRICTED_ROW_GROUP`; not yet measured on this fileset). Its dosages at both panels' sites equal
-  those RM363's whole-fileset load wrote for the same person, bit for bit. Each run still pays the `.pgen` and
-  `.pvar.zst` hashes. The release's `.pvar.zst` header (which has `##contig` lines) is not read, so the
-  facet's `assembly_label` is null and `infer_ancestry` itself would answer `assembly_unknown` there; the script
-  reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects them with the functions it
-  calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
-  RM363's 45 people in six shards, on the whole-fileset load, took 3,467 to 11,730 s each, so RM348's first item is
-  still owed from HGDP+1kGP. What is below comes from the AADR fold.
+  first 1,811 s of CPU and a peak of 15.8 GB, RSS plus swap; with the working sink's small row groups
+  (`pgen.RESTRICTED_ROW_GROUP`, RM372) and the fileset registered once (RM380), 1,257 s of CPU and a peak of 5.4 GB
+  (1,335 s of wall time at four threads), below the 9.4 GB the scan alone used to take (now 5.1 GB). A whole-fileset
+  load of the same person measured the same way, alone: 2,330 s of CPU, a peak of 6.5 GB, 5,665 s of wall time on a
+  busier machine. Its dosages at both panels' sites equal those RM363's whole-fileset load wrote for the same person,
+  bit for bit, before and after RM380. The next person read took 1,409 s of CPU at the same peak (5.3 GB), 70 minutes
+  of wall time beside other agents' runs. Each run still pays the `.pgen` and
+  `.pvar.zst` hashes. Since RM380 the release's `.pvar.zst` header is read, so the facet's `assembly_label` is
+  GRCh38 (inferred from its `##contig` lengths; before, it was null and `infer_ancestry` would have answered
+  `assembly_unknown`); the script reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects
+  them with the functions it calls, so the numbers are the library's placement, not a second implementation. RM363's 45 people in six shards,
+  on the whole-fileset load, took 3,467 to 11,730 s each; 31 of them were read so before the shards were stopped, and
+  RM380 read more with the restricted load (the curve below says how many). The AADR fold is the other source.
   Note who those 45 are held out of: they are HGDP people, so they are outside `1000g`'s reference samples, but 817
   of HGDP's 819 are inside `hgdp_1kg`'s, where only the KING-cut relatives are not. A curve on `hgdp_1kg` from them
   is a curve on the panel's own people unless each is left out of the vote, as the drawn-people runs leave theirs
@@ -181,9 +184,52 @@ compared with. The drawn Middle Easterners' ratios (median 2.05) bracket these; 
 nearer. Five people is five people, and none of them is a person `1000g` *does* hold, so this bounds the misses and
 not the false flags.
 
-**The default is provisional**, and says so: the one panel with real held-out people of groups it holds cannot
-separate 1.1 from 1.5, since none of its 60 reaches 0.85, and the false-flag side on `1000g` is still drawn people.
-RM348's HGDP+1kGP curve, once F44 allows it, is what would settle it.
+**RM348's held-out curve on `1000g`** (2026-12-25, RM380; `scripts/ancestry_held_out.py curve` and `range`, seed
+20261225, defaults otherwise). 35 HGDP people, none of them a `1000g` reference sample: 19 of five populations
+`1000g` holds under its own labels (Yoruba as YRI, Han as CHB or CHS, Japanese as JPT, Tuscan as TSI, Dai as CDX;
+4, 3, 4, 4 and 4 people) and 16 Middle Easterners of four (Bedouin, Druze, Mozabite, Palestinian, 4 each), a broad
+group it lacks. 31 were read by RM363's whole-fileset load and 4 more Dai by the restricted load, each at 47,623 to
+48,404 of the panel's 53,526 sites; the other 10 of RM363's 45 were not read (about 70 minutes each beside other
+agents' runs). Fine population and broad group are scored on the 19, "as with every site" on all 35:
+
+| Sites removed | 0 | 20 % | 40 % | 60 % | 70 % | 80 % | 90 % | 95 % |
+|---|---|---|---|---|---|---|---|---|
+| fine population, sites read alone | 0.84 | 0.79 | 0.79 | 0.84 | 0.74 | 0.74 | 0.74 | 0.63 |
+| fine population, mean at unread sites | 0.63 | 0.32 | 0.32 | 0.16 | 0 | 0 | 0 | 0 |
+| broad group, sites read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| broad group, mean at unread sites | 1.00 | 0.79 | 0.79 | 0.79 | 0.21 | 0.21 | 0 | 0 |
+| same fine population as with every site (35), read alone | 1.00 | 0.97 | 0.97 | 0.89 | 0.89 | 0.89 | 0.83 | 0.74 |
+| same broad group as with every site (35), read alone | 1.00 | 1.00 | 0.97 | 0.94 | 0.94 | 0.94 | 0.94 | 0.94 |
+
+So on real held-out genotypes the projection on the sites read keeps every broad group to 95 % removed and the fine
+population near its baseline to 60 %, slipping by a tenth from 70 % (0.84 to 0.74), which is where the coverage
+floor (`DEFAULT_COVERAGE_FLOOR`, 80 % removed) sits; the curve supports keeping it there. The baseline (0.84) is the
+drawn people's 0.62 corrected: real people carry more than the stored factors. It agrees with just-dna-lite's
+five-fold held-out run (0.80 at 0 %, 0.77 to 0.79 to 60 %). Nineteen people of five populations is a small sample,
+and the three misplaced with every site read are voted a neighbouring population (two Yoruba as ESN, one Han as
+KHV).
+
+The distance ratio on the same people (`range`; `neighbour_distance_ratio`, the cut's quantity), per person:
+
+| Sites removed | 0 | 40 % | 60 % | 80 % | 90 % |
+|---|---|---|---|---|---|
+| held in (19): highest ratio | 1.04 | 1.08 | 0.99 | 1.16 | 1.05 |
+| held in: median | 0.55 | 0.61 | 0.55 | 0.65 | 0.77 |
+| Middle East (16): lowest ratio | 1.67 | 1.42 | 1.49 | 1.26 | 1.15 |
+| Middle East: share above 1.5 | 1.00 | 0.94 | 0.94 | 0.81 | 0.62 |
+| Middle East: share above 1.3 | 1.00 | 1.00 | 1.00 | 0.94 | 0.81 |
+
+No held-in person reaches 1.2 at any coverage, and every one is voted its own broad group. The Middle Easterners are
+all placed in a group `1000g` holds (EUR for 11, AMR for 5) and all flagged at 1.5 with every site read; with sites
+removed some drift toward the nearest group, Druze the soonest (HGDP00557 at 1.26 with 80 % removed).
+
+**The cut these support.** `DEFAULT_DISTANCE_CUT` = 1.5 false-flags none of the 19 at any coverage, so its
+false-flag side on real held-out genotypes is now measured on two panels (0 of 60 on the AADR fold, 0 of 19 here).
+It misses more as coverage falls (1 of 16 at 40 %, 3 at 80 %, 6 at 90 %). A cut of 1.3 would also flag none of the
+19 (their highest, 1.16, is 0.14 below it) and miss none of the 16 to 60 % removed (1 at 80 %, 3 at 90 %): the
+held-out data support 1.3 as well as 1.5, and 1.3 catches more of the people whose group the panel lacks. The margin
+under 1.3 rests on 19 people of five populations, against 60 on the AADR fold (highest 0.84), so 1.3 is the lower
+bound these numbers support, not a measured optimum. The default stays 1.5 here; moving it is the lead's call.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut

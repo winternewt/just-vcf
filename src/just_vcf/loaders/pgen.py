@@ -1,7 +1,7 @@
 """Load a PLINK 2 fileset (`pgen`): the `.pgen` genotype matrix with its `.pvar` and `.psam` (RM358).
 
-polars-bio reads the fileset (`scan_pgen`), one row per `.pvar` variant with the chosen sample's
-genotype, and this module makes `calls` rows of it, one facet per sample. What the fileset does not
+polars-bio reads the fileset (`register_pgen`, queried by `pb.sql`: `registered`), one row per `.pvar` variant
+with the chosen sample's genotype, and this module makes `calls` rows of it, one facet per sample. What the fileset does not
 state stays unknown: it has no depth, quality, FILTER, reference blocks or caller, and its build is
 known only where the `.pvar` header states it (`##reference`, `##contig` lengths, read by the VCF rules).
 
@@ -43,6 +43,9 @@ import hashlib
 import io
 import logging
 import struct
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -74,7 +77,7 @@ FORMATS: frozenset[str] = frozenset({"pgen"})
 """Format ids this loader reads."""
 
 GENOTYPE_FIELDS = ("GT", "PHASED", "DS_STORED")
-"""What `scan_pgen` is asked for: the hardcall, its phase, and the dosage the file stores (null where it
+"""What polars-bio is asked for (`registered`): the hardcall, its phase, and the dosage the file stores (null where it
 stores none; polars-bio's `DS` fills those from the hardcall, which is not the file's)."""
 
 PVAR_FIXED = ("CHROM", "POS", "ID", "REF", "ALT")
@@ -251,7 +254,7 @@ class PvarHeader:
     bim_order: bool
     """No `#CHROM` line: the columns are PLINK 2's BIM order, whose alleles are A1/A2."""
     read: bool
-    """False for a `.pvar.zst`, whose header is not read here (zstd is not a dependency)."""
+    """False where the header could not be read: a zstd-compressed `.pvar` whose head is not UTF-8 text."""
     contigs: list[dict] | None
     """`##contig` lines as the VCF loader reads them; None where no header was read."""
     chr_set: str | None
@@ -259,6 +262,8 @@ class PvarHeader:
     to 26 as they are written."""
     info: tuple[str, ...] = ()
     """The INFO keys the header declares (an imputation's `R2` survives a `.pvar` written from its VCF)."""
+    zstd: bool = False
+    """The `.pvar` is zstd-compressed (a `.pvar.zst`, by its magic bytes)."""
 
 
 @dataclass(frozen=True)
@@ -382,30 +387,57 @@ def _bits(data: bytes, count: int) -> list[bool]:
     return [bool(data[index // 8] >> (index % 8) & 1) for index in range(count)]
 
 
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+"""A zstd frame's first four bytes: how a `.pvar.zst` is told (by its bytes, not its name)."""
+
+
+def _pvar_head(pvar: Path, compressed: bool) -> list[str] | None:
+    """The `.pvar`'s lines up to the first that is neither a `##` line nor blank, that one included. A zstd-compressed
+    one is read through polars (`scan_lines` decompresses it, on both majors) a growing number of lines at a time, so
+    only its head is decompressed (RM380); None where that head is not UTF-8 text, which polars refuses. A stream cut
+    short before the head ends is refused (`PgenFilesetError`): the fileset cannot be read."""
+    ends = lambda line: not line.startswith("##") and line.strip() != ""  # noqa: E731
+    if not compressed:
+        lines: list[str] = []
+        with pvar.open("rb") as handle:
+            for raw in handle:
+                lines.append(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
+                if ends(lines[-1]):
+                    break
+        return lines
+    for count in (1 << 8, 1 << 14, _HEADER_LINES_CAP + 1):
+        try:
+            lines = scan_text_lines(pvar, "line").head(count).collect().to_series().to_list()
+        except pl.exceptions.ComputeError:
+            return None
+        except OSError as error:
+            # polars' zstd reader: a frame cut short, which polars-bio cannot read either.
+            raise PgenFilesetError(f"the .pvar.zst is not a whole zstd stream ({error})") from None
+        end = next((at for at, line in enumerate(lines) if ends(line)), None)
+        if end is not None:
+            return lines[: end + 1]
+        if len(lines) < count:
+            break
+    return lines
+
+
 def read_pvar_header(pvar: Path) -> PvarHeader:
-    """The `.pvar`'s `##` lines and columns, read from a plain `.pvar`; a `.pvar.zst` is not read."""
-    if pvar.suffix.lower() == ".zst":
-        return PvarHeader(meta=[], columns=[], bim_order=False, read=False, contigs=None, chr_set=None)
-    meta: list[str] = []
-    columns: list[str] = []
-    first_row: str | None = None
+    """The `.pvar`'s `##` lines and columns, plain or zstd-compressed (a `.pvar.zst`, RM380)."""
     with pvar.open("rb") as handle:
-        for raw in handle:
-            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-            if line.startswith("##") and len(meta) < _HEADER_LINES_CAP:
-                meta.append(line)
-            elif line.startswith("#"):
-                columns = line[1:].split()
-                break
-            elif line.strip():
-                first_row = line
-                break
+        zstd = handle.read(4) == ZSTD_MAGIC
+    head = _pvar_head(pvar, zstd)
+    if head is None:
+        return PvarHeader(meta=[], columns=[], bim_order=False, read=False, contigs=None, chr_set=None, zstd=zstd)
+    meta = [line for line in head if line.startswith("##")][:_HEADER_LINES_CAP]
+    last = head[-1] if head and not head[-1].startswith("##") and head[-1].strip() else None
+    columns = last[1:].split() if last is not None and last.startswith("#") else []
+    first_row = last if last is not None and not last.startswith("#") else None
     if not columns:
         width = len(first_row.split()) if first_row else 0
-        return PvarHeader(meta=[], columns=_BIM_ORDER.get(min(width, 6), []), bim_order=True, read=True, contigs=None, chr_set=None)
+        return PvarHeader(meta=[], columns=_BIM_ORDER.get(min(width, 6), []), bim_order=True, read=True, contigs=None, chr_set=None, zstd=zstd)
     header, _ = read_header(io.BytesIO("".join(f"{line}\n" for line in [*meta, "#" + "\t".join(columns)]).encode()))
     chr_set = next((line.split("=", 1)[1] for line in meta if line.startswith("##chrSet=")), None)
-    return PvarHeader(meta=meta, columns=columns, bim_order=False, read=True, contigs=header.contigs, chr_set=chr_set, info=tuple(header.info))
+    return PvarHeader(meta=meta, columns=columns, bim_order=False, read=True, contigs=header.contigs, chr_set=chr_set, info=tuple(header.info), zstd=zstd)
 
 
 def read_psam(psam: Path) -> Psam:
@@ -472,13 +504,21 @@ def ploidy_statements(psam: Psam, index: int) -> list[str] | None:
     return None if value is None else [f"{SEX_STATEMENT}{value}"]
 
 
+def zstd_info_unread(pvar: PvarHeader) -> bool:
+    """A `.pvar.zst` with an INFO column whose header declares none of `INFO_READ`'s keys: its rows are not read for
+    INFO (RM380). Reading them decompresses the whole file once more beside polars-bio's own parse, minutes on the
+    84M-variant HGDP+1kGP release, whose header declares AC, AF and the like and none of these; a plain `.pvar`'s rows
+    are read whatever its header declares."""
+    return pvar.zstd and pvar.read and "INFO" in pvar.columns and not set(pvar.info) & set(INFO_READ)
+
+
 def info_columns(pvar_path: Path, pvar: PvarHeader) -> pl.LazyFrame | None:
     """The `.pvar`'s INFO keys `INFO_READ` names, one row per variant in file order (`_variant`, as `calls_rows`
     indexes polars-bio's rows): `info_END` as a whole number and each imputation quality as the list of its
-    comma-separated values, as the VCF reader gives them (`info_R2`…). None where the `.pvar` has no INFO column, is
-    headerless (BIM order) or is a `.pvar.zst`, whose rows are not read here. Fields are split at whitespace, as
-    polars-bio splits a `.pvar` line."""
-    if not pvar.read or pvar.bim_order or "INFO" not in pvar.columns:
+    comma-separated values, as the VCF reader gives them (`info_R2`…). None where the `.pvar` has no INFO column or
+    is headerless (BIM order), and for a `.pvar.zst` whose header declares none of the keys read (`zstd_info_unread`).
+    Fields are split at whitespace, as polars-bio splits a `.pvar` line."""
+    if not pvar.read or pvar.bim_order or "INFO" not in pvar.columns or zstd_info_unread(pvar):
         return None
     line = pl.col("line")
     fields = line.str.extract_all(r"\S+")
@@ -501,9 +541,22 @@ def info_columns(pvar_path: Path, pvar: PvarHeader) -> pl.LazyFrame | None:
     )
 
 
-def scan(path: Path, sample: str) -> pl.LazyFrame:
-    """The fileset's variants with `sample`'s genotype fields, 1-based."""
-    return pb.scan_pgen(str(path), genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
+@contextmanager
+def registered(path: Path, sample: str) -> Iterator[pl.LazyFrame]:
+    """The fileset's variants with `sample`'s genotype fields, 1-based, for as long as the block runs (RM380).
+
+    polars-bio parses the whole `.pvar` into a table at each registration. `scan_pgen` registers the fileset when the
+    frame is built and keeps that table registered after (so `pb.sql` can query it, P34), and every collect registers
+    and parses it again: two parsed `.pvar` tables at once in each collect, and one more per collect. Registered once
+    here under a name of its own and queried through `pb.sql`, every collect of the frame reads the one table, which
+    is dropped when the block ends, whatever ends it. On 5M synthetic variants (polars-bio 0.37.0, two threads) the
+    load's two passes peaked at 488 MB above the import against 922 MB through `scan_pgen`, at half the CPU."""
+    name = f"just_vcf_pgen_{uuid.uuid4().hex}"
+    pb.register_pgen(str(path), name, genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
+    try:
+        yield pb.sql(f'SELECT * FROM "{name}"')
+    finally:
+        pb.sql(f'DROP TABLE IF EXISTS "{name}"')
 
 
 def calls_rows(
@@ -680,8 +733,7 @@ class ScanCounts:
 
 
 def scan_counts(variants: pl.LazyFrame) -> ScanCounts:
-    """`ScanCounts` over every variant of the scan, in one pass: each collect makes polars-bio parse the whole
-    `.pvar` again (RM372)."""
+    """`ScanCounts` over every variant of the scan, in one pass (RM372): no genotype is read."""
     per_contig = variants.group_by("chrom").agg(pl.col("start").max().alias("end"), pl.len().alias("rows")).collect()
     unplaced = sorted(UNPLACED_CHROMS)
     return ScanCounts(
@@ -788,7 +840,12 @@ def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader, haploid: Ha
     if counts["past_gt"]:
         found.append(f"{counts['past_gt']} genotype(s) naming an allele index past {GT_INDEX_MAX}, which gt cannot hold, read with that slot null")
     if not pvar.read:
-        found.append("a .pvar.zst: its header is not read (zstd is not a dependency), so no build or contig is stated")
+        found.append("a .pvar.zst whose header is not UTF-8 text: its header is not read, so no build or contig is stated")
+    if zstd_info_unread(pvar):
+        found.append(
+            f"a .pvar.zst whose header declares none of the INFO keys read ({', '.join(INFO_READ)}): its INFO column is not "
+            "read, so END, SVLEN and imputation qualities stay unread even where a row writes one"
+        )
     if pvar.chr_set is not None:
         found.append(f"the .pvar declares a chromosome set ({pvar.chr_set}): codes 23 to 26 are kept as written, not read as human X, Y, XY and MT")
     return found

@@ -82,6 +82,20 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   grace period. An entry a run has written into since keeps its old generations beside the new one until
   `clear_cache` (SCHEMA, "A repaired store does not serve what its damaged state computed"). A cache that ran RM375's
   code computes each such result once more; one from 0.2.2 or before computes it once, as RM375 already made it.
+
+- **docs/ANCESTRY_PANELS.md has RM348's held-out curve on `1000g`** (RM348 item 1, read with RM380's load). 35 HGDP
+  people outside the panel's reference samples, 19 of populations it holds: the fine population 0.84 with every site
+  and 0.74 from 70 to 90 % removed on the sites read, the broad group 1.00 to 95 %, which keeps the coverage floor at
+  80 %. Their distance ratio never reaches 1.2, and the 16 Middle Easterners' never falls below 1.15 (1.42 to 60 %
+  removed): the default cut, 1.5, false-flags none of them, and 1.3 is supported too (a choice left to the lead). No
+  library change.
+
+- **A VCF Zarr store's kept key of a fixed Number above 1 comes back declared as written** (RM380, RM369 item 8). Such
+  a key gets a dimension of its own in the store, as a key of `Number=.` does, so `load(store, keep_fields=...)`
+  declared it `.`. `write_vcf_zarr` now records the count in the array's `.zattrs` (`just_vcf_number`), and the loader
+  reads it back; a store another tool wrote, without it, still reads `.`, never a count guessed from the width. The
+  test fails on the code before. Patch.
+
 - **A lifted single `0/0` record no longer becomes a derived variant** (RM378, D17, amending D9; `LIFT_VERSION` 27).
   A single-base `0/0` record with no ALT over a base the target writes otherwise stays behind as
   `ref_call_mismatch_after_lift`, a new reason in `UNLIFTED_REASONS`, counted in `Lifted.reasons` and the warning per
@@ -93,10 +107,47 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   naming an ALT, so neither could be measured (SCHEMA, "Lifting" step 3a). **Values change** on RM355's unreleased
   output: those rows leave the lifted facet, and every lifted facet's `facet_id` moves with the version.
   `tests/test_liftover_derived_hg002.py` asserts the records stay behind and counts the caller's call there by FILTER.
+
+- **`scripts/ancestry_held_out.py curve` votes a panel's own reference sample with that sample left out** (RM348).
+  The HGDP people of HGDP+1kGP are reference samples of `hgdp_1kg` (all 45 chosen), so their vote counted
+  themselves; the first line now says how many people are the panel's own, and that the panel's factors still hold
+  them, so on such a panel the curve is not a held-out one. On `1000g`, which holds none of them, nothing changes.
+  A person's own population label now counts beside the ones `--population-map` names: the map replaced it, so on
+  `hgdp_1kg`, which holds both HGDP's `Yoruba` and 1000 Genomes' `YRI`, an HGDP Yoruba placed among HGDP Yoruba
+  scored wrong (31 people at 0 % removed: 0.48 before, 0.68 after). No library change.
+
+- **`scripts/ancestry_held_out.py read` resumes across shard counts** (RM348). It skipped only the people its own
+  shard's log named, so a run with another shard count read again everyone the other shards had read; it now skips
+  anyone any `read.*.tsv` in the output names. No library change.
+
+- **A `.pvar.zst`'s header is read** (RM380 item 3). A zstd-compressed `.pvar` (told by its magic bytes) had its
+  header skipped, so a fileset like the PGS Catalog's HGDP+1kGP release, whose header carries GRCh38's `##contig`
+  lengths, loaded with no build. Its head alone is now decompressed through polars (`scan_lines`, on both majors) and
+  read by the same rules as a plain `.pvar`'s: HGDP+1kGP's facets get `assembly_label` GRCh38 (inferred from the
+  lengths, though the header names `chr1` above rows named `1`), `header_contigs` and the digest, and a male's X and Y
+  are read haploid outside GRCh38's PARs instead of along the whole of X. Its INFO column is read only where the header
+  declares END, SVLEN or an imputation quality, since reading it decompresses the rows once more (HGDP+1kGP declares
+  none; a warning says so). A head that is not UTF-8 text stays unread, with a warning; a stream cut short before
+  its head ends (polars-bio cannot read it either) is refused with `PgenFilesetError`. **Values change** for such
+  facets' build fields and their males' X and Y PAR rows. Patch.
+
+- **A `pgen` load parses the `.pvar` once, and leaves no table registered** (RM380 item 1, P34). polars-bio's
+  `scan_pgen` keeps its scan-time table registered (so `pb.sql` can query it) and registers and parses the `.pvar` again
+  at every collect, so each of the load's two passes held two parsed `.pvar` tables, and the scan's stayed registered
+  after the load. The load now registers the fileset once under a name of its own (`pb.register_pgen`), reads both
+  passes through `pb.sql`, and drops the table when it ends, failed or not (`loaders.pgen.registered`). Measured on
+  polars-bio 0.37.0 (the lock), two threads, peak RSS plus swap above the import for the load's two passes: 286 to 156
+  MB on 1.2M synthetic variants, 922 to 488 MB on 5M, at half the CPU (12.5 to 6.8 s); the rows come in the same
+  order. Loading samples one after another in one process no longer leaves a parsed `.pvar` behind each (about 350 MB
+  each at 5M variants without the drop). On the 84M-variant HGDP+1kGP release, the fileset counted with no genotype
+  read (P34's floor) peaked at 5,069 MB RSS plus swap in 158 s (166 s CPU, four threads), where `scan_pgen`'s count
+  peaked at 9,381 MB in 1,328 s (498 s CPU, two threads, a loaded machine). No value changes.
+
 - **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
   a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
   held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked
-  at 15,759 MB before it, against 9,381 MB for the scan alone; the fixed load is not yet measured there. The restricted load's working parquet now flushes every 4,096 rows
+  at 15,759 MB before it, against 9,381 MB for the scan alone; with this fix and RM380's single registration it peaks at
+  5,377 MB (1,257 s CPU, where it took 1,811 s), and a whole-fileset load of the same person at 6,511 MB (2,330 s CPU). The restricted load's working parquet now flushes every 4,096 rows
   (`pgen.RESTRICTED_ROW_GROUP`). On 5M synthetic variants at 50,000 sites the load peaks at 917 MB, where it peaked at
   1,255 MB (the whole load: 1,593 MB). No value changes.
 

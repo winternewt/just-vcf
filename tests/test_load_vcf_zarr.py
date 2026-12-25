@@ -231,6 +231,34 @@ def test_kept_fields_come_back_from_the_store_they_were_written_to(tmp_path: Pat
     assert any("format.NOPE" in warning and "no array" in warning for warning in absent.warnings)
 
 
+def test_a_fixed_number_above_one_comes_back_declared_as_written(tmp_path: Path) -> None:
+    """RM380 (RM369 item 8): a kept key of a fixed Number above 1 gets a dimension of its own in the store, as a key of
+    `Number=.` does, so the reader declared it `.`; `write_vcf_zarr` records the count in the array's `.zattrs` and the
+    reader declares it as written, INFO and FORMAT alike, while a `.` key stays `.` at the same width."""
+    meta = (
+        '##INFO=<ID=XP,Number=2,Type=Integer,Description="Two">\n'
+        '##INFO=<ID=XV,Number=.,Type=Integer,Description="Any">\n'
+        '##FORMAT=<ID=JPL,Number=3,Type=Integer,Description="Three">\n'
+    )
+    path = tmp_path / "fixed.vcf"
+    records = ["1\t100\t.\tA\tG\t50\tPASS\tXP=1,2;XV=4,5\tGT:JPL\t0/1:1,2,3", "1\t200\t.\tA\tG\t50\tPASS\tXP=3,4;XV=6,7\tGT:JPL\t1/1:4,5,6"]
+    path.write_text(vcf_text(records, fmt=("GT",)).replace("#CHROM", meta + "#CHROM"))
+    kept = ["info.XP", "info.XV", "format.JPL"]
+    loaded = load(path, keep_fields=kept)
+    store = write_vcf_zarr(loaded, tmp_path / "fixed.vcz").path
+    back = load(store, keep_fields=kept)
+    numbers = {d.name: d.number for d in back.extra_declarations}
+    assert numbers == {d.name: d.number for d in loaded.extra_declarations} == {"info.XP": "2", "info.XV": ".", "format.JPL": "3"}
+    got, want = back.calls.collect()["extra"], loaded.calls.collect()["extra"]
+    for field in kept:
+        assert got.struct.field(field).to_list() == want.struct.field(field).to_list(), field
+    # Another tool's store of the same shape, without the count: `.` as before, never a count guessed from the width.
+    attrs = json.loads((store / "variant_XP" / ".zattrs").read_text())
+    attrs.pop("just_vcf_number")
+    (store / "variant_XP" / ".zattrs").write_text(json.dumps(attrs))
+    assert {d.name: d.number for d in load(store, keep_fields=kept).extra_declarations}["info.XP"] == "."
+
+
 def test_a_copy_of_a_store_is_the_same_facet_and_a_changed_one_is_not(tmp_path: Path) -> None:
     store = write_vcf_zarr(loaded_from(tmp_path, RICH, fmt=RICH_FORMAT), tmp_path / "one" / "out.vcz").path
     copy = Path(shutil.copytree(store, tmp_path / "two" / "out.vcz"))

@@ -146,8 +146,18 @@ plus swap, synthetic filesets with `chrom:pos:ref:alt` ids (the trace script sam
   load's first peak was above the whole load's (the synthetic run puts that on the sink's held batches); its CPU is
   the comparable figure. The dosages match what those whole loads wrote for the same person
   (HGDP00557, both panels: `numpy.array_equal` true, 48,288 and 45,693 sites used).
+- **After, RM380** (2026-12-25, the same person, one run at a time, four threads, the process tree sampled every
+  0.5 s; the machine shared with other agents' runs). The fileset now registered once and read through `pb.sql`
+  (`pgen.registered`, the second parsed `.pvar` gone, P34's verdict) and the `.pvar.zst` header read: the scan
+  alone, counted, **5,069 MB** in 158 s (166 s CPU), where it took 9,381 MB; the restricted load **5,377 MB**, 1,257 s
+  CPU, 1,335 s wall (a few single-threaded projections ran beside it), with the row-group fix and the single
+  registration together (the row-group fix alone was not measured on this fileset); the whole-fileset load, alone,
+  **6,511 MB**, 2,330 s CPU, 5,665 s wall, 84,325,213 rows. So the restricted load now costs 54% of the whole load's
+  CPU and 83% of its peak: the floor that stays is polars-bio's one parsed `.pvar`. The restricted dosages still
+  equal RM363's for HGDP00557, bit for bit, on both panels. The site list stays a join after the scan (RM380 item
+  2): no measurement argued for pushing it down, whose cost is linear in the list (P34(b)).
 
-What stays: every variant is still decoded, and a load still holds the parsed `.pvar` twice (P34). Code:
+What stays: every variant is still decoded, and a load holds one parsed `.pvar` (P34). Code:
 `loading.canonical_parts`, `loading.in_canonical_order`, `loaders/pgen.py` `site_list`, `restrict`, `scan_counts`;
 tests: `tests/test_spill_order.py`, `tests/test_load_pgen.py` (the site list's).
 

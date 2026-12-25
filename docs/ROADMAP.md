@@ -156,7 +156,7 @@ polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 ref
 seat files it upstream once checked against PLINK 2's spec.
 
 ## RM361 — The N-way reading after RM323
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm344-361-spans-readings · **Owner:** lead
 
 Severity: low · Status: not started; RM323's residuals
 

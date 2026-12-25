@@ -307,3 +307,32 @@ A reload of the same file (as `resolve_ref` in another process needs) costs abou
 by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
 file pays it again each time; starting from the store does not.
 
+
+## F45 — Neither a store nor a cache entry records a digest of its own files
+
+Severity: medium · Found 2026-12-25 checking `/data` after the NTFS copy (RM379, [DATA_DIGESTS.md](DATA_DIGESTS.md)).
+
+A person store's `manifest.json` (`store.StoredFacet`) keeps each facet's id, the time it was added and its
+warnings. A cache entry's manifest (`cache.CacheEntry`) keeps its input's sha256 (`source_sha256`), the version
+keys and `size_bytes`. Neither records a digest of the parquet files it holds. A generation's key
+(`cache.content_key`) digests the bytes the step staged, and for `load`'s spill those are the unsorted sink,
+which is deleted once the sorted parts are written. So the key cannot be checked against the files at rest. When
+`/data` was checked after the copy, RM322's store (48 parquet files) and the two caches (109 entries) could be
+compared only by total size. All sizes were equal, but equal sizes do not show that the bytes are intact. A
+damaged refget store at least reads back as damaged through `verify` (RM374). A damaged facet in a store reads
+as rows, with nothing to say they changed. A cache entry can be rebuilt with `clear_cache`. A store cannot,
+once its sources are gone.
+
+Why each repair that comes to mind is wrong as it stands:
+
+- *Hash each file as it is committed and keep the sha256 in the manifest:* that is one more read of every file
+  written, on top of F43's five or so passes. Unless the digest is taken from the bytes on their way out, it
+  hashes what the page cache holds, not what reached the disk.
+- *Check against the generation key:* for `load`'s spill the key covers bytes that no longer exist. For a
+  derived step it also covers the facet row and the step's versions, so the check would have to rebuild the
+  step's inputs to recompute it.
+- *Store the order-free row digest `Store` already computes (`store._digest`):* `store.py` keeps it out of the
+  manifest on purpose, because polars' row hash is not stable across releases. A store read after a polars
+  upgrade would read as damaged.
+- *Rely on parquet's own checksums:* whether polars writes page CRCs, and whether any reader here checks them,
+  was not examined.

@@ -131,7 +131,7 @@ def test_a_gvcf_loads_on_one_polars_thread(tmp_path: Path) -> None:
     env = {**os.environ, "POLARS_MAX_THREADS": "1", "JUST_VCF_CACHE_DIR": str(tmp_path / "cache")}
     try:
         done = subprocess.run(
-            [sys.executable, "-c", SMALL_POOL_LOAD, str(path), str(tmp_path / "store")], env=env, capture_output=True, text=True, timeout=120
+            [sys.executable, "-c", SMALL_POOL_LOAD, str(path), str(tmp_path / "store")], env=env, capture_output=True, text=True, timeout=120, check=False
         )
     except subprocess.TimeoutExpired:
         pytest.fail("a gVCF load on one polars thread did not finish in 120 s: a sink waits forever again (RM373)")

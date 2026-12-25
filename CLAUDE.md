@@ -414,15 +414,18 @@ workarounds marked "stays while 1.x is admitted".
 - **Polars horizontal `concat` and `strict`:** polars 2 always requires equal heights and deprecates
   `strict`; polars 1.x pads the shorter frame unless `strict=True` and deprecates leaving it out. No
   call is silent on both, so `vrs._EQUAL_HEIGHTS` passes it only to 1.x (met 2026-11-16).
-- **Polars 1.x lazy sinks run together in one `pl.collect_all` wait forever on a small pool** once a plan holds a
-  `map_batches` function that runs the engine itself (`schema.canonical_chrom_expr`'s `Series.replace` does, and most
-  `Series` methods are an engine call underneath). polars 1.44 parks every thread in a futex wait when its pool has no
-  more threads than there are sinks: two sinks from 2 threads up, four sinks at 2, 3 and 4, and a gVCF `load` at 1 too
-  (met 2026-12-25, RM373); a sink run alone never waited. Sink parquet through `loading.sink_parquets`, which runs the
-  sinks together on polars 2 and one after the other on 1.x (`loading._JOINT_SINKS`). A load's joint sink read the
-  source once per frame anyway, on both majors, so one at a time loses only the sinks' parallelism: a 3.3M-record
-  synthetic gVCF's sinks took 1.5 to 1.9 times as long at 4 threads, the load 18 to 27% longer. Joint `collect_all`s
-  that are not sinks, in-memory or streaming, did not wait in the same probes. The gate stays while 1.x is admitted.
+- **Polars 1.x lazy sinks run together in one `pl.collect_all` can wait forever on a small pool** once a plan holds a
+  `map_batches` function that runs the engine itself (`schema.canonical_chrom_expr`'s `Series.replace` does, as does
+  every `Series` method polars dispatches to an expression). polars 1.44 parked every thread in a futex wait in these
+  cells (met 2026-12-25, RM373): two synthetic sinks at 2 threads (1, 3 and 4 passed), four synthetic sinks at 2, 3
+  and 4 (1 passed), a gVCF `load`'s two at 1 and 2, a store add of such frames at 1 and 2; a sink run alone never
+  waited. No rule from the pool size alone fits every cell, so do not gate on it. Sink parquet through
+  `loading.sink_parquets`, which runs the sinks together on polars 2 and one after the other on 1.x
+  (`loading._JOINT_SINKS`). A load's joint sink read the source once per frame anyway, on both majors, so one at a
+  time loses only the sinks' parallelism: on a 3.3M-record synthetic gVCF at 4 threads the sinks took 1.5 to 2.0
+  times as long and the load 18 to 49% longer in five pairs of runs, 76% in a sixth (a shared machine, load average
+  57 to 98 on 16 logical cores). Joint `collect_all`s that are not sinks, in-memory or streaming, did not wait in the
+  same probes. The gate stays while 1.x is admitted.
 - **Polars 2 `explain` fuses a union of scans into one scan of several files** (`Parquet SCAN [a, b]`,
   `[a, ... N other sources]` past two), where 1.x drew a `UNION` of one scan per file. Count the files
   a plan reads, never its `SCAN` nodes (`tests/test_spill_order.py` `scanned_files`; met 2026-11-16).

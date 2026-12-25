@@ -69,10 +69,10 @@ SPILL_ROW_GROUP = 200_000
 
 _JOINT_SINKS: bool = int(pl.__version__.split(".", 1)[0]) >= 2
 """Whether frames sink to parquet together, in one `pl.collect_all` of lazy sinks, on the installed polars
-(`sink_parquets`). polars 1.44 waits forever there once a plan holds a `map_batches` function that runs the
-engine itself (`schema.canonical_chrom_expr`'s `Series.replace`) and its pool has no more threads than there
-are sinks: two synthetic sinks at 2 threads, four at 2 to 4, and `load`'s and a store add's at 1 and 2 (RM373,
-met 2026-12-25); a sink run alone never did. Run alone, a 1.x sink reads nothing more: a load's joint sink
+(`sink_parquets`). polars 1.44 can wait forever there once a plan holds a `map_batches` function that runs
+the engine itself (`schema.canonical_chrom_expr`'s `Series.replace`), on a small pool: two synthetic sinks at
+2 threads, four at 2 to 4, `load`'s and a store add's at 1 and 2 (RM373, met 2026-12-25); a sink run alone
+never did, and no rule from the pool size alone fits every case. Run alone, a 1.x sink reads nothing more: a load's joint sink
 read the source file once per frame anyway, on both majors (328 MiB for a 164 MiB gVCF, RM373), so only the
 sinks' parallelism goes. Drop the gate, and sink together always, once the floor is polars 2."""
 

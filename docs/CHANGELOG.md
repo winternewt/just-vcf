@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`scripts/ancestry_held_out.py read` loads each person at the panels' sites only** (RM372, F44 resolved here, P34
+  upstream). It passes the union of the panels' 81,090 positions as `sites`, so the 84M variants elsewhere are never
+  written or sorted. HGDP00557: 1,811 s CPU, peak 15.8 GB (the floor polars-bio's parsed `.pvar` sets), dosages equal
+  to the whole-fileset load's for both panels. F44 moves to docs/PREVIOUS_ISSUES.md with the measurements by stage.
+  No library change.
+
 - **A PLINK 2 fileset's MT calls load haploid** (RM369 item 5). PLINK reads MT haploid whatever the sex, and plink2
   writes such a call as a homozygous pair, which loaded as a diploid `[1, 1]`. In a human set every sample's
   homozygous and missing MT calls now load with one allele, counted; a het (a heteroplasmy) keeps both, counted, and a

@@ -1316,7 +1316,10 @@ position) pairs cannot be written at all: `start IN` meets a listed position on 
 
 Mitigation (RM372): the scan-side counts are one pass, not two (one parse fewer per load); a site list is met by a
 join after the scan (`loaders/pgen.py` `restrict`), so only the kept rows are written, counted and sorted; CLAUDE.md
-§5 forbids `is_in` on a scan. Every variant is still decoded, and the floor stays.
+§5 forbids `is_in` on a scan. Every variant is still decoded, and the floor stays. One HGDP+1kGP person read at 81,090 sites that way
+(2026-12-25) peaked at 15,759 MB with 1,811 s of CPU: three parses' worth of `.pvar` table at once (the scan-time
+registration, the sink's lease, and the scan-side pass's lease freed but not returned by the allocator), for 112,166
+rows kept.
 
 *Asks.* (a) polars-bio: lease PGEN's scan-time registration as Cool's is, or let a scan and its collects share one
 parsed fileset. (b) datafusion-bio-formats: test a pushed IN with a hash set (DataFusion's own `InListExpr` does). (c)

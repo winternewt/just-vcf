@@ -108,15 +108,18 @@ held-out genotypes are read here, both consented-public:
 - **The PGS Catalog's HGDP+1kGP release in PLINK 2 form** (`pgsc_HGDP+1kGP_v1`, docs/PROVENANCE.md; on
   `/cache/just-dna-cache/hgdp1kgp`). The `1000g` and `hgdp_1kg` panels are built from the same project's
   genotypes, so a person of it can be read again at the panel's sites, one sample at a time through the PLINK 2
-  loader (`load(pgen, sample=IID)`), by `scripts/ancestry_held_out.py read`. **Each such load reads the whole
-  fileset**: the `.pgen` and `.pvar.zst` hashes first, then a scan of all 84,325,213 variants. No load has
-  finished here yet (F44: six processes, 2 h 41 min, 31 GB read apiece, not one person done), so a run of a few
-  dozen people is an overnight job at best. The release's `.pvar.zst` states no assembly, so the
+  loader restricted to the panels' 81,090 positions (`load(pgen, sample=IID, sites=...)`, RM372), by
+  `scripts/ancestry_held_out.py read`. The load still decodes all 84,325,213 variants (polars-bio cannot be handed
+  the sites, P34), but keeps, writes and sorts only the 112,166 rows at them. One person (HGDP00557, 2026-12-25):
+  1,811 s of CPU and a peak of 15.8 GB, nearly all of it polars-bio's parsed `.pvar` (P34's floor, 9.4 GB for the scan
+  alone); on a machine at load 80 to 90 that was 2 h 26 min of wall time. Its dosages at both panels' sites equal
+  those RM363's whole-fileset load wrote for the same person, bit for bit. Each run still pays the `.pgen` and
+  `.pvar.zst` hashes. The release's `.pvar.zst` header (which has `##contig` lines) is not read, so the
   facet's `assembly_label` is null and `infer_ancestry` itself would answer `assembly_unknown` there; the script
   reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects them with the functions it
   calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
-  started 2026-12-25 over 45 people in six shards, each shard had read 31 GB after 2 h 41 min without finishing its
-  first person (F44), so RM348's first item is still owed from HGDP+1kGP. What is below comes from the AADR fold.
+  RM363's 45 people in six shards, on the whole-fileset load, took 3,467 to 11,730 s each, so RM348's first item is
+  still owed from HGDP+1kGP. What is below comes from the AADR fold.
   Note who those 45 are held out of: they are HGDP people, so they are outside `1000g`'s reference samples, but 817
   of HGDP's 819 are inside `hgdp_1kg`'s, where only the KING-cut relatives are not. A curve on `hgdp_1kg` from them
   is a curve on the panel's own people unless each is left out of the vote, as the drawn-people runs leave theirs

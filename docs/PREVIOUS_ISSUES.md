@@ -31,6 +31,42 @@ and the method, `load` refuses what `sniff` did not detect, and the person unpac
 No dependency was added. Code: `sniff.py` `_ZIP_METHODS`; test:
 `test_unsupported_zip_method_is_unreadable_and_named`; the registry lists the shape as `refused`.
 
+## F44 — A `pgen` load holds about 0.7 KB per variant, so one HGDP+1kGP sample needs tens of GB
+
+Severity: medium · Found 2026-12-25 reading held-out people for RM348 item 1 and RM363.
+
+`load(pgen, sample=IID)` on the PGS Catalog's `pgsc_HGDP+1kGP_v1` GRCh38 fileset (84,325,213 variants, 3,942
+samples, a 13.2 GB `.pgen` beside a 1.9 GB `.pvar.zst`) held about 9.5 GB committed per process and read 31 GB in
+2 h 41 min without writing a row; six such processes filled a 62 GB machine. On synthetic filesets of the same shape
+(50 samples) the peak grew about 0.7 KB a variant above some 250 MB.
+
+Resolved here 2026-12-25 (RM372), as far as it is ours; the rest is upstream's (P34). Measured by stage, peak RSS
+plus swap, synthetic filesets with `chrom:pos:ref:alt` ids (the trace script sampled every 20 ms around each step):
+
+- **Two terms, not one.** The scan alone, counted with no genotype decoded, grows about 0.1 KB a variant (199 MB at
+  100k, 314 MB at 1.2M): polars-bio holds the parsed `.pvar` whole, twice (the scan-time registration and each
+  collect's own). On HGDP+1kGP that count alone peaked at **9,381 MB** in 1,328 s (498 s CPU): the 9.5 GB F44 saw
+  is that floor, reached before any of ours runs. It is P34's.
+- **Ours: the sort of a spill part.** `canonical_parts` sorted each part in memory, holding every column: the load's
+  peak sat there (757 MB at 400k, 1,363 MB at 1.2M), capped by `SPILL_PART_ROWS` unless one contig is larger, so on
+  the real fileset chromosome 1's 6.7M rows would have been one part of 5 GB or more on top of the floor. A part
+  already in canonical order (a `.pvar` in PLINK's order, a sorted VCF) now streams to its file
+  (`loading.in_canonical_order`): 818 to 519 MB at 400k variants, 1,404 to 930 MB at 1.2M, 2,974 to 1,583 MB at 3M
+  variants on one contig, 1,728 to 1,593 MB at 5M (where the scan's floor and the spill's bounded buffers lead).
+- **Ours: one scan pass fewer.** The scan-side counts were two collects, each a parse of the whole `.pvar`; they are
+  one (`pgen.scan_counts`).
+- **The capability ancestry lacked**: `load(pgen, sample=..., sites=...)` keeps the rows at a list of sites, met by a
+  join after the scan (polars-bio's pushed-down `is_in` costs 7 to 12 ns per variant per listed value, P34). One
+  HGDP+1kGP person at the panels' 81,090 sites, through `scripts/ancestry_held_out.py read`: 112,166 rows kept (1,468 sites with no row), peak RSS plus swap **15,759 MB**, 1,811 s CPU, 8,773 s wall (about 15 minutes of it waiting for uv's cache lock before Python started, the rest on a machine at load 80 to 90 with 80 GB of swap in use and RM363's six shards running). The peak is the floor's, not the rows': three parses' worth of `.pvar` table, the scan-time registration, the sink's own and the freed lease of the scan-side pass the allocator had not returned. Before, the same
+  script over the whole fileset (RM363's six shards, unfixed code, the same machine, six at once): 3,467 to 11,730 s
+  a person (11,506 s for HGDP00557), each holding the floor and then the sort of chromosome 1; their peak was not
+  measured, and a whole load was not run again here (hours on that machine, above the memory it had free). The dosages match what those whole loads wrote for the same person
+  (HGDP00557, both panels: `numpy.array_equal` true, 48,288 and 45,693 sites used).
+
+What stays: every variant is still decoded, and a load still holds the parsed `.pvar` twice (P34). Code:
+`loading.canonical_parts`, `loading.in_canonical_order`, `loaders/pgen.py` `site_list`, `restrict`, `scan_counts`;
+tests: `tests/test_spill_order.py`, `tests/test_load_pgen.py` (the site list's).
+
 ## P16 — `import polars_bio` configures the root logger
 
 Found by the lead seat building the CLI (merged as `5b8700f`): after `import polars_bio`, every

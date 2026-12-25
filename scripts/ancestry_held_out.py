@@ -4,8 +4,9 @@ are placed on (RM348 item 1, RM363).
 Three steps, each re-runnable from the one before:
 
 - `read`: each chosen person is read from the PLINK 2 fileset through the library's own loader, one sample at a
-  time (`load(pgen, sample=IID)`), and their effect-allele dosage at each panel's sites (`site_dosages`, the
-  reading `infer_ancestry` makes) is kept in OUT/<panel>/<IID>.npy, with OUT/read.<shard>.tsv (IID, population,
+  time and restricted to the panels' sites (`load(pgen, sample=IID, sites=...)`, RM372: the union of the panels'
+  positions, so the rows of the 84M variants elsewhere are never written or sorted), and their effect-allele dosage
+  at each panel's sites (`site_dosages`, the reading `infer_ancestry` makes) is kept in OUT/<panel>/<IID>.npy, with OUT/read.<shard>.tsv (IID, population,
   broad group, the facet's assembly label, its sites read per panel, the seconds the load took). People already
   read are skipped. The PGS Catalog's `.pvar.zst` states no build, so the facet's `assembly_label` is null and
   `infer_ancestry` would answer `assembly_unknown`; the dosages are read the way it reads them, and the steps
@@ -106,10 +107,13 @@ def read(
     shards: int = 1,
 ) -> None:
     """Read each person of `people` (iid, population, superpop; tab-separated, a header) from `pgen` through
-    `load`, once, and keep their dosage at each panel's sites. Every `shards`-th person from `shard` on, so several
-    processes can share the list; give each its own `JUST_VCF_CACHE_DIR`, which is cleared after every person
-    (one person's spill is the whole fileset's variants)."""
+    `load`, once, at the panels' sites, and keep their dosage at each panel's sites. Every `shards`-th person from
+    `shard` on, so several processes can share the list; give each its own `JUST_VCF_CACHE_DIR`, which is cleared
+    after every person."""
     models = {name: load_pca_panel(panel_dir, name, assembly) for name in panels.split(",")}
+    # The rows `site_dosages` reads are the ones at a panel's position: the restricted load keeps every row there,
+    # whatever its alleles, as a load of the whole fileset has them (RM372).
+    sites = pl.concat([model.sites.select("chrom", "pos") for model in models.values()]).unique().sort("chrom", "pos")
     for name in models:
         (out / name).mkdir(parents=True, exist_ok=True)
     chosen = pl.read_csv(people, separator="\t").sort("iid")
@@ -119,7 +123,7 @@ def read(
         if n % shards != shard or iid in seen:
             continue
         start = time.monotonic()
-        loaded = load(pgen, sample=iid)
+        loaded = load(pgen, sample=iid, sites=sites)
         facet = facet_of(loaded)
         row = {"iid": iid, "population": population, "superpop": superpop, "assembly_label": facet.assembly_label or ""}
         for name, model in models.items():

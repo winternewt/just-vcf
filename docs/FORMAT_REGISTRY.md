@@ -2964,6 +2964,7 @@ A genotype table whose first line that is not a `#` comment names its columns: a
 **From real files**
 
 - The vendor is not claimed: nothing in the file names one. Layouts seen in the synthetic samples of the `snps` package (apriha/snps at e5f50eb7; RM325): tellmeGen's export without a preamble (`rsid\tChromosome\tposition\tgenotype`, ids such as `1:752566`), a table under one line of PLINK's preamble wording that `snps` calls PLINK text, and Sano's export (`rsid chromosome position allele_1 allele_2`, no-call `-`), with or without its line `# This file was derived from the corresponding VCF file`.
+- Chromosomes 23-26 are read as PLINK's X, Y, XY and MT, as the array exports' are: AncestryDNA's export without its preamble (`rsid chromosome position allele1 allele2`, numbered 23-26) lands here, and no sequencing table seen writes this layout.
 - Names are matched in any case; the delimiter is read off the column line: tab, else comma, else runs of blanks.
 - A no-call is `--` or `.` in the genotype field (two missing alleles), and `-`, `0` or `.` in an allele column. A single `-` in the genotype field is one missing allele, as in 23andMe's layout.
 - A letter beside a `-` in the allele columns (`A -`) is read as a half-call, `[A, null]`, as the file wrote it. `snps` reads Sano's `-` in `allele_2` as no second allele (a haploid call); no real file was available to tell which Sano means.

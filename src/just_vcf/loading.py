@@ -76,9 +76,15 @@ _UNKNOWN_CALLSET_FORMATS = frozenset(
 sites, and Color does not say which assay its trait SNPs come from; RM4 infers either. DNA.Land imputed
 the uploads it took, and its 23andMe-layout file does not say whether it holds those or the measured
 calls (RM325). A table found by its column line comes from anywhere (Sano's says its rows come from a VCF),
-and Diagnomics does not say which assay its calls come from. CircleDNA's table is sequencing output (an exome
+and Diagnomics does not say which assay its calls come from, while its no-call `.` is VCF's spelling, not an
+array export's. CircleDNA's table is sequencing output (an exome
 by `snps`' reading), never an array, and the file does not say whether exome or genome: null, so absence never
-reads as reference."""
+reads as reference.
+
+The rule for every other genotype table is `array`: a vendor export of one genotype per site in an array export's
+layout, its rows from a chip unless the file or its layout points elsewhere (an imputation, a VCF's spelling, a
+source that may be anything). RM325's 23Mofang, tellmeGen (GSA probe names as ids), Mapmygenome, ADNTRO, WeGene,
+MyHeritage, 23andMe's and Family Finder's allele layouts and the GenomeStudio table are `array` by it."""
 
 
 class UnsupportedFormatError(ValueError):

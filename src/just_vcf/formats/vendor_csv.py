@@ -646,6 +646,9 @@ NAMED_GENOTYPE_TABLE = FormatSpec(
         "(`rsid\\tChromosome\\tposition\\tgenotype`, ids such as `1:752566`), a table under one line of PLINK's "
         "preamble wording that `snps` calls PLINK text, and Sano's export (`rsid chromosome position allele_1 "
         "allele_2`, no-call `-`), with or without its line `# This file was derived from the corresponding VCF file`.",
+        "Chromosomes 23-26 are read as PLINK's X, Y, XY and MT, as the array exports' are: AncestryDNA's export "
+        "without its preamble (`rsid chromosome position allele1 allele2`, numbered 23-26) lands here, and no "
+        "sequencing table seen writes this layout.",
         "Names are matched in any case; the delimiter is read off the column line: tab, else comma, else runs of "
         "blanks.",
         "A no-call is `--` or `.` in the genotype field (two missing alleles), and `-`, `0` or `.` in an allele "

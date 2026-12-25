@@ -223,7 +223,8 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "DNA.Land imputed the uploads it took, and the file does not say whether it holds those or the measured calls "
         "(`_UNKNOWN_CALLSET_FORMATS`)."
     ),
-    **_each(("genos", "color_genotypes", "decodeme", "genes_for_good_imputed", "genes_for_good", "selfdecode", "plink_23", *VENDOR_23, *NAMED, "23andme_alleles", "circledna"), ("chip", "chip_basis"), _NO_CHIP_RULE),
+    **_each(("genos", "color_genotypes", "decodeme", "genes_for_good_imputed", "genes_for_good", "selfdecode", "plink_23", *VENDOR_23, *NAMED, "23andme_alleles"), ("chip", "chip_basis"), _NO_CHIP_RULE),
+    **_each(("circledna",), ("chip", "chip_basis"), "Not an array: CircleDNA's table is sequencing output, and `chip` names a genotyping chip."),
     **_each(("rsid_table", "rsid_table_headerless"), ("chip", "chip_basis"), (
         "The layout states no chip, and is read as 23andMe's only when it carries 23andMe's `i…` ids, which the "
         "example does not (`chip._23ANDME_LAYOUT`)."

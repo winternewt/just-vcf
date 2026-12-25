@@ -335,9 +335,9 @@ def test_the_kept_struct_streams_in_the_spill(tmp_path: Path, monkeypatch: pytes
     spill_files = loading_module._spill_files
     plans: list[tuple[str, pl.LazyFrame]] = []
 
-    def watched(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origin) -> tuple[list[Path], list[Path]]:
+    def watched(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, *rest) -> tuple[list[Path], list[Path], int]:
         plans.extend([("calls", calls), ("blocks", blocks)])
-        return spill_files(facet_id, calls, blocks, origin)
+        return spill_files(facet_id, calls, blocks, *rest)
 
     monkeypatch.setattr(loading_module, "_spill_files", watched)
     load(write(tmp_path), keep_fields=KEEP)

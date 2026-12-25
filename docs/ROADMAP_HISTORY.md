@@ -2289,3 +2289,13 @@ Rare (no SNV in the HG002 count, 27 of 378 indels in a repeat the assemblies dif
 RM335's objection, which the proposal answers: the genotype names no allele the caller did not weigh. `LIFT_VERSION` bumps.
 Size: a few hours.
 
+
+## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 4
+
+`DS` on a swapped row is withheld today; carry it as ploidy minus `DS` for one ALT and a known ploidy (the genotype's
+length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
+

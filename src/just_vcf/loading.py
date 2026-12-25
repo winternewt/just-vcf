@@ -89,6 +89,15 @@ def fileset_reads_codes(facet: Mapping) -> bool:
 SPILL_ROW_GROUP = 200_000
 """Rows per parquet row group in a spill. Small enough that a contig filter skips most of the file."""
 
+_JOINT_SINKS: bool = int(pl.__version__.split(".", 1)[0]) >= 2
+"""Whether frames sink to parquet together, in one `pl.collect_all` of lazy sinks, on the installed polars
+(`sink_parquets`). polars 1.44 can wait forever there once a plan holds a `map_batches` function that runs
+the engine itself (`schema.canonical_chrom_expr`'s `Series.replace`), on a small pool: two synthetic sinks at
+2 threads, four at 2 to 4, `load`'s and a store add's at 1 and 2 (RM373, met 2026-12-25); a sink run alone
+never did, and no rule from the pool size alone fits every case. Run alone, a 1.x sink reads nothing more: a load's joint sink
+read the source file once per frame anyway, on both majors (328 MiB for a 164 MiB gVCF, RM373), so only the
+sinks' parallelism goes. Drop the gate, and sink together always, once the floor is polars 2."""
+
 SPILL_PART_ROWS = 1_000_000
 """Rows a part file of a load spill holds at most, unless one contig alone has more. A part holds whole
 contigs, consecutive in canonical order, so the parts read one after another are the frame in canonical
@@ -805,12 +814,7 @@ def _spill_files(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origi
     entry = cache_dir() / "frames" / f"{facet_id}-{SCHEMA_VERSION}"
     with cache.spilling(entry, cache.FRAMES_SPILL, _FRAMES_VERSIONS, origin.model_copy(update={"facet_id": facet_id}), ("calls", "blocks")) as spill:
         staged_calls, staged_blocks = spill.stage / "calls.parquet", spill.stage / "blocks.parquet"
-        pl.collect_all(
-            [
-                calls.sink_parquet(staged_calls, row_group_size=SPILL_ROW_GROUP, lazy=True),
-                blocks.sink_parquet(staged_blocks, row_group_size=SPILL_ROW_GROUP, lazy=True),
-            ]
-        )
+        sink_parquets([(calls, staged_calls, SPILL_ROW_GROUP), (blocks, staged_blocks, SPILL_ROW_GROUP)])
         key = spill.key([staged_calls, staged_blocks], {"facet_id": facet_id})
         done = spill.find(key)
         if done is None:
@@ -819,6 +823,17 @@ def _spill_files(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origi
             staged_blocks.unlink()
             done = spill.commit(key, parts, [])
     return done.files("calls"), done.files("blocks")
+
+
+def sink_parquets(sinks: Sequence[tuple[pl.LazyFrame, Path, int | None]]) -> None:
+    """Sink each `(frame, path, row_group_size)` to parquet: together in one streaming run on polars 2, one
+    after the other on polars 1.x, where the joint run can wait forever (`_JOINT_SINKS`). `None` is polars'
+    own row group size. `_spill_files` and `store`'s facet writes sink through it."""
+    if _JOINT_SINKS:
+        pl.collect_all([frame.sink_parquet(path, row_group_size=size, lazy=True) for frame, path, size in sinks])
+        return
+    for frame, path, size in sinks:
+        frame.sink_parquet(path, row_group_size=size)
 
 
 def canonical_batches(counts: dict[str, int]) -> list[list[str]]:

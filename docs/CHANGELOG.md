@@ -53,6 +53,17 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   out 96 rows, all unjudged; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
   `tests/test_liftover_silence_hg002.py` repeats it. A store migrates by a cast. **Values change**: every lifted
   facet's `facet_id`. Minor.
+- **`load` and `Store.add` no longer hang on polars 1.x with a small thread pool** (RM373). `loading._spill_files` sank
+  a facet's calls and blocks together in one `pl.collect_all` of lazy sinks, and `store._sink_facet` its four frames the
+  same way. On polars 1.44, once a plan holds a `map_batches` function that calls the engine (the canonical `chrom`
+  does), every thread could sit in a futex wait for good on a small pool: a gVCF load at POLARS_MAX_THREADS 1 and 2, a
+  store add of such frames at 1 and 2, four synthetic sinks at 2 to 4. `_spill_files` and `_sink_facet` now sink
+  through `loading.sink_parquets`, together on polars 2 and one after the other on 1.x (`loading._JOINT_SINKS`). A
+  load's joint sink already read the source once per frame, so on 1.x only the sinks' parallelism goes: on a
+  3.3M-record synthetic gVCF at 4 threads the sinks took 1.5 to 2.0 times as long, the load 18 to 49% longer in five
+  pairs of runs and 76% in a sixth, on a shared machine. `tests/test_liftover_derived.py`'s wait at 1 and 2 threads
+  was the same one, in the `load` each test lifts from; `liftover`'s own sinks run one at a time and are unchanged. The
+  test suite's floor of 4 polars threads under 1.x is gone. No change in values or files. Patch.
 - **docs/METHOD_ATLAS.md: the atlas's missing indels were a damaged reference store, not gtars** (RM347 items 1 and
   3). Rebuilt on gtars 0.10.0 and 0.12.1 from the same files, hu1B2689's CGI pair mints every indel id alike and counts
   alike (405,091 called both), so RM319 changed nothing there. Both read RM327's GRCh37 store, whose chromosome 7 no

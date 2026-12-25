@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`scripts/ancestry_held_out.py curve` votes a panel's own reference sample with that sample left out** (RM348).
+  The HGDP people of HGDP+1kGP are reference samples of `hgdp_1kg` (all 45 chosen), so their vote counted
+  themselves; the first line now says how many people are the panel's own, and that the panel's factors still hold
+  them, so on such a panel the curve is not a held-out one. On `1000g`, which holds none of them, nothing changes.
+  No library change.
+
 - **`scripts/ancestry_held_out.py read` resumes across shard counts** (RM348). It skipped only the people its own
   shard's log named, so a run with another shard count read again everyone the other shards had read; it now skips
   anyone any `read.*.tsv` in the output names. No library change.

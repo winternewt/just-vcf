@@ -15,15 +15,19 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import ReferenceStore, load, resolve_ref
+from just_vcf import ReferenceStore, liftover, load, normalize, resolve_ref
+from just_vcf.callset import row_class_expr
 from just_vcf.concordance import concordance
 from just_vcf.consensus import consensus
+from just_vcf.imputation.markers import fit_markers
+from just_vcf.liftover import INDEL_CODES
 from just_vcf.loading import Loaded
 from just_vcf.schema import EvidenceBasis
 from just_vcf.query import PresenceBasis, query
 from just_vcf.site_genotypes import facet_of, panel_sites, read_site_genotypes
 from test_consensus import E, TRIANGLE, hard, posterior, rows_of
-from test_probes import CONTIG, INSERTED, coded_export, grch37_store, manifests  # noqa: F401 (fixtures)
+from test_imputation_markers import sites as panel_table
+from test_probes import CONTIG, INSERTED, as_chip, coded_export, export, grch37_store, manifests, reverse_complement  # noqa: F401 (fixtures)
 from test_reference import SEQ
 
 DELETION_AT, INSERTION_AT = 501, 1001
@@ -447,3 +451,59 @@ def test_query_reads_a_callers_or_a_longer_block_for_every_class_as_before(tmp_p
         for kind in ("insertion", "deletion", "mnv"):
             assert _presence_at(loaded, *asked[kind]) == (None, PresenceBasis.REF_BLOCK, EvidenceBasis.REF_BLOCK), kind
         assert _presence_at(loaded, *asked["snv"]) == (False, PresenceBasis.REF_BLOCK, EvidenceBasis.REF_BLOCK)
+
+
+# --- 5. a lifted array keeps what kind of probe each row is -------------------------------------------
+
+
+def lifted_chip(tmp_path: Path, store: ReferenceStore, minus: bool) -> tuple[Loaded, Loaded]:
+    """A 23andMe export on GRCh37 (its chip set to one whose codes are resolved), resolved, and lifted to a GRCh38 that
+    holds the same contig 100 bases further on, or reverse-complemented."""
+    rows = [
+        ("rs100", "1", DELETION_AT, "II"), ("rs100", "1", DELETION_AT, "DI"), ("rs200", "1", INSERTION_AT, "DD"), ("rs200", "1", INSERTION_AT, "II"),
+        ("rs1", "1", ANCHOR, snv_gt(ANCHOR, 0)), ("rs2", "1", 1700, snv_gt(1700, 1)),
+    ]  # fmt: skip
+    parent = resolve_ref(as_chip(load(export(tmp_path, rows)), "23andme_v5"), store)
+    fasta = tmp_path / "grch38.fa"
+    sequence = reverse_complement(CONTIG) if minus else CONTIG
+    fasta.write_text(f">1\n{'ACGTT' * 20}{sequence}\n")
+    store.add_fasta(fasta, assembly_label="GRCh38")
+    n = len(CONTIG)
+    chain = tmp_path / "37to38.chain"
+    chain.write_text(f"chain 900 1 {n} + 0 {n} 1 {n + 100} {'- 0 ' + str(n) if minus else '+ 100 ' + str(n + 100)} 1\n{n}\n\n")
+    return parent, liftover(parent, chain, store).loaded
+
+
+@pytest.mark.parametrize("minus", [False, True])
+def test_a_lifted_chip_s_rows_are_still_told_apart_by_what_they_probe(
+    tmp_path: Path, grch37_store: ReferenceStore, manifests: Path, minus: bool
+) -> None:
+    """Audit B (A1 to A3, C3): a homozygous insertion probe (`DD`) is one REF base and no ALT, a base probe's shape,
+    and only the code in `source_gt` says which it is. The lift cleared it, so the row answered for a base change."""
+    parent, lifted = lifted_chip(tmp_path, grch37_store, minus)
+    kind = row_class_expr(pl.coalesce("ref", "source_ref"), pl.col("alts"), pl.col("source_gt")).alias("kind")
+
+    def kinds(loaded: Loaded) -> list[tuple]:
+        return sorted(loaded.calls.select(pl.col("ids").list.first(), "source_gt", kind).collect().iter_rows(), key=str)
+
+    before = kinds(parent)
+    assert [(rsid, code) for rsid, code, _ in before if rsid == "rs200"] == [("rs200", "DD"), ("rs200", "II")]
+    assert {found for rsid, _, found in before if rsid == "rs200"} == {"indel"}
+    # A base row's text names letters of the source's strand, so it is cleared as it was.
+    assert kinds(lifted) == sorted([(rsid, code if rsid in ("rs100", "rs200") else None, found) for rsid, code, found in before], key=str)
+    aligned = normalize(lifted, grch37_store).calls.filter(pl.col("alts").list.len() == 0).collect()
+    assert {row["ids"][0]: row["source_gt"] for row in aligned.iter_rows(named=True)} == {"rs100": "II", "rs200": "DD", "rs1": None}
+
+    # The panel's base change where the insertion probe stands: the probe says nothing about it.
+    row = lifted.calls.filter(pl.col("source_gt") == "DD").collect().row(0, named=True)
+    fit = fit_markers(lifted, panel_table((row["pos"], row["ref"], other(row["ref"]), 10, "1")))
+    calls = {row["call"]: row for row in fit.report.filter(pl.col("pos") == row["pos"], pl.col("ids").list.contains("rs200")).iter_rows(named=True)}
+    assert calls and not any(row["sent"] for row in calls.values())
+
+
+def test_a_code_kept_through_a_lift_names_no_base() -> None:
+    """The letters alone, however an export joins them; a code beside a base letter names a base of the source's strand."""
+    kept = ["II", "DD", "DI", "ID", "I", "D0", "D/D", "I|D", "I D", "-I"]
+    cleared = ["AG", "DG", "IA", "--", "00", "", "INS", "DEL"]
+    frame = pl.DataFrame({"text": kept + cleared})
+    assert frame.filter(pl.col("text").str.contains(INDEL_CODES))["text"].to_list() == kept

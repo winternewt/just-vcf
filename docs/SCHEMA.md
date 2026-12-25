@@ -1573,7 +1573,7 @@ holding that collection and the target.
    by `liftover`: the shift that was leftmost on the source is rightmost on the target. Run
    `normalize` on the lifted facet to left-align it there ("Normalizing", step 2).
 4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
-   `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
+   `ref_check`, `source_gt` (but for an array's insertion/deletion code, below), `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
    representation on the source assembly (the intervals are offsets a minus-strand block would
    reverse). A symbolic SV keeps them, mirrored on a minus strand ("Lifting symbolic SVs" below). `gt`
    indexes `[ref] + alts`. `gl`, `gp`, `ad` and the order of `source_alleles` are the parent's (Decision
@@ -1587,6 +1587,12 @@ holding that collection and the target.
    `phase_quality` only where the place before it in its phase set is the same one on the target
    (Decision 2, `LIFT_VERSION` 24). `ids`, `filters`, `qual`, `gq`, `dp`
    and `evidence_basis` are kept. Re-mint ids on the target with `mint_vrs_ids`.
+   **An array row's insertion/deletion code stays in `source_gt`** (`II`, `DI`, `D0`; 2026-12-25, `LIFT_VERSION` 26).
+   The letters say whether the longer or the shorter allele was seen; they name no base and no strand, so they are as
+   true on the target. They are also all that tells a homozygous insertion probe, one REF base and no ALT, from a base
+   probe: without them it answered for a base change in every reader that goes by the row's class (`concordance`,
+   `consensus`, `readings`, `query`, panel genotypes, the imputation extra's markers). A text with a base letter in it
+   names a base of the source's strand and is cleared, as is any row's whose REF the source stated.
 5. **The derived facet.** `ref_seqcol_digest` is the target collection; `assembly_label` is the
    target's label, basis `inferred` (from the collection's lengths, which the chain's target side
    matched); `seqcol_digest`, `sorted_name_length_pairs_digest` and `header_contigs` are null (they were
@@ -5239,6 +5245,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.29** (2026-12-25: a lifted array's insertion/deletion codes): no column changes. `liftover`
+  keeps `source_gt` on an array row where it is an insertion/deletion code alone ("Lifting", step 4). **Values change**
+  on a lifted chip: a homozygous insertion probe reads as an indel probe, as it does before the lift, where it read as a
+  base probe. Lifted facets get a new `facet_id` (`LIFT_VERSION` 26). Patch: a wrong value corrected.
 
 - **Rule change, still 0.0.29** (2026-12-25: the file's order and the phase quality): no column changes. A VCF or VCF
   Zarr load nulls a `phase_quality` whose place before it in the file is not the one before it in the facet, because

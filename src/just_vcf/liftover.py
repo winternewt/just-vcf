@@ -89,8 +89,8 @@ short:
    another kind of allele, other symbolic alleles and `*`, and rows flagged as one record of a
    pre-split site.
 
-A lifted row's `source_ref`, `ref_check`, `source_gt` and VRS ids are null, and so are a sequence row's
-`cipos` and `ciend`: they described the source's representation on the source assembly (an SV's
+A lifted row's `source_ref`, `ref_check`, `source_gt` (but an array row's insertion/deletion code) and VRS ids
+are null, and so are a sequence row's `cipos` and `ciend`: they described the source's representation on the source assembly (an SV's
 intervals are about its two ends, which step 5 places, so they carry). `gl`, `gp` and `ad` stay indexed over
 `source_alleles`, never reordered (SCHEMA.md Decision 2); a swapped row's `dosage` is withheld, since it
 counted the other allele, and so are its `alt_copy_numbers` (INFO CN, one per ALT), its `sv_claim`
@@ -161,7 +161,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 24
+LIFT_VERSION = 26
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -191,7 +191,9 @@ block cut at each base the target writes otherwise than the source, that base le
 `ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
 sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
 where it was `no_chain_block` (RM351); 24: schema 0.0.29's `phase_quality` carried where the place before the row
-in its phase set is the same one on the target, null elsewhere and with the phase on another contig.
+in its phase set is the same one on the target, null elsewhere and with the phase on another contig; 26: an array
+row's insertion/deletion code kept in `source_gt` (`INDEL_CODES`), so a reference-only insertion probe is still told
+from a base probe.
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -307,6 +309,16 @@ variant. Measured 2026-11-03 on the chains in hand: one-sided gaps under 50 base
 (`dq`) of UCSC hg19ToHg38's, 81% and 94% of hg38ToHg19's, 96% and 98% of Ensembl GRCh38_to_GRCh37's,
 97% and 98% of hs1ToHg38's; two-sided gaps 20-68%. bcftools +liftover's `--max-indel-inc` (250) bounds
 another thing, how far it lets an indel's anchors drift while it realigns the indel through a gap."""
+
+KEEPS_INDEL_CODES_SINCE = 26
+"""The first `LIFT_VERSION` whose lift keeps an array's insertion/deletion codes in `source_gt` (`INDEL_CODES`): what a
+reader of a lifted chip checks its `liftover_to` link's `step_version` against. It moves up with `LIFT_VERSION` if
+another branch lands a 26 first."""
+
+INDEL_CODES = r"^[ID0./|, \-]*[ID][ID0./|, \-]*$"
+"""A `source_gt` made of an array's insertion/deletion letters alone (`II`, `DI`, `D/D`, `I0`, `D-`). It names no
+base and no strand, so it stays true on the target, where a code beside a base letter would not; and it is all
+that tells a homozygous insertion probe's one-base REF (`DD`) from a base probe's (`callset.row_class_expr`)."""
 
 PHASE_COLUMNS = ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "phase_quality")
 """The phase columns, null together on a row lifted to another contig than its source's: a PS set is keyed per
@@ -2599,7 +2611,7 @@ def _lifted_rows(
         .alias("source_alleles"),
         pl.lit(None, dtype=CALLS["source_ref"]).alias("source_ref"),
         pl.lit(None, dtype=CALLS["ref_check"]).alias("ref_check"),
-        pl.lit(None, dtype=CALLS["source_gt"]).alias("source_gt"),
+        pl.when(array & pl.col("source_gt").str.contains(INDEL_CODES)).then(pl.col("source_gt")).alias("source_gt"),
         pl.lit(None, dtype=CALLS["vrs_allele_ids"]).alias("vrs_allele_ids"),
         pl.lit(None, dtype=CALLS["vrs_errors"]).alias("vrs_errors"),
         # Offsets from the source's POS and END, which a minus-strand block reverses.

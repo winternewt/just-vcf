@@ -84,15 +84,19 @@ RM381: both now record each file's size and sha256 and check them before reuse (
   `store-chm13`, `hg18/`, `chm13/`), `liftover/`, `manifests/`, `t2t-1kgp/`, `zenodo/` and
   `just-vcf/dogfood-chm13/`. With nothing there, there is nothing to check. The opt-in tests that read them skip
   until they are fetched again. docs/seats/LEAD_NOTES.md (2026-12-16) lists them among what `/data`'s reformat
-  removed, to be fetched or built again.
+  removed, to be fetched or built again. RM381 (2026-12-25) fetched onto `/cache/just-dna-cache/rm381/` what an
+  opt-in test reads from them, each file checked against its publisher's digest, and built the stores again
+  (`verify-reference`: 352 of 352 sequences). `t2t-1kgp/` and `dogfood-chm13/` are not on this machine
+  (docs/PROVENANCE.md, "Locations gone from `/data`").
 
 ## The chain's edition
 
 The chain the opt-in liftover tests read (`JUST_VCF_TEST_CHAIN_DIR` at `rm351/ref`, and RM367's copy on `/cache`)
 is UCSC's hg19ToHg38 as published until 2026-12-15. It is intact. UCSC has since replaced it with a file 2,421
-bytes smaller. RM351's, RM352's, RM355's and RM367's counts were measured on the earlier edition. Whether the
-tests move to the new one is the lead's call, because the move would change what those counts were measured on.
-The paths are unchanged here.
+bytes smaller. RM351's, RM352's, RM355's and RM367's counts were measured on the earlier edition. RM381 compared
+the two: every base maps alike, the new edition joins 121 chains into 29 on ten autosomes, X and Y, chr21 and chr22
+are untouched, and the HG002 lifts and the opt-in tests' figures are the same on both. The opt-in runs now read the
+new edition from `/cache/just-dna-cache/rm381/liftover` (docs/PROVENANCE.md, RM381's row).
 
 ## How to repeat it
 

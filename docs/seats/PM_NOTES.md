@@ -40,7 +40,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
-  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM382 (b2a5418).
+  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM383 items 1 and 2 (5cbcd52); item 3, somalier, waits on the lead's desk #1336.
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.

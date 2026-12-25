@@ -80,7 +80,7 @@ codes were read, each built only where its cost holds up. (5) RM372's after-figu
 a quiet machine, against a whole-fileset load measured the same way.
 
 ## RM381 — After RM379: the chain's edition, the locations gone from /data, and content digests in manifests (F45)
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm381-chain-digests · **Owner:** lead
 
 Severity: medium · Status: not started; RM379's residuals (docs/DATA_DIGESTS.md)
 
@@ -98,7 +98,7 @@ reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC),
 refused.
 
 ## RM382 — `write_vcf(blocks=False)` drops a whole genome's no-call spans, which reload as weak reference
-**State:** building; on branch rm382-nocall-spans-on-write · **Owner:** lead
+**State:** building; built on branch rm382-nocall-spans-on-write (3f8983a), merging on merge-rm382 · **Owner:** lead
 
 Severity: medium (a reload says more than the caller did) · Status: not started; found by RM377's builder, 2026-12-25
 
@@ -107,6 +107,19 @@ whole genome's weak reference where the first load read them as no call: stronge
 Keep the no-call spans in the written file even when reference blocks are left out (as `./.` records with `END`), or refuse
 `blocks=False` on a facet that has no-call spans unless the caller asks to drop them, and say which in SCHEMA; a test writes
 a whole-genome facet with one no-call span, reloads it, and must find that span unknown, failing on the current code.
+
+## RM383 — After RM382: a gVCF's gaps on write, an end-to-end CLI refusal, and somalier over masked spans
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM382's residuals
+
+(1) A whole-genome gVCF's position outside every block reads `none` on first load, but after a write without blocks it
+reloads as `absence` / `weak_reference` with no no-call block involved, so RM382's guard does not cover it (measured on
+the synthetic genome, SCHEMA names it): extend the guard, or write the gaps, by the same reasoning RM382 used. (2) No test
+runs `just-vcf convert` on a whole genome to see exit 16 (`NO_CALL_SPANS`) and `--drop-no-calls`: add one at a cost that
+holds up (a smaller whole genome, if the classifier allows one). (3) `somalier_relate` adds `--unknown` for
+`weak_reference` facets, and its writes pass `drop_no_calls=True`, so panel sites inside hard-masked spans may read
+hom-ref to somalier (read from the code, not run): run it on a masked facet and fix what it shows.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

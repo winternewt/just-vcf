@@ -26,12 +26,11 @@ which fixes it carries, and tell the lead the lock move retires their mitigation
 
 The inbox is the state: `docs/FEEDBACK.md` (next id S16) and `docs/FEEDBACK_HISTORY.md` (S1–S11, S13–S15, all answered).
 Open: S12 (just-dna-lite: labels for non-human assemblies), on the person's desk as
-[#995](https://github.com/fogbank-isles/desk/issues/995), default "stay human-only"; just-dna-lite was told so through
-the secretaries (zulip 654694030). When #995 is answered: reply under S12, archive it, relay the answer the same way.
+[#1327](https://github.com/fogbank-isles/desk/issues/1327) (refiled 2026-12-25 on the secretary's sweep 655090079: just-dna-lite names the builds itself, c35c18b; #995 withdrawn as superseded), default "stay human-only"; just-dna-lite was told so through
+the secretaries (zulip 654694030). When #1327 is answered: reply under S12, archive it, relay the answer the same way.
 S11 (mean-filled panel sites) went to the lead as RM346, on main since 25d09b4; 0.2.2 is v0.2.1 plus RM346 alone (D15, desk #1005, being cut 2026-12-25, upload the person's): 0.2.2 on PyPI 2026-12-25 08:24 CET, just-dna-lite told S11 shipped (655019759); the scripts are no longer
 needed (told 654774824). S13 (non-human contigs 23-26 read as X/Y/XY/MT) is RM357; S14 (PLINK 2 loader) is RM358, S15 (test files, VCF Zarr loader) is RM359,
-PLINK 1 not planned. When a release carries RM357, RM358 or RM359, tell just-dna-lite through the secretaries. When one carries RM373, tell just-prs/lead-winternewt (warned 655080199, 2026-12-25: 0.2.2 on polars 1.44.2 freezes at 1–2 threads). #995 got an
-**Update:** (option 2's "nothing guesses" was false until RM357). Reports from just-dna-lite reach this seat relayed by
+PLINK 1 not planned. When a release carries RM357, RM358 or RM359, tell just-dna-lite through the secretaries. When one carries RM373, tell just-prs/lead-winternewt (warned 655080199, 2026-12-25: 0.2.2 on polars 1.44.2 freezes at 1–2 threads). Reports from just-dna-lite reach this seat relayed by
 genie's secretary through ours, as another organisation's information, filed whole on their asking.
 
 ## The liaison part
@@ -62,7 +61,7 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
 - P7 / polars-bio #537: spec approved and PR #557 opened by the maintainer (2026-12-24, 👍 given); watch it. When a release
   carries it, tell the lead `loaders/vcf.py` can move off the private `SQL._register_variant` onto the public keywords.
 - Start check of 2026-12-24 20:35Z: every other report as on 2026-12-22; no polars-bio release after 0.38.0, gtars still
-  0.12.1 on PyPI, polars 2.2.0. Desk: only #995 is this seat's, unanswered.
+  0.12.1 on PyPI, polars 2.2.0. Desk: only #1327 is this seat's, unanswered.
 - P30–P33 (2026-12-24, the lead's five VCF Zarr gaps from RM359): all datafusion-bio-formats, synthetic only, held
   behind dbf #298 #300 #303 with P29 (desk #848's rule). The fifth (same-name stores) is P6(a)'s race, a note in P6.
   Repro and output: `docs/upstream_drafts/VCF_ZARR_REPRO.md`. Watchers on dbf, dbfn and gtars issues and #557 are on

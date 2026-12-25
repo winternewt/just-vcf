@@ -702,6 +702,14 @@ whose `.pvar` declares no chromosome set, and a VCF PLINK wrote for a human geno
 RM364). Any other VCF, a BAM or a coverage file names its contigs in its own header, where a contig 23 is a
 genome's 23rd (any genome with more than 22 numbered autosomes) and stays `23` (RM357, S13)."""
 
+PLINK_CHR_CODES: dict[str, str] = {f"chr{code}": name for code, name in PLINK_CONTIG_CODES.items()}
+"""The codes as PLINK writes them under `--output-chr chr26`, "'chr' followed by a numeric code"
+(https://www.cog-genomics.org/plink/2.0/data): `chr23` to `chr26`, lower case. Read wherever the bare codes are
+(`plink_codes=True`, RM368): a file that numbers X 23 numbers it so with the prefix too."""
+
+PLINK_CODE_NAMES: dict[str, str] = {**PLINK_CONTIG_CODES, **PLINK_CHR_CODES}
+"""Every spelling of a PLINK code (`PLINK_CONTIG_CODES`, `PLINK_CHR_CODES`) → the contig it numbers."""
+
 CHM13_ACCESSIONS: dict[str, str] = {
     # GenBank, GCA_009914755.4: chr1 is CP068277.2 counting down to chr22 CP068256.2 and chrX CP068255.2.
     **{f"CP0682{77 - index:02d}.2": name for index, name in enumerate([*_PRIMARY[:22], "X"])},
@@ -718,8 +726,9 @@ name and are matched against a reference store by `contig_names.scaffold_names`.
 
 CONTIG_ALIASES.update(CHM13_ACCESSIONS)
 CONTIG_ALIASES.update(PRIMARY_ACCESSIONS)
-_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CONTIG_CODES}
-"""`CONTIG_ALIASES` with `PLINK_CONTIG_CODES` added: what `plink_codes=True` reads by."""
+_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CODE_NAMES}
+"""`CONTIG_ALIASES` with PLINK's codes added, bare and `chr`-prefixed (`PLINK_CODE_NAMES`): what `plink_codes=True`
+reads by."""
 
 CONTIG_RANK: dict[str, int] = {name: rank for rank, name in enumerate([*_PRIMARY, "MT", "XY"])}
 """Sort rank of the canonical names; any other contig sorts after them, by name."""
@@ -757,10 +766,10 @@ def contig_map(source_names: list[str], *, plink_codes: bool = False) -> list[di
 
 
 def reads_plink_codes(mapping: Sequence[dict] | None) -> bool:
-    """Whether a facet's `contig_map` shows PLINK's codes read: a code mapped to the contig it numbers (`23` to
-    `X`). Without the codes a code maps to itself, so this is exact wherever the facet has rows on a coded
-    contig, and False where it has none."""
-    return any(PLINK_CONTIG_CODES.get(entry["source"]) == entry["chrom"] for entry in mapping or [])
+    """Whether a facet's `contig_map` shows PLINK's codes read: a code, bare or `chr`-prefixed (`PLINK_CODE_NAMES`),
+    mapped to the contig it numbers (`23` or `chr23` to `X`). Without the codes a code maps to itself, so this is
+    exact wherever the facet has rows on a coded contig, and False where it has none."""
+    return any(PLINK_CODE_NAMES.get(entry["source"]) == entry["chrom"] for entry in mapping or [])
 
 
 def header_chrom(name: str, mapping: Sequence[dict] | None) -> str:
@@ -788,10 +797,19 @@ def plink_numbered_vcf(meta: Sequence[str], names: Iterable[str]) -> bool:
     and the header has no `##chrSet` line, the rule `loaders.pgen` reads a `.pvar` by: PLINK 2 writes one
     whenever the chromosome set is not the human default. PLINK 1.9 never writes `##chrSet`, so its
     `--dog` or `--cow` VCF looks human by that rule; a contig numbered past 26 (`names`: the header's and
-    the rows') is then no human code, and every contig stays as named. A non-human PLINK 1.9 VCF cut to
-    contigs 1 to 26 cannot be told from a human one."""
+    the rows') is then no human code, and every contig stays as named (`plink_human_set`). The loader also
+    reads the header's lengths: a coded contig longer than any human contig its code numbers is no human one
+    (`assembly.codes_longer_than_human`, RM368). What neither tells apart is stated in docs/SCHEMA.md."""
     if not any(line.startswith("##source=") and _PLINK_SOURCE.match(line[len("##source=") :]) for line in meta):
         return False
+    return plink_human_set(meta, names)
+
+
+def plink_human_set(meta: Sequence[str], names: Iterable[str]) -> bool:
+    """Whether a file PLINK wrote numbers a human chromosome set, as far as its names and header say: no `##chrSet`
+    line (PLINK 2 writes one for any other set) and no contig numbered past 26, bare or `chr`-prefixed (PLINK 1.9
+    writes no `##chrSet`, and its dog's X is 39). Read for a VCF PLINK wrote (`plink_numbered_vcf`) and a PLINK 2
+    fileset (`loaders.pgen`, `meta` its `.pvar`'s `##` lines, `names` its rows' and header's contigs)."""
     if any(line.startswith("##chrSet=") for line in meta):
         return False
     return not any((number := _contig_number(name)) is not None and number > _PLINK_HIGHEST_HUMAN_CODE for name in names)

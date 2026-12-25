@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **PLINK's `--output-chr chr26` names read as the codes, and a coded contig too long to be human keeps every name**
+  (RM368 items 1 and 2). `chr23` to `chr26` are read as X, Y, XY and MT wherever the bare codes are: a VCF or VCF Zarr
+  store PLINK wrote with no `##chrSet`, a `.pvar` with none, and the formats that always read the codes
+  (`schema.PLINK_CHR_CODES`); `contig_names=source` writes them by name. A PLINK file whose coded contig is longer than
+  any human contig its code numbers (a non-human 26 of megabases against the mitochondrion's 16,571 bases;
+  `assembly.codes_longer_than_human`) keeps 23 to 26 as named, with a warning: a dog's VCF cut to contigs 1 to 26 no
+  longer reads as human. The PLINK 2 loader now applies the VCF's rules too: a contig past 26 (a headerless dog `.bim`)
+  or one past a human length (by `##contig` length or the highest position) keeps the codes. A non-human file cut to
+  1 to 25 within X's and Y's lengths still reads as human; docs/SCHEMA.md says so. **Values change** for such files'
+  `chrom` and `contig_map`. Patch.
 - **`COUNTING_RULES` is guarded** (RM347 item 2). A test pair with a site for every rule the atlas counts by is run
   through `concordance` and `pair_counts`, and the digest of its counts is pinned per counting-rules version: a change
   to what an allele counts as fails until the version is raised and its digest added. Checked by breaking two rules

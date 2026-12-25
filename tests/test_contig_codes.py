@@ -12,13 +12,15 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from just_vcf.assembly import HUMAN_LONGEST, codes_longer_than_human
 from just_vcf import ContigNames, ReferenceStore, load, resolve_ref, write_vcf, write_vcf_zarr
 from just_vcf.coverage import alignment_coverage, read_coverage
 from just_vcf.karyotype import sex_chromosome_evidence
 from just_vcf.loading import Loaded
 from just_vcf.query import query
 from test_reference import SEQ, array_text, base, write_fasta
-from just_vcf.schema import CONTIG_ALIASES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, numbered_past_autosomes
+from just_vcf.schema import CONTIG_ALIASES, PLINK_CHR_CODES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, numbered_past_autosomes, reads_plink_codes
+from pgen_files import HET, Variant, write_fileset
 
 CODES = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
 
@@ -47,7 +49,8 @@ RECORDS.insert(1, "22\t150\tbnd1\tA\tA]23:250]\t50\tPASS\tSVTYPE=BND\tGT\t0/1")
 
 def test_the_codes_are_their_own_table() -> None:
     assert PLINK_CONTIG_CODES == CODES
-    assert not set(PLINK_CONTIG_CODES) & set(CONTIG_ALIASES), "no spelling table maps a code"
+    assert PLINK_CHR_CODES == {f"chr{code}": name for code, name in CODES.items()}
+    assert not (set(PLINK_CONTIG_CODES) | set(PLINK_CHR_CODES)) & set(CONTIG_ALIASES), "no spelling table maps a code"
     for code, name in CODES.items():
         assert canonical_chrom(code) == code
         assert canonical_chrom(code, plink_codes=True) == name
@@ -270,11 +273,15 @@ HUMAN_CODED = [*(str(n) for n in range(1, 23)), "23", "24", "25", "26"]
 PLINK_CODED = {**{str(n): str(n) for n in range(1, 23)}, **CODES}
 
 
-def plink_vcf(path: Path, source: str | None, contigs: list[str] = HUMAN_CODED, chr_set: str | None = None, dense: bool = False) -> Path:
+def plink_vcf(
+    path: Path, source: str | None, contigs: list[str] = HUMAN_CODED, chr_set: str | None = None, dense: bool = False, long_26: bool = False
+) -> Path:
     """A VCF in the shape PLINK writes it: `##contig` lines with the last position plus one as the length, GT only
-    (with DP added where `dense`, so the callset inference has read evidence to type the rows by)."""
+    (with DP added where `dense`, so the callset inference has read evidence to type the rows by). Contig 26's sites
+    stay within a human mitochondrion's 16,569 bases unless `long_26` (a non-human autosome 26)."""
     step = 9000 if dense else 1_000_000
-    sites = {name: list(range(1000, 1_000_000, step)) for name in contigs}
+    short = {"26", "chr26"} if not long_26 else set()
+    sites = {name: list(range(1000, 16_000, 500)) if name in short else list(range(1000, 1_000_000, step)) for name in contigs}
     meta = ["##fileformat=VCFv4.2", "##fileDate=20261225"]
     meta += [f"##source={source}"] if source is not None else []
     meta += [f"##chrSet={chr_set}"] if chr_set is not None else []
@@ -336,15 +343,52 @@ def test_a_plink_2_vcf_with_named_contigs_gets_no_codes_warning(tmp_path: Path) 
     assert not [w for w in loaded.warnings if "PLINK's codes" in w or "numbered past 22" in w], loaded.warnings
 
 
-def test_plink_chr26_codes_stay_as_named(tmp_path: Path) -> None:
-    """`--output-chr chr26` writes X as `chr23`: PLINK's table holds the bare codes only (as the `.pvar` reader does),
-    so `chr23` to `chr26` stay as named, with the past-22 warning and no codes warning. An opt-in output mode of both
-    PLINKs; left as named rather than read by a rule no PLINK file on disk has shown."""
-    contigs = [*(f"chr{n}" for n in range(1, 23)), "chr23", "chr24", "chr25", "chr26"]
-    loaded = load(plink_vcf(tmp_path / "chr26.vcf", "PLINKv2.0", contigs=contigs))
+CHR26 = [*(f"chr{n}" for n in range(1, 23)), "chr23", "chr24", "chr25", "chr26"]
+"""`--output-chr chr26`'s names: "'chr' followed by a numeric code" (cog-genomics.org/plink/2.0/data)."""
+
+
+@pytest.mark.parametrize("source", ["PLINKv1.9", "PLINKv2.0"])
+def test_plink_chr26_codes_read_as_the_bare_codes(tmp_path: Path, source: str) -> None:
+    """Fails on the unfixed code, where `chr23` to `chr26` stayed as named with the past-22 warning (RM368 item 1).
+    `--output-chr chr26` writes PLINK's codes with the prefix; they read under the same rule as the bare codes: X, Y,
+    XY and MT, with the codes warning, and the map shows the codes read."""
+    loaded = load(plink_vcf(tmp_path / "chr26.vcf", source, contigs=CHR26))
+    assert set(loaded.calls.collect()["chrom"]) == set(PLINK_CODED.values())
+    facet = loaded.facets.collect().row(0, named=True)
+    assert {entry["source"]: entry["chrom"] for entry in facet["contig_map"]}["chr23"] == "X"
+    assert reads_plink_codes(facet["contig_map"])
+    assert not [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
+    assert [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w], loaded.warnings
+    # Under `source` the coded names are written by name, as the bare codes are, so the file reloads on X.
+    out = tmp_path / "out.vcf"
+    written = write_vcf(loaded, out, contig_names=ContigNames.SOURCE, compress=False)
+    assert [w for w in written.warnings if "chr23→X" in w], written.warnings
+    assert _chroms(load(out)) == _chroms(loaded)
+
+
+def test_chr26_names_a_vcf_plink_did_not_write_stay(tmp_path: Path) -> None:
+    """The control: without PLINK's `##source`, `chr23` is a genome's 23rd contig, as `23` is."""
+    loaded = load(plink_vcf(tmp_path / "other.vcf", None, contigs=CHR26))
     assert {"chr23", "chr24", "chr25", "chr26"} <= set(loaded.calls.collect()["chrom"])
     assert [w for w in loaded.warnings if "numbered past 22" in w]
-    assert not [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w]
+
+
+def test_a_vcf_zarr_store_plink_wrote_reads_its_chr26_codes(tmp_path: Path) -> None:
+    store = write_vcf_zarr(load(plink_vcf(tmp_path / "other.vcf", None, contigs=CHR26)), tmp_path / "s.vcz").path
+    attrs_path = store / ".zattrs"
+    attrs = json.loads(attrs_path.read_text())
+    attrs["vcf_meta_information"].append(["source", "PLINKv2.0"])
+    attrs_path.write_text(json.dumps(attrs))
+    assert set(load(store).calls.collect()["chrom"]) == set(PLINK_CODED.values())
+
+
+def test_a_pvar_reads_its_chr26_codes_unless_a_chr_set_says_otherwise(tmp_path: Path) -> None:
+    variants = [Variant(chrom, 10 * (i + 1), f"rs{i}", "A", "G", [HET]) for i, chrom in enumerate(["chr1", "chr23", "chr24", "chr25", "chr26"])]
+    human = load(write_fileset(tmp_path, "human", variants, ["S"]))
+    assert sorted(human.calls.collect()["chrom"].to_list()) == sorted(["1", "X", "Y", "XY", "MT"])
+    assert reads_plink_codes(human.facets.collect()["contig_map"][0].to_list())
+    cattle = load(write_fileset(tmp_path, "cattle", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
+    assert {"chr23", "chr24", "chr25", "chr26"} <= set(cattle.calls.collect()["chrom"].to_list())
 
 
 def test_a_plink_vcf_with_a_chromosome_set_keeps_its_codes(tmp_path: Path) -> None:
@@ -375,6 +419,50 @@ def test_a_non_human_plink_1_9_vcf_keeps_its_contigs(tmp_path: Path) -> None:
     path.write_text(path.read_text() + "27\t5000\trs27\tA\tG\t.\t.\tPR\tGT\t0/1\n")
     loaded = load(path)
     assert set(CODES) <= set(loaded.calls.collect()["chrom"])
+
+
+def test_a_non_human_plink_1_9_vcf_cut_to_26_is_told_by_its_lengths(tmp_path: Path) -> None:
+    """Fails on the unfixed code, which read this file's 23 to 26 as X, Y, XY and MT (RM368 item 2). A dog's or cow's
+    VCF that PLINK 1.9 wrote, cut to contigs 1 to 26, has no `##chrSet` and no contig past 26, but its 26 is an
+    autosome of a megabase where a human mitochondrion is 16,571 bases at most: its stated length says the set is not
+    human's, and every contig stays as named, with a warning saying why."""
+    loaded = load(plink_vcf(tmp_path / "cut.vcf", "PLINKv1.9", dense=True, long_26=True))
+    assert set(CODES) <= set(loaded.calls.collect()["chrom"])
+    assert [w for w in loaded.warnings if "PLINK's codes not read: contig(s) 26 longer" in w], loaded.warnings
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+    assert not [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w]
+    # The control is the human file of the same shape (contig 26 within the mitochondrion), read with the codes by
+    # `test_a_human_vcf_plink_wrote_reads_its_codes`; and the limit: cut to 1 to 25, nothing the file carries tells
+    # a dog's 23 to 25 (each within X's or Y's length) from a human X, Y and XY, so they are read as codes.
+    loaded = load(plink_vcf(tmp_path / "cut25.vcf", "PLINKv1.9", contigs=HUMAN_CODED[:-1]))
+    assert {"X", "Y", "XY"} <= set(loaded.calls.collect()["chrom"])
+
+
+def test_codes_longer_than_human_is_an_upper_bound() -> None:
+    """Only a coded contig longer than any human contig it numbers says the set is not human's (XY on X's
+    coordinates), with PLINK's one base of last-position-plus-one; shorter says nothing, and other names are not codes."""
+    assert HUMAN_LONGEST == {"X": 156_040_895, "Y": 62_460_029, "MT": 16_571}
+    spans = {"26": 16_572, "chr26": 16_573, "25": 156_040_896, "chr23": 156_040_897, "24": 62_460_031, "23": 1_000, "1": 10**9, "MT": 10**6}
+    assert codes_longer_than_human(spans) == ["24", "chr23", "chr26"]
+
+
+def test_a_headerless_bim_of_another_species_keeps_its_codes(tmp_path: Path) -> None:
+    """Fails on the unfixed code, which read a headerless `.pvar`'s 23 to 26 as human whatever else it held. PLINK 1.9's
+    `.bim` for a dog numbers X 39 and writes no header: a contig past 26 says the set is not human's (RM368 item 2).
+    Cut to 26, its 26's highest position, past a human mitochondrion, says so too. The control: a human fileset of the
+    same shape, its 26 within 16,569 bases, reads the codes."""
+    def fileset(name: str, chroms: list[str], end_26: int) -> Path:
+        variants = [Variant(chrom, end_26 if chrom == "26" else 1000 * (i + 1), f"rs{i}", "A", "G", [HET]) for i, chrom in enumerate(chroms)]
+        return write_fileset(tmp_path, name, variants, ["S"], pvar_columns=())
+
+    dog = load(fileset("dog", [*(str(n) for n in range(1, 39)), "39"], 5_000))
+    assert set(CODES) <= set(dog.calls.collect()["chrom"].to_list())
+    assert [w for w in dog.warnings if "numbered past 22" in w], dog.warnings
+    cut = load(fileset("cut", [str(n) for n in range(1, 27)], 5_000_000))
+    assert set(CODES) <= set(cut.calls.collect()["chrom"].to_list())
+    assert [w for w in cut.warnings if "PLINK's codes not read: contig(s) 26 longer" in w], cut.warnings
+    human = load(fileset("human", [str(n) for n in range(1, 27)], 16_000))
+    assert set(CODES.values()) <= set(human.calls.collect()["chrom"].to_list())
 
 
 def test_a_vcf_zarr_store_plink_wrote_reads_its_codes(tmp_path: Path) -> None:

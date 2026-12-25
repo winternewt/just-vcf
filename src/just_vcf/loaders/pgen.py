@@ -260,16 +260,16 @@ def scan(path: Path, sample: str) -> pl.LazyFrame:
     return pb.scan_pgen(str(path), genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
 
 
-def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> pl.LazyFrame:
+def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader, human: bool) -> pl.LazyFrame:
     """`calls` rows (without `facet_id`) for the one sample `variants` holds, plus `source_chrom`; rows on
-    chromosome 0 are left out (`stats` counts them)."""
+    chromosome 0 are left out (`stats` counts them). `human` reads PLINK's codes 23 to 26 as X, Y, XY and MT
+    (`loading.pgen_human`)."""
     if pvar.bim_order or header.provisional in (Provisional.ALL, Provisional.UNSTATED):
         provisional: pl.Expr = pl.lit(True)
     elif header.provisional is Provisional.PER_VARIANT:
         provisional = pl.col("_variant").is_in(header.provisional_indices())
     else:
         provisional = pl.lit(False)
-    human = pvar.chr_set is None
     genotypes = pl.col("genotypes")
     gt16 = genotypes.struct.field("GT").list.first().arr.to_list()
     gt = pl.col("_gt16").cast(pl.List(pl.UInt8), strict=False)
@@ -294,8 +294,8 @@ def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> 
         )
         .filter(~pl.col("source_chrom").is_in(sorted(UNPLACED_CHROMS)))
         .with_columns(
-            # PLINK's codes 23 to 26 (`schema.PLINK_CONTIG_CODES`) only where the `.pvar` declares no chromosome
-            # set: under a `##chrSet` a code is a contig of its own, as written (RM357).
+            # PLINK's codes 23 to 26 (`schema.PLINK_CODE_NAMES`) only where the set is human's (`loading.pgen_human`):
+            # under a `##chrSet` a code is a contig of its own, as written (RM357), and so past 26 or past a human length (RM368).
             canonical_chrom_expr("source_chrom", plink_codes=human).alias("chrom"),
             ids_expr("id").alias("ids"),
             # Guarded: a `list.gather` over a batch of null genotypes makes a list of a Null inner type (CLAUDE.md §5).
@@ -322,6 +322,13 @@ def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> 
         )
     )
     return rows
+
+
+def contig_spans(variants: pl.LazyFrame) -> dict[str, int]:
+    """Per contig as the `.pvar` names it, the highest position on it: what tells a headerless `.pvar` or `.bim`'s set
+    from a human one where no `##contig` length does (`loading.pgen_human`)."""
+    spans = variants.group_by("chrom").agg(pl.col("start").max()).collect()
+    return {chrom: int(end) for chrom, end in spans.iter_rows() if end is not None}
 
 
 def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:

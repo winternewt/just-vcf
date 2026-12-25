@@ -18,6 +18,7 @@ Two answers, kept apart because they are different kinds of fact:
   (RM3), and nothing here fills it from a lookup on the label.
 """
 
+from collections.abc import Mapping
 from enum import Enum
 
 import polars as pl
@@ -25,7 +26,7 @@ from pydantic import BaseModel, ConfigDict
 from refget.digests import sha512t24u_digest
 from refget.utils import build_sorted_name_length_pairs, canonical_str
 
-from just_vcf.schema import canonical_chrom
+from just_vcf.schema import PLINK_CODE_NAMES, canonical_chrom
 
 _NAMES = [str(n) for n in range(1, 23)] + ["X", "Y"]
 
@@ -94,6 +95,28 @@ ASSEMBLY_LENGTHS: dict[str, dict[str, frozenset[int]]] = {
 }
 """Primary-chromosome lengths per assembly, by canonical `chrom`. T2T-CHM13 v1.1 has no Y; its other
 lengths are v2.0's, so a header of either version matches."""
+
+HUMAN_LONGEST: dict[str, int] = {chrom: max(max(table[chrom]) for table in ASSEMBLY_LENGTHS.values() if chrom in table) for chrom in ("X", "Y", "MT")}
+"""The longest X, Y and mitochondrion of the human assemblies above (GRCh38's X, T2T-CHM13's Y, hg18's and hg19's
+chrM): what bounds a contig PLINK's codes would read as one of them (`codes_longer_than_human`)."""
+
+
+def codes_longer_than_human(spans: Mapping[str, int | None]) -> list[str]:
+    """The contigs named by a PLINK code (`schema.PLINK_CODE_NAMES`, `23` or `chr23`) whose span, a stated length or
+    the highest position on it, is longer than any human contig the code numbers (`HUMAN_LONGEST`; XY, the
+    pseudo-autosomal region, on X's coordinates), sorted. Such a contig is no human X, Y, XY or MT, so the file's set
+    is not human's (RM368): a dog's or a cow's 26 is tens of megabases, a human mitochondrion 16,571 bases at most.
+
+    Only an upper bound: PLINK writes a VCF contig's length as its last position plus one, so a contig shorter
+    than the human one says nothing, and the bound allows that one base. A non-human 23, 24 or 25 within X's or Y's
+    length still cannot be told from a human one."""
+    longer = []
+    for name, span in spans.items():
+        code = PLINK_CODE_NAMES.get(name)
+        if code is not None and span is not None and span > HUMAN_LONGEST["X" if code == "XY" else code] + 1:
+            longer.append(name)
+    return sorted(longer)
+
 
 MIN_MATCHING_CONTIGS = 3
 """Primary chromosomes whose length must match one assembly, and no other, before it is named.

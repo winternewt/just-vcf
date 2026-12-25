@@ -2261,10 +2261,20 @@ who wrote them; the docs do not show the header, but plink-ng's source does (rea
 `##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the chromosome set is not the human default. So
 `schema.plink_numbered_vcf` reads the codes where `##source` names PLINK and no `##chrSet` line is present, the
 rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
-file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes `chr23` to `chr26`; the codes table
-holds the bare codes only, as the `.pvar` reader does, so those stay as named, with the past-22 warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
-26, in the header or the rows, says the set is not human's, and every contig then stays as named, with the past-22
-warning. A non-human PLINK 1.9 VCF cut to contigs 1 to 26 cannot be told from a human one. The facet's
+file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes the codes with a prefix ("'chr' followed
+by a numeric code", cog-genomics.org/plink/2.0/data): `chr23` to `chr26`, read under the same rule as the bare codes
+(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; the writer writes them by name under
+`contig_names=source`, as it does the bare codes. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
+rule: a contig numbered past 26, in the header or the rows, says the set is not human's, and every contig then stays as
+named, with the past-22 warning. **Lengths tell some of the rest** (RM368). A coded contig whose stated length is longer
+than any human contig its code numbers is no human X, Y, XY or MT (`assembly.codes_longer_than_human`, against the
+longest X, Y and mitochondrion of the four human assemblies in `assembly.ASSEMBLY_LENGTHS`: 156,040,895, 62,460,029
+and 16,571 bases; XY on X's coordinates), and every contig stays as named, with a warning saying so. The bound is one
+way only: PLINK writes a contig's length as its last position plus one, so a contig shorter than the human one says
+nothing (the bound allows that one base). A non-human set cut to contigs 1 to 26 is told by its 26, an autosome of
+megabases against a mitochondrion's 16,571 bases. **What still cannot be told:** a non-human PLINK 1.9 VCF cut to 1 to
+25, or whose 23 to 25 lie within X's and Y's lengths with no 26, reads as human: nothing in the file says otherwise,
+and the rows read as X, Y and XY. The facet's
 `header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,
 `concordance`'s declared contigs) reads them through `schema.header_chrom`, by the facet's `contig_map`. A human VCF
 written with PLINK's numbering by any other tool keeps its `23` as `23`, with the past-22 warning: which genome
@@ -2919,9 +2929,14 @@ headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a de
 the build unknown, never a default.
 
 **Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
-PLINK table (`schema.PLINK_CONTIG_CODES`, `plink_codes=True`, RM357) only where the `.pvar` declares no
-chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
-the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess). A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
+PLINK table (`schema.PLINK_CODE_NAMES`, `plink_codes=True`, RM357; `chr23` to `chr26` too, `--output-chr chr26`'s
+spelling, RM368) only where the set is human's (`loading.pgen_human`): the `.pvar` declares no chromosome set, no
+contig is numbered past 26 (a headerless `.bim` PLINK 1.9 wrote for a dog numbers X 39; past-22 warning), and no coded
+contig is longer than the human one its code numbers, by its `##contig` length where the header states one and by
+its highest position in every case, so a headerless `.pvar` or `.bim` is read so too (a warning says why). Under any
+`##chrSet` line the codes are contigs of their own, as written, with a warning (no form of the line is read as human,
+so a human set declared that way keeps its codes too: unknown, never a guess). A headerless non-human `.pvar` or
+`.bim` cut to contigs 1 to 25 within those lengths cannot be told from a human one, as for a VCF. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)
 

@@ -18,6 +18,7 @@ from imputation_fixtures import make_panel  # noqa: E402
 
 from just_vcf.imputation import glimpse  # noqa: E402
 from just_vcf.imputation.contract import (  # noqa: E402
+    phase_block,
     ENGINE_ROWS, PANEL_SITES, TARGET, Engine, EngineError, EngineJob, FailureReason, Panel, PanelContig, ProgramRun,
 )
 from just_vcf.imputation.glimpse import Glimpse2, Ladder, Window, mark_unlinked, windows  # noqa: E402

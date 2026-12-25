@@ -6,7 +6,6 @@ plain-Python reading of that table, `answer`, and a control shows that it notice
 """
 
 import random
-from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +19,7 @@ from just_vcf.imputation.contract import (
     ENGINE_ROWS, HAPLOTYPE_PROBABILITIES, JOINED_VIEW, MARKER_REPORT, PANEL_SITES, SUPER_POPULATIONS, TARGET, ContigRun, ContigState,
     EngineJob, EngineResult, FailureReason, FrequencyBand, MarkerReason, Panel, RunRecord,
 )
-from just_vcf.imputation.markers import MarkerFit
+from just_vcf.imputation.markers import MARKER_COUNTS, MarkerFit
 from just_vcf.imputation.view import CHIP_ALLELES, Imputed, impute_chip, imputed_facet, joined_view
 from just_vcf.links import IMPUTED_FROM
 from imputation_fixtures import CONTIG, StubEngine, make_panel
@@ -84,10 +83,14 @@ def fit_of(markers: Iterable[Marker]) -> MarkerFit:
         schema=MARKER_REPORT,
     )
     target = report.filter("sent").select(TARGET.names())
-    return MarkerFit(report=report, target=target, counts=dict(Counter(m.reason.value if m.reason else "sent" for m in markers)))
+    counted = report.group_by("chrom", maintain_order=True).agg(
+        pl.len().alias("markers"), pl.col("sent").sum(), *[(pl.col("reason") == reason.value).sum().alias(reason.value) for reason in MarkerReason]
+    )
+    counts = pl.concat([MARKER_COUNTS.to_frame(), counted.cast({name: pl.UInt32 for name in counted.columns[1:]})], how="diagonal")
+    return MarkerFit(report=report, target=target, counts=counts)
 
 
-def tested_of(markers: Iterable[Marker]) -> pl.DataFrame:
+def alternates_tested_by(markers: Iterable[Marker]) -> pl.DataFrame:
     rows = [(i, alt) for i, m in enumerate(in_order(markers)) for alt in m.tested]
     return pl.DataFrame(rows, schema={"source_row": pl.UInt32, "alt": pl.String}, orient="row")
 
@@ -106,7 +109,7 @@ def run(
     """`impute_chip` with the marker fit given, so that only the run and what follows it are under test."""
     chip = chip_facet(markers)
     monkeypatch.setattr(view, "fit_markers", lambda *args, **kwargs: fit_of(markers))
-    monkeypatch.setattr(view, "tested_alleles", lambda *args, **kwargs: tested_of(markers))
+    monkeypatch.setattr(view, "tested_alleles", lambda *args, **kwargs: alternates_tested_by(markers))
     return impute_chip(chip, panel, engine, genetic_map=FlatMap(), seed=7, contigs=contigs, folder=folder), chip
 
 
@@ -148,7 +151,7 @@ def hand_made(markers: list[Marker], sites: pl.DataFrame, *, done: tuple[str, ..
         contigs=(*(ContigRun(chrom=c, state=ContigState.DONE) for c in done), *(ContigRun(chrom=c, state=ContigState.FAILED, reason=r) for c, r in failed.items())),
     )  # fmt: skip
     return Imputed(
-        fit=fit, alleles=view._chip_alleles(calls, fit.report, tested_of(markers)), rows=rows, haplotypes=rows.select(HAPLOTYPE_PROBABILITIES.names()), failed=failed, record=record
+        fit=fit, alleles=view._chip_alleles(calls, fit.report, alternates_tested_by(markers)), rows=rows, haplotypes=rows.select(HAPLOTYPE_PROBABILITIES.names()), failed=failed, record=record
     )
 
 

@@ -13,7 +13,8 @@ import pytest
 
 from just_vcf import ReferenceStore, load, resolve_ref
 from just_vcf.imputation.contract import MARKER_REPORT, PANEL_SITES, TARGET, MarkerReason
-from just_vcf.imputation.markers import MARKER_COUNTS, TESTED, MarkerFit, fit_markers, tested_alleles
+from just_vcf.imputation import markers as marker_module
+from just_vcf.imputation.markers import MARKER_COUNTS, TESTED, MarkerFit, fit_markers
 from just_vcf.loading import Loaded
 from just_vcf.schema import BLOCKS, CALLS, FACETS, canonical_order, conform, empty
 from test_probes import coded_export, deletion, export, insertion, probe_row, write_manifest
@@ -514,13 +515,13 @@ def test_resolved_codes_keep_their_kind_and_the_tested_alternate_is_read_from_a_
     rows = [("rs100", "1", one, first * 2), ("rs200", "1", two, second * 2), ("rs300", "1", 300, third * 2), ("rs400", "1", 400, CONTIG[399] * 2),
             ("rs500", "1", 501, "DI"), ("rs1000", "1", 1001, "DD")]  # fmt: skip
     path = coded_export(tmp_path, rows)
-    assert tested_alleles(resolve_ref(on_grch38(path), store)) is None, "no manifest configured: not known, not none"
+    assert marker_module.tested_alleles(resolve_ref(on_grch38(path), store)) is None, "no manifest configured: not known, not none"
     write_manifest(tmp_path / "manifests", manifest)
     monkeypatch.setenv("JUST_VCF_MANIFESTS_DIR", str(tmp_path / "manifests"))
     loaded = resolve_ref(on_grch38(path), store)
     # Six rows cannot answer for the strand; the answer is given here, since it is not what is tested.
     loaded = loaded.model_copy(update={"facets": loaded.facets.with_columns(pl.lit("forward").cast(FACETS["strand_check"]).alias("strand_check"))})
-    known = tested_alleles(loaded)
+    known = marker_module.tested_alleles(loaded)
     assert dict(known.schema) == dict(TESTED) and known.rows() == [(0, SWAP[first]), (1, SWAP[second])]
 
     def rarer(base: str) -> str:

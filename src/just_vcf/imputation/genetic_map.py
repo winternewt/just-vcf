@@ -19,7 +19,6 @@ from pathlib import Path, PurePosixPath
 
 import polars as pl
 
-from just_vcf.karyotype import PAR_BOUNDS
 from just_vcf.loaders.text import lines
 from just_vcf.schema import CONTIG_RANK, canonical_chrom
 
@@ -121,10 +120,15 @@ class GeneticMap:
         return self.markers[chrom]
 
 
+X_PAR_BOUNDS = ((10_001, 2_781_479), (155_701_383, 156_030_895))
+"""PAR1 and PAR2 on GRCh38's X, 1-based closed, as NCBI's assembly regions file for GRCh38.p14 gives them (R5).
+`karyotype.PAR_BOUNDS` keeps GIAB's, whose PAR2 starts one base later (docs/PROVENANCE.md)."""
+
+
 def x_region(pos: pl.Expr) -> pl.Expr:
-    """`par1`, `non_par` or `par2` for a 1-based position on GRCh38's X, by `karyotype.PAR_BOUNDS`. Null for a null
+    """`par1`, `non_par` or `par2` for a 1-based position on GRCh38's X, by `X_PAR_BOUNDS`. Null for a null
     position and for one outside both regions' outer ends, in the telomere gaps, where there is no sequence."""
-    (par1_start, par1_end), (par2_start, par2_end) = PAR_BOUNDS["GRCh38"]["X"]
+    (par1_start, par1_end), (par2_start, par2_end) = X_PAR_BOUNDS
     return (
         pl.when(pos.is_between(par1_start, par1_end))
         .then(pl.lit("par1"))

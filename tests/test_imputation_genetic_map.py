@@ -165,10 +165,10 @@ def test_an_unknown_map_format_is_refused(tmp_path: Path) -> None:
 
 def test_the_parts_of_x_change_at_the_assembly_records_bases() -> None:
     """R5: NCBI's GRCh38.p14 assembly regions file puts X's PAR1 at 10,001-2,781,479 and PAR2 at 155,701,383-156,030,895.
-    just-vcf's own table starts PAR2 one base later (155,701,384, GIAB's), and that is what is used here."""
+    `karyotype.PAR_BOUNDS` starts PAR2 one base later, as GIAB does; the panel and the map follow NCBI."""
     expected = {
-        1: None, 10_000: None, 10_001: "par1", 2_781_479: "par1", 2_781_480: "non_par", 155_701_383: "non_par",
-        155_701_384: "par2", 156_030_895: "par2", 156_030_896: None, None: None,
+        1: None, 10_000: None, 10_001: "par1", 2_781_479: "par1", 2_781_480: "non_par", 155_701_382: "non_par",
+        155_701_383: "par2", 156_030_895: "par2", 156_030_896: None, None: None,
     }
     frame = pl.DataFrame({"pos": list(expected)}, schema={"pos": pl.UInt32})
     assert frame.select(x_region(pl.col("pos"))).to_series().to_list() == list(expected.values())

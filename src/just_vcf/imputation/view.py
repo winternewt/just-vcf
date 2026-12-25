@@ -191,7 +191,7 @@ def impute_chip(
         panel_release=panel.release,
         panel_digest=panel.digest,
         datasets=maps,
-        markers=_marker_counts(fit.report),
+        markers=fit.totals(),
         contigs=tuple(runs),
         # One engine under one set of settings prints one precision; a file whose every value is 0 or 1 shows fewer.
         decimals=max(decimals, default=None),
@@ -289,11 +289,6 @@ def _settings(results: Mapping[str, EngineResult]) -> dict[str, str]:
         else:
             out |= {f"{name}[{chrom}]": value for chrom, value in values.items()}
     return out
-
-
-def _marker_counts(report: pl.DataFrame) -> dict[str, int]:
-    found = dict(report["reason"].cast(pl.String).drop_nulls().value_counts().iter_rows())
-    return {"total": report.height, "sent": int(report["sent"].sum()), **{r.value: found[r.value] for r in MarkerReason if r.value in found}}
 
 
 # --- what the chip read -------------------------------------------------------------------------------

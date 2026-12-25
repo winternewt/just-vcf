@@ -36,8 +36,8 @@ from pydantic import BaseModel, ConfigDict
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.bgzf import BgzfWriter
 from just_vcf.cache import file_sha256
+from just_vcf.imputation.genetic_map import X_PAR_BOUNDS
 from just_vcf.imputation.contract import PANEL_PEOPLE, PANEL_SITES, SUPER_POPULATIONS, AlleleKind, Panel, PanelContig
-from just_vcf.karyotype import PAR_BOUNDS
 from just_vcf.schema import CONTIG_RANK, canonical_chrom
 from just_vcf.tabix import TabixIndexer
 
@@ -58,7 +58,8 @@ CONTIGS = (*(str(n) for n in range(1, 23)), "X")
 MIN_AC = 2
 """How often the rarer allele must be seen among the people kept (R1)."""
 INDEL_BELOW = 50
-"""An insertion or deletion of this many bases or more is a structural variant (Byrska-Bishop et al. 2022, PMC9439720)."""
+"""An insertion or deletion of this many bases or more counts as a structural variant, by the usual convention, and is left out.
+The panel's paper (Byrska-Bishop et al. 2022, PMC9439720) uses 50 for structural variants and gives no upper bound for its indels."""
 
 PANEL_URL = (
     "https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/20220422_3202_phased_SNV_INDEL_SV"
@@ -613,7 +614,7 @@ def _write_contig(
     if length is not None and length not in ASSEMBLY_LENGTHS[ASSEMBLY][chrom]:
         raise ValueError(f"the source states another length for chromosome {chrom} than {ASSEMBLY}'s")
     (length,) = ASSEMBLY_LENGTHS[ASSEMBLY][chrom]
-    (_, par1_end), (par2_start, _) = PAR_BOUNDS[ASSEMBLY]["X"]
+    (_, par1_end), (par2_start, _) = X_PAR_BOUNDS
     reader = _Genotypes(crew)
     dropped: Counter[str] = Counter()
     alleles: list[tuple[int, str, str]] = []

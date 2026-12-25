@@ -176,7 +176,7 @@ def test_the_engines_phase_is_written_on_the_persons_own_genotypes(panel: tuple)
     name = str(phased_rows[0]["pos"])
     assert all(row["phase_sets"] == [name, name] and row["phase_set_kinds"] == ["ps", "ps"] and row["phased"] == [True, True] for row in phased_rows)
     assert phased.joins.height == len(phased_rows) - 1
-    for join, a, b in zip(phased.joins.iter_rows(named=True), phased_rows, phased_rows[1:], strict=True):
+    for join, a, b in zip(phased.joins.iter_rows(named=True), phased_rows[:-1], phased_rows[1:], strict=True):
         assert (join["pos_a"], join["pos_b"], join["distance"]) == (a["pos"], b["pos"], b["pos"] - a["pos"])
         assert join["in_cis"] == (a["gt"] == b["gt"])
         assert join["phase_set"] == name and join["quality"] is None
@@ -388,7 +388,7 @@ def two_contigs(panel: Panel, folder: Path) -> Panel:
     folder.mkdir()
     raw = folder / "chr21.vcf"
     with pysam.BGZFile(str(contig.path)) as handle:
-        raw.write_text(handle.read().decode().replace(f"chr{CONTIG}", "chr21"))
+        raw.write_text(handle.read().decode().replace(f"chr{CONTIG}", "chr21").replace("length=50818468", "length=46709983"))
     path = Path(pysam.tabix_index(str(raw), preset="vcf", force=True))
     again = PanelContig(**{**contig.model_dump(), "chrom": "21", "path": path, "index": Path(f"{path}.tbi"), "sha256": digest(path), "contig_name": "chr21"})
     sites = sites_of(panel)

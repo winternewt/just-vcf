@@ -2733,3 +2733,22 @@ changed rows with no error (176 of 200 single-bit flips in RM379's probe): add a
 reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC), with a test that flips a bit and must be
 refused.
 
+
+## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
+**Ended:** 2026-12-25 · done in 9ba490c, residuals: RM384
+**State:** building; built on branch rm380-348-pgen-curve (5b05733), merging on merge-rm380 · **Owner:** lead
+
+Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
+
+(1) `scan_pgen` keeps its parsed `.pvar` alive on purpose (so `pb.sql` can query the table; P34 gated, nothing to file):
+read through `pb.register_pgen(path, name)` and `pb.sql` instead, which the correspondence seat measured at +134 MB against
++196 MB for `scan_pgen`'s count on 1.5M synthetic variants (polars-bio 0.38.0); measure on the HGDP+1kGP panel, one run
+alone (the person, 2026-12-25: memory-heavy runs paced so they fit in RAM). (2) A site list pushed down as `chrom = c AND
+start IN (...)` per contig is exact but linear per variant (P34(b), held behind desk #848): keep the join after the scan
+unless a measurement says otherwise. (3) Read the `.pvar.zst` header's `##contig` lines (polars `scan_lines` reads zstd on
+both majors), so HGDP facets get their assembly label. (4) RM369's (3) ploidy for a facet of unknown SEX in evidence and
+writing, (4) a non-human set's PARs under `##chrSet`, (7) a three-ALT record in the test writer, (8) a VCF Zarr `keep_fields`
+key with a fixed Number above 1; RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds and (4) the facet field for how
+codes were read, each built only where its cost holds up. (5) RM372's after-figure on one real person (HGDP00557), alone on
+a quiet machine, against a whole-fileset load measured the same way.
+

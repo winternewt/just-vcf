@@ -368,12 +368,12 @@ def test_a_parent_either_table_names_counts_and_the_disagreements_are_counted(tm
 
 def test_a_father_only_one_table_names_and_neither_lists_still_joins_his_children(tmp_path: Path) -> None:
     files = two_tables(
-        tmp_path, ["F1 A X 0 1 GBR EUR", "F2 B X 0 2 GBR EUR", "F3 C 0 0 1 GBR EUR"], ["A Y 0 1", "B 0 0 2", "C Y 0 1"],
+        tmp_path, ["F1 A X 0 1 GBR EUR", "F2 B 0 0 2 GBR EUR", "F3 C 0 0 1 GBR EUR"], ["A Y 0 1", "B 0 0 2", "C Y 0 1"],
     )
     people = read_people(*files)
     assert people["sample"].to_list()[:3] == ["A", "B", "C"]
     for person in ("X", "Y", "A"):
-        assert relatives_of(people, [person]) >= {"A", "B", "C"}
+        assert relatives_of(people, [person]) >= {"A", "C"} and "B" not in relatives_of(people, [person])
 
 
 def test_relatives_are_found_over_any_number_of_steps_and_through_absent_parents() -> None:

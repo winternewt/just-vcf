@@ -4,6 +4,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever
+  it sits; just-vcf keeps F2's rule after measuring every PGP-HMS 23andMe, AncestryDNA, Genes for Good, Living DNA
+  and preamble-less export: the 49 rows in 2 of 479 23andMe files all have it after the id, and no AncestryDNA export
+  (41) has one at all. A test pins that an AncestryDNA row with an extra empty field is dropped and counted.
 - **A GenomeStudio table with R's column names loads** (RM325): `genomestudio_table`, Mapmygenome's older export in
   `snps`' samples (`SNP.Name`, `Allele1...Plus`, `Chr`, `Position`, with or without `rsID`), was refused. Read as a
   Final Report's plus-strand allele columns are, Top, Forward and Design never; the id is `rsID` where present; vendor

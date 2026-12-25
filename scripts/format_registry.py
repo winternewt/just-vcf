@@ -237,7 +237,11 @@ SHAPES: tuple[Shape, ...] = (
             "Detected as `23andme`: one well-formed row among the first data lines is enough. The loader reads "
             "a row of exactly five fields whose second field is empty as if that field were not there, and "
             "counts those rows in a warning of their own. An empty field anywhere else still drops the row, "
-            "counted."
+            "counted. Kept so after measuring the PGP-HMS exports (2026-12-25, RM325), though the `snps` package "
+            "removes one empty field wherever it sits: of 479 23andMe exports, 2 have such rows (49 in all), every "
+            "one after the id; none of 41 AncestryDNA, 11 Genes for Good, 1 Living DNA and 5 preamble-less exports "
+            "has one, but for the F3 file's stray first row (an empty field before the genotype). `snps`' "
+            "AncestryDNA sample, with three such rows, is invented; no real file shows the shape it repairs."
         ),
         status="handled",
         code=("loaders/rsid_table.py `read_calls`",),

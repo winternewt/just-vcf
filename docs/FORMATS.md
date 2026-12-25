@@ -123,6 +123,13 @@ column is: only the Plus columns, refused (`TableLayoutError`) where the export 
 the id is `rsID` where the export has that column, else `SNP Name`; the sample comes from `Sample.ID`; the chip is
 inferred by marker overlap; no build is stated.
 
+**Doubled tabs are read past in one place only.** `loaders.rsid_table` reads a row whose one extra field is an
+empty one right after the id as if it were not there (F2); any other row of the wrong width, in either array
+loader, is dropped and counted. `snps` removes one empty field wherever it sits. Measured on the PGP-HMS exports
+(2026-12-25, RM325): 2 of 479 23andMe exports have such rows (49), all after the id; none of 41 AncestryDNA, 11
+Genes for Good, 1 Living DNA and 5 preamble-less exports does, apart from F3's one stray row. With no real file
+showing an empty field elsewhere, the rule is not widened.
+
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,
 Illumina's GSA exports), with no position to be a `calls` row at (`loaders.text.drop_unplaced`, RM333).

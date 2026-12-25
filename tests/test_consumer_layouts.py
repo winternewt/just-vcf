@@ -351,3 +351,22 @@ def test_a_genomestudio_table_without_plus_alleles_is_refused(tmp_path: Path) ->
     assert sniff(path).format == "genomestudio_table"
     with pytest.raises(TableLayoutError, match="allele1_plus.*not the genomic plus strand"):
         load(path)
+
+
+# --- doubled tabs ------------------------------------------------------------------------------------
+
+
+def test_an_ancestrydna_row_with_an_extra_empty_field_is_dropped_and_counted(tmp_path: Path) -> None:
+    """`snps` removes one empty field wherever it sits; no real AncestryDNA export shows one (41 PGP-HMS files,
+    2026-12-25), so the row is dropped and counted, never shifted into place."""
+    head = (
+        "#AncestryDNA raw data download\n#of the SNP using human reference build 37.1 coordinates.\n"
+        "rsid\tchromosome\tposition\tallele1\tallele2\n"
+        "rs4477212\t1\t82154\tA\tA\n"
+        "rs3094315\t\t1\t752566\tA\tG\n"
+        "rs3131972\t1\t\t752721\tG\tG\n"
+        "rs12562034\t1\t768448\tG\tG\n"
+    )
+    loaded = load(_write(tmp_path, head))
+    assert sorted(loaded.calls.collect()["pos"].to_list()) == [82154, 768448]
+    assert any(w.startswith("2 row(s) without exactly 5 fields dropped (widths seen: 6)") for w in loaded.warnings)

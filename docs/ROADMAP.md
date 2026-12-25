@@ -112,6 +112,17 @@ changed rows with no error (176 of 200 single-bit flips in RM379's probe): add a
 reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC), with a test that flips a bit and must be
 refused.
 
+## RM382 — `write_vcf(blocks=False)` drops a whole genome's no-call spans, which reload as weak reference
+**State:** unattended · **Owner:** lead
+
+Severity: medium (a reload says more than the caller did) · Status: not started; found by RM377's builder, 2026-12-25
+
+A whole-genome facet written with `blocks=False` leaves out its no-call spans, so on reload their positions read as the
+whole genome's weak reference where the first load read them as no call: stronger than the caller said, for any caller.
+Keep the no-call spans in the written file even when reference blocks are left out (as `./.` records with `END`), or refuse
+`blocks=False` on a facet that has no-call spans unless the caller asks to drop them, and say which in SCHEMA; a test writes
+a whole-genome facet with one no-call span, reloads it, and must find that span unknown, failing on the current code.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

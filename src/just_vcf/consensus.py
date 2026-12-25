@@ -882,7 +882,7 @@ the row states none). A block graded by its GQ (`BlockGrade.GQ`) is hard at zero
 
 _DETAIL = pl.Schema(
     {"_part": pl.String, "_vid": pl.String, "_fpos": pl.UInt32, "_fref": pl.String, "_falt": pl.String, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
-     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64}
+     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64, "_cover_state": pl.String}
 )  # fmt: skip
 """What `_readings(detail=True)` adds for the N-way reading (`just_vcf.readings`, RM323): `_part`, which of
 the three readings answered (`stated`, `site`, `absence`, the last also for a block); the row read (a
@@ -890,7 +890,56 @@ row stating the allele: its own spelling `_fpos`, `_fref`, `_falt` and VRS id `_
 position, its `_fpos`), its genotype `_gt` and `filters`, whatever its filters say, and its grade
 (`_conf`, `_basis`, `genotype_evidence`'s); of a block, its grade by the block rule (`_conf`, `_basis`) and
 its GQ (`_bgq`), over a REF span the least GQ of the blocks tiling it, which need not be the weakest
-block's by the block rule (RM339) that `_conf` grades."""
+block's by the block rule (RM339) that `_conf` grades; of an allele inside another record (`covered`), that
+record (`_fpos`, `_gt`, `_filters`, `_conf`, `_basis`) and `_cover_state`, the N-way state it gives
+(`_cover_reading`, RM361)."""
+
+
+def _cover_reading(probe: pl.DataFrame, evidence: pl.DataFrame, chrom: str) -> pl.DataFrame:
+    """Of each allele of `probe` inside another record of the facet (`_covered`), the record that answers
+    for it and the N-way state it gives (RM361): `_cover_state`, and the record's position, genotype,
+    filters and grade (`_fpos`, `_gt`, `_filters`, `_cover_conf`, `_cover_basis`).
+
+    A record that failed a filter (DeepVariant's `RefCall`) gives `filtered`, whatever its genotype; a
+    passing one with a haplotype uncalled gives `no_call`; a passing call holding an allele other than its
+    REF on a haplotype (a deletion held) gives `other`; a passing call of REF on every haplotype gives
+    `reference` where its span holds the allele's whole REF span, and `not_looked` where it holds only
+    part of it (it says nothing of the rest, as a block over part of a span says nothing, RM329). Where
+    several records cover the allele, a passing one answers before a filtered one, and among passing ones
+    a called allele before a call of REF, before a no-call; then the first in file order."""
+    empty = pl.DataFrame(schema={"_site": pl.UInt32, "_cover_state": pl.String, "_fpos": pl.UInt32, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
+                                 "_cover_conf": pl.Float64, "_cover_basis": pl.String})  # fmt: skip
+    asked = probe.filter(pl.col("_covered")).select(
+        "_site", pl.lit(chrom).alias("chrom"), "_at", (pl.col("_at") + pl.col("_ref_key").str.len_chars().cast(pl.Int64) - 1).alias("_last")
+    )
+    if asked.is_empty():
+        return empty
+    records = evidence.select(
+        pl.lit(chrom).alias("chrom"), "_row", pl.col("pos").cast(pl.Int64).alias("_rstart"), pl.coalesce("end_pos", "pos").cast(pl.Int64).alias("_rend"),
+        pl.col("_ref_key").alias("_rref"), "gt_alleles", "filters", "confidence", pl.col("grade_basis").cast(pl.String).alias("_rbasis"),
+    )  # fmt: skip
+    hits = covering(asked.lazy(), records.lazy(), [chrom], at="_at", start="_rstart", end="_rend").filter(pl.col("_rstart") < pl.col("_at"))
+    holds = pl.any_horizontal(
+        [(pl.col("gt_alleles").list.get(i, null_on_oob=True).str.to_uppercase() != pl.col("_rref")).fill_null(False) for i in range(2)]
+    )
+    rank = (
+        pl.when(~_passes(pl.col("filters"))).then(3)
+        .when(~_fully_called("gt_alleles")).then(2)
+        .when(holds).then(0)
+        .otherwise(1)
+    )  # fmt: skip
+    picked = hits.with_columns(rank.alias("_rank")).sort("_site", "_rank", "_row").unique("_site", keep="first", maintain_order=True)
+    state = (
+        pl.when(pl.col("_rank") == 3).then(pl.lit("filtered"))
+        .when(pl.col("_rank") == 2).then(pl.lit("no_call"))
+        .when(pl.col("_rank") == 0).then(pl.lit("other"))
+        .when(pl.col("_rend") >= pl.col("_last")).then(pl.lit("reference"))
+        .otherwise(pl.lit("not_looked"))
+    )  # fmt: skip
+    return picked.select(
+        pl.col("_site").cast(pl.UInt32), state.alias("_cover_state"), pl.col("_rstart").cast(pl.UInt32).alias("_fpos"), pl.col("gt_alleles").alias("_gt"),
+        pl.col("filters").alias("_filters"), pl.col("confidence").cast(pl.Float64).alias("_cover_conf"), pl.col("_rbasis").alias("_cover_basis"),
+    )  # fmt: skip
 
 
 def _readings(
@@ -1031,6 +1080,8 @@ def _readings(
     )
     probe = silent.sort("_at").join_asof(spans.select("_start", "_reach"), left_on="_at", right_on="_start", strategy="backward", allow_exact_matches=False)
     probe = probe.with_columns((pl.col("_reach").is_not_null() & (pl.col("_reach") >= pl.col("_at"))).alias("_covered"))
+    if detail:
+        probe = probe.join(_cover_reading(probe, evidence, chrom), on="_site", how="left", maintain_order="left")
     # Every block over the position (a lifted facet keeps overlapping ones), then the one
     # `reference_support` answers with, its GQ and likelihoods breaking what ties remain.
     blocks = piece.blocks.select(
@@ -1091,7 +1142,8 @@ def _readings(
     absence_detail = [
         pl.lit("absence").alias("_part"),
         pl.when(~pl.col("_covered") & is_ref).then(pl.col("_least_gq")).alias("_bgq"),
-        pl.when(pl.col("_covered")).then(None)
+        "_cover_state", "_fpos", "_gt", "_filters",
+        pl.when(pl.col("_covered")).then(pl.col("_cover_basis"))
         .when(is_ref).then(pl.coalesce(rule, pl.lit(GradeBasis.BLOCK.value)))
         .when(probe_block).then(None)
         .when(part & (pl.col(SPAN) == SpanReading.NO_CALL.value)).then(pl.lit(GradeBasis.NO_CALL.value))
@@ -1099,7 +1151,8 @@ def _readings(
         .when(pl.col("_kind").is_not_null()).then(pl.lit(GradeBasis.NO_CALL.value))
         .when(absent_reference).then(pl.lit(GradeBasis.ABSENT_REFERENCE.value))
         .otherwise(pl.lit(GradeBasis.ABSENT_UNKNOWN.value)).alias("_basis"),
-        pl.when(~pl.col("_covered") & is_ref).then(_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)).alias("_conf"),
+        pl.when(pl.col("_covered")).then(pl.col("_cover_conf"))
+        .when(is_ref).then(_ref_block_phred(gl, pl.col("_gq"), usable, gq_on_reference=False, block_grade=block_grade)).alias("_conf"),
     ] if detail else []  # fmt: skip
     absence_reading = probe.select(
         *absence_detail,

@@ -462,3 +462,36 @@ def test_facets_made_from_one_another_are_read_with_a_warning(tmp_path: Path, st
     assert set(frame["state"].to_list()) == {"carries"}
     with pytest.raises(ValueError, match="two facets or more"):
         readings([x])
+
+
+def test_a_covered_allele_is_read_by_what_covers_it(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM361 item 2: an allele inside another record of a facet (`covered`) is in the state of that record:
+    `other` where it calls an allele (a deletion held), `reference` where it is a passing call of REF over
+    its whole span (`0/0`), `no_call` where a haplotype is uncalled (`./.`), `filtered` where it failed a
+    filter (DeepVariant's `RefCall`), whatever its genotype. The record read is given: its position,
+    genotype and filters. Where several records cover the allele, a passing one before a filtered one, and
+    among passing ones a called allele, then a call of REF, then a no-call."""
+    x = facet(tmp_path, "x", [snv("1", p, "0/1") for p in (102, 202, 302, 402, 502, 602)], store)
+    y = facet(
+        tmp_path, "y",
+        [
+            deletion(100, 4, "0/1"),  # 100..104 over 102: a called deletion
+            deletion(200, 4, "0/0"),  # over 202: REF called over the span
+            deletion(300, 4, "./."),  # over 302: uncalled
+            (*deletion(400, 4, "0/0")[:5], "LowQual", {}),  # over 402: a filtered candidate (RefCall)
+            (*deletion(499, 6, "0/0")[:5], "LowQual", {}), deletion(501, 3, "0/1"),  # over 502: filtered outer, called inner
+            (*deletion(599, 6, "0/1")[:5], "LowQual", {}), deletion(600, 4, "0/0"),  # over 602: filtered call, passing REF call
+        ],
+        store,
+    )  # fmt: skip
+    read = {row["pos"]: row for row in readings([x, y]).rows.filter(pl.col("facet_id") == fid(y)).collect().iter_rows(named=True)}
+    got = {pos: (row["state"], row["reading"], row["facet_pos"], row["filters"]) for pos, row in read.items() if pos % 100 == 2}
+    assert got == {
+        102: ("other", "covered", 100, ["PASS"]),
+        202: ("reference", "covered", 200, ["PASS"]),
+        302: ("no_call", "covered", 300, ["PASS"]),
+        402: ("filtered", "covered", 400, ["LowQual"]),
+        502: ("other", "covered", 501, ["PASS"]),
+        602: ("reference", "covered", 600, ["PASS"]),
+    }
+    assert read[302]["gt_alleles"] == [None, None] and read[102]["copies"] is None

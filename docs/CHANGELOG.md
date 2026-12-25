@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`readings`: an allele inside another record of a facet is in that record's state** (RM361 item 2). A `covered`
+  reading was `other` whatever covered it; now a record that failed a filter (DeepVariant's `RefCall`) gives
+  `filtered`, a passing one with a haplotype uncalled `no_call`, a passing call of another allele (a deletion held)
+  `other`, and a passing call of REF `reference` over the allele's whole REF span (`not_looked` over part of it).
+  Several records: a passing one first, then a called allele, a call of REF, a no-call. The record's position,
+  genotype, filters and grade are given. `reading` stays `covered`; `consensus` is unchanged. **Values change** in
+  `Readings.rows` and the summaries; `READINGS_VERSION` 2. Patch.
 - **`query.carries` reads a span several blocks tile as fast as one block's** (RM344 item 1). It ran
   `intervals.span_blocks`' polars pipeline per facet for a span blocks tile or reach in part, about five times
   the common case; it now reads the span off the blocks it holds, by a reading `tests/test_query.py` checks

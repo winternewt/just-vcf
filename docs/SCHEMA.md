@@ -4972,13 +4972,29 @@ the allele's span, F21).
 
 | State | When |
 |---|---|
-| `filtered` | a `stated` or `site` row that failed a filter (`PASS` or `.` pass), whatever its genotype |
+| `filtered` | a `stated` or `site` row that failed a filter (`PASS` or `.` pass), whatever its genotype; or `covered` by a record that failed one |
 | `carries` | the genotype read holds the allele on one haplotype or more (`1/.` included) |
 | `unreadable` | no haplotype holds it, one cannot be read |
-| `no_call` | no haplotype holds it and one is null, or there is no genotype; or `no_call_block` |
-| `reference` | every haplotype is REF; or `ref_block`, at whatever confidence the block states; or `absence` |
-| `other` | fully called, no copy, a haplotype not REF (another ALT of the site); or `covered`, `several_rows`, `other_span`, `ref_unstated` |
-| `not_looked` | `class_not_carried`, `unknown` |
+| `no_call` | no haplotype holds it and one is null, or there is no genotype; or `no_call_block`; or `covered` by a passing record with a haplotype uncalled |
+| `reference` | every haplotype is REF; or `ref_block`, at whatever confidence the block states; or `absence`; or `covered` by a passing call of REF over the allele's whole REF span |
+| `other` | fully called, no copy, a haplotype not REF (another ALT of the site); or `several_rows`, `other_span`, `ref_unstated`; or `covered` by a passing call holding another allele (a deletion held) |
+| `not_looked` | `class_not_carried`, `unknown`; or `covered` by a passing call of REF over part of the allele's REF span only |
+
+**A `covered` allele is in the state of the record it lies inside** (RM361, `READINGS_VERSION` 2; it read
+`other` whatever covered it before). RM323 met 1,323 and 2,370 `covered` readings in two pairs on HG002
+chr22; the record over an allele can be a filtered candidate (DeepVariant's `RefCall`, `0/0` or `./.`) or a
+no-call as well as a deletion held, so "called something else" was not always true. The record is read as a row is: one that failed a
+filter gives `filtered`, whatever its genotype; a passing one with a haplotype uncalled gives `no_call`; a
+passing call holding an allele other than its REF gives `other`; a passing call of REF on every haplotype
+gives `reference` where its span holds the allele's whole REF span, and `not_looked` where it holds part of
+it only (it says nothing of the rest, as a block over part of a span says nothing, RM329). Where several
+records cover the allele, a passing one answers before a filtered one, and among the passing ones a called
+allele, then a call of REF, then a no-call; then the first in file order. The record's position, genotype,
+filters and grade are given (`facet_pos`, `gt_alleles`, `filters`, `grade_basis`, `confidence`), and
+`copies` stays null: its genotype is of its own allele. The `reading` stays `covered`, and `consensus` stays
+silent there as before (its `_readings` gives the state only to the N-way reading), so no consensus row
+changes. Rejected: new reading kinds per covering record (`covered_filtered`, …), which would add four names
+to what `consensus`'s silence counts and `concordance`'s agreement maps, for what the state already says.
 
 The row (`READINGS`): the allele (`chrom`, `pos`, `ref` upper-cased, `alt`, `variant_class`,
 `vrs_allele_id`), `facet_id`, `state`, `reading`; where the facet wrote it (`facet_pos`, and of a stated

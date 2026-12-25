@@ -69,8 +69,9 @@ __all__ = [
     "summarize_readings",
 ]
 
-READINGS_VERSION = 1
-"""The reading rule's version, a key of its spill's manifest: bumped whenever the rule changes what a row says."""
+READINGS_VERSION = 2
+"""The reading rule's version, a key of its spill's manifest: bumped whenever the rule changes what a row says (2: an
+allele inside another record of a facet, `covered`, is in that record's state, RM361)."""
 
 
 class ReadingState(str, Enum):
@@ -80,23 +81,28 @@ class ReadingState(str, Enum):
     """The genotype read holds the allele on at least one haplotype (`1/.` included)."""
     REFERENCE = "reference"
     """Called reference: a genotype every haplotype of which is REF; a `ref` block over the allele's
-    whole REF span, at whatever confidence it states (its GQ in `block_gq`, 0 included); or silence the
-    facet's absence rule reads as reference (`absence`)."""
+    whole REF span, at whatever confidence it states (its GQ in `block_gq`, 0 included); silence the
+    facet's absence rule reads as reference (`absence`); or a passing call of REF on every haplotype by a
+    record spanning the allele's whole REF span (`covered`)."""
     OTHER = "other"
     """Called something else: a genotype fully called with no copy of the allele and some haplotype not
     REF (another ALT of the site); or a row there that holds no allele of this span (`several_rows`,
-    `other_span`, `ref_unstated`), or a record spanning the position (`covered`)."""
+    `other_span`, `ref_unstated`), or a passing record spanning the position that calls another allele
+    (`covered`: a deletion held)."""
     NO_CALL = "no_call"
     """The row read calls no copy of the allele and leaves some haplotype uncalled (`./.`, `0/.`), or has
-    no genotype; or a `no_call` block over the position or over a base of the REF span."""
+    no genotype; or a `no_call` block over the position or over a base of the REF span; or a passing
+    record spanning the position with a haplotype uncalled (`covered`)."""
     UNREADABLE = "unreadable"
     """The genotype holds another allele of its row whose change, of another length, covers this one's
     span, and no haplotype holds it: whether it holds the allele cannot be read (`concordance`'s F21)."""
     FILTERED = "filtered"
-    """The row read failed a filter. Its genotype, copies and filters are in the row all the same."""
+    """The row read failed a filter, or the record spanning the position does (`covered`: DeepVariant's
+    `RefCall`). Its genotype, copies and filters are in the row all the same."""
     NOT_LOOKED = "not_looked"
-    """Nothing the facet wrote speaks for the allele: its silence says nothing (`unknown`), or it carries
-    no allele of the allele's class (`class_not_carried`)."""
+    """Nothing the facet wrote speaks for the allele: its silence says nothing (`unknown`), it carries
+    no allele of the allele's class (`class_not_carried`), or the record spanning the position calls REF
+    over only part of the allele's REF span (`covered`)."""
 
 
 class ReadingKind(str, Enum):
@@ -111,7 +117,8 @@ class ReadingKind(str, Enum):
     ABSENCE = "absence"
     """No row and no block; `absence_is_reference` reads the facet's silence as reference."""
     COVERED = "covered"
-    """Inside another record that starts before the position and spans it (a deletion)."""
+    """Inside another record that starts before the position and spans it (a deletion): its state is that
+    record's (RM361), and the record's position, genotype, filters and grade are given."""
     SEVERAL_ROWS = "several_rows"
     """Several rows at the position, none stating the allele."""
     OTHER_SPAN = "other_span"
@@ -153,8 +160,9 @@ READINGS = pl.Schema(
 """`Readings.rows`: one row per allele and facet, in canonical order (contig, `pos`, `ref`, `alt`), the
 facets in `facet_id` order within an allele. `pos`, `ref` (upper-cased) and `alt` are the allele's own
 spelling (module docstring, 1); `facet_pos`, `facet_ref`, `facet_alt` are where and how the facet wrote
-it, where it states it (`facet_pos` alone, its row's, for `site`). `gt_alleles` and `filters` are the row
-read's (`stated` and `site`), `copies` the haplotypes of its genotype holding the allele, null where one is
+it, where it states it (`facet_pos` alone, its row's, for `site`, and the spanning record's for `covered`).
+`gt_alleles` and `filters` are the row read's (`stated`, `site`, and the spanning record's for `covered`),
+`copies` the haplotypes of its genotype holding the allele, null where one is
 uncalled or unreadable, and null for a block or an absence, which hold no genotype; `ploidy` the
 genotype's haplotypes, or a block's from its likelihoods. `grade_basis` and `confidence` grade the row
 read as `genotype_evidence` does (a phred of its called genotype), a `ref` block by the block rule (its
@@ -411,7 +419,7 @@ def _alike(pairs: pl.DataFrame) -> list[tuple[str, str, int]]:
 
 
 _GENOTYPED = (ReadingKind.STATED.value, ReadingKind.SITE.value)
-_OTHER_ROWS = (ReadingKind.COVERED.value, ReadingKind.SEVERAL_ROWS.value, ReadingKind.OTHER_SPAN.value, ReadingKind.REF_UNSTATED.value)
+_OTHER_ROWS = (ReadingKind.SEVERAL_ROWS.value, ReadingKind.OTHER_SPAN.value, ReadingKind.REF_UNSTATED.value)
 
 
 def _keyed(frame: pl.DataFrame, by_spelling: pl.DataFrame) -> pl.DataFrame:
@@ -484,6 +492,7 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
         pl.when(k.is_in(list(_GENOTYPED))).then(pl.when(~_passes(pl.col("_filters"))).then(pl.lit(ReadingState.FILTERED.value)).otherwise(genotype_state))
         .when(k.is_in([ReadingKind.REF_BLOCK.value, ReadingKind.ABSENCE.value])).then(pl.lit(ReadingState.REFERENCE.value))
         .when(k == ReadingKind.NO_CALL_BLOCK.value).then(pl.lit(ReadingState.NO_CALL.value))
+        .when(k == ReadingKind.COVERED.value).then(pl.col("_cover_state"))
         .when(k.is_in(list(_OTHER_ROWS))).then(pl.lit(ReadingState.OTHER.value))
         .otherwise(pl.lit(ReadingState.NOT_LOOKED.value))
     )  # fmt: skip

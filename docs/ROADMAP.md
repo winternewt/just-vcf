@@ -115,7 +115,7 @@ POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code
 (0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
 
 ## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm375-370-store-followups · **Owner:** lead
 
 Severity: medium · Status: not started; RM374's residuals
 

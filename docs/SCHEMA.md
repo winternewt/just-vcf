@@ -2283,12 +2283,27 @@ who wrote them; the docs do not show the header, but plink-ng's source does (rea
 `##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the chromosome set is not the human default. So
 `schema.plink_numbered_vcf` reads the codes where `##source` names PLINK and no `##chrSet` line is present, the
 rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
-file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes `chr23` to `chr26`; the codes table
-holds the bare codes only, as the `.pvar` reader does, so those stay as named, with the past-22 warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
-26, in the header or the rows, says the set is not human's, and every contig then stays as named, with the past-22
-warning. A non-human PLINK 1.9 VCF cut to contigs 1 to 26 cannot be told from a human one. The facet's
+file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes the codes with a prefix ("'chr' followed
+by a numeric code", cog-genomics.org/plink/2.0/data): `chr23` to `chr26`, read under the same rule as the bare codes
+(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; the writer writes them by name under
+`contig_names=source`, as it does the bare codes. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
+rule: a contig numbered past 26, in the header or the rows, says the set is not human's, and every contig then stays as
+named, with the past-22 warning. **Lengths tell some of the rest** (RM368). A coded contig whose stated length is longer
+than any human contig its code numbers is no human X, Y, XY or MT (`assembly.codes_longer_than_human`, against the
+longest X, Y and mitochondrion of the four human assemblies in `assembly.ASSEMBLY_LENGTHS`: 156,040,895, 62,460,029
+and 16,571 bases; XY on X's coordinates), and every contig stays as named, with a warning saying so. The bound is one
+way only: PLINK writes a contig's length as its last position plus one, so a contig shorter than the human one says
+nothing (the bound allows that one base). A non-human set cut to contigs 1 to 26 is told by its 26, an autosome of
+megabases against a mitochondrion's 16,571 bases. **What still cannot be told:** a non-human PLINK 1.9 VCF cut to 1 to
+25, or whose 23 to 25 lie within X's and Y's lengths with no 26, reads as human: nothing in the file says otherwise,
+and the rows read as X, Y and XY. The facet's
 `header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,
-`concordance`'s declared contigs) reads them through `schema.header_chrom`, by the facet's `contig_map`. A human VCF
+`concordance`'s declared contigs, `resolve_ref`'s stated lengths) reads them through `schema.header_chrom`, by the
+facet's `contig_map`. `RESOLVE_VERSION` was not raised for `resolve_ref`'s use of it (RM368): it checks only contigs
+with rows, which every reading names alike, and differs only for a coded `##contig` with no row of its name beside rows
+on its contig under another, which no PLINK file writes. PLINK 1.9 writes a contig's length as its last position plus
+one, so `resolve_ref` refuses such a VCF on its autosomes' lengths (`length_mismatch`), as it does any header whose
+lengths are not its assembly's. A human VCF
 written with PLINK's numbering by any other tool keeps its `23` as `23`, with the past-22 warning: which genome
 numbers a contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 
@@ -2968,9 +2983,20 @@ headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a de
 the build unknown, never a default.
 
 **Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
-PLINK table (`schema.PLINK_CONTIG_CODES`, `plink_codes=True`, RM357) only where the `.pvar` declares no
-chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
-the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess).
+PLINK table (`schema.PLINK_CODE_NAMES`, `plink_codes=True`, RM357; `chr23` to `chr26` too, `--output-chr chr26`'s
+spelling, RM368) only where the set is human's (`loading.pgen_human`): the `.pvar` declares no chromosome set, no
+contig is numbered past 26 (a headerless `.bim` PLINK 1.9 wrote for a dog numbers X 39; past-22 warning), and no coded
+contig is longer than the human one its code numbers, by its `##contig` length where the header states one and by
+its highest position in every case, so a headerless `.pvar` or `.bim` is read so too (a warning says why). Under any
+`##chrSet` line the codes are contigs of their own, as written, with a warning (no form of the line is read as human,
+so a human set declared that way keeps its codes too: unknown, never a guess). A headerless non-human `.pvar` or
+`.bim` cut to contigs 1 to 25 within those lengths cannot be told from a human one, as for a VCF. A reader asked a coded name
+(`query(...).carries(chrom="23")`, `query.asked_chrom`) reads a fileset's facet by its format where its rows name no
+code (PLINK 2 names X `X` by default): `23` is X unless the facet shows another set, a code kept as itself in its
+`contig_map`, a contig numbered past 26, or a `##contig` too long to be human (`loading.fileset_reads_codes`, RM368).
+The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no code and nothing past 26
+(a mouse's) reads as human there, where before RM368 `23` was contig 23 in it; and a VCF PLINK wrote keeps no trace of its `##source`, so its facet with no coded row reads
+`23` as contig 23. Either would take a facet field recording the reading.
 `plink2 --split-par` names X's pseudo-autosomal rows `PAR1` and `PAR2`, which PLINK reads as its code 25: under the
 same rule they load on `XY`, the contig code 25 maps to, so `resolve_ref` places them on X and `karyotype` reads
 them as PAR; `contig_map` keeps the names (RM360). They are not mapped to X with a flag column: `XY` is that flag
@@ -4869,7 +4895,12 @@ region sets that share a name never pool into one row; `pool_counts` warns when 
 digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
 with any change to `concordance` or the atlas that changes what an allele counts as (2, RM355: an allele read from a
 derived row is left out, `derived_left_out`). Counts written
-before these columns pool with them null, as rows of their own.
+before these columns pool with them null, as rows of their own. The version is guarded (RM347): a test pair holds a site
+for every rule a count follows (match and mismatch, ploidy apart, uncalled, unreadable, one-sided and its reference
+reading, a filtered `0/0`'s miss, a derived row left out, graded by likelihoods and by posteriors, banded, SNV, indel and
+MNV, two contigs), and the digest of its counts through `concordance` and `pair_counts` is pinned per version
+(`tests/test_atlas.py`, `RULE_DIGESTS`). A change to what an allele counts as fails there until `COUNTING_RULES` is
+raised and the new digest added beside the old ones; a version's pin is never edited.
 
 **Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
 row per contig), and the atlas reports `contigs`: `autosomes` (1 to 22), `X`, `Y`, `MT` and `other`
@@ -5443,6 +5474,49 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
   times it on a quiet machine.
 - The replicates measure how much a placement rests on one chromosome's sites. They do not measure how
   well the panel's groups stand for the person's ancestry, nor the panel's own sampling of people.
+
+## Whether a person lies within a panel's range: the neighbour distance (RM363, D11)
+
+The PCA path always names a group: the neighbour vote's leader. A person whose group the panel lacks is still
+given the nearest one, often with a confident vote (40 Middle Eastern people of `hgdp_1kg` placed on `1000g`, which
+has no such group: every one given another group, 16 with a vote of 0.95 or more; `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`).
+Since RM363 `infer_ancestry` also says how far the person lies from the panel's people, against how far the
+panel's own people of the group it named lie, computed, not stored (the person, D11; written from the idea in
+GenoPred, GPL-3.0, with none of its code).
+
+- **The distance** (`neighbour_distance`): the mean Euclidean distance, over the `dim_ref` projected coordinates
+  (`pc_coords`' units), from the projection to the k reference samples nearest it, the neighbours that voted.
+- **The comparison, like for like** (`pca.panel_fit`). The k reference samples of the leading group nearest the
+  person (all of them in a smaller group) are each drawn from the panel's stored factors (`drawn_dosage`: the
+  sample's expected effect-allele count per site, two alleles drawn at half of it, seeded by the sample's row),
+  projected on the sites the facet read and no others, as the facet was (`project_people`), and measured the
+  same way against the reference with the sample's own row left out. The stored coordinates were never projected,
+  and a cut taken from them flagged people of groups the panel holds (the proposal's 75 % of South Asians drawn
+  from `hgdp_1kg`); compared at the facet's own sites, the group's people are read at the facet's coverage. How
+  far the ratio still moves with coverage is measured on held-out people (docs/ANCESTRY_PANELS.md). The nearest of the group, not
+  a sample through it: a broad group holds tight populations and spread ones, and a person is judged beside the
+  part of the group they are placed by.
+- **Fields** on `AncestryEstimate`, all optional and null by default: `neighbour_distance`,
+  `neighbour_distance_ratio` (the distance over the median of the comparison samples'), `neighbour_distance_rank`
+  (the share of them below it), `n_distance_references`, `within_panel` and `within_panel_reason`
+  (`WITHIN_PANEL_REASONS`).
+- **The flag is Kleene** (`within_panel`): True at a ratio at or below `distance_cut` (`DEFAULT_DISTANCE_CUT`),
+  False above it, None where the panel cannot say: a leading group of fewer reference samples than
+  `MIN_DISTANCE_REFERENCES` (`too_few_group_samples`), or the check skipped (`check_range=False`,
+  `not_requested`), the distance still given. `estimate` still names the group: a Sardinian on `1000g` is
+  European, and far. A caller wanting no answer for a person the panel's groups do not hold withholds on
+  `within_panel` being False. A person between two groups the panel holds, a recent mixture it has nobody like,
+  lies far from both and is flagged too; `proportions` say the mixture.
+- **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
+  not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
+  dimensions and sit at another distance than real ones.
+- **Cost:** k more projections on the facet's sites, each like a jackknife replicate, at one BLAS thread.
+- `prive_qp` measures no distance: its fields stay null. A `consensus` carries `within_panel` as the Kleene AND of
+  the estimates whose readings it used (`within_all`), and does not count a far placement as full evidence: where
+  another estimate in it gives a reading and is within its own panel's range (`within_panel` True), the far
+  estimate's readings are set aside (`ConsensusWitness.set_aside`, each `WitnessReading` carrying its estimate's
+  flag) and enter neither mean nor spread. An estimate that cannot say (`prive_qp`'s) does not displace a far one:
+  unknown is not within. Where no estimate is within, the far ones answer, and the consensus is far. Rejected: down-weighting a far reading by some factor, which would need a weight nobody measured.
 
 ## Combining ancestry estimates: computed, not stored (RM5)
 

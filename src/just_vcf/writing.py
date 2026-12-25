@@ -154,7 +154,7 @@ from just_vcf.schema import (
     ExtraDeclaration,
     PhaseSetKind,
     RefCheck,
-    PLINK_CONTIG_CODES,
+    PLINK_CODE_NAMES,
     derived_evidence,
     extra_declared,
     genotypes_shifted,
@@ -1053,7 +1053,7 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
             raise ValueError(f"the source spelled {', '.join(clashes)} more than one way; its spelling cannot be restored")
         source = {chrom: sources.pop() for chrom, sources in by_chrom.items()}
         for chrom, spelled in sorted(source.items()):
-            if PLINK_CONTIG_CODES.get(spelled) == chrom:
+            if PLINK_CODE_NAMES.get(spelled) == chrom:
                 source[chrom] = chrom
                 named.append(f"{spelled}→{chrom}")
 

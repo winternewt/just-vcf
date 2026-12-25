@@ -2461,3 +2461,51 @@ Severity: low · Status: not started; RM359's residuals
 6. The loader reads contigs and filter flags with its own reader where polars-bio returns none; it goes when polars-bio
    returns them (the correspondence seat's ledger names the upstream gaps).
 
+
+## RM363 — An ancestry estimate says when the person fits none of the panel's groups
+**Ended:** 2026-12-25 · done in 42c6e13, residuals: RM348, RM372
+**State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
+
+Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
+the idea only, no code)
+
+The PCA path always names a group: 40 Middle Eastern people of `hgdp_1kg` placed on `1000g`, which has no such group, all got
+another, 16 with a vote of 0.95 or more. (1) `AncestryEstimate` gains the mean distance to the neighbours that voted and where
+it falls among the panel's own people of the leading group (additive, minor). (2) A Kleene flag from it: within the panel's
+range, outside it, or unknown; the group is still named. (3) `consensus` does not count a far placement as full evidence; at
+least it carries the flag. The cut is made like for like, from people projected as a facet is at a like coverage, and its
+default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel (`pgsc_HGDP+1kGP_v1`, about 16 GB, onto
+/data/just-dna-cache), which is also RM348's first item, so the two are built together. Also the long-range LD and distance
+checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
+Size: a builder's day plus the download.
+
+
+## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
+**Ended:** 2026-12-25 · done in 42c6e13, residuals: RM374, RM375
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM327's and RM334's residuals
+
+1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
+   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
+   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
+   say in docs/METHOD_ATLAS.md which counts are the right ones.
+2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
+   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
+3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
+   /data's reformat): rerun the documented plan once the region files are back.
+
+
+## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
+**Ended:** 2026-12-25 · done in 42c6e13, residuals: RM376
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM364's residuals
+
+(1) `--output-chr chr26` names (`chr23` to `chr26`) stay as written in VCFs and `.pvar` files; map them under the same rule
+as the bare codes. (2) A non-human PLINK 1.9 VCF cut to contigs 1 to 26 (no `##chrSet`, which PLINK 1.9 never writes) cannot
+be told from a human one; the same holds for a headerless `.pvar`/`.bim` the PLINK 2 loader reads: state it in SCHEMA, or
+use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-read facet with no rows on a coded contig.
+(4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
+why not.
+

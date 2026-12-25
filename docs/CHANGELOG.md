@@ -15,6 +15,54 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   pairs of runs and 76% in a sixth, on a shared machine. `tests/test_liftover_derived.py`'s wait at 1 and 2 threads
   was the same one, in the `load` each test lifts from; `liftover`'s own sinks run one at a time and are unchanged. The
   test suite's floor of 4 polars threads under 1.x is gone. No change in values or files. Patch.
+- **docs/METHOD_ATLAS.md: the atlas's missing indels were a damaged reference store, not gtars** (RM347 items 1 and
+  3). Rebuilt on gtars 0.10.0 and 0.12.1 from the same files, hu1B2689's CGI pair mints every indel id alike and counts
+  alike (405,091 called both), so RM319 changed nothing there. Both read RM327's GRCh37 store, whose chromosome 7 no
+  longer matches its md5 (11,455 non-DNA letters between 111.8 and 143.8 Mb): its REF mismatches withhold the ids of 12
+  and 36 indels, which then meet only an allele spelled alike, and CGI and freeBayes spell indels differently. The
+  October counts are the right ones. The end-to-end `scripts/method_atlas.py`
+  run stays owed: RM327's GIAB directory holds 2 of the 15 region classes. No code change.
+- **`query(...).carries(chrom="23")` reads a PLINK 2 fileset's facet by its format** (RM368 item 3). PLINK 2 names X
+  `X` by default, so such a facet has no coded row and its `contig_map` showed no code read: asked `23`, it answered
+  for a contig 23 it does not have. A fileset is PLINK's own, so `23` is now X there unless the facet shows another set
+  (a code kept as itself, a contig past 26, a `##contig` too long to be human; `loading.fileset_reads_codes`). A VCF
+  PLINK wrote with no coded row still reads `23` as contig 23: its facet keeps no trace of its `##source`. **A
+  regression for one case**: a `##chrSet` fileset whose rows name no code and nothing past 26 (a mouse's 19 autosomes
+  and X) now reads `23` as its X, where it read contig 23 before; its facet keeps no `##chrSet` line. **Values
+  change** for `carries` asked by a code against such a fileset. Patch.
+- **`RESOLVE_VERSION` stays 15 after RM364's stated-length reading** (RM368 item 4). `resolve_ref` checks only the
+  contigs a facet has rows on, and for those `schema.header_chrom` and the old reading name the same contig on every
+  facet the loaders make of a PLINK file; they differ only for a coded `##contig` with no row of its name beside rows
+  on its contig under another, which no PLINK file writes. A test pins it; `RESOLVE_VERSION`'s docstring says why. Found
+  on the way: PLINK 1.9 writes a contig's length as its last position plus one, so `resolve_ref` refuses its VCFs on
+  the autosomes' lengths (unchanged; a residual). No behaviour change.
+- **PLINK's `--output-chr chr26` names read as the codes, and a coded contig too long to be human keeps every name**
+  (RM368 items 1 and 2). `chr23` to `chr26` are read as X, Y, XY and MT wherever the bare codes are: a VCF or VCF Zarr
+  store PLINK wrote with no `##chrSet`, a `.pvar` with none, and the formats that always read the codes
+  (`schema.PLINK_CHR_CODES`); `contig_names=source` writes them by name. A PLINK file whose coded contig is longer than
+  any human contig its code numbers (a non-human 26 of megabases against the mitochondrion's 16,571 bases;
+  `assembly.codes_longer_than_human`) keeps 23 to 26 as named, with a warning: a dog's VCF cut to contigs 1 to 26 no
+  longer reads as human. The PLINK 2 loader now applies the VCF's rules too: a contig past 26 (a headerless dog `.bim`)
+  or one past a human length (by `##contig` length or the highest position) keeps the codes. A non-human file cut to
+  1 to 25 within X's and Y's lengths still reads as human; docs/SCHEMA.md says so. **Values change** for such files'
+  `chrom` and `contig_map`. Patch.
+- **`COUNTING_RULES` is guarded** (RM347 item 2). A test pair with a site for every rule the atlas counts by is run
+  through `concordance` and `pair_counts`, and the digest of its counts is pinned per counting-rules version: a change
+  to what an allele counts as fails until the version is raised and its digest added. Checked by breaking two rules
+  (the F22 haploid match in `concordance`, the filtered `0/0` miss in the atlas): each moves the digest. Same digest on
+  polars 2.1 and 1.44. Tests only.
+- **An ancestry estimate says when the person fits none of the panel's groups** (RM363, D11, from a reading of GenoPred's
+  idea, none of its code). `infer_ancestry` always names the nearest group, and still does; it now also gives
+  `neighbour_distance` (the mean distance to the k neighbours that voted), its ratio to the leading group's own
+  people projected on the facet's sites as the facet was (`neighbour_distance_ratio`, `neighbour_distance_rank`,
+  `n_distance_references`), and a Kleene flag, `within_panel`: True at or below `distance_cut`
+  (`DEFAULT_DISTANCE_CUT`), False beyond it, None where the leading group has fewer than `MIN_DISTANCE_REFERENCES`
+  reference samples (`within_panel_reason`, `WITHIN_PANEL_REASONS`). `check_range=False` skips it. `consensus`
+  carries the flag (the Kleene AND of the estimates it read) and sets a far placement's readings aside
+  (`ConsensusWitness.set_aside`) where another estimate is within its own panel's range. Additive, minor. **Values
+  change**: a consensus that combined a far `pca_knn` estimate with one within its range no longer reads the far
+  one, so its `probabilities` and possibly its `estimate` move; every answered `pca_knn` estimate takes k more
+  projections (docs/SCHEMA.md, "Whether a person lies within a panel's range").
 - **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever
   it sits; just-vcf keeps F2's rule after measuring every PGP-HMS 23andMe, AncestryDNA, Genes for Good, Living DNA
   and preamble-less export: the 49 rows in 2 of 479 23andMe files all have it after the id, and no AncestryDNA export

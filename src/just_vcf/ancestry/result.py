@@ -65,6 +65,16 @@ JACKKNIFE_REASONS: frozenset[str] = frozenset({"not_requested", "too_few_blocks"
   blocks. Panel sites were counted, read or not, until RM346.
 """
 
+WITHIN_PANEL_REASONS: frozenset[str] = frozenset({"not_requested", "too_few_group_samples"})
+"""Why a `pca_knn` estimate that answered says neither within nor outside the panel's range (`within_panel_reason`).
+Grows additively.
+
+- `not_requested`: the caller passed `check_range=False`.
+- `too_few_group_samples`: the leading group has fewer reference samples than `MIN_DISTANCE_REFERENCES`, too
+  few to say how far from their neighbours the group's own people sit (a numbered AADR sub-group at
+  `resolution="population"`, a panel's group of a handful of people). The distance is still reported.
+"""
+
 PROPORTION_METHODS: frozenset[str] = frozenset({"pca_nnls", "prive_qp"})
 """How `proportions` were computed. Either way they are a projection-space approximation, not
 haplotype-level admixture."""
@@ -98,6 +108,9 @@ class WitnessReading(BaseModel):
     distribution: dict[str, float] = {}
     """Over the five continental groups, summing to 1; empty for a reading left out because none of its
     groups folds onto one of them."""
+    within_panel: bool | None = None
+    """The estimate's `within_panel`: False where the person lies beyond the range of that panel's own people
+    of the group it named, so this reading says where they lie nearest, not that the panel holds their group."""
 
     @field_validator("reading")
     @classmethod
@@ -126,6 +139,11 @@ class ConsensusWitness(BaseModel):
     left_out: tuple[WitnessReading, ...] = ()
     """Readings none of whose groups folds onto a continental group; they enter neither `mean` nor
     `spread`."""
+    set_aside: tuple[WitnessReading, ...] = ()
+    """Readings of an estimate placed beyond its panel's range (`within_panel` False), set aside because another
+    estimate in the consensus, within its own panel's range (`within_panel` True), gave a reading (RM363). They
+    enter neither `mean` nor `spread`. Beside estimates that are far too, or that cannot say (`within_panel`
+    None, as `prive_qp`'s), none is set aside: they answer, and the consensus is far."""
 
 
 class AncestryEstimate(BaseModel):
@@ -193,6 +211,34 @@ class AncestryEstimate(BaseModel):
     """`pca_knn` only: why an estimate that answered carries no jackknife (`JACKKNIFE_REASONS`). Null when
     the jackknife ran, and on an estimate that did not answer (its `reason` says why)."""
 
+    neighbour_distance: float | None = None
+    """`pca_knn`: the mean distance, in the panel's PC space (`pc_coords`' units), from the projection to
+    the k reference samples nearest it, the neighbours that voted. Null where the estimate did not answer,
+    on `prive_qp` (no neighbours) and on a consensus."""
+    neighbour_distance_ratio: float | None = None
+    """`pca_knn`: `neighbour_distance` over the median of the same distance for the leading group's own
+    reference samples, each drawn from the panel's stored factors and projected on the sites this facet
+    read, its own sample left out of its neighbours (`pca.panel_fit`). Around 0.6 to 0.8 for a real person
+    held out of a panel whose group it holds, and around 0.9 for a person drawn from a panel's own factors
+    (docs/ANCESTRY_PANELS.md); the panel's range ends at `distance_cut`. Null where `within_panel_reason`
+    is `not_requested`."""
+    neighbour_distance_rank: float | None = None
+    """`pca_knn`: the share of those comparison samples whose own neighbour distance is below this facet's,
+    0 to 1. 1.0 means farther out than every one of them. Null where the ratio is."""
+    n_distance_references: int | None = None
+    """`pca_knn`: how many of the leading group's reference samples the ratio and the rank were read from."""
+    within_panel: bool | None = None
+    """Whether the person lies within the range of the panel's own people of the group named (Kleene,
+    charter invariant 9). True: `neighbour_distance_ratio` at or below the cut. False: beyond it, the
+    person is farther from every reference sample than the group's own people are, as a person whose
+    group the panel lacks is; `estimate` still names the nearest group. None: the panel cannot say
+    (`within_panel_reason`), the method measures no distance (`prive_qp`), or the estimate did not answer.
+    On a consensus, the Kleene AND of its answered estimates': False where any is False, True where all
+    are True, None otherwise."""
+    within_panel_reason: str | None = None
+    """`pca_knn` only: why an answered estimate's `within_panel` is None (`WITHIN_PANEL_REASONS`). Null
+    when it is True or False, and on an estimate that did not answer."""
+
     n_sites_panel: int | None = None
     n_sites_used: int | None = None
     """Panel sites that entered the estimate: observed plus absent-as-reference."""
@@ -258,6 +304,13 @@ class AncestryEstimate(BaseModel):
             raise ValueError(f"unknown consensus combination {value!r}; known: {sorted(CONSENSUS_COMBINATIONS)}")
         return value
 
+    @field_validator("within_panel_reason")
+    @classmethod
+    def _known_within_panel_reason(cls, value: str | None) -> str | None:
+        if value is not None and value not in WITHIN_PANEL_REASONS:
+            raise ValueError(f"unknown within-panel reason {value!r}; known: {sorted(WITHIN_PANEL_REASONS)}")
+        return value
+
     @model_validator(mode="after")
     def _answer_or_reason(self) -> "AncestryEstimate":
         if (self.estimate is None) == (self.reason is None):
@@ -266,6 +319,10 @@ class AncestryEstimate(BaseModel):
             self.estimate is None or self.pc_errors is not None or self.vote_stability is not None
         ):
             raise ValueError("`jackknife_reason` says why an answered estimate has no jackknife; it cannot sit beside one")
+        if self.within_panel_reason is not None and (self.estimate is None or self.within_panel is not None):
+            raise ValueError("`within_panel_reason` says why an answered estimate's `within_panel` is unknown; it cannot sit beside a value")
+        if self.estimate is None and self.within_panel is not None:
+            raise ValueError("an estimate that did not answer says nothing of the panel's range")
         return self
 
     def __bool__(self) -> bool:

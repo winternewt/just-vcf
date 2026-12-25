@@ -5,6 +5,7 @@ are checked against textbook Wilson intervals and against `concordance(..., regi
 """
 
 import gzip
+import hashlib
 import importlib
 import json
 import random
@@ -714,3 +715,91 @@ def test_an_allele_read_from_a_row_derived_from_a_reference_call_is_left_out_and
         assert after["derived_left_out"] == 2, scope
         assert (after["alleles"], after["match"], after["mismatch"]) == (before["alleles"] - 2, before["match"] - 1, before["mismatch"] - 1), scope
     assert left["counting_rules"].unique().to_list() == [COUNTING_RULES] and COUNTING_RULES >= 2
+
+
+# RM347: what `COUNTING_RULES` versions. One pair holds a site for every rule a count follows; its counts, through the
+# real `concordance` and `pair_counts`, are digested and pinned per version. A change to what an allele counts as fails
+# here until `COUNTING_RULES` is raised and the new version's digest is added beside the old ones. A pin is never edited:
+# counts of one version must mean the same thing wherever they were made.
+RULE_DIGESTS: dict[int, str] = {
+    2: "082497764e1a6a65a91d63ddbec49f3363397c5b74fa90b3e7b10b71277b4451",
+}
+"""Per `COUNTING_RULES` version, the digest of `rule_corpus_counts`. Append only."""
+
+
+def _snv(chrom: str, pos: int, gt: str, filt: str = "PASS", **extra: str) -> tuple:
+    ref = base(chrom, pos)
+    return (chrom, pos, ref, other(ref), gt, filt, extra)
+
+
+def rule_corpus(tmp_path: Path, store: ReferenceStore) -> tuple[Loaded, Loaded]:
+    """A pair of facets, each site one rule: (a's row, b's row) and what the site is."""
+    five = {p: base("1", p, 5) for p in (600, 700)}
+    x = {p: other(five[p][0]) for p in five}
+    sibling = {600: x[600] + five[600][1:4] + other(five[600][4]), 700: next(c for c in "ACGT" if c not in five[700][:2]) + five[700][2:]}
+    deletion, insertion, mnv = base("1", 800, 3), base("1", 850), base("1", 900, 2)
+    sites: list[tuple[tuple | None, tuple | None]] = [
+        (_snv("1", 100, "0/1", PL="40,0,400"), _snv("1", 100, "0/1", PL="30,0,300")),  # match, graded by likelihoods, banded
+        (_snv("1", 130, "1/1"), _snv("1", 130, "1/1")),  # match
+        (_snv("1", 160, "0/1", PL="5,0,50"), _snv("1", 160, "1/1", PL="200,20,0")),  # mismatch, low band against high
+        (_snv("1", 190, "0/0"), _snv("1", 190, "0/1")),  # mismatch: carried by b only, both called
+        (_snv("1", 220, "1"), _snv("1", 220, "1/1")),  # haploid against the same homozygote: a match, ploidy apart (F22)
+        (_snv("1", 250, "1"), _snv("1", 250, "0/1")),  # haploid against a het: a mismatch, ploidy apart
+        (_snv("1", 280, "1/."), _snv("1", 280, "1/1")),  # uncalled
+        (_snv("1", 310, "0/1"), None),  # only a; b silent, its absence unknown
+        (None, _snv("1", 340, "0/1")),  # only b
+        (_snv("1", 370, "0/1", "LowQual"), _snv("1", 370, "0/1")),  # carried, out of carried_pass
+        (_snv("1", 400, "0/0", "LowQual"), _snv("1", 400, "0/1")),  # a filtered 0/0's miss
+        (_snv("1", 430, "0/0"), None),  # stated, carried by no genotype: not counted
+        (_snv("1", 460, "0/1", GP="0.1,0.8,0.1"), _snv("1", 460, "0/1", GP="0.2,0.6,0.2")),  # graded by posteriors
+        (_snv("1", 490, "0/1"), ("1", 480, base("1", 480), "<*>", "0/0", "PASS", {"END": "520"})),  # one-sided, b's ref block
+        (("1", 600, five[600][0], x[600], "0/0", "PASS", {}), ("1", 600, five[600], f"{sibling[600]},{x[600]}{five[600][1:]}", "1/1", "PASS", {})),  # complex sibling carries (F21)
+        (("1", 700, five[700][0], x[700], "1/1", "PASS", {}), ("1", 700, five[700], f"{sibling[700]},{x[700]}{five[700][1:]}", "1/1", "PASS", {})),  # unreadable
+        (("1", 800, deletion, deletion[0], "0/1", "PASS", {}), ("1", 800, deletion, deletion[0], "0/1", "PASS", {})),  # indel match
+        (("1", 850, insertion, insertion + "GT", "0/1", "PASS", {}), ("1", 850, insertion, insertion + "GT", "1/1", "PASS", {})),  # indel mismatch
+        (("1", 900, mnv, other(mnv[0]) + other(mnv[1]), "0/1", "PASS", {}), ("1", 900, mnv, other(mnv[0]) + other(mnv[1]), "0/1", "PASS", {})),  # MNV match
+        (_snv("1", 950, "1/1"), _snv("1", 950, "1/1")),  # a's row derived from a reference call: left out (RM355)
+        (_snv("2", 50, "0/1"), _snv("2", 50, "0/1")),  # another contig
+        (_snv("2", 80, "0/1"), None),
+    ]
+    a = mint_vrs_ids(facet(tmp_path, "rules-a", "freeBayes v1.3.6", [s[0] for s in sites if s[0] is not None], store), store)
+    b = mint_vrs_ids(facet(tmp_path, "rules-b", "HaplotypeCaller", [s[1] for s in sites if s[1] is not None], store), store)
+    basis = a.calls.collect_schema()["evidence_basis"]
+    derived = pl.when((pl.col("chrom") == "1") & (pl.col("pos") == 950)).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis)
+    return Loaded(facets=a.facets, calls=a.calls.with_columns(derived.alias("evidence_basis")), blocks=a.blocks), b
+
+
+def rule_corpus_counts(pair: tuple[Loaded, Loaded]) -> tuple[str, pl.DataFrame]:
+    """The digest of the pair's counts over one region class: every count column, keyed by region class, variant
+    class, scope, contig group, both bands and contig, sorted. The region set's digest, the methods' names and the
+    version itself are left out, so only what is counted moves it. Floats are written by this function, so the
+    digest is the same on both polars majors."""
+    regions = RegionSet.from_frames("rule corpus", "GRCh38", {"early": pl.DataFrame({"chrom": ["1"], "pos": [1], "end_pos": [450]})})
+    keys = ["region_class", "variant_class", "scope", "contigs", "a_band", "b_band", "chrom"]
+    counted = [name for name in COUNTS.names() if name not in (*keys, "region_set", "region_set_digest", "assembly_label", "counting_rules", "a_caller", "a_caller_version", "b_caller", "b_caller_version")]
+    counts = pair_counts(*pair, regions).with_columns(pl.col("variant_class").cast(pl.String)).select(*keys, *counted).sort(keys)
+    lines = []
+    for row in counts.iter_rows(named=True):
+        lines.append("\t".join(f"{row[name]:.9e}" if isinstance(row[name], float) else str(row[name]) for name in (*keys, *counted)))
+    return hashlib.sha256(("\t".join((*keys, *counted)) + "\n" + "\n".join(lines) + "\n").encode()).hexdigest(), counts
+
+
+def test_counting_rules_are_versioned_by_what_they_count(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fails on the unfixed code, which had no pin: `COUNTING_RULES` could stay while `concordance` or this module
+    changed what an allele counts as. The corpus's counts are pinned per version; a change to them fails until the
+    version is raised and its digest added. The control breaks one rule (a filtered 0/0's miss never counted) and
+    the digest moves."""
+    pair = rule_corpus(tmp_path, store)
+    digest, counts = rule_corpus_counts(pair)
+    pooled = counts.filter((pl.col("region_class") == ALL) & (pl.col("scope") == "carried") & (pl.col("a_band") == ALL_BANDS))
+    # Every rule the corpus is built to hold is reached, so the pin covers it.
+    for name in ("match", "mismatch", "ploidy_differs", "uncalled", "unreadable", "only_a", "only_b", "one_sided_reference", "filtered_reference_miss", "derived_left_out", "graded_gl", "graded_gp"):
+        assert pooled[name].sum() > 0, name
+    assert set(pooled.filter(pl.col("alleles") > 0)["variant_class"].to_list()) == {"snv", "indel", "mnv"}
+    assert set(pooled.filter(pl.col("alleles") > 0)["chrom"].to_list()) == {"1", "2"}
+    assert max(RULE_DIGESTS) == COUNTING_RULES, "a new COUNTING_RULES needs its digest pinned in RULE_DIGESTS"
+    assert digest == RULE_DIGESTS[COUNTING_RULES], (
+        f"the counting rules changed what the corpus counts ({digest}): raise COUNTING_RULES and pin the new digest beside the old ones"
+    )
+    monkeypatch.setattr(atlas_module, "_filtered_reference_miss", lambda: pl.lit(False))
+    assert rule_corpus_counts(pair)[0] != digest

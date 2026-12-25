@@ -399,10 +399,16 @@ def scan(path: Path, sample: str) -> pl.LazyFrame:
 
 
 def calls_rows(
-    variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader, haploid: HaploidRule | None = None, info: pl.LazyFrame | None = None
+    variants: pl.LazyFrame,
+    header: PgenHeader,
+    pvar: PvarHeader,
+    human: bool,
+    haploid: HaploidRule | None = None,
+    info: pl.LazyFrame | None = None,
 ) -> pl.LazyFrame:
     """`calls` rows (without `facet_id`) for the one sample `variants` holds, plus `source_chrom`; rows on
-    chromosome 0 are left out (`stats` counts them). With `haploid` (a male's sample), the homozygous and
+    chromosome 0 are left out (`stats` counts them). `human` reads PLINK's codes 23 to 26 as X, Y, XY and MT
+    (`loading.pgen_human`). With `haploid` (a male's sample), the homozygous and
     missing calls on X and Y outside the PARs are written with one allele, and a stored dosage there is
     withheld: its scale on a haploid call is not stated here. `info` (`info_columns`) gives INFO END, read as a
     symbolic allele's extent where REF is stated, and the imputation qualities, read on every row (an r² does
@@ -413,7 +419,6 @@ def calls_rows(
         provisional = pl.col("_variant").is_in(header.provisional_indices())
     else:
         provisional = pl.lit(False)
-    human = pvar.chr_set is None
     genotypes = pl.col("genotypes")
     gt16 = genotypes.struct.field("GT").list.first().arr.to_list()
     gt = pl.col("_gt16").cast(pl.List(pl.UInt8), strict=False)
@@ -449,9 +454,9 @@ def calls_rows(
         )
         .filter(~pl.col("source_chrom").is_in(sorted(UNPLACED_CHROMS)))
         .with_columns(
-            # PLINK's codes 23 to 26 (`schema.PLINK_CONTIG_CODES`) and `--split-par`'s PAR1 and PAR2 (`SPLIT_PAR_NAMES`)
-            # only where the `.pvar` declares no chromosome set: under a `##chrSet` each is a contig of its own, as
-            # written (RM357, RM360).
+            # PLINK's codes 23 to 26 (`schema.PLINK_CODE_NAMES`) and `--split-par`'s PAR1 and PAR2 (`SPLIT_PAR_NAMES`)
+            # only where the set is human's (`loading.pgen_human`): under a `##chrSet` each is a contig of its own, as
+            # written (RM357, RM360), and so past 26 or past a human length (RM368).
             (
                 pl.when(pl.col("source_chrom").is_in(list(SPLIT_PAR_NAMES))).then(pl.lit("XY")).otherwise(canonical_chrom_expr("source_chrom", plink_codes=True))
                 if human
@@ -508,6 +513,13 @@ def _haploid_columns(haploid: HaploidRule | None) -> list[pl.Expr]:
         (region & het).alias("_het_haploid"),
         (region & pl.col("dosage").is_not_null()).alias("_dosage_haploid"),
     ]
+
+
+def contig_spans(variants: pl.LazyFrame) -> dict[str, int]:
+    """Per contig as the `.pvar` names it, the highest position on it: what tells a headerless `.pvar` or `.bim`'s set
+    from a human one where no `##contig` length does (`loading.pgen_human`)."""
+    spans = variants.group_by("chrom").agg(pl.col("start").max()).collect()
+    return {chrom: int(end) for chrom, end in spans.iter_rows() if end is not None}
 
 
 def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:

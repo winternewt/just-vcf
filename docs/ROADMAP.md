@@ -9,20 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
-**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM327's and RM334's residuals
-
-1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
-   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
-   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
-   say in docs/METHOD_ATLAS.md which counts are the right ones.
-2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
-   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
-3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
-   /data's reformat): rerun the documented plan once the region files are back.
-
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
 **State:** after RM372 · **Owner:** lead
 
@@ -40,7 +26,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
-**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
+**State:** building; counted on branch rm367-356-lift-silence-gaps, nothing worth building (no benchmark record reaches a case); goes out with the merge · **Owner:** lead
 
 Severity: low · Status: not started; RM351's residuals
 
@@ -50,22 +36,6 @@ step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_bl
 one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
-
-## RM363 — An ancestry estimate says when the person fits none of the panel's groups
-**State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
-the idea only, no code)
-
-The PCA path always names a group: 40 Middle Eastern people of `hgdp_1kg` placed on `1000g`, which has no such group, all got
-another, 16 with a vote of 0.95 or more. (1) `AncestryEstimate` gains the mean distance to the neighbours that voted and where
-it falls among the panel's own people of the leading group (additive, minor). (2) A Kleene flag from it: within the panel's
-range, outside it, or unknown; the group is still named. (3) `consensus` does not count a far placement as full evidence; at
-least it carries the flag. The cut is made like for like, from people projected as a facet is at a like coverage, and its
-default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel (`pgsc_HGDP+1kGP_v1`, about 16 GB, onto
-/data/just-dna-cache), which is also RM348's first item, so the two are built together. Also the long-range LD and distance
-checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
-Size: a builder's day plus the download.
 
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
@@ -94,7 +64,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
-**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
+**State:** building; built on branch rm367-356-lift-silence-gaps, one follow-up running; ships under desk #1291 default (keep, off by default) · **Owner:** lead
 
 Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
 its last section
@@ -110,20 +80,8 @@ confident regions; written outside them counted apart; the same run's gVCF says 
 VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
 hundred and the question returns to the person.
 
-## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
-**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM364's residuals
-
-(1) `--output-chr chr26` names (`chr23` to `chr26`) stay as written in VCFs and `.pvar` files; map them under the same rule
-as the bare codes. (2) A non-human PLINK 1.9 VCF cut to contigs 1 to 26 (no `##chrSet`, which PLINK 1.9 never writes) cannot
-be told from a human one; the same holds for a headerless `.pvar`/`.bim` the PLINK 2 loader reads: state it in SCHEMA, or
-use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-read facet with no rows on a coded contig.
-(4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
-why not.
-
 ## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM360's and RM362's residuals
 
@@ -140,7 +98,7 @@ bio2zarr store with samples loaded; the loader's own reader of contigs and filte
 Severity: low · Status: not started; RM342's and RM343's residuals
 
 (1) The opt-in round trip on a real GRCh38 collection
-(`tests/test_masked_reference.py -k real_grch38`, the rm327 store) has not completed a run: it was stopped when /data was
+(`tests/test_masked_reference.py -k real_grch38`, on RM374's rebuilt store at /cache/just-dna-cache/rm374/reference; the rm327 store's GRCh37 chr7 is damaged) has not completed a run: it was stopped when /data was
 saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
 gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
 (4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
@@ -158,7 +116,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
 
@@ -186,7 +144,7 @@ POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code
 (0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
 
 ## RM374 — Reference store integrity: returned bases checked against their recorded md5s
-**State:** building; on branch rm374-store-integrity · **Owner:** lead
+**State:** building; built on branch rm374-store-integrity (4e5fc5a), merges in the next batch · **Owner:** lead
 
 Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
 2026-12-25
@@ -201,6 +159,35 @@ whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and h
 read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
 named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
 which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
+
+## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM374's residuals
+
+(1) A repaired store keeps its collection digest, so resolve and VRS results cached while a sequence was damaged are still
+cache hits: key a cached result on the sequences' verified md5s as well, or have `verify()` name and drop the entries made
+from a sequence it finds damaged (known: 6 resolve and 6 VRS entries in each of /cache/just-dna-cache/rm347/cache-new and
+cache-old; the default cache's `frames/` was not counted). (2) Only `resolve_ref` checks: `liftover` reads its target
+collection unchecked, `normalize`, `mint_vrs_ids` and `write_vcf` do not check again, and an array's build inference samples
+bases before the check. (3) gtars 0.12.1 panics on a byte that is not UTF-8 in a raw-mode store (worked round in RM374): the
+correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dispersion counts (`data/output/atlas_dispersion/`)
+on the rebuilt store with a fresh cache, about four hours.
+
+## RM376 — PLINK residuals after RM368
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
+
+Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
+
+(1) `resolve_ref` refuses a PLINK 1.9 VCF (`length_mismatch` on the autosomes) because PLINK writes a contig's length as
+its last position plus one: read such a header's lengths as a lower bound where `schema.plink_numbered_vcf` holds, and check
+the contigs by name and bases instead. (2) `contig_names=source` on a `--output-chr chr26` file writes `X` beside `chr1`:
+write the source's own spelling for the coded contigs too. (3) Read `chrXY` (from `--output-chr chrM`) and PLINK 2's
+`PAR1`/`PAR2` names in a `.pvar`. (4) A VCF PLINK wrote with no coded row still reads `23` as contig 23 in `query`, since
+its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code reads `23` as X (pinned): both need a facet
+field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
+(5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
+coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

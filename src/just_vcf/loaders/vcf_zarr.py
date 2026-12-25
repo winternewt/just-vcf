@@ -14,7 +14,7 @@ polars-bio reads the store (`scan_vcf_zarr`'s provider, registered under a name 
   alone), so what an absent one would say is unknown, and the loader fills those facet columns as null.
 - **The spec's sentinels become nulls**: an integer -1 (missing) or -2 (padding), a float NaN, a
   string `.` or `""`. A list is cut to the row's own count where its Number gives one (R, A, and G
-  for a haploid or diploid GT), and a list of nothing but missing values is null, as the writer writes
+  at the ploidy of the row's own GT, 1 to 4), and a list of nothing but missing values is null, as the writer writes
   a null list. A float's missing (`0x7F800001`) and padding (`0x7F800002`) NaNs keep their payloads
   through polars-bio, but the loader does not tell them apart: every NaN is null, and float padding is
   dropped only by that cut to the row's count.
@@ -50,6 +50,7 @@ from polars_bio.polars_bio import InputFormat, ReadOptions, VcfZarrReadOptions, 
 
 from just_vcf.formats import VCF_ZARR_FORMAT as VCF_ZARR
 from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, shape_records
+from just_vcf.schema import genotype_count
 from just_vcf.sniff import vcf_zarr_attributes
 
 FORMATS: frozenset[str] = frozenset({VCF_ZARR})
@@ -416,15 +417,16 @@ def _n_alleles() -> pl.Expr:
 def _count(number: str, has_gt: bool) -> pl.Expr | None:
     """A list's own count on its row by its Number, or None where the Number gives none: G needs the
     row's ploidy, so a store without `call_genotype` gives no count for it (`to_rows` then withholds a
-    G list it cannot check, counted)."""
+    G list it cannot check, counted). The ploidy is the row's own, from the separators polars-bio renders
+    in its GT (a diploid row of a triploid store reads `0/1`, its padding left out), and the count is
+    `schema.genotype_count`'s, null past ploidy 4, where the list is kept uncut."""
     alleles = _n_alleles()
     if number == "R":
         return alleles
     if number == "A":
         return alleles - 1
     if number == "G" and has_gt:
-        ploidy = pl.col("fmt_GT").str.count_matches(r"[/|]") + 1
-        return pl.when(ploidy == 1).then(alleles).when(ploidy == 2).then(alleles * (alleles + 1) // 2)
+        return genotype_count(alleles, pl.col("fmt_GT").str.count_matches(r"[/|]") + 1)
     return None
 
 

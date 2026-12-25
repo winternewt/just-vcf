@@ -3916,11 +3916,12 @@ arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
 - **Values the spec writes as sentinels** are read as nulls: an integer -1 or -2, a float NaN (its
   missing `0x7F800001` and padding `0x7F800002` keep their payloads through polars-bio, but the loader
   reads every NaN as null and drops float padding only by cutting a list to its row's count by its
-  Number: alleles, ALTs, or genotypes of a haploid or diploid GT), a string `.` or `""`. A list of
-  nothing but missing values is null, as the writer writes a null list. Where no count is known (a G
-  list in a store without `call_genotype`, or on a ploidy above 2), the list is not cut: one the writer
-  padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted), or, above
-  diploid, keeps its trailing padding as nulls.
+  Number: alleles, ALTs, or genotypes at the row's own ploidy, C(alleles + ploidy - 1, ploidy), the
+  ploidy read from the separators of the GT polars-bio renders for the row, 1 to 4 (RM362)), a string
+  `.` or `""`. A list of nothing but missing values is null, as the writer writes a null list. Where no
+  count is known (a G list in a store without `call_genotype`, or on a ploidy above 4), the list is not
+  cut: one the writer padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted),
+  or, above ploidy 4, keeps its trailing padding as nulls.
 - **Registration.** polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, so two
   stores named alike, scanned from several threads, race on that one name and fail ("table already
   exists", "No table named", P6(a)), though each reads its own rows; the loader registers each under a

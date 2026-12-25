@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A VCF Zarr store's GL and GP lists above diploid come back cut to the row's own genotypes** (RM362 item 3). A
+  store's genotype dimension is as wide as its widest row, so a triploid row beside a wider one is padded; the loader
+  cut a G list only for a haploid or diploid GT and left a triploid's padding as trailing nulls. It now cuts at the
+  row's own ploidy, 1 to 4, by `schema.genotype_count` (the count `evidence` already used, moved there). **Values
+  change** on stores with calls of ploidy 3 or 4. Patch.
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

@@ -552,3 +552,22 @@ def test_a_store_whose_small_arrays_cannot_be_read_keeps_its_rows_and_withholds_
     assert facet["header_contigs"] is None and facet["assembly_label"] is None and facet["sorted_name_length_pairs_digest"] is None
     assert any(warning.startswith("contigs: the store's contig_id") for warning in back.warnings)
     assert any("filter flags are in a codec just-vcf does not read" in warning for warning in back.warnings)
+
+
+def test_genotype_lists_above_diploid_are_cut_to_the_rows_own_count(tmp_path: Path) -> None:
+    """RM362 (3): a store's G dimension is as wide as its widest row, so a triploid row beside a wider one is
+    padded. The list is cut to C(alleles + ploidy - 1, ploidy) at the ploidy GT gives the row, and comes back
+    as it was written; a diploid and a haploid row keep their cut as before."""
+    records = [
+        "1\t100\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t0/1:-0.1,-1,-2:.",
+        "1\t200\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t0/1/1:-0.1,-1,-2,-3:0.1,0.2,0.3,0.4",
+        "1\t300\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t1:-0.1,-1:.",
+        "1\t400\t.\tA\tG,T\t.\tPASS\t.\tGT:GL:GP\t0/1/2:.:" + ",".join(["0.1"] * 10),
+        "1\t500\t.\tA\tG\t.\tPASS\t.\tGT:GL:GP\t0/0/1/1:-0.1,-1,-2,-3,-4:.",
+    ]
+    loaded = loaded_from(tmp_path, records, fmt=("GT", "GL", "GP"))
+    original = loaded.calls.collect()
+    assert original["gt"].list.len().to_list() == [2, 3, 1, 3, 4]
+    back = load(write_vcf_zarr(loaded, tmp_path / "out.vcz").path).calls.collect()
+    for column in ("gl", "gp"):
+        assert back[column].to_list() == original[column].to_list(), column

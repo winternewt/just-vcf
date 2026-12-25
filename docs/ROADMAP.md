@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** building; on branch rm325-consumer-layouts · **Owner:** lead
+**State:** building; built on branch rm325-consumer-layouts (8fe9cb5), merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,

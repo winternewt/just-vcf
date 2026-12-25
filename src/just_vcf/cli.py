@@ -124,7 +124,7 @@ _KEEP = Annotated[
     typer.Option(
         "--keep-field",
         help="An INFO or FORMAT key to keep beside the schema's columns, as info.KEY or format.KEY (info.DP, "
-        "format.JDP); repeat it for several. VCF and gVCF only. The report counts the rows holding each, never a value.",
+        "format.JDP); repeat it for several. VCF, gVCF and VCF Zarr only. The report counts the rows holding each, never a value.",
     ),
 ]
 _REFERENCE = Annotated[
@@ -675,6 +675,8 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
         # The CLI's own words: the library's message names the directory. A version is echoed only when it
         # is a version number; anything else written there could be any text.
         written = err.version if err.version and re.fullmatch(r"\d+(\.\d+)*", err.version) else None
+        if err.reason == "zipped":
+            _refuse(ExitCode.VCF_ZARR_STORE, "refused: a zipped VCF Zarr store; polars-bio reads a store only as a directory (extract it and load the directory)")
         if err.reason == "zarr_format_3":
             why = "a Zarr format 3 store"
         elif err.reason == "version":

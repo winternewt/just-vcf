@@ -24,7 +24,7 @@ from just_vcf.callset import AbsenceReason, absence_is_reference, absence_suppor
 from just_vcf.coverage import Coverage, callable_sites
 from just_vcf.intervals import covering
 from just_vcf.loading import Loaded
-from just_vcf.schema import CONTIG_RANK, EMPTY_ALLELE, BlockKind, EvidenceBasis, GlSource, VariantClass, enum_dtype, unstated_sequence_alt
+from just_vcf.schema import CONTIG_RANK, EMPTY_ALLELE, BlockKind, EvidenceBasis, GlSource, VariantClass, enum_dtype, genotype_count, unstated_sequence_alt
 
 __all__ = [
     "GENOTYPE_EVIDENCE",
@@ -176,18 +176,6 @@ GENOTYPE_EVIDENCE_AT = pl.Schema(
 """What `genotype_evidence_at` returns, before the coverage columns `coverage=` adds."""
 
 
-def _genotype_count(alleles: pl.Expr, ploidy: pl.Expr) -> pl.Expr:
-    """VCF's number of genotypes, C(alleles + ploidy - 1, ploidy), for ploidy 1 to 4; null beyond."""
-    a = alleles.cast(pl.Int64)
-    return (
-        pl.when(ploidy == 1).then(a)
-        .when(ploidy == 2).then(a * (a + 1) // 2)
-        .when(ploidy == 3).then(a * (a + 1) * (a + 2) // 6)
-        .when(ploidy == 4).then(a * (a + 1) * (a + 2) * (a + 3) // 24)
-        .otherwise(None)
-    )  # fmt: skip
-
-
 def _usable(vector: pl.Expr, genotypes: pl.Expr, *, probabilities: bool) -> pl.Expr:
     """A vector that can be graded: one finite-or-minus-infinite value per genotype, two genotypes or more.
 
@@ -288,12 +276,12 @@ def _calls_evidence(calls: pl.LazyFrame, gq_on_reference: bool, facets: pl.LazyF
     carries_alt = gt.list.eval(pl.element() > 0).list.any().fill_null(False)
     # The ploidy a vector is indexed at: what GT says, else diploid, as the spec says to assume.
     ploidy = pl.coalesce(gt.list.len(), gt_alleles.list.len(), pl.lit(2, dtype=pl.UInt32)).cast(pl.Int64)
-    vector_genotypes = _genotype_count(pl.col("source_alleles").list.len(), ploidy)
+    vector_genotypes = genotype_count(pl.col("source_alleles").list.len(), ploidy)
     # What `gt` indexes: the source's REF, or `ref` where it wrote none, or wrote an empty one that
     # `resolve_ref` anchored (an insertion point: the anchor base then starts every allele).
     written_ref = pl.when(pl.col("source_ref") != EMPTY_ALLELE).then(pl.col("source_ref"))
     called_alleles = pl.concat_list(pl.coalesce(written_ref, pl.col("ref"), pl.col("source_ref")), pl.col("alts"))
-    called_genotypes = _genotype_count(called_alleles.list.len(), gt.list.len().cast(pl.Int64))
+    called_genotypes = genotype_count(called_alleles.list.len(), gt.list.len().cast(pl.Int64))
     gq_applies = pl.col("gq").is_not_null() & fully_called & (pl.lit(True) if gq_on_reference else carries_alt)
     # One score per GT slot, none missing. Unlike GQ it grades a reference genotype as well: each
     # haplotype's score is the confidence in that haplotype's call, reference or not.

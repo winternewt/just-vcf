@@ -206,7 +206,8 @@ def load(
     `dropped_fields`: one list serves many files. Refused with `KeepFieldsError` (a `ValueError`), before
     the file is read: a name not shaped `info.KEY` or `format.KEY`, a name given twice, a key the frames
     carry as a column of their own (FORMAT GT, DP, AD…; INFO END, SVLEN…, named in the message), and any
-    name for a format that is not a VCF or gVCF, which has no INFO or FORMAT fields; once the header is
+    name for a format that is not a VCF, a gVCF or a VCF Zarr store (whose `variant_<KEY>` and `call_<KEY>`
+    arrays are its keys, RM362), which has no INFO or FORMAT fields; once the header is
     read, a key the file uses to mark split records. Without it (or with an empty list) `calls` has no
     `extra` column: the shared schema. It does not enter `facet_id`, which identifies the data. Each
     key read keeps its header declaration (Number, Type, Description) in `Loaded.extra_declarations`
@@ -219,9 +220,10 @@ def load(
     copied there; the lazy frames read the spill, never the copy. Each run first removes the cache
     entries an older `REWRITE_VERSION`, `SCHEMA_VERSION`, `SPILL_LAYOUT`, `FRAMES_LAYOUT`, `WORK_VERSION` or
     `STATS_VERSION` (or polars, or polars-bio) wrote, and the stats an edit of the VCF loader's code
-    counted (`just_vcf.cache.sweep_stale`). A VCF's warning
+    counted (`just_vcf.cache.sweep_stale`). A VCF's (and a VCF Zarr store's) warning
     counts come from one polars-bio pass over its records, stored in the cache by what they depend on
-    (`loaders.vcf.stats_key`), so a load of the same file run again reads the records once, to spill them.
+    (`loaders.vcf.stats_key`, `loaders.vcf_zarr.stats_key`), so a load of the same file run again reads
+    the records once, to spill them.
     """
     if subject is not None and not subject.strip():
         raise ValueError("subject must be a non-empty label, or None for no subject")
@@ -266,15 +268,10 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         raise DamagedBgzfError(damage, None, file_sha256(sniffed.path))
     if not sniffed or sniffed.format not in LOADABLE_FORMATS:
         raise UnsupportedFormatError(sniffed)
-    if keep and sniffed.format in vcf_zarr.FORMATS:
-        raise vcf.KeepFieldsError(
-            f"keep_fields does not read a VCF Zarr store's own arrays yet: its INFO and FORMAT arrays other than the "
-            f"carried ones are listed in dropped_fields ({', '.join(keep)})"
-        )
-    if keep and sniffed.format not in vcf.FORMATS:
+    if keep and sniffed.format not in vcf.FORMATS | vcf_zarr.FORMATS:
         # A table's own extra columns are another matter (not built): a format without INFO or FORMAT has no key to keep.
         raise vcf.KeepFieldsError(
-            f"keep_fields applies to VCF and gVCF loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
+            f"keep_fields applies to VCF, gVCF and VCF Zarr loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
         )
     # A damaged block hit before a facet is named (a VCF's header, a table read whole) names the source.
     with _damage_named(sniffed, None):
@@ -293,7 +290,7 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         if sniffed.format in pgen.FORMATS:
             return _load_pgen(sniffed, sample)
         if sniffed.format in vcf_zarr.FORMATS:
-            return _load_vcf_zarr(sniffed, sample)
+            return _load_vcf_zarr(sniffed, sample, keep)
         return _load_rsid_table(sniffed)
 
 
@@ -477,17 +474,21 @@ def _load_pgen_rows(
     pvar: "pgen.PvarHeader",
 ) -> Loaded:
     """Read the sample's rows once into a working parquet (with what the counts need), count them, and
-    spill the `calls` frame from it."""
-    variants = pgen.scan(sniffed.path, psam.iids[index])
-    pgen.calls_rows(variants, header, pvar).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
-    rows = pl.scan_parquet(rows_path)
-    counts = pgen.stats(variants.select("chrom"), rows)
-    warnings = pgen.warnings_for(counts, header, pvar)
-    spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
+    spill the `calls` frame from it. The build is read first: it places the PARs a male's haploid X and Y
+    rows are read outside of (RM360)."""
     stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
-    warnings += list(hint_warnings)
     contigs = pvar.contigs or []
     label, basis, label_warnings = _assembly_label(stated, contigs)
+    human = pvar.chr_set is None
+    haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
+    variants = pgen.scan(sniffed.path, psam.iids[index])
+    info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
+    pgen.calls_rows(variants, header, pvar, haploid, info).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    rows = pl.scan_parquet(rows_path)
+    counts = pgen.stats(variants.select("chrom"), rows)
+    warnings = pgen.warnings_for(counts, header, pvar, haploid)
+    spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
+    warnings += list(hint_warnings)
     warnings += label_warnings
     # Classes are counted at load only where every row states its REF; otherwise `resolve_ref` counts
     # them once it has read REF and derived the ALTs, over every row (RM301).
@@ -501,7 +502,6 @@ def _load_pgen_rows(
     # header names an imputation (a `.pvar` written from an imputed VCF keeps its INFO declarations).
     kind = CallsetType.IMPUTED if imputed_by else None
     logger.info("%s: callset type %s (%s)", facet_id, kind.value if kind else "unknown", imputed_by or "a PLINK 2 fileset states no read evidence")
-    human = pvar.chr_set is None
     facet = {
         "facet_id": facet_id,
         "source_sha256": source_sha256,
@@ -518,9 +518,10 @@ def _load_pgen_rows(
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, False).value,
         **classes,
-        "contig_map": contig_map(counts["source_chroms"], plink_codes=human),
+        "contig_map": pgen.contig_map_of(counts["source_chroms"], human),
         "header_contigs": pvar.contigs,
         "dropped_fields": pgen.dropped_fields(pvar, psam),
+        "ploidy_statements": pgen.ploidy_statements(psam, index),
     }
     for warning in warnings:
         logger.warning("%s: %s", facet_id, warning)
@@ -957,7 +958,7 @@ def vcf_samples(source: Path | str | Sniffed) -> list[str]:
     as identifying."""
     sniffed = source if isinstance(source, Sniffed) else sniff(Path(source))
     if sniffed and sniffed.format in vcf_zarr.FORMATS:
-        return vcf_zarr.samples(vcf_zarr.open_store(sniffed.path))
+        return vcf_zarr.samples(_zarr_store(sniffed))
     if not sniffed or sniffed.format not in vcf.FORMATS:
         raise UnsupportedFormatError(sniffed)
     if sniffed.format == vcf.BCF:
@@ -1309,12 +1310,25 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
     )
 
 
-def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
+def _zarr_store(sniffed: Sniffed) -> "vcf_zarr.Store":
+    """The VCF Zarr store `sniff` found, opened; refused with `VcfZarrStoreError` (reason `zipped`) where it is
+    zipped, since polars-bio 0.37.0 reads a store only as a directory (RM362)."""
+    if sniffed.layers:
+        version = sniffed.evidence[0].removeprefix("vcf_zarr_version ") if sniffed.evidence else None
+        raise vcf_zarr.VcfZarrStoreError(
+            f"{sniffed.path.name}: a zipped VCF Zarr store; polars-bio reads a store only as a directory (extract it and load the directory)",
+            "zipped",
+            version,
+        )
+    return vcf_zarr.open_store(sniffed.path)
+
+
+def _load_vcf_zarr(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:
     """A VCF Zarr store (RM359), read by polars-bio and turned into `calls` and `blocks` by the VCF
     loader's rules (`loaders.vcf_zarr`). The facet is a VCF's, from what the store says; what a store
     cannot say (the header lines it does not hold, the blocks `write_vcf_zarr` leaves out, the GT text)
     is unknown, never filled from the store's `just_vcf` attributes, which describe another facet."""
-    store = vcf_zarr.open_store(sniffed.path)
+    store = _zarr_store(sniffed)
     sample_ids = vcf_zarr.samples(store)
     if len(sample_ids) > 1 and sample is None:
         raise vcf.MultiSampleError(f"{sniffed.path}: {len(sample_ids)} samples; pass sample= to load one (just_vcf.vcf_samples lists them)")
@@ -1325,7 +1339,15 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     chosen = sample if sample is not None else sample_ids[0]
     store_contigs = vcf_zarr.contigs(store)
     header = vcf_zarr.header(store, sample_ids, store_contigs)
+    # `keep_fields` reads the store's own INFO and FORMAT arrays into `extra` as a VCF's keys are read (RM362).
+    header.keep = tuple(vcf.header_name(name) for name in keep)
+    if markers := [vcf.keep_name(name) for name in header.keep if name.startswith("INFO/") and name.split("/", 1)[1] in header.split_markers]:
+        raise vcf.KeepFieldsError(f"keep_fields: {', '.join(repr(name) for name in markers)} marks a split record in this store, which calls.split_signal carries")
     warnings: list[str] = []
+    if undeclared := vcf.undeclared_kept(header):
+        warnings.append(
+            "keep_fields: key(s) the store has no array for, all null in extra: " + ", ".join(vcf.keep_name(name) for name in undeclared)
+        )
     if store_contigs is None:
         warnings.append(
             "contigs: the store's contig_id and contig_length arrays are in a codec just-vcf does not read, and polars-bio "
@@ -1362,7 +1384,8 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
 
     read = vcf_zarr.records(store, header, chosen)
     warnings += read.warnings
-    stats = vcf.scan_stats(read.frame)
+    # Cached as a VCF's pass is (F26, RM362): a store loaded again reads the counts its first load stored.
+    stats = vcf.cached_stats(vcf_zarr.stats_key(source_sha256, read), origin, lambda: vcf.scan_stats(read.frame))
     plink = plink_header and plink_numbered_vcf(header.meta, stats["chroms"])
     calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False, plink_codes=plink)
     warnings += row_warnings
@@ -1446,6 +1469,7 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         calls=vcf.with_split_groups(spilled, flagged),
         blocks=pl.scan_parquet(blocks_paths),
         warnings=tuple(warnings),
+        extra_declarations=vcf.kept_declarations(header) if header.keep else (),
     )
 
 

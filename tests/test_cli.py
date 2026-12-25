@@ -612,3 +612,16 @@ def test_a_store_polars_bio_cannot_read_has_its_own_exit_code_and_no_library_mes
     assert "refused:" in result.stderr and "0.3" in result.stderr
     assert_private(result, PERSON, str(tmp_path), f"{PERSON}.vcz")
     assert "polars-bio reads version" not in result.stderr, "the library's own message is never printed"
+
+
+def test_a_zipped_store_is_refused_with_the_store_exit_code(tmp_path: Path) -> None:
+    """RM362 (2): polars-bio reads a store only as a directory; the CLI says so in its own words."""
+    store = _store(tmp_path)
+    archive = tmp_path / f"{PERSON}.vcz.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for file in sorted(p for p in store.rglob("*") if p.is_file()):
+            zipped.write(file, file.relative_to(store).as_posix())
+    result = run("load", archive)
+    assert result.exit_code == ExitCode.VCF_ZARR_STORE
+    assert "refused: a zipped VCF Zarr store" in result.stderr
+    assert_private(result, PERSON, str(tmp_path))

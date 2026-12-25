@@ -977,7 +977,7 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `source_sha256`, `source_path`, `member` | what was read. The path is a label, not identity |
 | `format_id`, `family` | from `sniff` |
 | `vendor`, `caller`, `caller_version` | the RM2 `source` detector, from header lines only. Null = not identifiable, never guessed. `vendor` is the party the header names as delivering the file (`##center`, `##generatedby`), falling back to the format's own vendor (`vcf_cgi`); a caller's maker is not a vendor. `caller` is the program that wrote the genotypes; tools that only touched the file afterwards (GATK SelectVariants, ApplyVQSR, bcftools view) are not evidence. Two callers in one header leave both fields null, with a warning; so do two versions of one caller for `caller_version`, compared as written. A `caller_version` written as a path or a file name (`##DeepVariant_version=/home/<name>/…`) is `<path>`, as a step's version in `method_steps` is, and so is each such version a conflict warning quotes. `Strelka2` is named from `##source=strelka` only beside its germline `##content=strelka germline small-variant calls`, its version from `##source_version` (Strelka 2.7.0 on; to 2.6.0 the same program wrote `##source=starling` and reads as `Isaac Variant Caller`). Strelka 1's somatic caller writes the same source line with a 2.0.x version, so a somatic Strelka header, of either generation, leaves `caller` null (RM321) |
-| `ploidy_statements` | the header's ploidy lines verbatim, in header order (RM269 half 1): a meta line whose key names a ploidy or karyotype (DRAGEN `##referenceSexKaryotype=XY`, CGI `##source_MAX_PLOIDY`), and each ploidy option of a recorded command line, prefixed with the line it came from (`GATKCommandLine HaplotypeCaller: --sample-ploidy 2`, `bcftools_callCommand: --ploidy GRCh38`). An option whose value is a path writes `<path>` for it. No vocabulary: reading a model out of these is the karyotype work's job. `[]` = a VCF header with none; null = not a VCF. just-vcf's own shape |
+| `ploidy_statements` | the header's ploidy lines verbatim, in header order (RM269 half 1); for a PLINK 2 fileset, the sample's `.psam` SEX as `SEX=<value>` (RM360): a meta line whose key names a ploidy or karyotype (DRAGEN `##referenceSexKaryotype=XY`, CGI `##source_MAX_PLOIDY`), and each ploidy option of a recorded command line, prefixed with the line it came from (`GATKCommandLine HaplotypeCaller: --sample-ploidy 2`, `bcftools_callCommand: --ploidy GRCh38`). An option whose value is a path writes `<path>` for it. No vocabulary: reading a model out of these is the karyotype work's job. `[]` = a VCF header with none; null = not a VCF. just-vcf's own shape |
 | `sample` | the sample column name, verbatim; for a CGI native file its `#ASSEMBLY_ID`, which CGI's VCF uses as its sample column. **Identifying**: PGP uploads carry real names here. Logs, warnings and error messages name the `facet_id`, never the sample |
 | `assembly_label`, `assembly_label_basis` | e.g. `GRCh37`; basis is `stated` (header), `inferred` or null. A stated label is kept when the lengths disagree, with a warning (RM4, below). `inferred` has three sources: a VCF's contig lengths at load (RM4), an array's own rows scored against the reference by `resolve_ref` (F9, Decision 2), and a lifted facet's target collection (`liftover`, "Lifting"). A consumer tells them apart by `relation = liftover_to` for the third, then by `header_contigs`, which only the first has |
 | `seqcol_digest` | refget Sequence Collection digest (charter 3). Null until computed; the label never stands in for it. No VCF header can give it (below) |
@@ -2913,9 +2913,29 @@ polars-bio 0.37.0 for the whole fileset ("malformed ALT allele list"); the load 
 That is an upstream gap, not worked around here.
 
 **Genotypes.** A PGEN hardcall is two alleles or missing. A missing one is a no-call of both, `[null, null]`, as
-VCF's `./.`. PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
-`SEX` says) as a homozygous pair, so `gt` has two entries wherever a call was made: the ploidy is not the file's
-statement, and `ploidy_statements` stays null. `phased` is read for a heterozygous call only, `[true, true]` or
+VCF's `./.`. A call over a second ALT (`0/2`, `1/2`, `2/2`, pgenlib's multi-allelic patch track) reads like any
+other, as indices where REF is stated and as letters where it is not (`tests/test_load_pgen.py`, on a record written
+byte by byte from pgenlib_misc.h's layout, RM360).
+
+**Ploidy is the `.psam`'s SEX, never the pair** (RM360). PLINK 2 writes a haploid call (a male's X outside the
+pseudo-autosomal regions) as a homozygous pair, and polars-bio reads it so (`[1, 1]`): the pair is not the file's
+statement of ploidy, the sample's SEX is. PLINK 2 refuses a VCF with chrX unless a sex is given, so a fileset made
+from a VCF carries one. Read as PLINK 2 reads it: `1`, `M`, `m` male; `2`, `F`, `f` female; anything else (`0`,
+`NA`, no SEX column) unknown, never female. The value is kept verbatim in `ploidy_statements` (`SEX=1`), the
+statement the rows were read by, and SEX leaves `dropped_fields`.
+
+- **Male:** the homozygous and missing calls on X and Y outside the PARs load with one allele (`gt` `[1]`,
+  `gt_alleles` `["T"]`, a no-call `[null]`), counted. The PARs are the build's (`assembly.PAR_BOUNDS`) where the build
+  is known; rows on `XY` (PLINK's 25, `--split-par`'s `PAR1` and `PAR2`) are PAR whatever the build. With no build,
+  X and Y are read as PLINK reads them for a male, haploid throughout, since PLINK keeps a PAR row apart only on
+  XY; where the fileset has no XY row either, a warning says X rows inside the PARs, if any, are read haploid too.
+  A het there keeps its two alleles, counted: one allele cannot hold it. A stored dosage on such a row is left out,
+  counted: its scale on a haploid call is not stated here.
+- **Female:** the pairs are diploid, as written.
+- **Unknown:** the rows are as written, and `karyotype` withholds the X and Y ploidy and heterozygosity of the
+  facet (`ploidy_unstated`), never reading ploidy from the pairs.
+
+`phased` is read for a heterozygous call only, `[true, true]` or
 `[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a
 homozygous call says nothing about phase, and `phased` is null. A phase set (mode 0x11's) is not read: polars-bio
 does not emit it, so every phased het is in its chromosome's implicit set. `dosage` is the ALT dosage the file
@@ -2929,9 +2949,16 @@ every row, there are no blocks, and `caller`, `method_steps`, `phasing_method`, 
 null. `callset_type` is `imputed` where the `.pvar` header names an imputation (an `R2` INFO declaration survives a
 `.pvar` written from an imputed VCF), else null: with no read evidence RM4 types nothing else, so `absence_means`
 is `unknown`. `vendor` is the format's, `PLINK 2`, as `plink_23`'s is `PLINK`. `sample` is the IID.
-`dropped_fields` names the `.pvar` columns polars-bio does not read (`pvar.QUAL`, `pvar.FILTER`, `pvar.INFO`,
-`pvar.CM`) and the `.psam` columns but IID (`psam.SEX`, `psam.PAT`, …); INFO keys are not listed one by one,
-since no INFO is read. `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
+**`.pvar` INFO** (RM360): polars-bio reads none, so the loader reads the column itself, a row per variant met by
+its index and checked by its CHROM and POS (a line that names another is not read, counted), fields split at
+whitespace as polars-bio splits them, a value of `.` missing: INFO END is a symbolic allele's extent where REF is
+stated, by the VCF loader's rule (`end_pos`), and R2 or DR2 and ER2 fill `imputation_r2` and
+`imputation_empirical_r2` on every row (an r² does not depend on which allele is REF), several values on one row
+withheld and counted, as for a VCF. SVLEN is not read, so a symbolic allele without END keeps REF's extent. A
+`.pvar.zst` or a headerless `.pvar` has no INFO read. `dropped_fields` names the `.pvar` columns not read
+(`pvar.QUAL`, `pvar.FILTER`, `pvar.CM`), each INFO key the header declares and the loader does not read
+(`pvar.INFO/AF`), or `pvar.INFO` whole where the header declares none, and the `.psam` columns but IID and SEX
+(`psam.PAT`, `psam.MAT`, …). `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
 alleles and the samples are in them.
 
 **The build** is read from the `.pvar` header by the VCF's rules: `##reference=` and `##contig` `assembly=` by
@@ -2943,7 +2970,11 @@ the build unknown, never a default.
 **Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
 PLINK table (`schema.PLINK_CONTIG_CODES`, `plink_codes=True`, RM357) only where the `.pvar` declares no
 chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
-the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess). A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
+the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess).
+`plink2 --split-par` names X's pseudo-autosomal rows `PAR1` and `PAR2`, which PLINK reads as its code 25: under the
+same rule they load on `XY`, the contig code 25 maps to, so `resolve_ref` places them on X and `karyotype` reads
+them as PAR; `contig_map` keeps the names (RM360). They are not mapped to X with a flag column: `XY` is that flag
+already, and a new column would be a schema change for one format. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)
 
@@ -3081,7 +3112,10 @@ depth (2026-12-24, D9):
 - A row whose source REF states no base and which spells a sequence ALT (`ref_check = unstated`,
   Decision 2) carries no ALT for the two lines above (2026-10-31): its genotype was spelled against
   the `N`. Its ploidy as written still counts.
-- `caller` and `ploidy_statements`, the facet's own columns, carried through unread.
+- `caller` and `ploidy_statements`, the facet's own columns, carried through unread, but for one rule: a facet of
+  a format that writes every call as two alleles (`PAIRED_HARDCALL_FORMATS`, PLINK 2's `pgen`) whose
+  `ploidy_statements` states no male or female `.psam` SEX has its non-PAR X and Y groups left out of `ploidy`, no
+  heterozygosity, and the reason `ploidy_unstated` (RM360): its pairs say nothing of ploidy.
 
 It answers `x_copies` (`one`, `two_or_more`) and `y_present` separately, so a facet whose Y line is
 unusable still says how many X copies it holds, and `inferred_karyotypic_sex`, a GA4GH Phenopackets
@@ -3758,8 +3792,11 @@ frame stops working when its files go.
   the header the loader parsed; the keys and sample column asked for, the registration options, the
   header's VCF version, the keys left out of the copy and those the retry left out; the part (a
   merge's caller index, `SF` selection); `READER_DEFINITIONS`; `STATS_VERSION`; the polars and
-  polars-bio versions; and a digest of the source of `loaders/vcf.py` and `loaders/text.py`, so an edit
-  that forgets the `STATS_VERSION` bump costs a pass, never a stale count. The manifest carries
+  polars-bio versions; and a digest of the source of `loaders/vcf.py`, `loaders/text.py` and
+  `loaders/vcf_zarr.py`, so an edit that forgets the `STATS_VERSION` bump costs a pass, never a stale
+  count. A VCF Zarr store's pass is stored the same way (RM362), keyed by the store's content digest
+  (`store_sha256`, which fixes its arrays and attributes, and so the header and the filter flags read
+  from them), the keys and sample asked for, and the same versions (`loaders.vcf_zarr.stats_key`). The manifest carries
   `STATS_VERSION`, `POLARS_BIO_VERSION`, `POLARS_VERSION` and that code digest, `STATS_CODE`, and
   `load` sweeps older ones like its other kinds. A digest has no order, so an entry whose code digest
   differs is swept unless one of the three numbered versions is ahead (`loaders.vcf.STATS_DIGESTS`);
@@ -4047,10 +4084,17 @@ beside it and renamed into place.
 `load(store)` reads a VCF Zarr 0.4 store in Zarr format 2 (format id `vcf_zarr`), the one polars-bio reads,
 whoever wrote it. polars-bio returns its records; `loaders.vcf_zarr` turns them into the records the VCF
 loader reads, so `calls` and `blocks` come out by the VCF rules, and the facet is a VCF's. A store of
-another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`. A
+another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`, and so
+is a zipped store (reason `zipped`, RM362): polars-bio 0.37.0 reads a store only as a directory. A
 sites-only store is refused with `NoSampleError`, and several samples need `sample=`, as a VCF does
-(`vcf_samples` lists a store's). `keep_fields` is refused for now: the store's other INFO and FORMAT
-arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
+(`vcf_samples` lists a store's). `keep_fields` reads the store's own INFO and FORMAT arrays into
+`extra` as a VCF's keys are read (RM362): `info.DB` is `variant_DB`, `format.JDP` is `call_JDP`, each with
+the declaration the header below writes for it (`Loaded.extra_declarations`), its sentinels read as nulls
+and its list cut to the row's count by that Number; a key the store has no array for is all null, with a
+warning, and a key its header reads as a split marker is refused, as for a VCF. The text reader's refusals of a declared Type do not apply, since the arrays are typed. A Number
+the store's dimensions do not name (a fixed count such as 2) is declared `.`, so a round trip through
+`write_vcf_zarr` gives such a key back with `Number=.`. The arrays not kept are named in `dropped_fields`
+(`INFO/DB`, `FORMAT/JDP`).
 
 - **The facet's identity** is the store's own: `source_sha256` is a digest over every file in the store
   (its relative path and its sha256, sorted by path), so a copy is the same facet and a changed chunk or
@@ -4104,11 +4148,12 @@ arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
 - **Values the spec writes as sentinels** are read as nulls: an integer -1 or -2, a float NaN (its
   missing `0x7F800001` and padding `0x7F800002` keep their payloads through polars-bio, but the loader
   reads every NaN as null and drops float padding only by cutting a list to its row's count by its
-  Number: alleles, ALTs, or genotypes of a haploid or diploid GT), a string `.` or `""`. A list of
-  nothing but missing values is null, as the writer writes a null list. Where no count is known (a G
-  list in a store without `call_genotype`, or on a ploidy above 2), the list is not cut: one the writer
-  padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted), or, above
-  diploid, keeps its trailing padding as nulls.
+  Number: alleles, ALTs, or genotypes at the row's own ploidy, C(alleles + ploidy - 1, ploidy), the
+  ploidy read from the separators of the GT polars-bio renders for the row, 1 to 4 (RM362)), a string
+  `.` or `""`. A list of nothing but missing values is null, as the writer writes a null list. Where no
+  count is known (a G list in a store without `call_genotype`, or on a ploidy above 4), the list is not
+  cut: one the writer padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted),
+  or, above ploidy 4, keeps its trailing padding as nulls.
 - **Registration.** polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, so two
   stores named alike, scanned from several threads, race on that one name and fail ("table already
   exists", "No table named", P6(a)), though each reads its own rows; the loader registers each under a

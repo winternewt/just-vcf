@@ -161,8 +161,9 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The RM2 source detector reads VCF header lines; a genotype table's loader names no calling program, and "
         "an array export states none."
     )),
-    **_each((GT,), ("ploidy_statements", "vcf_version", "sample_meta"), _NOT_A_VCF),
-    **_each(TEXT_TABLES, ("header_contigs",), _NOT_A_VCF),
+    **_each((GT,), ("vcf_version", "sample_meta"), _NOT_A_VCF),
+    # A PLINK 2 fileset's is its `.psam` SEX (RM360); the text tables state no ploidy.
+    **_each(TEXT_TABLES, ("header_contigs", "ploidy_statements"), _NOT_A_VCF),
     **_each(('23andme', '23andme_csv', 'ancestrydna', 'color_genotypes', 'decodeme', 'ftdna', 'ftdna_space', 'genes_for_good', 'genes_for_good_imputed', 'genos', 'illumina_final_report', 'living_dna', 'plink_23', 'rsid_result_csv', 'rsid_table', 'rsid_table_headerless', 'selfdecode'), ("variant_classes",), _TABLE_CLASSES),
     **_each(TEXT_TABLES, ("content_filter", "content_filter_basis"), (
         "Its variant classes are not counted at load (no REF or ALT), so no class can be the one the rows were cut "
@@ -263,7 +264,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "header names an imputation, which the example's does not."
     ),
     **_each(("pgen",), ("content_filter", "content_filter_basis"), _CONTENT_FILTER),
-    ("pgen", "split_marker"): "polars-bio reads no INFO from a `.pvar`, so no record is read as tagged split off a multi-allelic site.",
+    ("pgen", "split_marker"): "Of a `.pvar`'s INFO only END and the imputation qualities are read, so no record is read as tagged split off a multi-allelic site.",
     ("pgen", "chip"): _NO_CHIP_RULE,
     ("pgen", "chip_basis"): _NO_CHIP_RULE,
     ("pgen", "relation"): _ONE_FACET,

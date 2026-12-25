@@ -4,6 +4,54 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A PLINK 2 fileset's `.pvar` INFO gives an SV's END and the imputation qualities** (RM360 item 3). polars-bio reads
+  no `.pvar` INFO; the loader now reads the column itself, met with polars-bio's rows by index and checked by CHROM
+  and POS: INFO END is a symbolic
+  allele's `end_pos` by the VCF loader's rule, and R2/DR2 and ER2 fill `imputation_r2` and
+  `imputation_empirical_r2`, several values on a row withheld and counted. `dropped_fields` lists each declared INFO
+  key not read (`pvar.INFO/AF`) instead of `pvar.INFO` whole. **Values change** on filesets with INFO. Patch.
+- **A PLINK 2 fileset's ploidy comes from the `.psam`'s SEX, never from the pair** (RM360 item 2). plink2 writes a
+  male's haploid call as a homozygous pair, so a male's X read diploid: `karyotype` counted it in `ploidy` as two
+  haplotypes and among the diploid X calls. For a male (`1`, `M`, `m`) the homozygous and missing calls on X and Y
+  outside the PARs now load with one allele (PARs by the build where known; `XY` rows are PAR; with no build, X is
+  haploid throughout as PLINK reads it, with a warning); a het there keeps two alleles and a stored dosage there is
+  left out, each counted. A female's pairs stay diploid. The SEX is kept as `ploidy_statements` (`SEX=1`) and leaves
+  `dropped_fields`. A facet whose SEX is not male or female has its X and Y ploidy and heterozygosity withheld by
+  `karyotype`, a new reason `ploidy_unstated` (`PAIRED_HARDCALL_FORMATS`). `PAR_BOUNDS` moved to `just_vcf.assembly`
+  (still importable from `karyotype`). **Values change** on male filesets. Patch.
+- **A PLINK 2 fileset's `PAR1` and `PAR2` rows load on `XY`** (RM360). `plink2 --split-par` (just-dna-lite's real
+  fileset used `--split-par hg38`) names X's pseudo-autosomal rows so, and PLINK reads them as its code 25; they
+  loaded as contigs named `PAR1` and `PAR2`, which `resolve_ref` could not place and `karyotype` did not read. They
+  now load on `XY`, as code 25 does, only where the `.pvar` declares no chromosome set, the names kept in
+  `contig_map`. **Values change** on such filesets. Patch.
+- **A PLINK 2 call over a second ALT is tested** (RM360 item 3). polars-bio read a multi-allelic record's patch track
+  already; no test wrote one. `tests/pgen_files.py` now writes pgenlib's multi-allelic hardcall track (two ALTs, as
+  pgenlib_misc.h lays it out), and a test reads every genotype over the second ALT, REF stated and provisional; a
+  flipped patch bit makes it fail. No code change.
+- **A zipped VCF Zarr store is recognised and refused by name** (RM362 item 2). polars-bio 0.37.0 reads a store only
+  as a directory ("VCF Zarr path is not a directory store", probed on a zip of the committed example), so a zip
+  whose root, or whose one top folder, holds a store's root attributes now sniffs as `vcf_zarr` with the `zip`
+  layer, and `load` and `vcf_samples` refuse it with `VcfZarrStoreError` (reason `zipped`); the CLI exits with the
+  store's code (14) in its own words. Before, it sniffed as an archive of unknown members. It is not extracted.
+  Patch.
+- **`keep_fields` reads a VCF Zarr store's own INFO and FORMAT arrays** (RM362 item 1). It was refused for a store; it
+  now reads `variant_<KEY>` and `call_<KEY>` into `calls.extra` as a VCF's kept keys are read, with their declarations
+  in `Loaded.extra_declarations`, sentinels as nulls and lists cut to the row's count, and those keys leave
+  `dropped_fields`. A `write_vcf_zarr` round trip of kept fields comes back as written; a fixed Number above 1 comes
+  back declared `.`. A key the store has no array for is all null, with a warning. Minor (a refusal lifted).
+- **A VCF Zarr store's warning counts are cached as a VCF's are, and its filter flags are counted per filter id, not
+  per variant** (RM362 item 4). A store loaded again reads the `scan_stats` result its first load stored
+  (`stats/<key>/`, keyed by the store's content digest, the keys and sample asked for and the stats versions,
+  `loaders.vcf_zarr.stats_key`); a changed chunk is counted again. The stats code digest (`STATS_CODE`) now covers
+  `loaders/vcf_zarr.py` too, so every cached stats entry is counted once more after this change. `filter_flag_counts`
+  ORs the filter ids' columns of each chunk's bytes together instead of looping over its variants in Python; the
+  counts are the same (checked against the flags as written: no PASS id, no filter id, an absent chunk filled either
+  way, a chunk at the store's end). Patch.
+- **A VCF Zarr store's GL and GP lists above diploid come back cut to the row's own genotypes** (RM362 item 3). A
+  store's genotype dimension is as wide as its widest row, so a triploid row beside a wider one is padded; the loader
+  cut a G list only for a haploid or diploid GT and left a triploid's padding as trailing nulls. It now cuts at the
+  row's own ploidy, 1 to 4, by `schema.genotype_count` (the count `evidence` already used, moved there). **Values
+  change** on stores with calls of ploidy 3 or 4. Patch.
 - **Masked GRCh38 editions checked and named: DRAGEN-GATK's and GIAB's, Ensembl's chrY, the store's masked sequences**
   (RM343, RM332's residuals). DRAGEN-GATK's `Homo_sapiens_assembly38_masked` (its dictionary states NCBI's six masked
   md5s; it masks only alt and HLA contigs further) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's

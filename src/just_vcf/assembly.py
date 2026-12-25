@@ -95,6 +95,46 @@ ASSEMBLY_LENGTHS: dict[str, dict[str, frozenset[int]]] = {
 """Primary-chromosome lengths per assembly, by canonical `chrom`. T2T-CHM13 v1.1 has no Y; its other
 lengths are v2.0's, so a header of either version matches."""
 
+# The pseudo-autosomal regions, per build: from GIAB genome stratifications v3.6 (`XY` group) for GRCh38 and
+# T2T-CHM13, Ensembl's assembly exceptions for GRCh37 and GRCh36 (docs/PROVENANCE.md). `karyotype` places its groups
+# by them and re-exports them; the PLINK 2 loader reads a male's X and Y outside them as haploid (RM360).
+# tests/test_karyotype.py re-derives them from the files carried in assets/.
+
+PAR_BOUNDS: dict[str, dict[str, tuple[tuple[int, int], tuple[int, int]]]] = {
+    "GRCh36": {
+        "X": ((1, 2_709_520), (154_584_238, 154_913_754)),
+        "Y": ((1, 2_709_520), (57_443_438, 57_772_954)),
+    },
+    "GRCh37": {
+        "X": ((60_001, 2_699_520), (154_931_044, 155_270_560)),
+        "Y": ((10_001, 2_649_520), (59_034_050, 59_373_566)),
+    },
+    "GRCh38": {
+        "X": ((10_001, 2_781_479), (155_701_384, 156_030_895)),
+        "Y": ((10_002, 2_781_479), (56_887_903, 57_217_415)),
+    },
+    "T2T-CHM13": {
+        "X": ((1, 2_394_410), (153_925_835, 154_259_566)),
+        "Y": ((1, 2_458_320), (62_122_810, 62_460_029)),
+    },
+}
+"""PAR1 and PAR2 per build and chromosome, 1-based closed. GRCh38 and T2T-CHM13: from the first to the
+last base of GIAB's `chr{X,Y}_PAR` intervals on each arm (GIAB leaves assembly gaps out, so its PAR file is fragmented).
+
+GRCh37: the two `PAR` rows of Ensembl's GRCh37 `assembly_exception` table (Y 10,001-2,649,520 and
+59,034,050-59,373,566 on X 60,001-2,699,520 and 154,931,044-155,270,560), which are NCBI's published
+PARs, PAR2 running on through the 10 kb telomere gap to each chromosome's end. Not GIAB's: on hg19's
+sequence X and Y are identical at every base of these PARs and of nothing past them, while GIAB's Y
+PAR1 runs 100,286 bases on into Y-only sequence (SRY among it; 26% identical to X, chance) and its
+PAR2 starts 99,421 bases late, leaving sequence identical to X outside the PAR. GIAB's X PAR starts
+are also each one base late (docs/PROVENANCE.md).
+
+GRCh36: GIAB has no NCBI36 set. The bounds are NCBI36's published PARs as Ensembl 54 (the last
+Ensembl release on NCBI36) records them, its `assembly_exception` rows of type `PAR` (Y 1-2,709,520
+and 57,443,438-57,772,954 on X 1-2,709,520 and 154,584,238-154,913,754; Ensembl coordinates are
+1-based closed, as here). Checked on hg18's own sequence: X and Y are identical at every base inside
+each PAR and no closer than chance in the kilobase outside it (docs/PROVENANCE.md)."""
+
 MIN_MATCHING_CONTIGS = 3
 """Primary chromosomes whose length must match one assembly, and no other, before it is named.
 just-prs `detect_genome_build` voted with the same floor. A header with one or two chromosomes (a

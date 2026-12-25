@@ -175,7 +175,7 @@ correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dis
 on the rebuilt store with a fresh cache, about four hours.
 
 ## RM376 — PLINK residuals after RM368
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
 

@@ -52,7 +52,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
-**State:** unattended · **Owner:** lead
+**State:** after RM379: it reads RM322's HG002 store on /data, which RM379 checks first · **Owner:** lead
 
 Severity: low · Status: not started; RM344's and RM361's residuals (their runs stalled on /data, 2026-12-25)
 

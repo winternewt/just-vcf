@@ -98,7 +98,7 @@ reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC),
 refused.
 
 ## RM383 — After RM382: a gVCF's gaps on write, an end-to-end CLI refusal, and somalier over masked spans
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm383-gaps-cli-somalier · **Owner:** lead
 
 Severity: medium · Status: not started; RM382's residuals
 

@@ -257,7 +257,7 @@ refuses a test command that does not (the person, 2026-11-19: "Make nice 19 test
 on 2026-11-27: "So tests are to be nice 18 then", the hook accepting 15 to 19). Put the
 opt-in variables after it, through `env`: `nice -n 18 env JUST_VCF_SAMPLES_DIR=... uv run pytest ...`.
 **The workers share the physical cores**: `tests/conftest.py` caps every test process's thread pools (polars, rayon,
-DataFusion's tokio, BLAS/OpenMP) at the physical cores divided by `-n` and halved again for the agents' runs stacked on one machine (`STACKED_RUNS`), 1 each for `-n 4` on this 8-core machine, where each
+DataFusion's tokio, BLAS/OpenMP) at the physical cores divided by `-n` and halved again for the agents' runs stacked on one machine (`STACKED_RUNS`), 1 each for `-n 4` on this 8-core machine, polars' own pool never below 2 (polars 1.44 deadlocks on one thread while sinking parquet; met 2026-12-25, not on 2.1; the floor stays while 1.x is admitted), where each
 worker used to start one thread per logical core (the person, 2026-12-25: "Scale threads to real cores number. 48 threads is
 not speadup, it is slowdown"). A thread variable the shell sets stands; a script or benchmark that runs processes side by
 side shares the cores the same way.

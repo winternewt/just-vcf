@@ -4,6 +4,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A PLINK 2 call over a second ALT is tested** (RM360 item 3). polars-bio read a multi-allelic record's patch track
+  already; no test wrote one. `tests/pgen_files.py` now writes pgenlib's multi-allelic hardcall track (two ALTs, as
+  pgenlib_misc.h lays it out), and a test reads every genotype over the second ALT, REF stated and provisional; a
+  flipped patch bit makes it fail. No code change.
 - **A zipped VCF Zarr store is recognised and refused by name** (RM362 item 2). polars-bio 0.37.0 reads a store only
   as a directory ("VCF Zarr path is not a directory store", probed on a zip of the committed example), so a zip
   whose root, or whose one top folder, holds a store's root attributes now sniffs as `vcf_zarr` with the `zip`

@@ -12,7 +12,15 @@ follow PLINK 2's layout (pgenlib_misc.h, read 2026-12-24), checked by reading th
   offset of the one variant block (u64), the record types, the record lengths, then the records. A record
   is the hardcalls as in mode 0x02, then for type 0x10 the phase of each het (a leading 0 bit, all hets
   phased, then one bit per het, 1 where the ALT is on the first haplotype), and for type 0x60 a bitarray
-  of the samples with a stored dosage and one u16 per such sample, the ALT dosage times 16384.
+  of the samples with a stored dosage and one u16 per such sample, the ALT dosage times 16384;
+- a multi-allelic record (type bit 3, mode 0x10, three alleles: two ALTs) writes each call's category in the
+  hardcall track (0 REF/REF, 1 REF/ALTx, 2 ALTx/ALTy, 3 missing; unpatched 1 and 2 are REF/ALT1 and ALT1/ALT1),
+  then the "multiallelic hardcalls" track: a format byte (low nibble the REF/ALTx patch set, high nibble the
+  ALTx/ALTy one; 0 a bitarray over that category's samples, 15 empty), each bitarray followed by its values,
+  none for REF/ALTx at two ALTs (every set bit is REF/ALT2) and one bit per ALTx/ALTy patch (clear ALT1/ALT2,
+  set ALT2/ALT2). As pgenlib_misc.h's comments state it (read 2026-12-25: "All set bits in the first bitarray
+  correspond to ref/alt2"; "Set bits correspond to alt2/alt2, clear = alt1/alt2"), and as polars-bio's reader
+  decodes it (datafusion-bio-formats `bio-format-pgen/src/decode.rs`, `apply_multiallelic_patches`).
 
 The sites of `example_fileset` are real GRCh37 sites with their reference bases (rs3094315 G>A at
 1:752566, rs3131972 A>G at 1:752721, and A>G at 1:776546, the sites the VCF specs' examples use), under
@@ -44,6 +52,9 @@ class Variant:
     """Mode 0x10: per het, in sample order, whether the ALT is on the first haplotype (a phased record)."""
     dosages: dict[int, float] = field(default_factory=dict)
     """Mode 0x10: sample index → stored ALT dosage (a dosage record)."""
+    pairs: list[tuple[int, int] | None] = field(default_factory=list)
+    """Mode 0x10, a site of two ALTs: one allele-index pair per sample (lower index first, None missing), written as
+    a multi-allelic record; `codes` is then derived from it and not read."""
 
 
 def _hardcalls(codes: list[int]) -> bytes:
@@ -61,8 +72,28 @@ def _bitarray(flags: list[bool]) -> bytes:
     return bytes(data)
 
 
+def _multiallelic(pairs: list[tuple[int, int] | None]) -> tuple[list[int], bytes]:
+    """The categories and the multiallelic hardcalls track of a site with two ALTs (module docstring)."""
+    codes = [MISSING if p is None else HOM_REF if p == (0, 0) else HET if p[0] == 0 else HOM_ALT for p in pairs]
+    ones = [p for p, code in zip(pairs, codes) if code == HET]
+    twos = [p for p, code in zip(pairs, codes) if code == HOM_ALT]
+    if any(p[1] > 2 for p in ones + twos):
+        raise ValueError("the writer covers sites of two ALTs")
+    patched_one = [p[1] == 2 for p in ones]
+    patched_two = [p != (1, 1) for p in twos]
+    track = bytes([(0 if any(patched_one) else 15) | ((0 if any(patched_two) else 15) << 4)])
+    if any(patched_one):
+        track += _bitarray(patched_one)
+    if any(patched_two):
+        track += _bitarray(patched_two) + _bitarray([p == (2, 2) for p, patched in zip(twos, patched_two) if patched])
+    return codes, track
+
+
 def _record(variant: Variant) -> tuple[int, bytes]:
     """A mode 0x10 record and its type."""
+    if variant.pairs:
+        codes, track = _multiallelic(variant.pairs)
+        return 0x08, _hardcalls(codes) + track
     body = _hardcalls(variant.codes)
     if variant.alt_first:
         return 0x10, body + _bitarray([False, *variant.alt_first])

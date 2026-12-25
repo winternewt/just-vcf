@@ -2731,7 +2731,9 @@ polars-bio 0.37.0 for the whole fileset ("malformed ALT allele list"); the load 
 That is an upstream gap, not worked around here.
 
 **Genotypes.** A PGEN hardcall is two alleles or missing. A missing one is a no-call of both, `[null, null]`, as
-VCF's `./.`. PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
+VCF's `./.`. A call over a second ALT (`0/2`, `1/2`, `2/2`, pgenlib's multi-allelic patch track) reads like any
+other, as indices where REF is stated and as letters where it is not (`tests/test_load_pgen.py`, on a record written
+byte by byte from pgenlib_misc.h's layout, RM360). PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
 `SEX` says) as a homozygous pair, so `gt` has two entries wherever a call was made: the ploidy is not the file's
 statement, and `ploidy_statements` stays null. `phased` is read for a heterozygous call only, `[true, true]` or
 `[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a

@@ -309,6 +309,29 @@ def test_a_multi_allelic_row_keeps_every_alt(tmp_path: Path) -> None:
     assert calls["gt"].to_list() == [[1, 1]] and calls["gt_alleles"].to_list() == [["G", "G"]]
 
 
+SECOND_ALT = [(0, 2), (1, 2), (2, 2), (1, 1), (0, 1), None, (0, 0)]
+"""Every genotype over two ALTs: each category, patched and not (RM360 item 3)."""
+
+
+@pytest.mark.parametrize("provisional", [1, 2], ids=["ref_known", "ref_provisional"])
+def test_genotypes_over_a_second_alt_are_read(tmp_path: Path, provisional: int) -> None:
+    """A multi-allelic record (pgenlib's patch track, written byte by byte) reads every call over the second ALT:
+    indices where REF is known, letters where it is provisional (a site of one-base alleles), a missing call
+    `[null, null]`. The sample list's order is its own, so a patch read against the wrong sample shows."""
+    samples = [f"S{index}" for index in range(len(SECOND_ALT))]
+    variants = [Variant("1", 100, "rs1", "A", "G,T", [], pairs=SECOND_ALT)]
+    path = write_fileset(tmp_path, "second", variants, samples, variable=True, provisional=provisional)
+    alleles = ["A", "G", "T"]
+    for sample, pair in zip(samples, SECOND_ALT):
+        calls = calls_of(path, sample)
+        want = list(pair) if pair is not None else [None, None]
+        assert calls["gt_alleles"].to_list() == [[None if i is None else alleles[i] for i in want]], sample
+        if provisional == 1:
+            assert calls["gt"].to_list() == [want] and calls["alts"].to_list() == [["G", "T"]], sample
+        else:
+            assert calls["gt"].to_list() == [None] and calls["alts"].to_list() == [None], sample
+
+
 def test_the_build_comes_from_the_pvar_header(tmp_path: Path) -> None:
     inferred = load(ASSET / "example.pgen").facets.collect().row(0, named=True)
     assert (inferred["assembly_label"], inferred["assembly_label_basis"]) == ("GRCh37", "inferred")

@@ -33,7 +33,7 @@ from just_vcf.formats.spec import Family
 from just_vcf.imputation.contract import MARKER_REPORT, TARGET, AlleleKind, MarkerReason
 from just_vcf.intervals import contig_join
 from just_vcf.liftover import KEEPS_INDEL_CODES_SINCE
-from just_vcf.links import LIFTOVER_TO
+from just_vcf.links import LIFTOVER_TO, LINEAGE_RELATIONS
 from just_vcf.loading import Loaded
 from just_vcf.normalize import _left_align, _windows
 from just_vcf.probes import snv_catalog
@@ -283,11 +283,14 @@ def _checked_tested(tested: pl.DataFrame | None) -> pl.DataFrame:
 
 
 def _codes_dropped(loaded: Loaded, facet: dict) -> bool:
-    """Whether a lift in the facet's past cleared the genotype texts, the `I`/`D` codes among them. The lift's link says which
-    version made it; a facet that says it is lifted and has no such link is taken as one that lost them."""
+    """Whether a lift in the facet's past cleared the genotype texts, the `I`/`D` codes among them. A lift's link says which
+    version made it, and every later step carries that link along. A facet that says it is lifted and has no such link is taken
+    as one that lost them. So is one made by any other step with no lift on record: `normalize` puts its own relation over the lift's, and no
+    other step clears the text of a call of the reference alone, which is the only sort of row this is asked for."""
     lifts = loaded.links.filter(pl.col("relation") == LIFTOVER_TO).select("to_facet_id", pl.col("provenance").struct.field("step_version").alias("version")).collect()
     version = pl.col("version").str.extract(r"^(\d+)").cast(pl.Int64).fill_null(0)
-    unlinked = facet["relation"] == LIFTOVER_TO and facet["facet_id"] not in lifts["to_facet_id"].to_list()
+    unlinked = lifts.is_empty() and facet["relation"] in LINEAGE_RELATIONS
+    unlinked = unlinked or (facet["relation"] == LIFTOVER_TO and facet["facet_id"] not in lifts["to_facet_id"].to_list())
     return unlinked or bool(lifts.select((version < KEEPS_INDEL_CODES_SINCE).any()).item())
 
 

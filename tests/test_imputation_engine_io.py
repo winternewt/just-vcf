@@ -224,6 +224,27 @@ def test_a_file_that_is_not_the_answer_is_refused(tmp_path: Path, panel: tuple) 
     refused(FailureReason.ENGINE_OUTPUT_INVALID, "no rows", check_engine_rows, empty, sites, None, need_haplotypes=False)
 
 
+def test_a_phase_set_the_file_names_is_not_joined_to_another(tmp_path: Path) -> None:
+    """P2, P3: a change of `PS` from one ordered heterozygote to the next is a break; what stands between them says nothing."""
+    samples = ["0|1:10", "0|0:20", "1|0:10", "0/1:20", "0|1:10", "0|1:20", "1|1:.", "1|0:20", "0|1:.", "0|1:.", "0|1:10"]
+    lines = [f"chr22\t{1000 + i}\t.\tA\tC\t.\t.\t.\tGT:PS\t{sample}" for i, sample in enumerate(samples)]
+    target = pl.DataFrame(schema=TARGET)
+    rows, _ = read_engine_rows(write_file(tmp_path / "out.vcf.gz", lines), target, chrom=CONTIG)
+    assert rows.filter("starts_set")["pos"].to_list() == [1005, 1008, 1010]
+    unnamed = [line.rsplit(":", 1)[0] + ":." for line in lines]
+    rows, _ = read_engine_rows(write_file(tmp_path / "none.vcf.gz", unnamed), target, chrom=CONTIG)
+    assert not rows["starts_set"].any(), "the control: a declared field that names nothing"
+
+
+@pytest.mark.parametrize("field", ["PSL", "HP", "PID"])
+def test_a_phase_set_named_in_another_field_is_refused(tmp_path: Path, field: str) -> None:
+    line = f"chr22\t1000\t.\tA\tC\t.\t.\t.\tGT:{field}\t0|1:"
+    target = pl.DataFrame(schema=TARGET)
+    error = refused(FailureReason.ENGINE_OUTPUT_INVALID, "phase set", read_engine_rows, write_file(tmp_path / "out.vcf.gz", [line + "secret"]), target, chrom=CONTIG)
+    assert "secret" not in str(error)
+    assert read_engine_rows(write_file(tmp_path / "none.vcf.gz", [line + ".,."]), target, chrom=CONTIG)[0].height == 1
+
+
 def stub_rows(panel: tuple, tmp_path: Path, **switches) -> pl.DataFrame:
     made, sites, person = panel
     job = EngineJob(panel=made.contigs[CONTIG], target=target_of(sites, person), genetic_map=None, folder=tmp_path, impute=True, seed=1)

@@ -14,7 +14,7 @@ pytest.importorskip("numpy")
 
 from just_vcf import load, write_vcf  # noqa: E402
 from just_vcf.imputation.beagle import Beagle  # noqa: E402
-from just_vcf.imputation.contract import Panel, PlaceState  # noqa: E402
+from just_vcf.imputation.contract import FailureReason, Panel, PlaceState  # noqa: E402
 from just_vcf.imputation.genetic_map import GeneticMap  # noqa: E402
 from just_vcf.imputation.glimpse import Glimpse2  # noqa: E402
 from just_vcf.imputation.panel import subset_panel  # noqa: E402
@@ -52,14 +52,16 @@ def flat_map(tmp_path_factory: pytest.TempPathFactory) -> GeneticMap:
     return GeneticMap.from_plink(path)
 
 
-def chip_of(sites: pl.DataFrame, pair: list[list[int]]) -> tuple[Loaded, dict[tuple, int]]:
-    """Every third base-change place with one alternate as a chip marker, and the true copies at every record."""
+def chip_of(sites: pl.DataFrame, pair: list[list[int]]) -> tuple[Loaded, dict[tuple, int], dict[tuple, int]]:
+    """Every third base-change place with one alternate as a chip marker; the true copies at every record; and what the
+    chip answers for: the record of each of its markers, the only one at the place, and no other."""
     copies = {tuple(row): a + b for row, a, b in zip(sites.select(KEY).iter_rows(), *pair, strict=True)}
     single = sites.filter((pl.col("kind") == "snv") & pl.col("pos").is_unique())[::3]
-    markers = []
+    markers, measured = [], {}
     for chrom, pos, ref, alt in single.select(KEY).iter_rows():
         n = copies[chrom, pos, ref, alt]
         markers.append(Marker(pos, ref, (ref,) * (2 - n) + (alt,) * n))
+        measured[chrom, pos, ref, alt] = n
     chip = chip_facet(markers)
     # What `load` and `resolve_ref` leave on an export's facet and rows: `load_rows` states none of it.
     stated = {"family": Family.GENOTYPE_TABLE.value, "ref_seqcol_digest": "SQ.synthetic", "strand_check": "forward"}
@@ -69,36 +71,56 @@ def chip_of(sites: pl.DataFrame, pair: list[list[int]]) -> tuple[Loaded, dict[tu
         pl.lit(False).alias("source_ref_read"),
     )
     facets = chip.facets.with_columns(pl.lit(value).cast(FACETS[name]).alias(name) for name, value in stated.items())
-    return chip.model_copy(update={"facets": facets, "calls": rows.lazy()}), copies
+    return chip.model_copy(update={"facets": facets, "calls": rows.lazy()}), copies, measured
 
 
-def checked(panel: Panel, sites: pl.DataFrame, chip: Loaded, copies: dict[tuple, int], engine: object, flat_map: GeneticMap, folder: Path) -> tuple:
+def checked(panel: Panel, sites: pl.DataFrame, chip: Loaded, expected: dict[tuple, int], engine: object, flat_map: GeneticMap, folder: Path) -> tuple:
     imputed = impute_chip(chip, panel, engine, genetic_map=flat_map, seed=3, folder=folder)
     assert CONTIG not in imputed.failed and imputed.record.markers["sent"] == imputed.record.markers["total"] == chip.calls.collect().height
     assert not any(folder.iterdir()), "nothing of the person's stays behind"
     seen = joined_view(imputed, sites)
     assert seen.select(KEY).unique().height == seen.height
-    records = seen.join(sites.select(KEY), on=KEY, how="inner")
-    assert records.height == sites.height
-    assert records.filter(pl.col("state") == PlaceState.NOT_VISIBLE.value).is_empty()
-    measured = records.filter(pl.col("state") == PlaceState.MEASURED.value)
-    assert {tuple(row): n for *row, n in measured.select(*KEY, "copies").iter_rows()} == {tuple(row): copies[tuple(row)] for row in measured.select(KEY).iter_rows()}
+    # Neither side is read off the output: the chip's own list is measured, and the rest of the panel's is imputed.
+    states = {tuple(row): (state, n) for *row, state, n in seen.select(*KEY, "state", "copies").iter_rows()}
+    measured, imputes = PlaceState.MEASURED.value, PlaceState.IMPUTED.value
+    assert states == {place: (measured, expected[place]) if place in expected else (imputes, None) for place in sites.select(KEY).iter_rows()}
     return imputed, seen
 
 
 def test_a_chip_goes_through_the_real_parts(people: tuple, flat_map: GeneticMap, tmp_path: Path) -> None:
     panel, sites, pair = people
-    chip, copies = chip_of(sites, pair)
-    imputed, _ = checked(panel, sites, chip, copies, StubEngine(sites, pair), flat_map, tmp_path)
-    assert imputed.rows.height == sites.height
+    chip, _, expected = chip_of(sites, pair)
+    imputed, _ = checked(panel, sites, chip, expected, StubEngine(sites, pair), flat_map, tmp_path)
+    assert imputed.rows.height == sites.height and set(expected.values()) == {0, 1, 2}
+
+
+def test_a_person_with_the_reference_everywhere_goes_through_the_real_parts(people: tuple, flat_map: GeneticMap, tmp_path: Path) -> None:
+    """T2, A1: every marker shows the reference alone, and the real fit still finds each one a record to be sent on, with no copies."""
+    panel, sites, _ = people
+    nothing = [[0] * sites.height] * 2
+    chip, _, expected = chip_of(sites, nothing)
+    engine = StubEngine(sites, nothing)
+    checked(panel, sites, chip, expected, engine, flat_map, tmp_path)
+    (job,) = engine.jobs
+    assert {tuple(row): n for *row, n in job.target.select(*KEY, "copies").iter_rows()} == expected and set(expected.values()) == {0}
+
+
+def test_one_marker_is_refused_by_beagle_before_it_starts_and_is_not_counted_as_sent(imputation_dir: Path, people: tuple, flat_map: GeneticMap, tmp_path: Path) -> None:
+    """C8, through the real adapter: it needs two positions, so no program runs."""
+    panel, sites, pair = people
+    whole, _, _ = chip_of(sites, pair)
+    chip = whole.model_copy(update={"calls": whole.calls.head(1)})
+    imputed = impute_chip(chip, panel, Beagle(imputation_dir / "bin" / "beagle.jar"), genetic_map=flat_map, seed=3, folder=tmp_path)
+    assert imputed.failed[CONTIG] is FailureReason.TOO_FEW_MARKERS
+    assert (imputed.record.markers["sent"], imputed.record.markers["not_run"]) == (0, 1)
 
 
 def test_beagle_imputes_a_synthetic_person_better_than_frequency_does(imputation_dir: Path, people: tuple, flat_map: GeneticMap, tmp_path: Path) -> None:
     """The whole array path with the real engine: files, network cut, output checks, view, and the facet written and read back."""
     panel, sites, pair = people
-    chip, copies = chip_of(sites, pair)
+    chip, copies, expected = chip_of(sites, pair)
     engine = Beagle(imputation_dir / "bin" / "beagle.jar")
-    imputed, seen = checked(panel, sites, chip, copies, engine, flat_map, tmp_path)
+    imputed, seen = checked(panel, sites, chip, expected, engine, flat_map, tmp_path)
     filled = seen.filter(pl.col("state") == PlaceState.IMPUTED.value).join(sites.select(*KEY, (2 * pl.col("ac") / pl.col("an")).alias("expected")), on=KEY)
     truth = pl.Series([copies[tuple(row)] for row in filled.select(KEY).iter_rows()], dtype=pl.Float64)
     dosage = filled["p1"].cast(pl.Float64) + 2 * filled["p2"].cast(pl.Float64)

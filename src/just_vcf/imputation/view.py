@@ -24,7 +24,10 @@ An engine's value for something the chip states is therefore never handed out, a
 **One variant, one answer.** An insertion or deletion in a repeat can be written at several positions, and any allele with
 more reference around it than it needs. Alleles are compared by `markers.allele_keys`, never by their text, so every spelling
 gets the same state. Moving one through a repeat takes the reference sequence: pass `reference`. Without it only
-the surplus bases are taken off, and the run record says how many calls that concerns.
+the surplus bases are taken off, and the run record says how many calls that concerns. A panel may itself hold one variant as several
+records. The one that comes first in the panel then answers for every spelling, the other records' own included. Where their
+probabilities are farther apart than one unit of the last printed decimal, which rounding alone can put between them, the
+engine contradicts itself: the place stays `imputed`, with no probability, chance or Q, and `Imputed.contradicted` counts such variants.
 
 **A marker of unknown kind answers nothing.** A lift that dropped the file's codes leaves a call of one reference base that may be a base
 probe's or an insertion probe's. `fit_markers` calls it unresolved, so its place is read as if the chip had been silent, for both
@@ -34,8 +37,8 @@ kinds, and `note` says that a marker was there. No base change is measured by it
 be a G. So `chance_reference` is given only where nothing else can stand in the record's span: every other panel record that
 overlaps it is printed with certainty as absent, and the chip shows no other allele there. Elsewhere it is null.
 
-**`may_state_chance` has three answers**, a deliberate refinement of a yes or no: null where there is no chance to state (a measured
-place, or one that is not visible), so that false always means that a chance exists and is held back, with its reason.
+**`may_state_chance` has three answers**, a deliberate refinement of a yes or no: null where there is no chance to state (a measured place, one
+that is not visible, or a variant the engine contradicts itself on), so that false always means that a chance exists and is held back, with its reason.
 
 X, Y and MT are not run yet: `sex_chromosome_copies`.
 """
@@ -98,9 +101,11 @@ _ALLELE = ["chrom", "pos", "ref", "alt"]
 _PLACE = ["chrom", "pos", "_kind"]
 _KEY = ["chrom", "key_pos", "key_ref", "key_alt"]
 _KINDS = [kind.value for kind in AlleleKind]
+_BASES = r"^[ACGT]+$"
 _FARTHEST_SHIFT = 10_000
-"""Bases within which two spellings of one insertion or deletion are looked for. No repeat a chip probes is that long."""
+"""Bases within which the records that can answer a place asked about are looked for: no spelling of it stands farther away."""
 _ENGINE_NEVER_RAN = frozenset({FailureReason.ENGINE_NOT_FOUND, FailureReason.ENGINE_CHANGED, FailureReason.INPUT_INVALID, FailureReason.NO_ISOLATION})
+"""Reasons an adapter gives before it starts its program. `too_few_markers` can be either: `_never_ran`."""
 NOT_RUN = "not_run"
 """In `RunRecord.markers`: markers that fit a panel record on a contig no engine was started for."""
 _DUPLICATES = [MarkerReason.DUPLICATE_UNCALLED.value, MarkerReason.DUPLICATE_SAME.value, MarkerReason.DUPLICATE_CONFLICT.value]
@@ -139,6 +144,8 @@ class Imputed(BaseModel):
     record: RunRecord
     reference: ReferenceStore | None = Field(default=None, repr=False)
     """The store the markers were fitted with, which `joined_view` compares alleles by unless it is given another."""
+    contradicted: int = 0
+    """Variants the panel holds as more than one record whose printed probabilities disagree: `joined_view` gives no chance for them."""
     collection: str | None = None
     """The digest of the collection in it that the facet's REF was read from."""
 
@@ -207,7 +214,9 @@ def impute_chip(
 
     rows = pl.concat([ENGINE_ROWS.to_frame(), *(result.rows.select(ENGINE_ROWS.names()) for result in results.values())])
     failed = {run.chrom: run.reason for run in runs if run.reason is not None}
-    decimals = [result.decimals for result in results.values() if result.decimals is not None]
+    # One engine under one set of settings prints one precision; a file whose every value is 0 or 1 shows fewer.
+    decimals = max((result.decimals for result in results.values() if result.decimals is not None), default=None)
+    contradicted = _one_per_variant(_Keys(reference, facet["ref_seqcol_digest"]).of(rows), decimals).filter("_contradicted").height
     record = RunRecord(
         purpose="impute",
         facet_id=facet["facet_id"],
@@ -226,11 +235,10 @@ def impute_chip(
         datasets=maps,
         markers=_marker_counts(fit, runs),
         contigs=tuple(runs),
-        # One engine under one set of settings prints one precision; a file whose every value is 0 or 1 shows fewer.
-        decimals=max(decimals, default=None),
-        warnings=(NO_LIMITS, *_spelling_warning(fit, reference), *(f"contig {chrom} was not imputed: {reason.value}" for chrom, reason in failed.items())),
+        decimals=decimals,
+        warnings=(NO_LIMITS, *_spelling_warning(fit, reference), *_contradiction_warning(contradicted), *(f"contig {chrom} was not imputed: {reason.value}" for chrom, reason in failed.items())),
     )
-    return Imputed(fit=fit, alleles=alleles, rows=rows, haplotypes=rows.select(HAPLOTYPE_PROBABILITIES.names()), failed=failed, record=record, reference=reference, collection=facet["ref_seqcol_digest"])
+    return Imputed(fit=fit, alleles=alleles, rows=rows, haplotypes=rows.select(HAPLOTYPE_PROBABILITIES.names()), failed=failed, record=record, reference=reference, contradicted=contradicted, collection=facet["ref_seqcol_digest"])
 
 
 def _marker_counts(fit: MarkerFit, runs: list[ContigRun]) -> dict[str, int]:
@@ -245,6 +253,15 @@ def _spelling_warning(fit: MarkerFit, reference: ReferenceStore | None) -> tuple
     if reference is not None or not count:
         return ()
     return (f"{count} insertion or deletion call(s) were compared without the reference sequence: one written elsewhere in a repeat is taken for another variant",)
+
+
+def _contradiction_warning(count: int) -> tuple[str, ...]:
+    return (f"{count} variant(s) stand in the panel as more than one record, with probabilities that disagree: no chance is given for them",) if count else ()
+
+
+def _never_ran(error: EngineError) -> bool:
+    """Whether the engine was refused before it started. A program's own complaint of too few markers has its failure as the cause."""
+    return error.reason in _ENGINE_NEVER_RAN or (error.reason is FailureReason.TOO_FEW_MARKERS and error.__cause__ is None)
 
 
 def _run_contig(
@@ -283,7 +300,7 @@ def _run_contig(
             output = file_sha256(result.vcf) if result.vcf.is_file() else None
     except EngineError as error:
         logger.warning("contig %s was not imputed: %s", contig.chrom, error.reason.value)
-        given = 0 if error.reason in _ENGINE_NEVER_RAN else target.height
+        given = 0 if _never_ran(error) else target.height
         return ContigRun(chrom=contig.chrom, state=ContigState.FAILED, reason=error.reason, sent=given), None, map_digest
     run = ContigRun(
         chrom=contig.chrom, state=ContigState.DONE, sent=target.height, returned=result.rows.height, runs=(result.run,), output_sha256=output
@@ -383,10 +400,17 @@ class _Keys(NamedTuple):
     collection: str | None
 
     def of(self, frame: pl.DataFrame) -> pl.DataFrame:
-        """`frame` with `_KEY`: an allele that has no key, being no plain sequence, is its own."""
-        keyed = allele_keys(frame, self.reference, collection=self.collection)
-        own = zip(_KEY[1:], _ALLELE[1:], strict=True)
-        return keyed.select(*frame.columns, *(pl.coalesce(key, name).alias(key) for key, name in own))
+        """`frame` with `_KEY`: an allele that has no key, being no plain sequence, is its own. So is one that is written as
+        short and as far left as it can be, which its bases show: a panel's records mostly are, and need no working out one by one."""
+        ref, alt = pl.col("ref"), pl.col("alt")
+        short = pl.min_horizontal(ref.str.len_chars(), alt.str.len_chars()) == 1
+        own = (ref.str.tail(1) != alt.str.tail(1)) & (short | (ref.str.head(1) != alt.str.head(1))) & ref.str.contains(_BASES) & alt.str.contains(_BASES)
+        rows = frame.with_row_index("_row").with_columns(own.fill_null(False).alias("_own"))
+        itself = [pl.col(name).alias(key) for key, name in zip(_KEY[1:], _ALLELE[1:], strict=True)]
+        worked = allele_keys(rows.filter(~pl.col("_own")), self.reference, collection=self.collection)
+        worked = worked.with_columns(pl.coalesce(key, name).alias(key) for key, name in zip(_KEY[1:], _ALLELE[1:], strict=True))
+        columns = ["_row", *frame.columns, *_KEY[1:]]
+        return pl.concat([rows.filter("_own").with_columns(itself).select(columns), worked.select(columns)]).sort("_row").drop("_row")
 
 
 class _Chip(NamedTuple):
@@ -490,7 +514,8 @@ def joined_view(
 
     `passed` is the outcome of a test: chip → the frequency bands whose chances were found to hold (D4). A chip that is
     not in it, or not known, gives `chip_not_passed`; with the default no chip has passed. `may_state_chance` and
-    `why_no_chance` are null where no chance arises: a measured place, and one that is not visible.
+    `why_no_chance` are null where no chance arises: a measured place, one that is not visible, and a variant that several records of
+    the panel answer for in different ways.
 
     `reference` is the assembly's sequence, by which two spellings of one insertion or deletion are known for one; left out,
     the one `impute_chip` was given. A place keeps the spelling it was asked by, whichever record answers.
@@ -507,7 +532,7 @@ def joined_view(
     wanted = None if asked is None else _asked_pairs(asked)
     if wanted is not None:
         known = _near(known, wanted)
-    known = _keyed(known, chip.named if wanted is None else pl.concat([chip.named.select(_ALLELE), wanted]), keys)
+    known = keys.of(known)
     pairs = _every_pair(known, chip) if wanted is None else keys.of(wanted)
 
     engine = imputed.rows.select(*_ALLELE, pl.col("sent").alias("_sent"), "gp0", "gp1", "gp2", "engine_r2")
@@ -520,13 +545,9 @@ def joined_view(
         schema={"chrom": pl.String, "_done": pl.Boolean, "_failure": pl.String},
         orient="row",
     )
-    # A record is found by its own spelling first, then by any other spelling of the same variant.
-    by_key = known.unique(_KEY, keep="first", maintain_order=True).select(*_KEY, pl.col("_record").alias("_same"))
     rows = (
-        pairs.join(known.select(*_ALLELE, "_record"), on=_ALLELE, how="left", maintain_order="left")
-        .join(by_key, on=_KEY, how="left", maintain_order="left")
-        .with_columns(pl.coalesce("_record", "_same").alias("_record"))
-        .join(_crowded(records, chip).drop("chrom"), on="_record", how="left", maintain_order="left")
+        pairs.join(_one_per_variant(records, imputed.record.decimals), on=_KEY, how="left", maintain_order="left")
+        .join(_crowded(records, chip).drop("chrom", "_sent"), on="_record", how="left", maintain_order="left")
         .join(contigs, on="chrom", how="left", maintain_order="left")
         .join(chip.alleles, on=_KEY, how="left", maintain_order="left")
         .with_columns(_kind_of(pl.col("key_ref"), pl.col("key_alt")).alias("_kind"))
@@ -554,15 +575,13 @@ def _near(records: pl.DataFrame, places: pl.DataFrame) -> pl.DataFrame:
     return records.with_columns(block.alias("_block")).join(around, on=["chrom", "_block"], how="semi", maintain_order="left").drop("_block")
 
 
-def _keyed(records: pl.DataFrame, places: pl.DataFrame, keys: _Keys) -> pl.DataFrame:
-    """`records` in their order with their keys. Reading the reference around every insertion and deletion of a panel is slow,
-    and only a record near an insertion or deletion of `places` can be another spelling of one: the others are keyed without it."""
-    if keys.reference is None:
-        return keys.of(records)
-    moving = places.filter(_kind_of(pl.col("ref"), pl.col("alt")) == AlleleKind.INDEL.value)
-    near = _near(records, moving)
-    far = records.join(near, on="_record", how="anti", maintain_order="left")
-    return pl.concat([keys.of(near), _Keys(None, None).of(far)]).sort("_record")
+def _one_per_variant(records: pl.DataFrame, decimals: int | None) -> pl.DataFrame:
+    """One row per key of `records` (the panel's, or an engine's rows of them, in the panel's order): the first record's own number
+    where it has one, whether any of them was sent, and `_contradicted`, whether their probabilities differ by more than one printed unit."""
+    unit = 10.0**-decimals if decimals else 0.0
+    apart = [pl.col(name).cast(pl.Float64).max() - pl.col(name).cast(pl.Float64).min() > unit + 1e-6 for name in ("gp0", "gp1", "gp2")]
+    first = [pl.col("_record").first(), pl.col("_sent").any()] if "_record" in records.columns else []
+    return records.group_by(_KEY, maintain_order=True).agg(*first, pl.any_horizontal(apart).fill_null(False).alias("_contradicted"))
 
 
 def _crowded(records: pl.DataFrame, chip: _Chip) -> pl.DataFrame:
@@ -665,7 +684,7 @@ def _refuse_unusable(rows: pl.DataFrame) -> None:
 def _view_columns(rows: pl.DataFrame, record: RunRecord, passed: Mapping[str, Collection[FrequencyBand | str]] | None) -> pl.DataFrame:
     if record.decimals is None and (rows["_state"] == PlaceState.IMPUTED.value).any():
         raise ValueError("the run record holds no number of printed decimals, so no Q can be capped")
-    imputed = pl.col("_state") == PlaceState.IMPUTED.value
+    imputed = (pl.col("_state") == PlaceState.IMPUTED.value) & ~pl.col("_contradicted").fill_null(False)
     p0, p1, p2 = pl.col("gp0"), pl.col("gp1"), pl.col("gp2")
     q, at_least = phred(p0, p1, p2, record.decimals or 0)
     alternate, reference = chance_of(p0, p1, p2)

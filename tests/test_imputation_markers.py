@@ -18,6 +18,7 @@ from just_vcf.imputation.markers import ALLELE_KEYS, KIND_UNKNOWN, MARKER_COUNTS
 from just_vcf.liftover import KEEPS_INDEL_CODES_SINCE
 from just_vcf.links import derived_links
 from just_vcf.loading import Loaded
+from just_vcf.normalize import normalize
 from just_vcf.schema import BLOCKS, CALLS, FACETS, LINKS, canonical_order, conform, empty
 from test_probes import coded_export, deletion, export, insertion, probe_row, write_manifest
 from test_reference import SEQ, write_fasta
@@ -483,6 +484,11 @@ def test_random_indels_in_repeats_are_accounted_for_once(seed: int, repeats: tup
 # --- a lifted chip (audit B; A1, C3) ----------------------------------------------------------------------
 
 
+def _repeat_text(store: ReferenceStore, digest: str) -> str:
+    contig = store.contigs_by_chrom(digest)["22"][0]
+    return store.fetch(contig, [(0, contig.length)])[0]
+
+
 def lifted(loaded: Loaded, version: str | None) -> Loaded:
     """`loaded` as `liftover` of that version labels it; None: its link was not kept."""
     links = empty(LINKS)
@@ -528,6 +534,33 @@ def test_a_reference_only_marker_whose_codes_a_lift_dropped_is_withheld_and_coun
     assert fit.places["kind"].to_list() == [None, "snv", "snv"] and fit.counts["kind_unknown"].to_list() == [1]
     assert_adds_up(fit, loaded)
     assert fit_markers(chip(*rows), records).counts["kind_unknown"].to_list() == [0], "the control: never lifted"
+
+
+@pytest.mark.parametrize("version", [str(KEEPS_INDEL_CODES_SINCE - 1), None])
+def test_codes_a_lift_dropped_are_missed_after_any_later_step(version: str | None, repeats: tuple[ReferenceStore, str]) -> None:
+    """Audit C: `normalize` puts its own relation over the lift's. The lift's link still says what it did, and where that link was
+    never kept, a derived facet's missing text is not explained by any step on record."""
+    store, digest = repeats
+    pos, ref = 30, dict(enumerate(_repeat_text(store, digest), start=1))[30]
+    row = marker(pos, [ref, ref], ref, source_gt=None)
+    normalized = normalize(lifted(chip(row, ref_seqcol_digest=digest), version), store)
+    again = normalize(normalized, store)
+    for loaded in (normalized, again):
+        assert loaded.facets.collect()["relation"].item() == "normalized"
+        fit = fit_markers(loaded, sites((pos, ref, "ACGT"[ref == "A"])))
+        assert only(fit)["detail"] == KIND_UNKNOWN and fit.target.is_empty() and fit.counts["kind_unknown"].to_list() == [1]
+
+
+def test_a_missing_text_is_explained_by_a_lift_that_keeps_codes_or_by_no_step_at_all(repeats: tuple[ReferenceStore, str]) -> None:
+    """The controls: normalized after such a lift, and normalized as loaded, its text still there, a base marker stays one."""
+    store, digest = repeats
+    ref = _repeat_text(store, digest)[29]
+    record = sites((30, ref, "ACGT"[ref == "A"]))
+    bare = chip(marker(30, [ref, ref], ref, source_gt=None), ref_seqcol_digest=digest)
+    texted = chip(marker(30, [ref, ref], ref), ref_seqcol_digest=digest)
+    for loaded in (normalize(lifted(bare, KEEPS), store), normalize(texted, store)):
+        fit = fit_markers(loaded, record)
+        assert fit.target["copies"].to_list() == [0] and fit.counts["kind_unknown"].to_list() == [0]
 
 
 # --- the whole input -----------------------------------------------------------------------------------

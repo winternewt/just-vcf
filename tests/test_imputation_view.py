@@ -320,6 +320,49 @@ def test_an_imputed_variant_has_one_answer_under_every_spelling(repeat_store: Re
     assert len({tuple(row[name] for name in ("p0", "p1", "p2", "chance_alternate", "frequency_band", "quality")) for row in rows[:3]}) == 1
 
 
+TWICE = [(CONTIG, 11, "A", "AT"), (CONTIG, 16, "T", "TT")]
+"""One insertion a panel holds as two records."""
+
+
+@pytest.mark.parametrize("apart", [0.0, 0.01, 0.02])
+def test_a_variant_the_panel_holds_twice_has_one_answer(apart: float, repeat_store: ReferenceStore) -> None:
+    """Audit C: the earlier record answers for every spelling, the later one's own included. Farther apart than one printed unit the
+    two contradict each other, and there is no chance to give."""
+    sites = pl.concat([site_table(TWICE[:1], ac=20), site_table(TWICE[1:], ac=2)])
+    imputed = hand_made([], sites)
+    second = pl.col("pos") == 16
+    moved = imputed.rows.with_columns(
+        pl.when(second).then(pl.col("gp0") - apart).otherwise("gp0").alias("gp0"), pl.when(second).then(pl.col("gp1") + apart).otherwise("gp1").alias("gp1"),
+    )
+    imputed = imputed.model_copy(update={"rows": moved})
+    rows = ask(imputed, sites, (CONTIG, 14, "T", "TT"), *TWICE[::-1], reference=repeat_store)
+    assert len({tuple(value for name, value in row.items() if name not in ALLELE) for row in rows}) == 1
+    row, chances = rows[0], ("p0", "p1", "p2", "chance_alternate", "q_engine", "q_engine_at_least", "quality", "quality_origin", "may_state_chance", "why_no_chance")
+    assert row["state"] == "imputed" and row["frequency_band"] == FrequencyBand.COMMON.value
+    if apart > 0.01:
+        assert all(row[name] is None for name in (*chances, "chance_reference"))
+    else:
+        assert row["p0"] == pytest.approx(PRINTED[0]) and row["may_state_chance"] is False
+    assert joined_view(imputed, sites, reference=repeat_store).select("state", *chances).unique().height == 1
+
+
+def test_variants_the_panel_answers_two_ways_are_counted(repeat_store: ReferenceStore, small_panel: tuple, tmp_path: Path) -> None:
+    """The stub answers by frequency, so records of two frequencies disagree. The controls: one frequency, and no sequence to know them by."""
+    base = site_table([(CONTIG, 40, REPEAT[39], "ACGT"[REPEAT[39] == "A"])])
+    (collection,) = repeat_store.collections()
+    chip = resolved_chip(resolved_marker(40, [REPEAT[39]] * 2, REPEAT[39]), ref_seqcol_digest=collection)
+
+    def counted(second: int, store: ReferenceStore | None) -> tuple[int, int]:
+        sites = pl.concat([site_table(TWICE[:1], ac=20), site_table(TWICE[1:], ac=second), base])
+        sites.write_parquet(tmp_path / "sites.parquet")
+        panel = small_panel[0].model_copy(update={"sites": tmp_path / "sites.parquet"})
+        imputed = impute_chip(chip, panel, StubEngine(sites), genetic_map=FlatMap(), seed=1, folder=tmp_path, reference=store)
+        return imputed.contradicted, sum("more than one record" in text for text in imputed.record.warnings)
+
+    assert counted(60, repeat_store) == (1, 1)
+    assert counted(20, repeat_store) == counted(60, None) == (0, 0)
+
+
 def test_calls_that_disagree_about_one_variant_leave_it_to_the_engine(repeat_store: ReferenceStore) -> None:
     """A3 across spellings: neither call is picked, unless one of them is what was sent."""
     sites = site_table([(CONTIG, 11, "A", "AT")])
@@ -599,15 +642,6 @@ def test_a_chip_comes_back_whole_with_its_run_recorded(monkeypatch: pytest.Monke
     assert {tuple(row[name] for name in ALLELE): row["copies"] for row in measured.to_dicts() if tuple(row[name] for name in ALLELE) in sent} == sent
 
 
-def test_a_target_of_no_copies_is_sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, small_panel: tuple) -> None:
-    """The run's half of T2; `test_a_person_homozygous_at_every_marker_is_sent_and_imputed` has the marker fit's."""
-    panel, sites, markers = small_panel
-    plain = [Marker(m.pos, m.ref, (m.ref, m.ref), sent=m.sent) for m in markers if m.sent]
-    imputed, _ = run(monkeypatch, plain, panel, StubEngine(sites), tmp_path)
-    assert CONTIG not in imputed.failed
-    assert set(joined_view(imputed, sites)["copies"].drop_nulls()) == {0}
-
-
 @pytest.mark.parametrize("switch", ["leave_out_probabilities", "unmarked"])
 def test_an_engine_that_breaks_its_promise_fails_the_contig(switch: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, small_panel: tuple) -> None:
     """T9, B8: no probabilities, or filled places not marked so; nothing on the contig is then imputed."""
@@ -821,13 +855,16 @@ def test_plinks_xy_markers_do_not_stop_the_autosomes(tmp_path: Path, small_panel
     assert joined_view(imputed, every, asked=asked).select("chrom", "state", "copies").rows() == [("X", MEASURED, 1), ("X", MEASURED, 1), ("X", MEASURED, 0)]
 
 
-@pytest.mark.parametrize(("reason", "saw"), [(FailureReason.ENGINE_NOT_FOUND, False), (FailureReason.NO_ISOLATION, False), (FailureReason.TIMED_OUT, True)])
+@pytest.mark.parametrize(
+    ("reason", "saw"),
+    [(FailureReason.ENGINE_NOT_FOUND, False), (FailureReason.NO_ISOLATION, False), (FailureReason.TIMED_OUT, True), (FailureReason.TOO_FEW_MARKERS, False), (FailureReason.TOO_FEW_MARKERS, True)],
+)
 def test_markers_count_as_sent_only_where_an_engine_was_started(
     reason: FailureReason, saw: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, small_panel: tuple
 ) -> None:
-    """C8."""
+    """C8. Too few markers may be the adapter's word before a start, or the program's own, and then its failure is the cause."""
     panel, sites, markers = small_panel
-    imputed, _ = run(monkeypatch, markers, panel, FailsOnce(sites, CONTIG, reason), tmp_path)
+    imputed, _ = run(monkeypatch, markers, panel, FailsOnce(sites, CONTIG, reason, started=saw), tmp_path)
     fitted = sum(m.sent is not None for m in markers)
     assert imputed.failed[CONTIG] is reason
     assert (imputed.record.markers["sent"], imputed.record.markers["not_run"]) == ((fitted, 0) if saw else (0, fitted))
@@ -845,13 +882,13 @@ def test_insertions_compared_without_the_reference_are_counted_in_the_record(mon
 class FailsOnce(StubEngine):
     """A failure on one contig, out of memory unless told otherwise, and an answer on the others."""
 
-    def __init__(self, sites: pl.DataFrame, chrom: str, reason: FailureReason = FailureReason.OUT_OF_MEMORY) -> None:
+    def __init__(self, sites: pl.DataFrame, chrom: str, reason: FailureReason = FailureReason.OUT_OF_MEMORY, *, started: bool = True) -> None:
         super().__init__(sites)
-        self.chrom, self.reason = chrom, reason
+        self.chrom, self.reason, self.started = chrom, reason, started
 
     def run(self, job: EngineJob) -> EngineResult:
         if job.panel.chrom == self.chrom:
-            raise EngineError(self.reason, "synthetic")
+            raise EngineError(self.reason, "synthetic") from (EngineError(FailureReason.ENGINE_REJECTED, "synthetic") if self.started else None)
         return super().run(job)
 
 

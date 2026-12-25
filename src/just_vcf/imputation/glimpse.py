@@ -27,7 +27,7 @@ from typing import NamedTuple
 
 import polars as pl
 
-from just_vcf.imputation.contract import EngineError, EngineJob, EngineResult, FailureReason, ProgramRun, heterozygous
+from just_vcf.imputation.contract import EngineError, EngineJob, EngineResult, FailureReason, ProgramRun, heterozygous, phase_block
 from just_vcf.imputation.engine_io import check_engine_rows, check_target, read_engine_rows, write_target
 from just_vcf.imputation.genetic_map import GeneticMap
 from just_vcf.imputation.runner import program_digest, run_program
@@ -308,7 +308,8 @@ def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame], target: pl.Da
 
     A join is looked at between neighbouring heterozygotes that were sent as such and came back in order. Every other row is passed over as if it were
     not there, since no reader keeps it: two windows that share only a place sent homozygous are not linked by it. A window gives a join if it
-    holds both ends as heterozygotes in order, the same way round to each other. The link moves from one window's rows to the next's at a single place, so a border breaks one join at most. More, or
+    holds both ends as heterozygotes in order, in one phase set of its own, the same way round to each other. Where a window holds both and has them in
+    two sets, and no other window joins them, the break is the window's own word: it is marked, and is no border's. The link moves from one window's rows to the next's at a single place, so a border breaks one join at most. More, or
     a record or genotype no window returned, is `ENGINE_OUTPUT_INVALID`: the file is not the windows put together. A turn of a whole window is no
     change: which copy is first says nothing (P6).
     """
@@ -325,13 +326,18 @@ def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame], target: pl.Da
 
     sent = target.filter(pl.col("copies") == 1).select(record)
     in_order = heterozygous() & pl.col("phased")
-    hets = linked.with_row_index("row").filter(in_order).join(sent, on=record, how="semi", maintain_order="left").select("row", *record, "hap1")
-    given = pl.repeat(False, hets.height, dtype=pl.Boolean, eager=True)
+    hets = linked.with_row_index("row").with_columns(phase_block()).filter(in_order).join(sent, on=record, how="semi", maintain_order="left")
+    hets = hets.select("row", *record, "hap1", "phase_block")
+    given = severed = pl.repeat(False, hets.height, dtype=pl.Boolean, eager=True)
     for part in parts:
-        own = part.filter(in_order).select(*record, pl.col("hap1").alias("own"))
-        turn = hets.join(own, on=record, how="left", maintain_order="left").select((pl.col("hap1") == pl.col("own")).alias("turn"))
-        given = given | turn.select((pl.col("turn") == pl.col("turn").shift(1)).fill_null(False)).to_series()
-    broken = hets.with_columns(given=given, before=pl.col("pos").shift(1)).filter(pl.col("before").is_not_null() & ~pl.col("given"))
+        own = part.with_columns(phase_block()).filter(in_order).select(*record, pl.col("hap1").alias("own"), pl.col("phase_block").alias("block"))
+        held_here = hets.join(own, on=record, how="left", maintain_order="left").select((pl.col("hap1") == pl.col("own")).alias("turn"), "block")
+        one_block = pl.col("block") == pl.col("block").shift(1)
+        given = given | held_here.select(((pl.col("turn") == pl.col("turn").shift(1)) & one_block).fill_null(False)).to_series()
+        severed = severed | held_here.select((~one_block).fill_null(False)).to_series()
+    joined = (pl.col("phase_block") == pl.col("phase_block").shift(1)).fill_null(False)
+    unbacked = hets.with_columns(given=given, severed=severed, before=pl.col("pos").shift(1)).filter(joined & ~pl.col("given"))
+    broken = unbacked.filter(~pl.col("severed"))
     borders = [(after["pos"].min(), before["pos"].max()) for before, after in zip(parts, parts[1:], strict=False)]
     for before, pos in broken.select("before", "pos").iter_rows():
         # a join over a stretch without heterozygotes may span several borders; it uses the first one left
@@ -339,7 +345,7 @@ def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame], target: pl.Da
         if at is None:
             raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, "GLIMPSE2's linked file changes the phase within a window")
         del borders[: at + 1]
-    unlinked = pl.int_range(pl.len(), dtype=pl.UInt32).is_in(broken["row"].to_list())
+    unlinked = pl.int_range(pl.len(), dtype=pl.UInt32).is_in(unbacked["row"].to_list())
     return linked.with_columns((pl.col("starts_set").fill_null(False) | unlinked).alias("starts_set"))
 
 

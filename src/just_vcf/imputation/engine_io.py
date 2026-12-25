@@ -112,6 +112,8 @@ def write_target(target: pl.DataFrame, path: Path, *, contig_name: str, likeliho
 
 _FIXED = ("contig", "pos", "id", "ref", "alt", "qual", "filter", "info", "format", "values")
 _PROBABILITIES = ("gp0", "gp1", "gp2", "ap1", "ap2")
+_OTHER_SETS = ("PSL", "HP", "PID")
+"""FORMAT keys that name a phase set otherwise than `PS`: a file that fills one is not read as one long set."""
 _MISSING = pl.lit(None, dtype=pl.String)
 
 
@@ -125,7 +127,9 @@ def read_engine_rows(path: Path, target: pl.DataFrame, *, chrom: str) -> tuple[p
     None where the file prints none (C2). `target` is what was sent; `chrom` the canonical name every row must have.
 
     `phased` is true only for a genotype written with `|`: in `0/1` the order of the alleles says nothing. `starts_set` is
-    false throughout, since neither engine's file marks a break; an adapter that knows of one sets it. `engine_r2` is INFO
+    true where `PS` names another phase set than it does for the ordered heterozygote before (a set taken up again after another
+    is a new one here, and a missing name is a name of its own beside others). Neither engine writes `PS` as run here, and then it is
+    false throughout; an adapter that knows of a break sets it. A set named in a field that is not read (`_OTHER_SETS`) is refused. `engine_r2` is INFO
     `DR2` or `INFO`, null where that is no number. Raises `EngineError(ENGINE_OUTPUT_INVALID)` for
     a file that is missing, damaged, not of the one sample, or holds a field that cannot be read. Whether the rows are
     the right ones is `check_engine_rows`'s question."""
@@ -184,6 +188,8 @@ def read_engine_rows(path: Path, target: pl.DataFrame, *, chrom: str) -> tuple[p
         value("AP1").alias("ap1"),
         value("AP2").alias("ap2"),
         value("DS").alias("dosage"),
+        value("PS").alias("set"),
+        pl.any_horizontal(pl.lit(False), *(value(key).str.contains(r"[^.,]").fill_null(False) for key in _OTHER_SETS)).alias("other_set"),
     ).with_columns(pl.col("gp").str.split_exact(",", 2).struct.rename_fields(["gp0", "gp1", "gp2"]).alias("_gp")).unnest("_gp")
 
     numbers = [*_PROBABILITIES, "dosage"]
@@ -197,10 +203,11 @@ def read_engine_rows(path: Path, target: pl.DataFrame, *, chrom: str) -> tuple[p
         slot.slice(0, 1).cast(pl.UInt8, strict=False).alias("hap1"),
         slot.slice(2, 1).cast(pl.UInt8, strict=False).alias("hap2"),
         (slot.slice(1, 1) == "|").fill_null(False).alias("phased"),
-        pl.lit(False).alias("starts_set"),
+        "set",
         *(pl.col(name).cast(pl.Float32, strict=False) for name in numbers),
         pl.col("r2").cast(pl.Float32, strict=False).alias("engine_r2"),
     ).with_columns(pl.when(pl.col("engine_r2").is_finite()).then(pl.col("engine_r2")).alias("engine_r2"))
+    rows = _with_breaks(rows)
     # `.` was made null above: a value the text has and the number lacks is one that could not be read.
     unread = [text[name].is_not_null() & ~rows[name].is_finite().fill_null(False) for name in numbers]
     counts = {
@@ -208,6 +215,7 @@ def read_engine_rows(path: Path, target: pl.DataFrame, *, chrom: str) -> tuple[p
         "without a readable position": rows["pos"].null_count(),
         "whose GT is not two copies of allele 0, 1 or unknown": (~text["gt"].str.contains(r"^[01.][/|][01.]$")).fill_null(False).sum(),
         "whose GP is not three numbers": (text["gp"].str.count_matches(",", literal=True) != 2).fill_null(False).sum(),
+        "that name a phase set in a field other than PS": text["other_set"].sum(),
         "with a value that is no number": pl.select(pl.any_horizontal(unread)).to_series().sum(),
     }
     _refuse(counts, rows.height)
@@ -215,6 +223,13 @@ def read_engine_rows(path: Path, target: pl.DataFrame, *, chrom: str) -> tuple[p
     known = target.lazy().filter(pl.col("chrom") == chrom).select(*_KEY, pl.lit(True).alias("sent")).unique(_KEY)
     rows = rows.lazy().join(known, on=_KEY, how="left", maintain_order="left").with_columns(pl.col("sent").fill_null(False)).select(ENGINE_ROWS.names()).collect()
     return rows.cast(dict(ENGINE_ROWS)), _decimals(text.select(_PROBABILITIES))
+
+
+def _with_breaks(rows: pl.DataFrame) -> pl.DataFrame:
+    """`rows` with `starts_set` in place of `set`, the phase set's name. Only a heterozygote written in order is in a set."""
+    named = rows.with_row_index("row").filter((pl.col("hap1") != pl.col("hap2")) & pl.col("phased")).select("row", "set")
+    starts = named.filter(pl.col("set").ne_missing(pl.col("set").shift(1)) & (pl.int_range(pl.len()) > 0))["row"]
+    return rows.with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).is_in(starts.to_list()).alias("starts_set")).drop("set")
 
 
 def _decimals(printed: pl.DataFrame) -> int | None:

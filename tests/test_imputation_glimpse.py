@@ -331,6 +331,28 @@ def test_a_stretch_without_heterozygotes_over_several_windows_is_one_break() -> 
     assert _unlinked(mark_unlinked(whole, parts, _sent(whole))) == [positions[170]]
 
 
+def _breaking(rows: pl.DataFrame, pos: int) -> pl.DataFrame:
+    return rows.with_columns(starts_set=pl.col("pos") == pos)
+
+
+def test_a_window_that_separates_two_places_does_not_join_them() -> None:
+    """P3 (audit C): both ends in one window are a witness only where that window has them in one phase set. A set that starts inside
+    a window is a break it named, not a fault of the linked file, and it uses up no border."""
+    positions = [1_000 * (i + 1) for i in range(10)]
+    whole = _rows(positions, [(0, 1)] * 10)
+    before, after = whole[:6], whole[4:]
+    inside = [_breaking(before, positions[2]), after]
+    assert _unlinked(mark_unlinked(whole, inside, _sent(whole))) == [positions[2]]
+    both = [_breaking(before, positions[5]), _breaking(after, positions[5])]
+    assert _unlinked(mark_unlinked(whole, both, _sent(whole))) == [positions[5]]
+    # the controls: the other window joins the two, and a file that keeps a window's own break is taken as it is
+    assert _unlinked(mark_unlinked(whole, [before, _breaking(after, positions[5])], _sent(whole))) == []
+    assert _unlinked(mark_unlinked(_breaking(whole, positions[2]), inside, _sent(whole))) == [positions[2]]
+    # a named break and a border without a witness are two breaks
+    apart = [_breaking(whole[:5], positions[2]), whole[5:]]
+    assert _unlinked(mark_unlinked(whole, apart, _sent(whole))) == [positions[2], positions[5]]
+
+
 def test_two_records_at_one_position_can_be_told_apart() -> None:
     """A base change and an insertion at one position, the windows changing over between them, with nothing shared on either side."""
     before, after = _rows([1_000, 2_000], [(0, 1), (0, 1)]), _rows([2_000, 3_000], [(0, 1), (0, 1)]).with_columns(alt=pl.Series(["AC", "C"]))
@@ -599,7 +621,7 @@ def test_the_real_programs_phase_two_linked_windows_of_hg002(imputation_dir: Pat
         for record in records:
             call = record.samples[0]
             if record.pos <= region[1] and len(call["GT"]) == 2 and set(call["GT"]) <= {0, 1}:
-                truth[(record.pos, record.ref, record.alts[0])] = (*call["GT"], str(call.get("PS")) if call.phased else None)
+                truth[(record.pos, record.ref, record.alts[0])] = (*call["GT"], str(call["PS"]) if call.phased and call.get("PS") is not None else None)
     with pysam.VariantFile(str(panel), drop_samples=True) as records:
         known = [(record.pos, record.ref, record.alts[0]) for record in records if record.pos <= region[1]]
     target = pl.DataFrame(

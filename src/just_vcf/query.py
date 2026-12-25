@@ -654,20 +654,19 @@ class Query:
             pos = int(pos)  # type: ignore[arg-type]
             chroms = {facet["facet_id"]: asked_chrom(facet, str(chrom)) for facet in self._facets}
         span_end = (int(pos) + max(len(ref), 1) - 1) if by_position else None  # type: ignore[arg-type]
-        # Each facet's rows on the contig it reads the asked name as: two values at most (a code read or kept).
-        asked_on = pl.col("facet_id").replace_strict(chroms, default=None, return_dtype=pl.String) if by_position else None
+        on_contig = _on_asked_contig(chroms) if by_position else None
         calls_filter = pl.lit(False)
         if vrs_id is not None:
             calls_filter = calls_filter | pl.col("vrs_allele_ids").list.slice(1).list.contains(vrs_id)
         if by_position:
-            calls_filter = calls_filter | ((pl.col("chrom") == asked_on) & (pl.col("pos") <= span_end) & (pl.coalesce("end_pos", "pos") >= pos))
+            calls_filter = calls_filter | (on_contig & (pl.col("pos") <= span_end) & (pl.coalesce("end_pos", "pos") >= pos))
         columns = ["facet_id", "chrom", "pos", "ref", "source_ref", "ref_check", "alts", "vrs_allele_ids", "gt", "gt_alleles", "gq", "dp", "filters", "split_signal", "evidence_basis"]
         # The class an array's row probes (RM303), read only for a facet `reads_per_probe` names.
         row_class = row_class_expr(pl.coalesce("ref", "source_ref"), pl.col("alts"), pl.col("source_gt")).alias("row_class")
         frames = [self._loaded.calls.filter(calls_filter).select(*columns, row_class)]
         if by_position:
             frames.append(
-                self._loaded.blocks.filter((pl.col("chrom") == asked_on) & (pl.col("pos") <= span_end) & (pl.col("end_pos") >= pos)).select(
+                self._loaded.blocks.filter(on_contig & (pl.col("pos") <= span_end) & (pl.col("end_pos") >= pos)).select(
                     "facet_id", "chrom", pl.col("pos").cast(pl.Int64), pl.col("end_pos").cast(pl.Int64), pl.col("kind").cast(pl.String), "gq"
                 )
             )
@@ -701,6 +700,21 @@ class Query:
         if len(set(dimensions)) != len(dimensions):
             raise ValueError("a dimension is named twice")
         return dimensions
+
+
+def _on_asked_contig(chroms: Mapping[str, str]) -> pl.Expr:
+    """Rows on the contig each facet reads the asked name as (`asked_chrom`, by facet id). Literal comparisons, so
+    a spill's parts are still cut by their contig statistics: `chrom == "X"` where every facet agrees, else one term
+    per contig (two at most, a code read or kept) with the facets that read it so."""
+    by_contig: dict[str, list[str]] = {}
+    for facet_id, chrom in chroms.items():
+        by_contig.setdefault(chrom, []).append(facet_id)
+    if not by_contig:
+        return pl.lit(False)
+    if len(by_contig) == 1:
+        return pl.col("chrom") == next(iter(by_contig))
+    terms = [(pl.col("chrom") == chrom) & pl.col("facet_id").is_in(ids) for chrom, ids in sorted(by_contig.items())]
+    return pl.any_horizontal(terms)
 
 
 def asked_chrom(facet: Mapping, chrom: str) -> str:

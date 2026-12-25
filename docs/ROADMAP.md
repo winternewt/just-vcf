@@ -77,20 +77,6 @@ VCF written out loses its CGAPipeline caller and reloads as `blocks`: both fixes
 beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a `##just_vcf_absence_means` line, which any
 file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
 
-## RM379 — Check what just-vcf keeps on /data against stored digests (the 2026-12-24 copy from the old NTFS disk)
-**State:** building; on branch rm379-data-digests · **Owner:** lead
-
-Severity: medium · Status: not started; october-mx/sysadmin, 2026-12-25: /data's Btrfs scrub is clean (desk #1313), so the
-rm327 chr7 damage came in with the 2026-12-24 copy from the old NTFS disk, and anything else copied that day is suspect
-
-Check, read-only, everything under /data/just-dna-cache that just-vcf or its tests read, against a digest kept apart from
-the file: the GIAB downloads (rm337, rm351, rm355) against GIAB's published md5s; the refget stores by `just-vcf
-verify-reference` (rm351 checked 4/4 on 2026-12-25); the chains against UCSC's md5sum.txt; RM322's 12 HG002 facets
-(rm322) and the default cache's `frames/`, `pgen/` and `stats/` against their manifests' digests where the manifests keep
-one (where they do not, say so: a cache entry is rebuilt by `clear_cache`, a download is fetched again). Anything damaged is
-fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where a manifest keeps no content digest, file
-that as its own item.
-
 ## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
 **State:** building; on branch rm380-348-pgen-curve · **Owner:** lead
 

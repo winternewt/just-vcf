@@ -175,22 +175,6 @@ default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel 
 checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
 Size: a builder's day plus the download.
 
-## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
-**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; RM357's residuals
-
-1. A VCF PLINK wrote (`plink --recode vcf`, `plink2 --export vcf`) may name X, Y, XY and MT as 23 to 26 unless told
-   otherwise (`--output-chr`). Since RM357 such a human VCF keeps `23` and gets the past-22 warning. Check what PLINK 1.9 and 2
-   write by default (their docs; no binary is run without a TRUST.md row) and, if they write codes, apply them to a VCF whose
-   `##source` names PLINK and whose header has no `##chrSet` line (the rule RM358's loader uses), with a test each way.
-2. An array facet written with `contig_names=source` declares `##contig` 23 to 26 and reloads with them kept: write such a
-   facet's sex contigs by name, or state the round trip's loss.
-3. `query` and the other scalar callers take "23" against an array facet as contig 23, no longer X: say so in their
-   docstrings, or map a coded name where the facet itself was read with the codes.
-4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
-   other items are desk #995's scope question).
-
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
 

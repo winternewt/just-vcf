@@ -2321,3 +2321,21 @@ the build hints already did. `###source` and every other `###` key are still unr
 and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
 read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
 
+
+## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
+**Ended:** 2026-12-25 · done in 361d154, residuals: RM368
+**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
+
+Severity: medium · Status: not started; RM357's residuals
+
+1. A VCF PLINK wrote (`plink --recode vcf`, `plink2 --export vcf`) may name X, Y, XY and MT as 23 to 26 unless told
+   otherwise (`--output-chr`). Since RM357 such a human VCF keeps `23` and gets the past-22 warning. Check what PLINK 1.9 and 2
+   write by default (their docs; no binary is run without a TRUST.md row) and, if they write codes, apply them to a VCF whose
+   `##source` names PLINK and whose header has no `##chrSet` line (the rule RM358's loader uses), with a test each way.
+2. An array facet written with `contig_names=source` declares `##contig` 23 to 26 and reloads with them kept: write such a
+   facet's sex contigs by name, or state the round trip's loss.
+3. `query` and the other scalar callers take "23" against an array facet as contig 23, no longer X: say so in their
+   docstrings, or map a coded name where the facet itself was read with the codes.
+4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
+   other items are desk #995's scope question).
+

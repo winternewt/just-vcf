@@ -790,12 +790,16 @@ def test_a_zarr_store_does_not_restate_ensembl_s_chrY(tmp_path: Path) -> None:
     alone = _load(tmp_path / "md5.vcf", _header(md5s={"Y": ENSEMBL_Y_M5}))
     written = write_vcf_zarr(alone, tmp_path / "md5.zarr")
     assert (written.blocks_restated, written.blocks_not_written) == (0, 2 + ENSEMBL_Y_RUNS)
-    assert _spans(load(written.path)) == {}
+    reloaded = load(written.path)
+    assert _spans(reloaded) == {}
+    assert reloaded.facets.collect()["absence_means"][0] == "unknown", "the runs do not come back as the silence"
     both = _load(tmp_path / "both.vcf", _header(NO_ALT, md5s={"Y": ENSEMBL_Y_M5}))
     others = sum(len(contig.spans) for chrom, contig in masked_contigs().items() if chrom != "Y")
     written = write_vcf_zarr(both, tmp_path / "both.zarr")
     assert (written.blocks_restated, written.blocks_not_written) == (others, 2 + ENSEMBL_Y_RUNS)
-    assert _spans(load(written.path))["Y"] == list(Y_PARS)
+    reloaded = load(written.path)
+    assert _spans(reloaded)["Y"] == list(Y_PARS)
+    assert reloaded.facets.collect()["absence_means"][0] == "unknown"
 
 
 def test_ensembl_s_chrY_is_ucsc_s_chrY_with_the_packaged_spans_written_n(tmp_path: Path, test_reference_dir: Path) -> None:
@@ -817,6 +821,11 @@ def test_ensembl_s_chrY_is_ucsc_s_chrY_with_the_packaged_spans_written_n(tmp_pat
     assert hashlib.md5(written_n(Y_PARS)).hexdigest() == CHR_Y_M5
     ensembl = written_n(_ensembl_y().spans)
     assert hashlib.md5(ensembl).hexdigest() == ENSEMBL_Y_M5
+    # The md5 makes `ensembl` Ensembl 76 to 78's own chrY: from its first centromeric run to its last it is `N` on the
+    # runs alone, so the bases between them, `BETWEEN_RUNS` among them, are sequence there and read as the silence.
+    runs = [span for span in _ensembl_y().spans if span not in Y_PARS]
+    assert ensembl[runs[0][0] - 1 : runs[-1][1]].count(b"N") == ENSEMBL_Y_RUN_BASES
+    assert ensembl[BETWEEN_RUNS - 1] != ord("N")
     fasta = tmp_path / "y.fa"
     fasta.write_bytes(b">Y\n" + b"\n".join(ensembl[i : i + 1_000_000] for i in range(0, len(ensembl), 1_000_000)) + b"\n")
     held = ReferenceStore.in_memory()

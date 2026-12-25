@@ -156,7 +156,9 @@ def somalier_relate(
                     blocks=item.blocks.filter(pl.col("facet_id") == facet.facet_id),
                 )
                 vcf = root / f"{name}.vcf.gz"
-                write_vcf(one, vcf, sample=name, resolved_only=True)
+                # somalier reads the sites, never just-vcf's reading of the file's silence, which `--unknown`
+                # below decides from the facet itself: the no-call blocks are not needed there (RM382).
+                write_vcf(one, vcf, sample=name, resolved_only=True, drop_no_calls=True)
                 command = [str(binary), "extract", "-d", str(extracted), "--sites", str(sites_vcf), "-f", str(fasta)]
                 if facet.absence_means == AbsenceMeans.WEAK_REFERENCE.value and facet.silent_snv_is_reference:
                     command.append("--unknown")

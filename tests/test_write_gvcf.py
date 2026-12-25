@@ -11,7 +11,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import BlockAllele, ReferenceStore, UnwritableRowsError, load, resolve_ref, write_vcf
+from just_vcf import BlockAllele, NoCallSpansError, ReferenceStore, UnwritableRowsError, load, resolve_ref, write_vcf
 from just_vcf.loading import Loaded
 
 rng = random.Random(5)
@@ -166,3 +166,48 @@ def test_htslib_reads_the_gvcf_and_finds_a_block_by_its_end(tmp_path: Path, setu
         assert sum(1 for _ in reader) == 11
         inside = [(r.chrom, r.pos, r.stop) for r in reader.fetch("1", 2000, 2001)]
     assert inside == [("1", 453, 3000)]
+
+
+def as_whole_genome(loaded: Loaded) -> Loaded:
+    """The fixture's facet as a whole genome: its three calls are too few for RM4 to say so, and the guard
+    reads the facet's `callset_type`, which a reload of the same rows infers again."""
+    return loaded.model_copy(update={"facets": loaded.facets.with_columns(pl.lit("wgs").alias("callset_type"))})
+
+
+def test_a_whole_genomes_no_call_blocks_are_refused_where_the_file_holds_no_block(tmp_path: Path, setup) -> None:
+    """RM382, the guard case by case on the fixture (the reload's side is `test_write_no_call_spans.py`): two
+    no-call blocks, refused without blocks; left out with `drop_no_calls=True`, counted in a warning; never
+    refused where any block is written, nor on a facet that is not a whole genome."""
+    store, loaded = setup
+    no_calls = loaded.blocks.filter(pl.col("kind") == "no_call").select(pl.len()).collect().item()
+    assert no_calls == 2 and loaded.facets.collect()["callset_type"].to_list() != ["wgs"]
+    # Not a whole genome: a load of the file infers the same type from the same rows, whose silence is unknown.
+    assert write_vcf(loaded, tmp_path / "small.vcf.gz").blocks_not_written == 8
+    genome = as_whole_genome(loaded)
+    with pytest.raises(NoCallSpansError) as refused:
+        write_vcf(genome, tmp_path / "out.vcf.gz")
+    assert refused.value.count == no_calls and not (tmp_path / "out.vcf.gz").exists()
+    dropped = write_vcf(genome, tmp_path / "dropped.vcf.gz", drop_no_calls=True)
+    assert dropped.blocks_not_written == 8 and dropped.blocks_written == 0
+    assert [w for w in dropped.warnings if w.startswith(f"{no_calls} no-call block(s) of a whole genome not written")]
+    # Every block written: a load reads the file as a gVCF, its silence outside the blocks unknown.
+    assert write_vcf(genome, tmp_path / "kept.g.vcf.gz", blocks=True, reference=store).blocks_written == 8
+    # Reference blocks alone: nothing a reload could read stronger, so written without blocks as before.
+    only_refs = genome.model_copy(update={"blocks": genome.blocks.filter(pl.col("kind") == "ref")})
+    assert write_vcf(only_refs, tmp_path / "refs.vcf.gz").blocks_not_written == 6
+
+
+def test_no_block_written_because_none_can_be_read_is_refused_too(tmp_path: Path) -> None:
+    """The guard reads what ends up unwritten, not the `blocks` argument: `blocks=True, resolved_only=True`
+    with every block's base unreadable writes no block either, and the no-call one is refused."""
+    store = ReferenceStore.open(tmp_path / "store")
+    store.add_fasta(write_fasta(tmp_path / "ref.fa", {name: seq for name, seq in SEQ.items() if name != "1"}))
+    source = tmp_path / "in.g.vcf"
+    source.write_text("\n".join([*HEADER, *RECORDS]) + "\n")
+    loaded = as_whole_genome(resolve_ref(load(source), store))
+    on_1 = loaded.model_copy(update={"blocks": loaded.blocks.filter((pl.col("chrom") == "1") & (pl.col("kind") == "no_call"))})
+    with pytest.raises(NoCallSpansError) as refused:
+        write_vcf(on_1, tmp_path / "out.g.vcf.gz", blocks=True, reference=store, resolved_only=True)
+    assert refused.value.count == 1
+    written = write_vcf(on_1, tmp_path / "out.g.vcf.gz", blocks=True, reference=store, resolved_only=True, drop_no_calls=True)
+    assert written.blocks_written == 0 and written.rows_skipped["block_ref_unread"] == 1

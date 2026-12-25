@@ -54,7 +54,7 @@ from just_vcf.reference import DamagedReferenceError, ReferenceMismatchError, Re
 from just_vcf.schema import EXTRA
 from just_vcf.sniff import Sniffed, SniffOutcome, sniff
 from just_vcf.vrs import mint_vrs_ids, vrs_withheld
-from just_vcf.writing import UnsortedRowsError, UnwritableRowsError, write_vcf
+from just_vcf.writing import NoCallSpansError, UnsortedRowsError, UnwritableRowsError, write_vcf
 
 
 class ExitCode(IntEnum):
@@ -93,6 +93,10 @@ class ExitCode(IntEnum):
     or cannot return them (RM374): `verify-reference` found a sequence that is not a match, or `check` or
     `convert` was refused a contig one of its steps reads from (`DamagedReferenceError`: REF, normalization, VRS ids, a
     lift's source or target, a block's base; RM375)."""
+    NO_CALL_SPANS = 16
+    """A whole genome's no-call blocks that a VCF written without `--gvcf` would leave out, so that a load of it
+    would read them as weak reference (`NoCallSpansError`, RM382): `--gvcf` writes them, `--drop-no-calls` leaves
+    them out."""
 
 
 REDACTED = "<redacted>"
@@ -309,6 +313,10 @@ def convert_command(
     vrs: Annotated[bool, typer.Option("--vrs", help="Mint VRS ids and count them (the VCF written does not carry them yet).")] = False,
     gvcf: Annotated[bool, typer.Option("--gvcf", help="Write the reference blocks too, as gVCF.")] = False,
     resolved_only: Annotated[bool, typer.Option("--resolved-only", help="Write the rows that can be VCF and count the rest.")] = False,
+    drop_no_calls: Annotated[
+        bool,
+        typer.Option("--drop-no-calls", help="Without --gvcf, leave a whole genome's no-call blocks out; a load of the VCF reads them as weak reference."),
+    ] = False,
     plain: Annotated[bool, typer.Option("--plain", help="Write plain text, without BGZF or an index.")] = False,
     as_json: _JSON = False,
 ) -> None:
@@ -347,7 +355,9 @@ def convert_command(
             report["vrs"] = _vrs_counts(loaded.calls)
             report["vrs"]["note"] = "the VCF written does not carry VRS ids yet"
             steps.append("mint_vrs_ids")
-        written = write_vcf(loaded, out, resolved_only=resolved_only, compress=not plain, blocks=gvcf, reference=store if gvcf else None)
+        written = write_vcf(
+            loaded, out, resolved_only=resolved_only, compress=not plain, blocks=gvcf, reference=store if gvcf else None, drop_no_calls=drop_no_calls
+        )
         steps.append("write_vcf")
         final = loaded.facets.collect()
         report = {
@@ -720,6 +730,12 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
     except UnwritableRowsError as err:
         counts = ", ".join(f"{n} {reason}" for reason, n in err.counts.items())
         _refuse(ExitCode.UNWRITABLE_ROWS, f"refused: {sum(err.counts.values())} row(s) cannot be written as VCF ({counts}); --resolved-only writes the rest")
+    except NoCallSpansError as err:
+        _refuse(
+            ExitCode.NO_CALL_SPANS,
+            f"refused: {err.count} no-call block(s) of a whole genome would not be written, and a load of the VCF would read them "
+            "as weak reference; --gvcf writes them, --drop-no-calls leaves them out",
+        )
     except UnsortedRowsError:
         _refuse(ExitCode.UNSORTED_ROWS, "refused: the rows are not in the order load emits them")
     except VcfZarrStoreError as err:

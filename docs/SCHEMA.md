@@ -835,6 +835,28 @@ of the facet's; only those last two are the writer's choice, and `load` reads ba
 calls first where both start at one position. `load` reads the file back to equal `blocks` and
 `calls` frames.
 
+**A whole genome's no-call blocks are not left out of a file without blocks (RM382).** A load reads a VCF
+that holds no block as a whole genome's silence (`absence_means = weak_reference`) wherever its rows show
+one, so a no-call span `write_vcf(blocks=False)` left out came back as weak reference where the facet read
+it as no call: stronger than the caller said. `write_vcf` therefore refuses (`NoCallSpansError`) a facet
+whose `callset_type` is `wgs` when the file would hold no block (`blocks=False`, or every block
+`block_ref_unread`) and any of its no-call blocks would be left out, its own or a masked span the header does
+not restate. `blocks=True` writes them and keeps every reload honest; `drop_no_calls=True` leaves them out,
+with a warning that says the reload reads them as weak reference. A facet of any other callset type is
+written as before: the reload infers its type again from the same rows, and reads that silence as unknown.
+
+The other repair, writing the no-call blocks alone as `./.` records with `END` while leaving the `ref` blocks
+out, was rejected though it keeps every reload honest too. It surprises the caller twice: each record needs
+the reference base at its start, so a `blocks=False` write would need a resolved facet and its store, which it
+never asked for; and one such record makes the file read as a gVCF (`absence_means = blocks`), so the whole
+genome's silence everywhere else, its `ref` blocks' bases included, reloads as unknown. That is the reason the
+masked spans are restated rather than written as records (below). A refusal changes no file and names both
+ways out; the caller who drops the spans has said so.
+
+A gVCF's positions outside every block are unknown in the facet and also reload as weak reference from a file
+written without blocks; this refusal does not cover them (no no-call block is involved), so a gVCF without
+no-call blocks but with gaps between its blocks still writes without blocks, its gaps reloading stronger.
+
 **Recommendation: B.** The charter's "one frame out" is amended to name the three frames (facets,
 calls, blocks): a gVCF cannot fit in one calls frame. Every format lands in the same `calls` schema, and
 a format that has blocks also fills `blocks`.

@@ -262,7 +262,7 @@ VCF missing a stretch, which must show invented rows. The figures go into the op
 hundred and the question returns to the person.
 
 ## RM352 — liftover: the target's base added as REF where it matches no allele
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 3
 

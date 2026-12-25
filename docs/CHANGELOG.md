@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The GRCh37 and GRCh38 test store is rebuilt at `/cache/just-dna-cache/rm374/reference`** (RM374). `verify` over
+  `/data/just-dna-cache/rm327/reference` found 264 of its 265 sequences intact and GRCh37 chr7 damaged (3,626 R,
+  3,696 Y, 4,133 U and substitutions); `resolve_ref` now refuses a facet with chr7 rows there. GRCh37 is rebuilt
+  from Ensembl's FASTA, its md5s checked against NCBI's GRCh37.p13 analysis-set sequences, GRCh38 copied through
+  its bases after `verify` passed on it; both collections keep their digests, and `verify` reads all 265 sequences
+  as matches (PROVENANCE). The opt-in suites' `JUST_VCF_TEST_REFERENCE_DIR` points there. RM351's four-contig store
+  verifies intact; the default cache dir holds no reference store, so the sibling apps share none there. Data only.
 - **Reference store integrity: `ReferenceStore.verify`, `just-vcf verify-reference`, and `resolve_ref` refuses a
   damaged contig** (RM374). A store on the failing /data disk returned GRCh37 chr7 with md5 `9c02691b…` where it
   had recorded `618366e9…` (11,455 letters that are no base, and substitutions) after a copy that kept each file's

@@ -8,8 +8,8 @@ bgzipped: GATK 1.6 UnifiedGenotyper against UCSC hg19, variants only, docs/PROVE
 the same run's gVCF (`HG002*.genome.vcf.gz`, any cut holding chr21 and chr22), which says what each silence was.
 
 The whole file is loaded, so the loader itself reads it as a whole genome whose silence is weak reference (a cut
-to chr21 and chr22 reads as a callset of unknown type, which `from_silence` refuses). The store holds chr21 and
-chr22, so only they lift.
+to chr21 and chr22 reads as a callset of unknown type, which `from_silence` refuses). Only the inferred rows on the
+contigs both benchmarks hold (chr21 and chr22 in the cuts used) are judged, whatever else the store lets lift.
 
 1. **Off**, the lift counts the bases where the run's silence reads as reference and GRCh38 writes another base,
    and writes none. **On** (`from_silence=True`), it writes one row at each but those on a target base the chain
@@ -95,7 +95,9 @@ def _one(directory: Path, patterns: tuple[str, ...]) -> Path | None:
 def judge(inputs: Inputs, lifted: Lifted, gvcf: Gvcf | None, stretch: tuple[str, int, int] | None = None) -> tuple[Counter, Counter]:
     """Each inferred row: (verdict, case, what GRCh37's benchmark or the regions say, the gVCF there), and the
     verdicts of those whose source base lies in `stretch`."""
-    rows = lifted.loaded.calls.filter(pl.col("evidence_basis") == "inferred_from_silence").collect()
+    # The rows on the contigs judged: with a store holding more than chr21 and chr22 the silence infers rows on every
+    # chromosome, which no site here covers.
+    rows = lifted.loaded.calls.filter(pl.col("chrom").is_in(inputs.contigs) & (pl.col("evidence_basis") == "inferred_from_silence")).collect()
     by_target = {(site.chrom, site.q): site for site in sites_of(inputs) if site.case in ("block", "gap1")}
     b37, b38 = read_bed(inputs.bed37, inputs.contigs), read_bed(inputs.bed38, inputs.contigs)
     verdicts: Counter = Counter()

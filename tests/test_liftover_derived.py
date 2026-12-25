@@ -1,10 +1,11 @@
-"""RM355 (D9): where a reference call covers a base the target writes otherwise, `liftover` writes the variant.
+"""RM355 (D9): where a reference block covers a base the target writes otherwise, `liftover` writes the variant.
 
-A gVCF `ref` block, or a single-base `0/0` record with no ALT, says the person has the source's base. Where the
-target assembly writes another base there, the person carries a variant on the target: REF the target's base,
-ALT the source's, homozygous at the call's ploidy, marked `evidence_basis = ref_block` (derived from a reference
-call, not a caller's variant call). A `no_call` block, and a base nothing covers, give nothing; a base the two
-assemblies write alike gives nothing either (the control).
+A gVCF `ref` block says the person has the source's base. Where the target assembly writes another base there, the
+person carries a variant on the target: REF the target's base, ALT the source's, homozygous at the block's ploidy,
+marked `evidence_basis = ref_block` (derived from a reference call, not a caller's variant call). A single-base `0/0`
+record with no ALT says the same, but D17 (RM378) writes no variant from it: on HG002 such a record's `0/0` was mostly
+the caller's error, so it stays behind as `ref_call_mismatch_after_lift`, counted. A `no_call` block, and a base
+nothing covers, give nothing; a base the two assemblies write alike gives nothing either (the control).
 
 A tiny synthetic pair of assemblies, the target the source with a few bases changed, and a one-block chain on
 either strand. Every expected row is read off the two sequences here, never off the code's own strings.
@@ -124,10 +125,10 @@ def by_position(lifted) -> dict[int, dict]:
 
 
 @pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
-def test_a_reference_call_over_a_base_the_target_writes_otherwise_becomes_a_derived_variant(tmp_path: Path, minus: bool) -> None:
+def test_a_reference_block_over_a_base_the_target_writes_otherwise_becomes_a_derived_variant(tmp_path: Path, minus: bool) -> None:
     _, lifted = lift(tmp_path, minus, records())
     rows = by_position(lifted)
-    cases = {"diploid_block": (2, 30, 12), "haploid_block": (1, 25, 9), "bare_block": (2, 20, 7), "site": (2, 41, 22), "site_haploid": (1, 42, 23)}
+    cases = {"diploid_block": (2, 30, 12), "haploid_block": (1, 25, 9), "bare_block": (2, 20, 7)}
     for case, (ploidy, gq, dp) in cases.items():
         pos, ref, alt = expected(DIFFER[case], minus)
         row = rows.get(pos)
@@ -137,10 +138,7 @@ def test_a_reference_call_over_a_base_the_target_writes_otherwise_becomes_a_deri
         assert row["source_ref_read"] is True and row["ref_check"] is None, case
     # A block states no likelihood for this ALT: nothing is carried that would read as one.
     assert rows[expected(DIFFER["diploid_block"], minus)[0]]["gl"] is None
-    # The site row is the caller's record, reported lifted and marked derived.
     report = {r["ids"][0]: r for r in lifted.report.collect().iter_rows(named=True) if r["ids"]}
-    for case in ("site", "site_haploid"):
-        assert report[case]["lift_reason"] is None and report[case]["lift_derived"] is True, case
     assert report["site_same"]["lift_derived"] is False
     # The block is cut around the base, as RM335 cut it; the base is not left behind any more.
     blocks = lifted.loaded.blocks.collect()
@@ -148,7 +146,26 @@ def test_a_reference_call_over_a_base_the_target_writes_otherwise_becomes_a_deri
         pos = expected(DIFFER[case], minus)[0]
         assert blocks.filter((pl.col("pos") <= pos) & (pl.col("end_pos") >= pos)).is_empty(), case
     assert lifted.block_reasons == {}
-    assert any("derived from a reference call" in w for w in lifted.loaded.warnings)
+    assert any(w.startswith("3 row(s) derived from ref blocks' bases where the target writes another base") for w in lifted.loaded.warnings), lifted.loaded.warnings
+
+
+@pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
+def test_a_single_hom_ref_record_over_a_base_the_target_writes_otherwise_stays_behind_counted(tmp_path: Path, minus: bool) -> None:
+    """D17 (RM378): a single-base `0/0` record with no ALT over a base the target writes otherwise writes no variant,
+    diploid or haploid: it stays behind under a reason of its own, counted in `Lifted.reasons` and in the warnings,
+    and its report row says not lifted (`lift_derived` null). The blocks beside it still derive (above), and the
+    record where the two assemblies agree still lifts as written (the control)."""
+    _, lifted = lift(tmp_path, minus, records())
+    rows = by_position(lifted)
+    report = {r["ids"][0]: r for r in lifted.report.collect().iter_rows(named=True) if r["ids"]}
+    for case in ("site", "site_haploid"):
+        assert expected(DIFFER[case], minus)[0] not in rows, case
+        assert (report[case]["lift_reason"], report[case]["lift_derived"], report[case]["lift_pos"]) == ("ref_call_mismatch_after_lift", None, None), case
+    assert lifted.reasons["ref_call_mismatch_after_lift"] == 2
+    assert lifted.reasons["ref_mismatch_after_lift"] == 1  # the half-called `0/.`, as before
+    assert any(w.startswith("2 row(s) not lifted: ") and w.endswith("[ref_call_mismatch_after_lift]") for w in lifted.loaded.warnings), lifted.loaded.warnings
+    assert not any("single-base 0/0 records" in w for w in lifted.loaded.warnings)
+    assert (report["site_same"]["lift_reason"], report["site_same"]["lift_derived"]) == (None, False)
 
 
 @pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
@@ -172,7 +189,7 @@ def test_no_call_absence_and_agreement_give_no_derived_row(tmp_path: Path, minus
     same = rows[N - SAME["site_same"] if minus else SAME["site_same"] + 1]
     assert (same["alts"], same["gt"], same["evidence_basis"]) == ([], [0, 0], "assay")
     derived = {pos for pos, row in rows.items() if row["evidence_basis"] == "ref_block"}
-    assert derived == {expected(DIFFER[c], minus)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid", "site_alt")}
+    assert derived == {expected(DIFFER[c], minus)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site_alt")}
 
 
 def test_a_blocks_ploidy_is_its_gts_then_its_likelihoods_then_none(tmp_path: Path) -> None:
@@ -197,4 +214,4 @@ def test_the_mark_survives_a_write_and_a_reload(tmp_path: Path) -> None:
     written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf.gz")
     back = load(written.path).calls.collect()
     derived = sorted(back.filter(pl.col("evidence_basis") == "ref_block")["pos"].to_list())
-    assert derived == sorted(expected(DIFFER[c], False)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid", "site_alt"))
+    assert derived == sorted(expected(DIFFER[c], False)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site_alt"))

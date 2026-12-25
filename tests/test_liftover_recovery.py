@@ -289,8 +289,8 @@ def added_records() -> tuple[list[str], dict[tuple[str, int], str]]:
     # A minus-strand deletion: re-anchored, and the base it deletes on the source written otherwise on the target.
     records.append(record("deletion_minus", "2", 80, s("2", 80, 2), s("2", 80), "0/1"))
     edits[("2", 81)] = third(s("2", 81))
-    # Controls: a target base of N is no allele to add, and a row with no ALT is D9's, not this rule's (RM355
-    # derives it: the target's base REF, the source's ALT).
+    # Controls: a target base of N is no allele to add, and a row with no ALT is no row this rule adds an allele to
+    # (D17, RM378: a `0/0` with no ALT over a differing base stays behind, counted under its own reason).
     ref = s("1", 240)
     records.append(record("target_n", "1", 240, ref, other(ref), "0/1"))
     edits[("1", 240)] = "N"
@@ -310,12 +310,11 @@ def test_the_targets_base_is_added_as_ref_where_it_matches_no_allele(tmp_path: P
     assert {name: r["lift_reason"] for name, r in report.items()} == {
         **{name: None for name in ("het", "hom", "haploid", "minus", "star", "deletion_minus")},
         "target_n": "ref_mismatch_after_lift",
-        "no_alt": None,
+        "no_alt": "ref_call_mismatch_after_lift",
     }
-    # The row with no ALT lifts by D9's rule (step 3a), never by this one: one ALT, the source's base, no added REF.
-    no_alt = calls.pop("no_alt")
-    assert (no_alt["ref"], no_alt["alts"], no_alt["gt"], no_alt["evidence_basis"]) == (edits[("1", 250)], [s("1", 250)], [1, 1], "ref_block")
-    assert (report["no_alt"]["lift_ref_added"], report["no_alt"]["lift_derived"]) == (False, True)
+    # The row with no ALT is never this rule's: no REF is added to it, and since D17 no variant is derived from it.
+    assert "no_alt" not in calls
+    assert (report["no_alt"]["lift_ref_added"], report["no_alt"]["lift_derived"]) == (None, None)
     for name, row in calls.items():
         parent = source[name]
         assert report[name]["lift_derived"] is False and row["evidence_basis"] == "assay", name

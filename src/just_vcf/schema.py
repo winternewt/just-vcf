@@ -115,8 +115,9 @@ class EvidenceBasis(str, Enum):
     """The source wrote a record at this position."""
     REF_BLOCK = "ref_block"
     """Materialised from a reference call: a reference block, or, on a `calls` row, a row `liftover` derived
-    from a reference call (a `ref` block's base, or a single-base `0/0` record with no ALT) where the target
-    assembly writes another base than the source (RM355, D9). Such a row states the source's base as an ALT
+    from a reference call (a `ref` block's base, or a `0/0` record naming an ALT whose lift adds the target's REF)
+    where the target assembly writes another base than the source (RM355, D9; a single-base `0/0` record with no ALT
+    derives nothing since D17, RM378). Such a row states the source's base as an ALT
     on the target, which no caller called a variant."""
     ABSENCE = "absence"
     """Materialised from a whole-genome callset's silence (charter 11)."""

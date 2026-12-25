@@ -160,7 +160,7 @@ Severity: low · Status: not started; RM359's residuals
    returns them (the correspondence seat's ledger names the upstream gaps).
 
 ## RM363 — An ancestry estimate says when the person fits none of the panel's groups
-**State:** building; with RM348 item 1, on branch rm363-ancestry-no-group · **Owner:** lead
+**State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
 the idea only, no code)

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import zlib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -20,7 +20,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
 
 from just_vcf import bgzf, cache, callset, masked
-from just_vcf.assembly import infer_assembly, sorted_name_length_pairs_digest
+from just_vcf.assembly import codes_longer_than_human, infer_assembly, sorted_name_length_pairs_digest
 from just_vcf.chip import ChipOutcome, detect_chip, header_lines
 from just_vcf.cache import cache_dir, file_sha256
 from just_vcf.formats import get_spec
@@ -33,6 +33,7 @@ from just_vcf.schema import (
     CONTIG_RANK,
     FACETS,
     LINKS,
+    PLINK_CODE_NAMES,
     SCHEMA_VERSION,
     AbsenceMeans,
     AssemblyLabelBasis,
@@ -44,6 +45,7 @@ from just_vcf.schema import (
     contig_map,
     empty,
     past_autosomes_warning,
+    plink_human_set,
     plink_numbered_vcf,
     reads_plink_codes,
     stated_provenance,
@@ -63,6 +65,26 @@ PLINK_CODED_FORMATS: frozenset[str] = (rsid_table.FORMATS | table.FORMATS) - tab
 """Formats whose loader always reads PLINK's codes 23 to 26 as X, Y, XY and MT (`schema.PLINK_CONTIG_CODES`): PLINK's
 `--recode 23` table and the array exports, never a sequenced table (`table.SEQUENCED`, RM325). A PLINK 2 fileset and a VCF PLINK wrote read them only by their header
 (`loaders.pgen`, `schema.plink_numbered_vcf`), which their `contig_map` shows (`schema.reads_plink_codes`)."""
+
+
+
+def fileset_reads_codes(facet: Mapping) -> bool:
+    """Whether a facet of a PLINK 2 fileset was read with PLINK's codes, from the facet alone (RM368 item 3), for a
+    reader asked a coded name where the facet has no row on a coded contig (PLINK 2 names X `X` by default). A
+    fileset is PLINK's own, so its codes are read unless the facet shows another set (`pgen_human`): a code kept as
+    itself in its `contig_map` (a `##chrSet`, or a contig too long to be human), or a contig numbered past 26 among
+    its rows' or header's. The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no
+    code and nothing past 26 reads as human here (docs/SCHEMA.md). False for any other format."""
+    if facet.get("format_id") not in pgen.FORMATS:
+        return False
+    mapping = facet.get("contig_map") or []
+    if any(PLINK_CODE_NAMES.get(entry["source"]) and entry["chrom"] == entry["source"] for entry in mapping):
+        return False
+    declared = facet.get("header_contigs") or []
+    if codes_longer_than_human({contig["name"]: contig["length"] for contig in declared}):
+        return False
+    return plink_human_set([], [*(entry["source"] for entry in mapping), *(contig["name"] for contig in declared)])
+
 
 SPILL_ROW_GROUP = 200_000
 """Rows per parquet row group in a spill. Small enough that a contig filter skips most of the file."""
@@ -477,6 +499,22 @@ def _load_pgen(sniffed: Sniffed, sample: str | None) -> Loaded:
         return _load_pgen_rows(sniffed, facet_id, source_sha256, origin, work / "rows.parquet", psam, index, header, pvar)
 
 
+def pgen_human(pvar: "pgen.PvarHeader", spans: dict[str, int], warnings: list[str]) -> bool:
+    """Whether a PLINK 2 fileset's codes 23 to 26 are X, Y, XY and MT: no `##chrSet` and no contig numbered past 26
+    (`schema.plink_human_set`, the header's contigs and the rows'), and no coded contig longer than the human one it
+    numbers (`assembly.codes_longer_than_human`, RM368), by its `##contig` length where the `.pvar` states one and by
+    its highest position everywhere, so a headerless `.pvar` or `.bim` is read too. A non-human set within those
+    bounds (a dog's file cut to contigs 1 to 25) cannot be told from a human one (docs/SCHEMA.md)."""
+    declared = {contig["name"]: contig["length"] for contig in pvar.contigs or []}
+    if not plink_human_set(pvar.meta, [*declared, *spans]):
+        # Under a `##chrSet` `warnings_for` says so; a set numbered past 26 with none gets the past-22 warning.
+        past = past_autosomes_warning([*declared, *spans]) if pvar.chr_set is None else None
+        warnings += [past] if past else []
+        return False
+    longest = {name: max(span for span in (declared.get(name), spans.get(name)) if span is not None) for name in {*declared, *spans} if declared.get(name) is not None or name in spans}
+    return _fits_human([{"name": name, "length": span} for name, span in sorted(longest.items())], warnings)
+
+
 def _load_pgen_rows(
     sniffed: Sniffed,
     facet_id: str,
@@ -494,14 +532,15 @@ def _load_pgen_rows(
     stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
     contigs = pvar.contigs or []
     label, basis, label_warnings = _assembly_label(stated, contigs)
-    human = pvar.chr_set is None
-    haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
     variants = pgen.scan(sniffed.path, psam.iids[index])
+    warnings: list[str] = []
+    human = pgen_human(pvar, pgen.contig_spans(variants.select("chrom", "start")), warnings)
+    haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
     info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
-    pgen.calls_rows(variants, header, pvar, haploid, info).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    pgen.calls_rows(variants, header, pvar, human, haploid, info).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
     rows = pl.scan_parquet(rows_path)
     counts = pgen.stats(variants.select("chrom"), rows)
-    warnings = pgen.warnings_for(counts, header, pvar, haploid)
+    warnings = pgen.warnings_for(counts, header, pvar, haploid) + warnings
     spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
     warnings += list(hint_warnings)
     warnings += label_warnings
@@ -925,11 +964,29 @@ def _contigs(source_names: list[str], warnings: list[str], *, plink_codes: bool 
 
 
 _PLINK_VCF_WARNING = (
-    "contigs 23 to 26 read as PLINK's codes for X, Y, XY and MT: the header's ##source names PLINK, which numbers them so "
-    "by default (PLINK 1.9) or under --output-chr 26, and declares no ##chrSet, so the chromosome set is human's"
+    "contigs 23 to 26 (chr23 to chr26 under --output-chr chr26) read as PLINK's codes for X, Y, XY and MT: the header's "
+    "##source names PLINK, which numbers them so by default (PLINK 1.9) or under --output-chr 26, and declares no ##chrSet, "
+    "so the chromosome set is human's"
 )
 """The one warning of a VCF read with PLINK's codes (`schema.plink_numbered_vcf`): the reading is the header's, so it is
 said, where a code was read (`schema.reads_plink_codes`); a PLINK 2 file that names X, Y and MT, its default, gets none."""
+
+
+def _fits_human(contigs: list[dict], warnings: list[str]) -> bool:
+    """Whether a PLINK header's coded contigs fit the human ones their codes number: False, with one warning, where a
+    stated length is longer than any human X, Y or MT (`assembly.codes_longer_than_human`, RM368), so the set is no
+    human one and every contig stays as named."""
+    longer = codes_longer_than_human({contig["name"]: contig["length"] for contig in contigs})
+    if longer:
+        warnings.append(_NOT_HUMAN_LENGTHS.format(names=", ".join(longer)))
+    return not longer
+
+
+_NOT_HUMAN_LENGTHS = (
+    "PLINK's codes not read: contig(s) {names} longer than any human contig the code numbers (X, Y, XY or MT), so the "
+    "chromosome set is not human's and every contig stays as named"
+)
+"""The warning of a PLINK file whose coded contigs are too long to be human (`_fits_human`, `pgen_human`)."""
 
 
 def _read_contigs(contigs: list[dict], plink_codes: bool) -> list[dict]:
@@ -1161,7 +1218,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         stated, _, hint_warnings = build_from_hints(get_spec("vcf"), "\n".join(header.meta))
         warnings += list(hint_warnings)
     # RM364: a VCF PLINK wrote for a human genome names X, Y, XY and MT 23 to 26 (PLINK 1.9 by default).
-    plink_header = plink_numbered_vcf(header.meta, [contig["name"] for contig in header.contigs])
+    plink_header = plink_numbered_vcf(header.meta, [contig["name"] for contig in header.contigs]) and _fits_human(header.contigs, warnings)
     label, basis, label_warnings = _assembly_label(stated, _read_contigs(header.contigs, plink_header))
     warnings += label_warnings
     # RM332: a caller run on a hard-masked GRCh38 edition saw `N` over its masked spans, so its silence
@@ -1391,7 +1448,7 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] =
     stated, _, hint_warnings = build_from_hints(get_spec("vcf"), "\n".join(header.meta))
     warnings += list(hint_warnings)
     # As for a VCF (RM364): a store whose header PLINK wrote, with no `##chrSet`, numbers X to MT 23 to 26.
-    plink_header = plink_numbered_vcf(header.meta, [contig["name"] for contig in header.contigs])
+    plink_header = plink_numbered_vcf(header.meta, [contig["name"] for contig in header.contigs]) and _fits_human(header.contigs, warnings)
     label, basis, label_warnings = _assembly_label(stated, _read_contigs(header.contigs, plink_header))
     warnings += label_warnings
     masks = masked.masking(

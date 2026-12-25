@@ -2283,12 +2283,27 @@ who wrote them; the docs do not show the header, but plink-ng's source does (rea
 `##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the chromosome set is not the human default. So
 `schema.plink_numbered_vcf` reads the codes where `##source` names PLINK and no `##chrSet` line is present, the
 rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
-file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes `chr23` to `chr26`; the codes table
-holds the bare codes only, as the `.pvar` reader does, so those stay as named, with the past-22 warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
-26, in the header or the rows, says the set is not human's, and every contig then stays as named, with the past-22
-warning. A non-human PLINK 1.9 VCF cut to contigs 1 to 26 cannot be told from a human one. The facet's
+file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes the codes with a prefix ("'chr' followed
+by a numeric code", cog-genomics.org/plink/2.0/data): `chr23` to `chr26`, read under the same rule as the bare codes
+(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; the writer writes them by name under
+`contig_names=source`, as it does the bare codes. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
+rule: a contig numbered past 26, in the header or the rows, says the set is not human's, and every contig then stays as
+named, with the past-22 warning. **Lengths tell some of the rest** (RM368). A coded contig whose stated length is longer
+than any human contig its code numbers is no human X, Y, XY or MT (`assembly.codes_longer_than_human`, against the
+longest X, Y and mitochondrion of the four human assemblies in `assembly.ASSEMBLY_LENGTHS`: 156,040,895, 62,460,029
+and 16,571 bases; XY on X's coordinates), and every contig stays as named, with a warning saying so. The bound is one
+way only: PLINK writes a contig's length as its last position plus one, so a contig shorter than the human one says
+nothing (the bound allows that one base). A non-human set cut to contigs 1 to 26 is told by its 26, an autosome of
+megabases against a mitochondrion's 16,571 bases. **What still cannot be told:** a non-human PLINK 1.9 VCF cut to 1 to
+25, or whose 23 to 25 lie within X's and Y's lengths with no 26, reads as human: nothing in the file says otherwise,
+and the rows read as X, Y and XY. The facet's
 `header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,
-`concordance`'s declared contigs) reads them through `schema.header_chrom`, by the facet's `contig_map`. A human VCF
+`concordance`'s declared contigs, `resolve_ref`'s stated lengths) reads them through `schema.header_chrom`, by the
+facet's `contig_map`. `RESOLVE_VERSION` was not raised for `resolve_ref`'s use of it (RM368): it checks only contigs
+with rows, which every reading names alike, and differs only for a coded `##contig` with no row of its name beside rows
+on its contig under another, which no PLINK file writes. PLINK 1.9 writes a contig's length as its last position plus
+one, so `resolve_ref` refuses such a VCF on its autosomes' lengths (`length_mismatch`), as it does any header whose
+lengths are not its assembly's. A human VCF
 written with PLINK's numbering by any other tool keeps its `23` as `23`, with the past-22 warning: which genome
 numbers a contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 
@@ -2968,9 +2983,20 @@ headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a de
 the build unknown, never a default.
 
 **Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
-PLINK table (`schema.PLINK_CONTIG_CODES`, `plink_codes=True`, RM357) only where the `.pvar` declares no
-chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
-the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess).
+PLINK table (`schema.PLINK_CODE_NAMES`, `plink_codes=True`, RM357; `chr23` to `chr26` too, `--output-chr chr26`'s
+spelling, RM368) only where the set is human's (`loading.pgen_human`): the `.pvar` declares no chromosome set, no
+contig is numbered past 26 (a headerless `.bim` PLINK 1.9 wrote for a dog numbers X 39; past-22 warning), and no coded
+contig is longer than the human one its code numbers, by its `##contig` length where the header states one and by
+its highest position in every case, so a headerless `.pvar` or `.bim` is read so too (a warning says why). Under any
+`##chrSet` line the codes are contigs of their own, as written, with a warning (no form of the line is read as human,
+so a human set declared that way keeps its codes too: unknown, never a guess). A headerless non-human `.pvar` or
+`.bim` cut to contigs 1 to 25 within those lengths cannot be told from a human one, as for a VCF. A reader asked a coded name
+(`query(...).carries(chrom="23")`, `query.asked_chrom`) reads a fileset's facet by its format where its rows name no
+code (PLINK 2 names X `X` by default): `23` is X unless the facet shows another set, a code kept as itself in its
+`contig_map`, a contig numbered past 26, or a `##contig` too long to be human (`loading.fileset_reads_codes`, RM368).
+The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no code and nothing past 26
+(a mouse's) reads as human there, where before RM368 `23` was contig 23 in it; and a VCF PLINK wrote keeps no trace of its `##source`, so its facet with no coded row reads
+`23` as contig 23. Either would take a facet field recording the reading.
 `plink2 --split-par` names X's pseudo-autosomal rows `PAR1` and `PAR2`, which PLINK reads as its code 25: under the
 same rule they load on `XY`, the contig code 25 maps to, so `resolve_ref` places them on X and `karyotype` reads
 them as PAR; `contig_map` keeps the names (RM360). They are not mapped to X with a flag column: `XY` is that flag
@@ -4869,7 +4895,12 @@ region sets that share a name never pool into one row; `pool_counts` warns when 
 digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
 with any change to `concordance` or the atlas that changes what an allele counts as (2, RM355: an allele read from a
 derived row is left out, `derived_left_out`). Counts written
-before these columns pool with them null, as rows of their own.
+before these columns pool with them null, as rows of their own. The version is guarded (RM347): a test pair holds a site
+for every rule a count follows (match and mismatch, ploidy apart, uncalled, unreadable, one-sided and its reference
+reading, a filtered `0/0`'s miss, a derived row left out, graded by likelihoods and by posteriors, banded, SNV, indel and
+MNV, two contigs), and the digest of its counts through `concordance` and `pair_counts` is pinned per version
+(`tests/test_atlas.py`, `RULE_DIGESTS`). A change to what an allele counts as fails there until `COUNTING_RULES` is
+raised and the new digest added beside the old ones; a version's pin is never edited.
 
 **Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
 row per contig), and the atlas reports `contigs`: `autosomes` (1 to 22), `X`, `Y`, `MT` and `other`

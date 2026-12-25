@@ -100,7 +100,14 @@ change; the strand is not in the spill key; 13: a source REF made only of `N` ov
 reads is `ref_check = unstated`, not `mismatch`, F23; 14: 23andMe v3 and v4 read their `I`/`D` codes per
 probe, by the orientation table learned from whole genomes, a `flipped` probe's codes swapped, RM281; 15: a
 facet whose `variant_classes` load left null, a genotype table, has them counted from the rows read, RM301:
-the rows are as 14 wrote them, but the facet is not, and a store tells the two apart by this version)."""
+the rows are as 14 wrote them, but the facet is not, and a store tells the two apart by this version).
+
+Not bumped for RM364's reading of the stated lengths through `schema.header_chrom` (RM368): `_plan` checks only the
+contigs a facet has rows on, and for every one of those the new reading and the old (the `contig_map`'s name, else
+`canonical_chrom` without codes) give one contig, since a header contig with rows is in the map. They differ only
+for a header contig named by a code with no row under that name while the contig it numbers has rows under another
+(a `##contig=<ID=23>` beside rows on `X`), which no PLINK file writes; `tests/test_contig_codes.py` pins it. A load
+RM364 changed (a PLINK VCF's rows now on X) is another input, whose rows already key another spill."""
 
 RESOLVE_LAYOUT = 1
 """How a resolve spill's files hold the rows, a key in its manifest and in its generation's key: 1 is the

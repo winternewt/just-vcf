@@ -128,6 +128,21 @@ field for how the codes were read (a schema bump, a store migration, a facet-gua
 (5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
 coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
 
+## RM377 — Store and masked-edition residuals after RM375 and RM370
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM375's and RM370's residuals
+
+(1) Results cached before RM375 can no longer be found (their keys lack `read_key`) but are never swept: bump the layouts
+whose keys changed so the stale-version sweep removes them, or say why `clear_cache` is enough. (2) Ensembl 76–78's chrY
+(`a74384b1…`) is N over the PARs and over 78 runs (203,744 bases) inside UCSC hg38's chrY centromere entry (GJ212193.1,
+10,316,945–10,544,039), nowhere else: recognise it as a second masked chrY in `masked_contigs`, with packaged spans and
+provenance (measured, /cache/just-dna-cache/rm375/ensembl_78_vs_110_chrY_N_runs.txt). (3) The store records neither the
+edition nor the release a FASTA came from: record a stated edition alias at `add_fasta` once something reads it. (4) A CGA
+VCF written out loses its CGAPipeline caller and reloads as `blocks`: both fixes change the contract (write the caller line
+beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a `##just_vcf_absence_means` line, which any
+file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

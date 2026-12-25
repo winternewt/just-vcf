@@ -153,19 +153,26 @@ def test_a_reference_call_over_a_base_the_target_writes_otherwise_becomes_a_deri
 
 @pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
 def test_no_call_absence_and_agreement_give_no_derived_row(tmp_path: Path, minus: bool) -> None:
-    """A `no_call` block claims no base; a base nothing covers says nothing; a half-called `0/.` record and a
-    `0/0` record that names an ALT are not a reference call of one base (D9's scope), and stay behind as before;
-    a site where the assemblies agree lifts as written, the caller's own `assay` row with no ALT."""
+    """A `no_call` block claims no base; a base nothing covers says nothing; a half-called `0/.` record is no
+    reference call of every haplotype (D9's scope), and stays behind as before. A `0/0` record that names an ALT the
+    target's base is not lifts by RM352's rule, the target's REF added, never by this one: its alleles are the
+    target's base, then the source's REF and ALT, not the one derived ALT, though it is marked `ref_block` as a
+    reference call re-spelled (test_liftover_recovery). A site where the assemblies agree lifts as written, the
+    caller's own `assay` row with no ALT."""
     _, lifted = lift(tmp_path, minus, records())
     rows = by_position(lifted)
-    for case in ("no_call_block", "uncovered", "site_half", "site_alt"):
+    for case in ("no_call_block", "uncovered", "site_half"):
         assert expected(DIFFER[case], minus)[0] not in rows, case
     report = {r["ids"][0]: r for r in lifted.report.collect().iter_rows(named=True) if r["ids"]}
-    assert report["site_half"]["lift_reason"] == report["site_alt"]["lift_reason"] == "ref_mismatch_after_lift"
+    assert report["site_half"]["lift_reason"] == "ref_mismatch_after_lift"
+    assert (report["site_alt"]["lift_reason"], report["site_alt"]["lift_ref_added"], report["site_alt"]["lift_derived"]) == (None, True, True)
+    pos, ref, alt = expected(DIFFER["site_alt"], minus)
+    site_alt = rows[pos]
+    assert (site_alt["ref"], site_alt["alts"][0], len(site_alt["alts"]), site_alt["gt"]) == (ref, alt, 2, [1, 1])
     same = rows[N - SAME["site_same"] if minus else SAME["site_same"] + 1]
     assert (same["alts"], same["gt"], same["evidence_basis"]) == ([], [0, 0], "assay")
     derived = {pos for pos, row in rows.items() if row["evidence_basis"] == "ref_block"}
-    assert derived == {expected(DIFFER[c], minus)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid")}
+    assert derived == {expected(DIFFER[c], minus)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid", "site_alt")}
 
 
 def test_a_blocks_ploidy_is_its_gts_then_its_likelihoods_then_none(tmp_path: Path) -> None:
@@ -190,4 +197,4 @@ def test_the_mark_survives_a_write_and_a_reload(tmp_path: Path) -> None:
     written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf.gz")
     back = load(written.path).calls.collect()
     derived = sorted(back.filter(pl.col("evidence_basis") == "ref_block")["pos"].to_list())
-    assert derived == sorted(expected(DIFFER[c], False)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid"))
+    assert derived == sorted(expected(DIFFER[c], False)[0] for c in ("diploid_block", "haploid_block", "bare_block", "site", "site_haploid", "site_alt"))

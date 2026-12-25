@@ -92,7 +92,7 @@ def test_a_real_hg002_gvcfs_derived_rows_agree_with_grch38_where_its_reference_c
     sites: Counter[tuple[str, str, str]] = Counter()
     for parent in parents.iter_rows(named=True):
         row = derived.pop((parent["lift_chrom"], parent["lift_pos"]))
-        assert parent["alts"] == [] and set(parent["gt"]) == {0}, "a 0/0 record with no ALT"
+        assert (parent["alts"] == [] or parent["lift_ref_added"]) and set(parent["gt"]) == {0}, "a 0/0 record, with no ALT or its target REF added"
         assert row["ref"] == inputs.sequences[("GRCh38", row["chrom"])][row["pos"] - 1] != row["alts"][0], "REF is GRCh38's base, ALT another"
         passed = "pass" if parent["filters"] in (None, ["PASS"]) else "filtered"
         sites[(passed, *judged(row, parent["chrom"], parent["pos"]))] += 1

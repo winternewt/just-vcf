@@ -56,7 +56,8 @@ short:
    **A reference call over a base the target writes otherwise** (3a, RM355, D9): a single-base `0/0` record
    with no ALT left as `ref_mismatch_after_lift` is the variant the call implies on the target, REF the
    target's base, ALT the source's, every haplotype that ALT, marked `evidence_basis = ref_block`
-   (`_derived_sites`); the report says `lift_derived`.
+   (`_derived_sites`); the report says `lift_derived`. A `0/0` naming an ALT the target's base is not gains the
+   target's REF (RM352, above) and is marked `ref_block` alike, `lift_ref_added` and `lift_derived` both.
 4. **Blocks.** A reference or no-call block's span is cut wherever the chain's mapping changes
    (the same axis as step 2): each piece inside one block with one target lifts, with the block's
    `kind`, `gq`, `dp_min` and `gl` unchanged; the pieces in no block, in more than one target, or on
@@ -213,7 +214,8 @@ base, ALT the source's, marked `evidence_basis = ref_block`, where it was left b
 ALT, where it was withheld on every swapped row (RM353); a `*` beside a sequence ALT carried as it is, where the row was
 `allele_not_sequence` (RM354); a target REF that is none of a row's alleles added as REF, every allele kept as an ALT,
 where the row was `ref_mismatch_after_lift`, or `gap_in_change` for an indel in a repeat (RM352); each built as 24
-beside RM355's 24, and merged after it.
+beside RM355's 24, and merged after it, where a `0/0` naming an ALT that gains the target's REF is marked
+`evidence_basis = ref_block`, as step 3a marks a reference call re-spelled.
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -354,8 +356,10 @@ REPORT = pl.Schema(
 the block's strand `+`/`-`, whether REF and an ALT swapped, whether the target's REF was added before the row's
 alleles, RM352) or why not (`lift_reason`, null when lifted), and `lift_derived`: True where the lifted row is a
 variant derived from the parent's reference call, a single-base `0/0` record with no ALT over a base the target
-writes otherwise (RM355, D9), False on any other lifted row, null where it did not lift. A row derived from a block
-has no parent row here: it is counted in the warnings, and marked in the facet (`evidence_basis = ref_block`)."""
+writes otherwise (RM355, D9), or a `0/0` record naming an ALT whose target REF was added (then `lift_ref_added`
+is True too: RM352 built its alleles, and D9 marks it), False on any other lifted row, null where it did not lift. A
+row derived from a block has no parent row here: it is counted in the warnings, and marked in the facet
+(`evidence_basis = ref_block`)."""
 
 BLOCK_REPORT = pl.Schema({"lift_reason": pl.String, "pieces": pl.UInt64, "bases": pl.UInt64})
 """What a lift left behind of the `blocks` frame: per reason, the pieces and the bases in them."""
@@ -1479,7 +1483,7 @@ def _lift_contig(
                 pl.lit(None, dtype=pl.Int64).alias("_new_end"),
             ),
             {**_BND_PLACED, **_GAP_PLACED},
-        ).with_columns(pl.lit(False).alias("_derive"))
+        ).with_columns(pl.lit(False).alias("_derive"), pl.lit(False).alias("_derive_added"))
         if candidates.height:
             work = work.with_columns(pl.col("lift_reason").fill_null(pl.lit("no_chain_block")))
 
@@ -1494,7 +1498,7 @@ def _lift_contig(
         pl.when(ok).then(pl.col("_swap")).alias("lift_swapped"),
         pl.when(ok).then(pl.col("_add").fill_null(False)).alias("lift_ref_added"),
         pl.col("lift_reason"),
-        pl.when(ok).then(pl.col("_derive")).alias("lift_derived"),
+        pl.when(ok).then(pl.col("_derive") | pl.col("_derive_added")).alias("lift_derived"),
     )
     lifted = pl.concat(
         [
@@ -1513,9 +1517,13 @@ def _derived_sites(work: pl.DataFrame, vcf: bool, counts: Counter[str]) -> pl.Da
     another base there is a reference call of that base (RM355, D9). It lifts as the variant it implies on the
     target: REF the target's base, ALT the source's (complemented on a minus strand), every haplotype that
     ALT (`_lifted_rows`), marked `evidence_basis = ref_block`. Only where both bases are A, C, G or T. A
-    half-called `0/.`, a `0/0` naming an ALT the target's base is not (RM352's case), an array's letters
-    (`source_ref_read` False: its row is the chip's genotype, not a reference call) and an `N` the source
-    wrote for REF (`ref_check = unstated`, F23) stay behind as before."""
+    half-called `0/.`, an array's letters (`source_ref_read` False: its row is the chip's genotype, not a reference
+    call) and an `N` the source wrote for REF (`ref_check = unstated`, F23) stay behind as before.
+
+    A `0/0` naming an ALT the target's base is not lifts by RM352's rule (`_add`: the target's REF added, the
+    genotype `1/1` over the source's REF), and is the same reference call re-spelled against the target, so it is
+    marked `ref_block` too (`_derive_added`, step 3a's decision: never `assay`, which would read as a caller's variant
+    call). Its alleles are RM352's, never rewritten as `_derive`'s are: the two never hold on one row."""
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
     gt = pl.col("gt")
     all_zero = gt.is_not_null() & (gt.list.len() > 0) & gt.list.eval(pl.element().is_not_null() & (pl.element() == 0)).list.all()
@@ -1532,8 +1540,17 @@ def _derived_sites(work: pl.DataFrame, vcf: bool, counts: Counter[str]) -> pl.Da
         & (pl.col("ref_check") != RefCheck.UNSTATED.value).fill_null(True)
         & ~array_row(vcf)
     ).fill_null(False)
-    work = work.with_columns(derive.alias("_derive"))
+    added = (
+        pl.col("_add").fill_null(False)
+        & pl.col("lift_reason").is_null()
+        & ~pl.col("_sv")
+        & ~pl.col("_bnd")
+        & all_zero
+        & ~array_row(vcf)
+    ).fill_null(False)
+    work = work.with_columns(derive.alias("_derive"), added.alias("_derive_added"))
     counts["derived_site_rows"] += int(work["_derive"].sum())
+    counts["derived_added_rows"] += int(work["_derive_added"].sum())
     return work.with_columns(
         pl.when(pl.col("_derive")).then(None).otherwise(pl.col("lift_reason")).alias("lift_reason"),
         pl.when(pl.col("_derive")).then(False).otherwise(pl.col("_swap")).alias("_swap"),
@@ -2824,6 +2841,12 @@ def _lifted_rows(
             pl.when(derive).then(pl.col("_lifted_ref").repeat_by(pl.col("gt").list.len())).otherwise(pl.col("gt_alleles")).alias("gt_alleles"),
             pl.when(derive).then(pl.lit(EvidenceBasis.REF_BLOCK.value)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(CALLS["evidence_basis"]).alias("evidence_basis"),
         )
+    derive_added = pl.col("_derive_added").fill_null(False)
+    if out.select(derive_added.any()).item():
+        # A `0/0` naming an ALT, its target REF added (`_derived_sites`): RM352's alleles, D9's mark.
+        out = out.with_columns(
+            pl.when(derive_added).then(pl.lit(EvidenceBasis.REF_BLOCK.value)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(CALLS["evidence_basis"]).alias("evidence_basis"),
+        )
     if out["_reanchor"].any():
         out = pl.concat([out.filter(~pl.col("_reanchor")), _reanchored(out.filter(pl.col("_reanchor")))], how="vertical")
     swapped = out.filter(pl.col("_swap") & ~pl.col("_array"))
@@ -3084,6 +3107,11 @@ def _warnings(
             f"another base ({counts['derived_block_rows']} from ref blocks' bases, {counts['derived_site_rows']} from single-base 0/0 records "
             "with no ALT): REF the target's base, ALT the source's, every haplotype that ALT, evidence_basis ref_block; no caller called "
             "them variants (RM355)"
+        )
+    if counts["derived_added_rows"]:
+        lines.append(
+            f"{counts['derived_added_rows']} 0/0 record(s) naming an ALT lifted with the target's REF added, every haplotype the source's "
+            "REF, now an ALT: a reference call re-spelled against the target, marked evidence_basis ref_block (RM352, RM355)"
         )
     if counts["derived_block_no_ploidy"]:
         lines.append(

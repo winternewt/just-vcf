@@ -289,7 +289,8 @@ def added_records() -> tuple[list[str], dict[tuple[str, int], str]]:
     # A minus-strand deletion: re-anchored, and the base it deletes on the source written otherwise on the target.
     records.append(record("deletion_minus", "2", 80, s("2", 80, 2), s("2", 80), "0/1"))
     edits[("2", 81)] = third(s("2", 81))
-    # Controls: a target base of N is no allele to add, and a row with no ALT is D9's, not this rule's.
+    # Controls: a target base of N is no allele to add, and a row with no ALT is D9's, not this rule's (RM355
+    # derives it: the target's base REF, the source's ALT).
     ref = s("1", 240)
     records.append(record("target_n", "1", 240, ref, other(ref), "0/1"))
     edits[("1", 240)] = "N"
@@ -309,10 +310,15 @@ def test_the_targets_base_is_added_as_ref_where_it_matches_no_allele(tmp_path: P
     assert {name: r["lift_reason"] for name, r in report.items()} == {
         **{name: None for name in ("het", "hom", "haploid", "minus", "star", "deletion_minus")},
         "target_n": "ref_mismatch_after_lift",
-        "no_alt": "ref_mismatch_after_lift",
+        "no_alt": None,
     }
+    # The row with no ALT lifts by D9's rule (step 3a), never by this one: one ALT, the source's base, no added REF.
+    no_alt = calls.pop("no_alt")
+    assert (no_alt["ref"], no_alt["alts"], no_alt["gt"], no_alt["evidence_basis"]) == (edits[("1", 250)], [s("1", 250)], [1, 1], "ref_block")
+    assert (report["no_alt"]["lift_ref_added"], report["no_alt"]["lift_derived"]) == (False, True)
     for name, row in calls.items():
         parent = source[name]
+        assert report[name]["lift_derived"] is False and row["evidence_basis"] == "assay", name
         assert report[name]["lift_swapped"] is False and report[name]["lift_ref_added"] is True, name
         # The target's REF, then the parent's REF and ALTs as the target's strand reads them (the re-anchored
         # deletion is checked on its own below).
@@ -345,6 +351,46 @@ def test_the_targets_base_is_added_as_ref_where_it_matches_no_allele(tmp_path: P
     assert deletion["alts"] == [anchor + revcomp(s("2", 81)), anchor]
     warnings = lifted.loaded.warnings
     assert any(w.startswith("6 lifted row(s) had a target REF that is none of their alleles") for w in warnings), warnings
+
+
+@pytest.mark.parametrize("chrom", ["1", "2"], ids=["plus", "minus"])
+def test_a_hom_ref_call_naming_an_alt_gains_the_targets_ref_and_is_marked_derived(tmp_path: Path, chrom: str) -> None:
+    """A `0/0` naming an ALT, over a base the target writes as neither, lifts by RM352's rule: the target's REF added,
+    the source's REF and ALT after it, `1/1`. Every haplotype is the source's REF, so the row restates a reference
+    call against the target, and step 3a (D9) marks such a row `ref_block`, never `assay`, which would read as a
+    caller's hom-ALT call. The report says both `lift_ref_added` (the alleles are RM352's) and `lift_derived`.
+    Controls on the same rule: a `0/1`, a `1/1` and a half-called `0/.` with their REF added stay `assay`, not
+    derived; a `0/.` with no ALT is neither rule's and stays behind."""
+    records, edits = [], {}
+    cases = {"hom_ref": (40, "0/0:9,0"), "het": (50, "0/1:4,5"), "hom_alt": (60, "1/1:0,8"), "half": (70, "0/.:3,0")}
+    for name, (pos, sample) in cases.items():
+        ref, alt = s(chrom, pos), other(s(chrom, pos))
+        records.append(record(name, chrom, pos, ref, alt, sample, "GT:AD"))
+        edits[(chrom, pos)] = third(ref, alt)
+    records.append(record("half_no_alt", chrom, 80, s(chrom, 80), ".", "0/."))
+    edits[(chrom, 80)] = third(s(chrom, 80))
+    source, lifted = lift(tmp_path, records, edits)
+    calls, report = by_id(lifted.loaded.calls.collect()), by_id(lifted.report.collect())
+    assert {name: (r["lift_reason"], r["lift_ref_added"], r["lift_derived"]) for name, r in report.items()} == {
+        "hom_ref": (None, True, True),
+        "het": (None, True, False),
+        "hom_alt": (None, True, False),
+        "half": (None, True, False),
+        "half_no_alt": ("ref_mismatch_after_lift", None, None),
+    }
+    assert {name: row["evidence_basis"] for name, row in calls.items()} == {"hom_ref": "ref_block", "het": "assay", "hom_alt": "assay", "half": "assay"}
+    minus = chrom == "2"
+    row, parent = calls["hom_ref"], source["hom_ref"]
+    lifted_ref = revcomp(parent["ref"]) if minus else parent["ref"]
+    target = revcomp(edits[(chrom, 40)]) if minus else edits[(chrom, 40)]
+    assert (row["ref"], row["alts"], row["gt"], row["gt_alleles"]) == (target, [lifted_ref, revcomp(parent["alts"][0]) if minus else parent["alts"][0]], [1, 1], [lifted_ref] * 2)
+    assert row["ad"] == parent["ad"]
+    assert any(w.startswith("1 0/0 record(s) naming an ALT lifted with the target's REF added") for w in lifted.loaded.warnings), lifted.loaded.warnings
+    # Written, the mark is INFO JUST_VCF_EVIDENCE and reads back; AD is written as on any added row, a missing first value.
+    written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf")
+    back = by_id(load(written.path).calls.collect())
+    assert {name: r["evidence_basis"] for name, r in back.items()} == {name: r["evidence_basis"] for name, r in calls.items()}
+    assert back["hom_ref"]["ad"] == [None, *parent["ad"]] and back["hom_ref"]["gt"] == [1, 1]
 
 
 def test_write_vcf_writes_the_added_alleles_slots_as_missing(tmp_path: Path) -> None:

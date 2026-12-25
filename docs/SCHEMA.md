@@ -1600,10 +1600,17 @@ holding that collection and the target.
    variant call. A `0/0` record keeps what else it carries (`gq`, `dp`, `filters`, and `gl`, `gp` and `ad` over
    its `source_alleles`, which the writer then leaves out); the report says `lift_derived`. It applies to a
    stated row (`source_ref_read`) whose REF is one base, with no ALT and every haplotype called `0`, and both
-   bases A, C, G or T. Not to a half-called `0/.`, which states one haplotype, nor to a `0/0` naming an ALT the
-   target's base is not (proposal item 3, RM352), nor to an array's letters, the chip's genotype and no
-   reference call, nor to a source REF of `N` (`unstated`, F23): each stays `ref_mismatch_after_lift` as
-   before. A `no_call` block, and a base nothing covers, give nothing. Measured first by the pm on public GIAB
+   bases A, C, G or T. Not to a half-called `0/.`, which states one haplotype, nor to an array's letters, the
+   chip's genotype and no reference call, nor to a source REF of `N` (`unstated`, F23): each stays
+   `ref_mismatch_after_lift` as before. A `0/0` naming an ALT the target's base is not (proposal item 3) lifts by
+   step 3's rule instead, the target's REF added (RM352): `G>C` 0/0 on a target `A` is `A>G,C` 1/1, its alleles
+   RM352's and never this step's one derived ALT. It restates a reference call against the target all the same,
+   so it is marked `evidence_basis = ref_block` too, and the report says both `lift_ref_added` and `lift_derived`
+   (`LIFT_VERSION` 25, decided at the merge of the two, 2026-12-25: marking it `assay`, as RM352 alone left it,
+   would read as a caller's hom-ALT call, what the second decision below rejects). A `0/1`, a `1/1` or a `0/.` whose
+   REF is added stays `assay`: a caller called an ALT there, or not every haplotype is the source's REF. A `0/0`
+   whose target base is its ALT swaps (step 3) and stays `assay` as it always has, though it restates a reference
+   call alike; that older rule is not changed here. A `no_call` block, and a base nothing covers, give nothing. Measured first by the pm on public GIAB
    HG002 v4.2.1, chr21 and chr22, GRCh37 to GRCh38: 342 sites confident in both benchmarks where HG002 is
    reference on GRCh37 and the two references differ (284 inside chain blocks, 58 in one-base gaps), every one
    a variant in the GRCh38 benchmark; read from confident regions, not from real blocks. The opt-in
@@ -1688,7 +1695,8 @@ block), `multiple_targets`, `target_contig_unmatched`, across a gap of one chain
 `split_across_chains`, `gap_in_change` and `gap_too_large`, `indel_minus_strand` (a
 minus-strand indel or SV lifted to the target contig's first base, with no base before it to
 re-anchor on), `ref_mismatch_after_lift` (since `LIFT_VERSION` 25 a target REF holding an `N`, a row with no
-sequence ALT, an SV's or breakend's padding base, a reference block's base), for SVs `sv_end_unlifted`, `sv_ends_apart`,
+sequence ALT that step 3a derives nothing from, an SV's or breakend's padding base, a reference block's base step
+3a derives nothing from), for SVs `sv_end_unlifted`, `sv_ends_apart`,
 `sv_ends_reversed` and `sv_length_changed`, and for breakends `breakend_not_lifted` (an ALT with
 brackets that is none of the four forms, a breakend beside another kind of allele, or a REF longer
 than one base), `breakend_mate_not_lifted`, `breakend_ends_apart`, `breakend_ends_reversed` and
@@ -5341,6 +5349,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-25, RM352 with RM355, at their merge): no column changes. A `0/0` naming an ALT
+  whose lift adds the target's REF (step 3) is marked `evidence_basis = ref_block`, a reference call re-spelled
+  ("Lifting", step 3a; `LIFT_VERSION` 25), and the report says `lift_derived` beside `lift_ref_added`. **Values
+  change** on such rows, which RM352 alone left `assay`. Minor.
 
 - **No version change** (2026-12-24, RM352: the target's REF added where it matches no allele): no column changes;
   `Lifted.report` gains `lift_ref_added`. `liftover` adds the target's REF before a row's alleles where it is none of

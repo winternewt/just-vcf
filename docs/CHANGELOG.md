@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A `0/0` naming an ALT whose lift adds the target's REF is marked derived** (RM352 with RM355, decided at their
+  merge). RM352 lifts `G>C` 0/0 over a target `A` as `A>G,C` 1/1, and alone left it `assay`, a hom-ALT call no
+  caller made. Every haplotype is the source's REF, so it is a reference call re-spelled against the target, and
+  D9's step 3a marks such a row `evidence_basis = ref_block` (INFO `JUST_VCF_EVIDENCE` when written). Its alleles
+  stay RM352's; the report says `lift_ref_added` and `lift_derived` both, and a warning counts them. A `0/1`, `1/1`
+  or `0/.` with its REF added stays `assay`. Not changed: a `0/0` whose target base is its ALT swaps and stays
+  `assay`, as before both. `LIFT_VERSION` 25 (RM355 and RM352 each built as 24), so every lifted facet's
+  `facet_id` changes. Minor.
 - **`liftover` adds the target's REF where it matches none of a row's alleles** (RM352, D8). `G>C` 0/1 on a target
   `A` was left behind as `ref_mismatch_after_lift`; it now lifts as `A>G,C` 1/2, the same two bases: the target's
   REF is REF, the row's own REF and ALTs follow as ALTs, every genotype index one higher, and the report's new
@@ -59,8 +67,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   the call's ploidy, `evidence_basis = ref_block`. A block's row takes the block's `gq` and its MIN_DP as `dp` (a floor
   at that base), no likelihoods, and the block is still cut around the base; its ploidy is its own GT's
   (`blocks.ploidy`, below), else its likelihoods', else the base stays behind as before, counted. A `0/0` record keeps
-  its own fields and the report says `lift_derived`. A `no_call` block, a base nothing covers, a half-called `0/.`, a
-  `0/0` naming an ALT, an array's letters and an `N` REF give nothing new. The cost D9 names: the output holds rows no
+  its own fields and the report says `lift_derived`. A `no_call` block, a base nothing covers, a half-called `0/.`,
+  an array's letters and an `N` REF give nothing new; a `0/0` naming an ALT lifts by RM352's added REF (above),
+  marked derived too. The cost D9 names: the output holds rows no
   caller wrote, and a tool that ignores the mark (`JUST_VCF_EVIDENCE` in a written VCF) takes them for calls. On
   public GIAB HG002 v4.2.1, chr21 and chr22, through hg19ToHg38, the 342 reference sites where the references differ
   (284 inside chain blocks, 58 in one-base gaps), written as one-base blocks, lift as 342 derived rows, all GIAB's

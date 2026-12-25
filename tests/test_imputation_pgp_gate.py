@@ -39,10 +39,11 @@ def write_genome(path: Path, records: list[tuple[int, str, str, str]], *, blocks
     return load(path, subject="one")
 
 
-def with_checked_ref(genome: Loaded) -> Loaded:
-    """As `resolve_ref` leaves a row whose REF agrees with the sequence; the sequence itself is not needed here."""
-    matched = pl.lit("match").cast(genome.calls.collect_schema()["ref_check"])
-    return genome.model_copy(update={"calls": genome.calls.with_columns(matched.alias("ref_check"), pl.col("source_ref").alias("ref"))})
+def with_ref_read(genome: Loaded) -> Loaded:
+    """As a lift leaves a row: REF read, and no `ref_check` or source REF. The sequence itself is not needed here."""
+    schema = genome.calls.collect_schema()
+    gone = [pl.lit(None, dtype=schema[name]).alias(name) for name in ("ref_check", "source_ref")]
+    return genome.model_copy(update={"calls": genome.calls.with_columns(pl.col("source_ref").alias("ref"), *gone)})
 
 
 def as_whole_genome(genome: Loaded, silence: str = "weak_reference") -> Loaded:
@@ -122,8 +123,8 @@ def test_silence_is_reference_only_where_the_source_states_reference(tmp_path: P
     """The same calls with and without reference blocks: a genome of variant rows says nothing where it has no row."""
     calls = [(1_100, "A", "G", "0/1"), (1_200, "C", "T", "1/1")]
     asked = places([(1_100, "A", "G"), (1_200, "C", "T"), (1_300, "G", "A"), (9_000, "T", "C")])
-    stated = with_checked_ref(write_genome(tmp_path / "g.vcf", calls, blocks=[(1_201, 2_000)]))
-    variants = as_whole_genome(with_checked_ref(write_genome(tmp_path / "v.vcf", calls, blocks=None)))
+    stated = with_ref_read(write_genome(tmp_path / "g.vcf", calls, blocks=[(1_201, 2_000)]))
+    variants = as_whole_genome(with_ref_read(write_genome(tmp_path / "v.vcf", calls, blocks=None)))
     read = read_site_genotypes(variants, facet_of(variants), asked)
     assert read["count"].to_list() == [1, 2, 0, 0], "just-vcf's own reading takes a whole genome's silence as weak reference"
     assert gate.truth_of(stated) is gate.Truth.REFERENCE_STATED
@@ -135,7 +136,7 @@ def test_silence_is_reference_only_where_the_source_states_reference(tmp_path: P
 def test_a_lifted_genomes_blocks_still_state_reference(tmp_path: Path) -> None:
     """A lift makes the facet's silence unknown and keeps its blocks: read by the silence alone, no place would be known as reference
     and every scored place one where the person carries something."""
-    lifted = as_whole_genome(with_checked_ref(write_genome(tmp_path / "g.vcf", [(1_100, "A", "G", "0/1")], blocks=[(1_200, 1_300)])), "unknown")
+    lifted = as_whole_genome(with_ref_read(write_genome(tmp_path / "g.vcf", [(1_100, "A", "G", "0/1")], blocks=[(1_200, 1_300)])), "unknown")
     asked = places([(1_100, "A", "G"), (1_250, "C", "T"), (1_350, "C", "T")])
     assert read_site_genotypes(lifted, facet_of(lifted), asked)["count"].to_list() == [1, None, None]
     assert gate.known_copies(lifted, gate.Truth.REFERENCE_STATED, asked).to_list() == [1, 0, None]
@@ -143,7 +144,7 @@ def test_a_lifted_genomes_blocks_still_state_reference(tmp_path: Path) -> None:
 
 def test_a_place_with_two_alternates_is_known_for_each_of_them(tmp_path: Path) -> None:
     """Else such a place would be scored only in people who lack the other alternate: a choice made by the outcome."""
-    genome = with_checked_ref(write_genome(tmp_path / "g.vcf", [(1_100, "A", "G,T", "1/2"), (1_200, "C", "T", "1/1"), (1_300, "G", "A", "./1")], blocks=[(1_400, 1_500)]))
+    genome = with_ref_read(write_genome(tmp_path / "g.vcf", [(1_100, "A", "G,T", "1/2"), (1_200, "C", "T", "1/1"), (1_300, "G", "A", "./1")], blocks=[(1_400, 1_500)]))
     asked = places([(1_100, "A", "G"), (1_100, "A", "T"), (1_100, "A", "C"), (1_200, "C", "G"), (1_300, "G", "A"), (1_300, "G", "T")])
     assert gate.known_copies(genome, gate.Truth.REFERENCE_STATED, asked).to_list() == [1, 1, 0, 0, None, None]
 
@@ -170,6 +171,28 @@ def test_too_few_common_places_leave_kinship_unknown() -> None:
     assert gate.closest_in_panel(mine, np.ones((5, 4_000), dtype=np.uint8)) == (gate.PanelTie.UNKNOWN, None, 100)
 
 
+def test_a_stranger_is_not_taken_for_kin_of_a_whole_panel_at_the_fewest_places_accepted() -> None:
+    """The highest of 3,202 chance kinships stays under the limit at `MIN_KIN_PLACES`, and passes it at a few hundred places."""
+    rng, people = np.random.default_rng(12), 3_202
+    frequency = rng.uniform(0.1, 0.9, gate.MIN_KIN_PLACES)
+
+    def drawn(count: int) -> np.ndarray:
+        return (rng.random((count, frequency.size)) < frequency).astype(np.uint8) + (rng.random((count, frequency.size)) < frequency)
+
+    panel, strangers = drawn(people), drawn(10)
+    assert {gate.closest_in_panel(one, panel)[0] for one in strangers} == {gate.PanelTie.NONE_CLOSE}
+    assert gate.PanelTie.CLOSE in {gate.closest_in_panel(one[:400], panel[:, :400], min_places=400)[0] for one in strangers}
+
+
+def test_an_admitted_pair_that_could_not_be_prepared_is_said_so(tmp_path: Path) -> None:
+    pair = gate.Pair(person="p", chip=CHIP, state=gate.PairState.ADMITTED, chip_path="")
+    assert gate.pair_outcome(tmp_path, pair) == "admitted, not prepared yet"
+    gate._write_json(tmp_path / "prepared" / pair.key / "failed.json", {"error": "ReferenceMismatchError"})
+    assert gate.pair_outcome(tmp_path, pair) == "admitted, not prepared: ReferenceMismatchError"
+    gate._write_json(tmp_path / "prepared" / pair.key / "done.json", {})
+    assert gate.pair_outcome(tmp_path, pair) == "admitted"
+
+
 def test_the_panels_genotypes_are_read_as_its_people_hold_them(tmp_path: Path) -> None:
     panel, haplotypes = make_panel(tmp_path / "panel")
     table = pl.read_parquet(panel.sites).with_row_index("at")
@@ -191,7 +214,7 @@ def chip_facet(folder: Path, panel: Panel, genotypes: np.ndarray) -> Loaded:
     """A chip file as `prepare` leaves it: letters at the panel's single-alternate places, REF read."""
     at = gate.snv_sites(panel, (CONTIG,)).filter(pl.len().over("chrom", "pos") == 1)
     records = [(pos, ref, alt, f"{int(n == 2)}/{int(n >= 1)}") for (pos, ref, alt), n in zip(at.select("pos", "ref", "alt").iter_rows(), genotypes, strict=False)]
-    return with_checked_ref(write_genome(folder / "chip.vcf", records, blocks=None))
+    return with_ref_read(write_genome(folder / "chip.vcf", records, blocks=None))
 
 
 def test_shuffling_moves_genotypes_only_between_places_that_can_hold_them(tmp_path: Path) -> None:
@@ -253,7 +276,7 @@ def make_crowd(work: Path, people: int = 10, *, truth: gate.Truth = gate.Truth.R
         records = [(pos, ref, alt, f"{int(n == 2)}/1") for (pos, ref, alt), n in zip(sites.select("pos", "ref", "alt").iter_rows(), copies, strict=True) if n]
         silent = [(pos, pos) for pos, n in zip(sites["pos"], copies, strict=True) if not n]
         work.mkdir(parents=True, exist_ok=True)
-        genome = with_checked_ref(write_genome(work / f"{number}.vcf", records, blocks=silent if truth is gate.Truth.REFERENCE_STATED else None))
+        genome = with_ref_read(write_genome(work / f"{number}.vcf", records, blocks=silent if truth is gate.Truth.REFERENCE_STATED else None))
         genome = genome.model_copy(update={"facets": genome.facets.with_columns(pl.lit("one").alias("subject"))})
         Store.open(work / "prepared" / pair.key / "truth", subject="one").add(genome)
         left_by_run(work, pair, sites, chances, copies)

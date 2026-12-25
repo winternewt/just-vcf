@@ -53,7 +53,7 @@ from just_vcf.liftover import Chain, liftover, read_chain
 from just_vcf.loading import Loaded, load
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore, resolve_ref
 from just_vcf.relatedness import DEFAULT_MIN_SITES, SECOND_DEGREE_FLOOR, king_robust, packaged_assemblies, packaged_panel, relatedness, same_person
-from just_vcf.schema import AbsenceMeans, RefCheck
+from just_vcf.schema import AbsenceMeans, unstated_sequence_alt
 from just_vcf.site_genotypes import SiteBasis, facet_of, read_site_genotypes
 from just_vcf.sniff import Sniffed, sniff
 from just_vcf.store import Store
@@ -78,6 +78,9 @@ DECIDING_BAND = FrequencyBand.COMMON
 KIN_SPACING = 20_000
 """Bases between the common places a chip and the panel's people are compared at."""
 KIN_MIN_FREQUENCY = 0.05
+MIN_KIN_PLACES = 2_000
+"""Below this, chance alone brings the highest of 3,202 unrelated people's kinship to the second-degree limit (0.13 at 600 places, 0.065 at 3,000,
+simulated), and a stranger would be turned away as kin."""
 
 GENOME_BASES = 3.1e9
 """GRCh37's length, Ns included, so a depth from a mapping yield is not flattered."""
@@ -238,12 +241,12 @@ def known_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.Series
     beyond = read.filter(pl.col("basis") == SiteBasis.UNUSABLE.value).select("site").join(sites.with_row_index("site"), on="site", how="left")
     base = pl.element().is_in(["A", "C", "G", "T"])
     rows = (
-        genome.calls.select("chrom", "pos", "gt_alleles", "split_signal", pl.col("ref_check").cast(pl.String))
+        genome.calls.select("chrom", "pos", "ref", "gt_alleles", "split_signal", unstated_sequence_alt().alias("_unstated"))
         .join(beyond.lazy().select("chrom", "pos").unique(), on=["chrom", "pos"], how="semi")
         .collect()
         .filter(pl.len().over("chrom", "pos") == 1)
         .filter(
-            pl.col("split_signal").is_null() & (pl.col("ref_check") == RefCheck.MATCH.value) & (pl.col("gt_alleles").list.len() == 2)
+            pl.col("split_signal").is_null() & pl.col("ref").is_not_null() & ~pl.col("_unstated") & (pl.col("gt_alleles").list.len() == 2)
             & pl.col("gt_alleles").list.eval(base.fill_null(False)).list.all()
         )
     )
@@ -427,8 +430,14 @@ def prepare(
         if (folder / "done.json").is_file():
             continue
         begun = time.monotonic()
-        chip, chip_left = to_target(load(Path(pair.chip_path), subject=pair.person), store, chains)
-        genome, genome_left = to_target(Store.open(work / "read" / pair.key).loaded(), store, chains)
+        try:
+            chip, chip_left = to_target(load(Path(pair.chip_path), subject=pair.person), store, chains)
+            genome, genome_left = to_target(Store.open(work / "read" / pair.key).loaded(), store, chains)
+        except (ValueError, OSError) as error:
+            # One pair's trouble, not the step's: said in the report, and tried again on the next call.
+            _write_json(folder / "failed.json", {"error": type(error).__name__})
+            logger.warning("%s: a pair could not be prepared: %s", pair.chip, type(error).__name__)
+            continue
         missing = sorted(set(TEST_CONTIGS) - contigs_read(chip) | set(TEST_CONTIGS) - contigs_read(genome))
         if missing:
             raise typer.BadParameter(f"no row on chromosome {', '.join(missing)} was read: the reference store or the chain lacks it")
@@ -439,11 +448,28 @@ def prepare(
         logger.info("%s prepared: %s rows, left behind %d and %d, %.0f s", pair.chip, rows, sum(chip_left.values()), sum(genome_left.values()), time.monotonic() - begun)
 
 
+def pair_outcome(work: Path, pair: Pair) -> str:
+    """The pair's state for the report, an admitted one's preparation included."""
+    folder = work / "prepared" / pair.key
+    if pair.state is not PairState.ADMITTED or (folder / "done.json").is_file():
+        return pair.state.value
+    if (folder / "failed.json").is_file():
+        return f"admitted, not prepared: {json.loads((folder / 'failed.json').read_text())['error']}"
+    return "admitted, not prepared yet"
+
+
 def _prepared(work: Path, pair: Pair, which: str) -> Loaded:
     return Store.open(work / "prepared" / pair.key / which).loaded()
 
 
 # --- run ---------------------------------------------------------------------------------------------
+
+
+def _known_contigs(contigs: Sequence[str]) -> list[str]:
+    """`prepare` brings the genomes' test contigs alone, so another would have no truth."""
+    if not contigs or set(contigs) - set(TEST_CONTIGS):
+        raise typer.BadParameter(f"the test chromosomes are {', '.join(TEST_CONTIGS)}")
+    return [contig for contig in TEST_CONTIGS if contig in contigs]
 
 
 def snv_sites(panel: Panel, contigs: Sequence[str]) -> pl.DataFrame:
@@ -514,7 +540,7 @@ def panel_copies(panel: Panel, places: pl.DataFrame) -> np.ndarray:
     return np.stack(columns, axis=1) if columns else np.empty((0, 0), dtype=np.uint8)
 
 
-def closest_in_panel(mine: np.ndarray, panel: np.ndarray, min_places: int = MIN_COMMON_PLACES) -> tuple[PanelTie, float | None, int]:
+def closest_in_panel(mine: np.ndarray, panel: np.ndarray, min_places: int = MIN_KIN_PLACES) -> tuple[PanelTie, float | None, int]:
     """The highest KING-robust kinship between a person and anyone in the panel, and the places it rests on. `UNKNOWN` in `mine` is no genotype."""
     known = mine != UNKNOWN
     mine, panel = mine[known], panel[:, known]
@@ -589,10 +615,12 @@ def run(
     people: int | None = typer.Option(None, help="this many pairs at most; 1 times one person"),
 ) -> None:
     """Impute each prepared chip file, one contig at a time, and one shuffled file per chip as a control. Finished contigs are kept."""
+    contig = _known_contigs(contig)
     reference, distances, engine = open_panel(panel), GeneticMap.from_plink(genetic_map), Beagle(jar=jar, java=java)
     sites = snv_sites(reference, contig)
     todo = prepared_pairs(work)[:people]
-    ties = check_panel_ties(work, reference, sites, todo)
+    # Kinship is asked on every test contig the panel holds, also where one alone is run.
+    ties = check_panel_ties(work, reference, snv_sites(reference, [one for one in TEST_CONTIGS if one in reference.contigs]), todo)
     logger.info("kinship with the panel's people: %s", dict(Counter(tie.value for tie in ties.values())))
     todo = [pair for pair in todo if ties[pair.key] is PanelTie.NONE_CLOSE]
 
@@ -763,6 +791,7 @@ class Score(BaseModel):
 @app.command()
 def score(work: Path = typer.Option(...), panel: Path = typer.Option(...), contig: list[str] = typer.Option(list(TEST_CONTIGS))) -> None:
     """Hold the finished runs against the genomes, per chip."""
+    contig = _known_contigs(contig)
     reference = open_panel(panel)
     sites = snv_sites(reference, contig)
     found, engines = [], set()
@@ -886,7 +915,7 @@ def report_text(scored: Score, states: Mapping[str, Mapping[str, int]], ties: Ma
             [one.chip, one.people, _cell(marks and marks.widest_gap), marks.honesty_verdict.value if marks else "-", _cell(marks and marks.lowest_information), marks.information_verdict.value if marks else "-",
              _cell(one.another_genome and one.another_genome.lowest_information), _cell(one.shuffled and one.shuffled.lowest_information), "pass" if not verdicts[one.chip] else "; ".join(verdicts[one.chip])]
         )
-    lines += _table(["Chip", "People", "Widest honesty gap", "Honesty", "Information", "Information", "Control: another genome", "Control: shuffled chip", "Result"], rows)
+    lines += _table(["Chip", "People", "Widest honesty gap", "Honesty mark", "Information", "Information mark", "Control: another genome", "Control: shuffled chip", "Result"], rows)
     lines += [
         "Information is measured against two guesses from frequency alone, the panel's and that of the super-population the person's own markers fit best; the lower value is shown and the stricter verdict counts.", "",
         f"Engine {scored.engine or 'not run'}; panel {scored.panel} {scored.panel_release}, digest {scored.panel_digest[:16]}; seed {scored.seed}.", "", "## People", "",
@@ -933,7 +962,7 @@ def report(work: Path = typer.Option(...), out: Path | None = typer.Option(None,
     scored = Score.model_validate_json((work / "score.json").read_text())
     states: dict[str, Counter[str]] = {chip: Counter() for chip in CHIPS}
     for pair in read_pairs(work):
-        states[pair.chip][pair.state.value] += 1
+        states[pair.chip][pair_outcome(work, pair)] += 1
     ties = Counter(json.loads(path.read_text())["tie"] for path in (work / "ties" / scored.panel_digest[:16]).glob("*.json"))
     where = out or work / "report.md"
     where.write_text(report_text(scored, states, ties))

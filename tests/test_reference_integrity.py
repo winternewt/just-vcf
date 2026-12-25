@@ -3,12 +3,13 @@ the digests the store recorded at write, and `resolve_ref` refuses a contig whos
 
 A store on a failing disk returned GRCh37 chr7 with 11,455 letters that are no base and plain substitutions,
 while every digest it recorded at write still read correct; `resolve_ref` trusted those records, and the
-damage showed only as REF mismatches. Each test here alters a sequence's file after the store wrote it, as
-the disk did, keeping its size and modification time (a copy that preserved them), and checks the outcome
-against the test's own reading of the sequence, never the store's.
+damage showed only as REF mismatches. The file's modification time was its write and its status-change time
+the day the disk was copied back. Each test here alters a sequence's file after the store wrote it, keeping
+its size and modification time, and checks the outcome against the test's own reading of the sequence,
+never the store's.
 
-The new names are read from `just_vcf.reference` inside each test, not imported at the top, so the module
-runs against code without them and each test fails on its own assertion there.
+The names this change adds are read from `just_vcf.reference` inside the tests, not imported at the top, so
+the module runs against code without them and each test fails on its own assertion.
 """
 
 import hashlib
@@ -19,9 +20,11 @@ from pathlib import Path
 import polars as pl
 import pytest
 from gtars.refget import StorageMode
+from typer.testing import CliRunner
 
 from just_vcf import ReferenceMismatchError, ReferenceStore, load, resolve_ref
 from just_vcf import reference as reference_module
+from just_vcf.cli import ExitCode, app
 from test_reference import SEQ, base, contig_lines, frames, other, vcf, write_fasta
 
 IUPAC_NOT_N = set("RYSWKMBDHV")
@@ -39,8 +42,8 @@ def seq_file(store: ReferenceStore, name: str) -> Path:
 
 
 def alter(path: Path, offset: int, data: bytes) -> None:
-    """Overwrite `data` at `offset` in place, then put the modification time back, as a copy that preserved
-    it would leave the file: same size, same mtime, other bytes."""
+    """Overwrite `data` at `offset` in place, then put the modification time back: same size, same mtime,
+    other bytes."""
     before = path.stat()
     with path.open("r+b") as handle:
         handle.seek(offset)
@@ -206,16 +209,10 @@ def test_resolve_ref_reads_a_facet_whose_rows_avoid_the_damaged_contig(tmp_path:
 
 
 def run_cli(*args: str | Path):
-    from typer.testing import CliRunner
-
-    from just_vcf.cli import app
-
     return CliRunner().invoke(app, [str(arg) for arg in args])
 
 
 def test_cli_verify_reference_counts_outcomes_and_exits_by_them(tmp_path: Path) -> None:
-    from just_vcf.cli import ExitCode
-
     store = raw_store(tmp_path)
     (digest,) = store.collections()
     intact = run_cli("verify-reference", tmp_path / "store", "--json")
@@ -238,8 +235,6 @@ def test_cli_verify_reference_counts_outcomes_and_exits_by_them(tmp_path: Path) 
 
 
 def test_cli_verify_reference_refuses_what_is_no_store_and_creates_none(tmp_path: Path) -> None:
-    from just_vcf.cli import ExitCode
-
     absent = tmp_path / "no-store"
     assert run_cli("verify-reference", absent).exit_code == ExitCode.USAGE
     assert not absent.exists()
@@ -254,13 +249,26 @@ def test_cli_verify_reference_refuses_what_is_no_store_and_creates_none(tmp_path
 
 
 def test_cli_check_refuses_a_damaged_contig_with_its_own_exit_code(tmp_path: Path) -> None:
-    from just_vcf.cli import ExitCode
-
     store = raw_store(tmp_path)
     path = seq_file(store, "1")
     alter(path, path.stat().st_size - len(SEQ["1"]) + 2000, b"U")
     records = [("1", 10, base("1", 10), other(base("1", 10)), "0/1")]
     calls = vcf(tmp_path, records, contig_lines({"1": 3000, "2": 2000}))
     result = run_cli("check", calls, "--reference", tmp_path / "store")
+    assert "contig 1" in result.stderr and "damaged" in result.stderr and str(tmp_path) not in result.stderr
     assert result.exit_code == ExitCode.REFERENCE_DAMAGED
-    assert "contig 1" in result.stderr and str(tmp_path) not in result.stderr
+
+
+def test_an_unreadable_kept_verdict_is_read_again_not_trusted_and_not_a_crash(tmp_path: Path, isolated_cache: Path) -> None:
+    """A verdict file cut short or rewritten (the cache dir may sit on the same failing disk) is no verdict:
+    the contig is read again, and the run neither crashes nor takes the damaged file's word."""
+    store = encoded_store(tmp_path)
+    loaded = facet_on(tmp_path, ("1",))
+    resolve_ref(loaded, store)
+    (kept,) = (isolated_cache / "reference_checks").glob("*.json")
+    contig = next(contig for contig in store.contigs(store.collections()[0]) if contig.name == "1")
+    for text in (kept.read_text()[:40], "[]", '{"identity": 1}'):
+        kept.write_text(text)
+        (check,) = ReferenceStore.open(tmp_path / "store").check_intact([contig]).sequences
+        assert check.outcome.value == "match" and not check.from_verdict
+    assert ReferenceStore.open(tmp_path / "store").check_intact([contig]).sequences[0].from_verdict

@@ -417,8 +417,10 @@ one that matches the most rows is used; a tie is refused unless the caller names
 **A damaged store refuses the facet (RM374).** The checks above compare what the facet states with what the
 store recorded when it wrote each sequence (its length and md5); they cannot see a store whose files changed
 afterwards. A store on a failing disk returned GRCh37 chr7 with md5 `9c02691b…` where it had recorded
-`618366e9…`, 11,455 letters that are no base (R, Y, U) and plain substitutions, after a copy that kept every
-file's size and modification time; REF read from it showed only as 47 more `mismatch` rows. So before any
+`618366e9…`, 11,455 letters that are no base (R, Y, U) and plain substitutions; REF read from it showed only as
+47 more `mismatch` rows. The file's modification time is still its write in October, its status-change time
+2026-12-24, when /data was copied back: by its metadata a copy that kept the modification time, though whether
+the bytes changed in that copy or decayed after it the metadata cannot say. So before any
 base is read, every contig the facet's rows are read from is read back whole (`ReferenceStore.check_intact`)
 and must hash to the sha512t24u digest the store keeps it under and the md5 it recorded. A contig that does
 not, or cannot be read, refuses the whole facet with `DamagedReferenceError` (a `ReferenceMismatchError`),
@@ -438,8 +440,8 @@ is kept, once per sequence file, under the cache dir's `reference_checks/`, keye
 store recorded and `VERIFY_VERSION`. The first run on a store reads each contig it needs once (150 s for the
 whole of GRCh37 measured on a machine at load 100; a 51 Mb chromosome in 0.6 s on a quiet one); later runs take
 the kept match. A file rewritten, replaced or copied back changes
-its inode or status-change time even where its size and modification time were kept, as in the incident, and
-is read again. What the key cannot see is a file whose bytes change in place while its metadata stays (a disk
+its inode or status-change time even where its size and modification time were kept, and is read again: had
+chr7 been damaged in the copy of 2026-12-24, a match kept before it would not have been taken. What the key cannot see is a file whose bytes change in place while its metadata stays (a disk
 that decays under a file never rewritten): `ReferenceStore.verify`, and `just-vcf verify-reference`, never take
 a kept match and read every sequence. Only matches are kept, so a refused store is read again on every run
 and believed as soon as it is repaired. A sequence with no file of its own (an in-memory store) is checked

@@ -13,8 +13,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   verifies intact; the default cache dir holds no reference store, so the sibling apps share none there. Data only.
 - **Reference store integrity: `ReferenceStore.verify`, `just-vcf verify-reference`, and `resolve_ref` refuses a
   damaged contig** (RM374). A store on the failing /data disk returned GRCh37 chr7 with md5 `9c02691b…` where it
-  had recorded `618366e9…` (11,455 letters that are no base, and substitutions) after a copy that kept each file's
-  size and modification time; `resolve_ref` trusted the records and the damage showed only as REF mismatches.
+  had recorded `618366e9…` (11,455 letters that are no base, and substitutions); the file's modification time is
+  its write in October and its status-change time the day /data was copied back. `resolve_ref` trusted the
+  records and the damage showed only as REF mismatches.
   `ReferenceStore.verify(collection=None)` reads every sequence back through `fetch` in 8 Mb windows and returns a
   `StoreVerification` of one `SequenceCheck` per sequence (`match`, `mismatch` or `unreadable`, with the recorded
   and computed md5, the sha512t24u check, and the letters outside ACGTN and outside the IUPAC codes); true only

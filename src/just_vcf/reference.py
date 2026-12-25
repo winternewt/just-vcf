@@ -54,7 +54,7 @@ from pathlib import Path
 
 import polars as pl
 from gtars.refget import RefgetStore
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from just_vcf.assembly import RowsInference, infer_assembly_from_rows, sample_snv_rows
 from just_vcf import cache, callset
@@ -631,10 +631,17 @@ class ReferenceStore:
         path, identity = where
         if not path.is_file():
             return None
-        kept = json.loads(path.read_text())
-        if kept.get("identity") != identity:
+        kept = _read_verdict(path)
+        if kept is None or kept.get("identity") != identity:
             return None
-        return SequenceCheck.model_validate({**kept["check"], "name": contig.name, "collections": collections, "from_verdict": True})
+        found = kept.get("check")
+        if not isinstance(found, dict) or found.get("outcome") != SequenceOutcome.MATCH.value:
+            return None
+        try:
+            return SequenceCheck.model_validate({**found, "name": contig.name, "collections": collections, "from_verdict": True})
+        except ValidationError:
+            # A verdict cut short or rewritten is no verdict: the contig is read again.
+            return None
 
     def _keep_verdict(self, contig: Contig, check: SequenceCheck) -> None:
         """Keep a match for `check_intact`, atomically: a reader sees the whole file or none."""
@@ -669,6 +676,15 @@ class ReferenceStore:
         if ASSEMBLY_NAMESPACE not in self._namespaces() or assembly_label not in self.store.list_collection_aliases(ASSEMBLY_NAMESPACE):
             return None
         return self.store.get_collection_metadata_by_alias(ASSEMBLY_NAMESPACE, assembly_label).digest
+
+
+def _read_verdict(path: Path) -> dict | None:
+    """A kept verdict file as a mapping; None where it is not one (cut short, rewritten, unreadable)."""
+    try:
+        found = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def _unique(contigs: list[Contig]) -> list[Contig]:

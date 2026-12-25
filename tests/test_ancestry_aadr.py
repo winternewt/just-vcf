@@ -37,8 +37,9 @@ from just_vcf.ancestry.aadr import _choose  # noqa: E402
 from just_vcf.ancestry.eigenstrat import geno_layout, read_anno, read_genotypes, read_ind, read_snp  # noqa: E402
 from just_vcf.ancestry.pca import panel_paths  # noqa: E402
 from just_vcf.assembly import ASSEMBLY_LENGTHS  # noqa: E402
-from just_vcf.reference import ReferenceStore  # noqa: E402
+from just_vcf.reference import DamagedReferenceError, ReferenceStore  # noqa: E402
 from just_vcf.schema import CONTIG_RANK  # noqa: E402
+from test_reference_guards import flip  # noqa: E402
 
 SEED = 20261026
 CONTIG_LENGTH = 40_000
@@ -665,3 +666,17 @@ def test_the_real_release_builds_a_panel_that_places_a_public_genome(
         f"(margin {fine.margin:.2f}), loaded and placed in {placed_in:.0f} s; placed again in {plain_in:.1f} s without the "
         f"jackknife, {jackknifed_in:.1f} s with it ({again.n_jackknife_blocks} blocks, vote stability {again.vote_stability:.2f})"
     )
+
+
+def test_a_damaged_contig_refuses_the_build_before_a_site_is_read(fixture: Fixture, tmp_path: Path) -> None:
+    """Every site's REF is read from the store: a contig whose bytes no longer hash to what the store recorded
+    refuses the build (RM375), as it refuses `resolve_ref`, rather than orienting sites against bases it never held."""
+    prefix = tmp_path / fixture.prefix.name
+    for suffix in ("ind", "snp"):
+        Path(f"{prefix}.{suffix}").write_bytes(Path(f"{fixture.prefix}.{suffix}").read_bytes())
+    fixture.write_geno("tgeno", Path(f"{prefix}.geno"))
+    store = fixture.store(tmp_path)
+    flip(store, "2")
+    with pytest.raises(DamagedReferenceError, match=r"contig 2\b.*damaged"):
+        build_aadr_panel(prefix, fixture.anno, tmp_path / "panel", reference=store, dim_ref=DIM_REF)
+    assert not (tmp_path / "panel").exists() or not any((tmp_path / "panel").iterdir())

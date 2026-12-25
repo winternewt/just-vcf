@@ -217,7 +217,10 @@ def mint_vrs_ids(loaded: Loaded, reference: "ReferenceStore | Path | str | None"
     are justified, that contig's sequence.
 
     Raises `ValueError` when REF was never read, and `ReferenceMismatchError` when the store does not
-    hold the facet's collection.
+    hold the facet's collection. Every contig the rows are placed on is checked intact before an indel's
+    bases are read or a spill an earlier run wrote is reused, and the spill is kept under where their bytes are
+    now (RM375, `ReferenceStore.require_intact`, `ReferenceStore.read_key`): raises `DamagedReferenceError` on a
+    damaged one.
     """
     versions = {"SCHEMA_VERSION": SCHEMA_VERSION, "MINT_VERSION": MINT_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT, "VRS_LAYOUT": VRS_LAYOUT}
     cache.sweep_stale(cache.VRS_SPILL, versions)
@@ -242,7 +245,10 @@ def mint_vrs_ids(loaded: Loaded, reference: "ReferenceStore | Path | str | None"
         # key the result: a run on the same input reuses what an earlier one wrote.
         staged = spill.stage / "calls.parquet"
         loaded.calls.drop("vrs_allele_ids", "vrs_errors").sink_parquet(staged, row_group_size=SPILL_ROW_GROUP)
-        key = spill.key([staged], facet)
+        chroms = pl.scan_parquet(staged).select(pl.col("chrom").unique()).drop_nulls().collect()["chrom"].to_list()
+        placed = {chrom: by_chrom[chrom][0] for chrom in sorted(chroms) if len(by_chrom.get(chrom, [])) == 1}
+        store.require_intact(placed, f"facet {facet['facet_id']}")
+        key = spill.key([staged], {**facet, "_reference_files": store.read_key(placed.values())})
         done = spill.find(key)
         if done is None:
             tally = _Tally()

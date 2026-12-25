@@ -428,11 +428,49 @@ naming each such contig, its length, both md5s and its count of letters outside 
 codes. Refused, not its rows left unread as for an X, Y or MT of another length: the reference is the primary
 data, a store that returns bases it never recorded is to be repaired rather than read around, and rows left
 unread would be kept in a spill under the collection's digest, which the repaired store keeps, and be reused
-after the repair. Contigs no row is read from are not checked. The check is `resolve_ref`'s alone: an array's
-build inference scores its row sample against each collection before it (a damaged contig among those is
-then refused all the same when rows are read from it), `normalize`, `mint_vrs_ids` and `write_vcf` do not
-check again the collection the facet was resolved against, and `liftover` reads its target collection
-unchecked.
+after the repair. Contigs no row is read from are not checked.
+
+**Every reader checks (RM375).** The same check (`ReferenceStore.require_intact`) stands before every read of
+the store's bases, and before a step reuses a spill an earlier run wrote: `resolve_ref` over the contigs REF is
+read from; an array's build inference and its strand check over every contig they sample, in every candidate
+collection (a damaged collection that would not be chosen still moves the scores, so it refuses too, rather than
+being scored or dropped); `normalize` and `mint_vrs_ids` over the contigs the facet has rows on, though
+`resolve_ref` checked them once; `write_vcf(blocks=True)` over the contigs a block's base is read from, before a
+line is written; `liftover` over the source contigs its rows and blocks stand on and the target contigs the chain
+sends them to; the I/D orientation reading (`_ungated_code_rows`); and `build_aadr_panel` over the contigs its
+sites lie on. Each refuses with `DamagedReferenceError` naming every damaged contig. `ReferenceStore.fetch`
+checks too, the first time an object reads a sequence, so a read none of these foresaw (a breakend's mate on a
+contig no row stands on) is not unchecked either. The cost stays one read per sequence file: each check takes
+the match kept for that file.
+
+**A repaired store does not serve what its damaged state computed (RM375).** A repaired store keeps its
+collection digest (the rebuilt GRCh37 has the digest the damaged one had), so a spill keyed by the collection
+and the input alone is a cache hit after the repair. How such a spill gets written: by a version before RM374,
+which read without checking (6 resolve and 6 VRS entries in each of the two caches RM347 compared), or by any
+version once a kept match vouches for a file whose bytes decayed in place under unchanged metadata. So every
+spill read from the store (`resolve_ref`'s, `mint_vrs_ids`'s, `normalize`'s and `liftover`'s) is keyed as well by
+where the bytes it read are now (`ReferenceStore.read_key`): for each sequence with a file of its own, the
+identity `check_intact` keys a kept match by (resolved path, device, inode, size, modification and status-change
+times, with the recorded digest, md5 and length). A rebuild, a copy back or a move changes it, so a repaired
+store never finds a generation its damaged state wrote, whichever cache dir holds it. An in-memory store's
+sequence is named by its recorded digest, md5 and length (its bytes are the process's own, read in from a FASTA
+whose content gave the digest, and every new store object reads them back first); a sequence on disk with no file
+of its own, by the store object, so nothing outlives it. And `verify`, which always reads, forgets the kept match
+of a sequence it finds damaged, so the next run reads that file again and refuses until it is repaired.
+
+Rejected:
+
+| Option | Why not |
+|---|---|
+| The verified md5s in the key | The recorded md5 is what the check compares against, and a spill is only written where the bases matched it (or where a kept match said so), so before the damage, during it under a kept match, and after the repair the key is the same: the stale result is served |
+| `verify` finds and drops the entries made from a sequence it finds damaged | Works only where `verify` runs on the damaged store, under the same cache dir, before the repair. A store rebuilt without a `verify` first, or a cache under another `JUST_VCF_CACHE_DIR` (RM347's stale entries sit in two), still serves them |
+| Keying on file identity | Chosen. Its cost: a store copied or moved, intact, recomputes every result read from it once, and the generations written under the old identity stay until `clear_cache` (the sweep retires entries by version, not generations) |
+
+What it still cannot see: a file that decays in place after a run read it and before `verify` reads it serves
+the same wrong bases to every reader that trusts its kept match, cached or not, as RM374 says below; the first
+`verify` after it ends that, and the repair retires every result read from it. Nor a file that reads wrong for a
+while and then right again with its metadata unchanged (a flaky read, not a changed byte): results cached while it
+read wrong keep its identity, so they stay reachable after it reads right, until a rebuild or a copy changes it.
 
 **When it checks.** A full read of each contig on every run would cost a genome's read per facet, so a match
 is kept, once per sequence file, under the cache dir's `reference_checks/`, keyed by the file's identity
@@ -445,11 +483,11 @@ chr7 been damaged in the copy of 2026-12-24, a match kept before it would not ha
 that decays under a file never rewritten): `ReferenceStore.verify`, and `just-vcf verify-reference`, never take
 a kept match and read every sequence. Only matches are kept, so a refused store is read again on every run
 and believed as soon as it is repaired. A sequence with no file of its own (an in-memory store) is checked
-once per `ReferenceStore` object. A resolve spill an older version wrote from a store that was already
-damaged is reused once the store is repaired, since the rebuilt collection has the same digest and the spill key
-carries no verdict: `clear_cache` every facet resolved against a store `verify` finds damaged.
-`RESOLVE_VERSION` is not bumped for it, since an intact store's rows do not change and a bump would move every
-facet's REF state in the durable store.
+once per `ReferenceStore` object. A spill an older version wrote from a store that was already damaged is not
+reused once the store is repaired: since RM375 the key names the sequence files' identity, which the repair
+changes, and no generation written before RM375 is found at all. `RESOLVE_VERSION` and `MINT_VERSION` are not
+bumped for it, since an intact store's rows do not change and a bump would move every facet's REF state in the
+durable store.
 
 | Option | Cost |
 |---|---|
@@ -830,11 +868,13 @@ masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name sa
 further than the sets hold the same 49 spans, since masking only adds `N`, and are read so, with a warning
 that what else they mask is not read (RM343, `masked.names_masked_further`): DRAGEN-GATK's
 `Homo_sapiens_assembly38_masked` (the GATK bundle's FASTA with alt and HLA contigs masked; its dictionary states
-NCBI's six md5s) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's exclusions masked too, on chr9, chr13,
-chr16, chr21 and chrX). Never assumed: a
+NCBI's six md5s) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's exclusions masked too: on chr9, chr13,
+chr16, chr21 and chrX in v2 and v3, on chr21 alone in the first 2021 set; their chr21 has another md5, the other five
+masked chromosomes NCBI's, all read, RM370). Never assumed: a
 reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
 nothing (Ensembl's releases 79 to 109 write chrY's PARs as `N`, and that chrY's md5 is NCBI's masked chrY's,
-measured; a stated md5 is the only way such a file is told). Where
+measured on every release, RM370; a stated md5 is the only way such a file is told. Releases 76 to 78 write the PARs
+and 203,744 bases inside chrY's centromere model as `N`, another md5, which masks nothing here). Where
 the header declares contigs, only the declared masked ones are read. A contig whose `##contig` line states
 another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
 warning, where the header records a liftover (the rows were moved from another reference), where
@@ -3890,7 +3930,8 @@ frame stops working when its files go.
   directory per generation. A run writes into a staging directory inside the entry, under the entry's
   lock, and renames it to `<key>/` when it is complete, `<key>` being a sha256 of the content the
   result was computed from (the staged input's bytes, or for `rejoin_split` and `load` the result's,
-  and the facet row) and of the generation's shape (the step's versions, as its manifest records them,
+  and the facet row; for a step that reads the reference store, also where the bytes it read are now,
+  `ReferenceStore.read_key`, RM375) and of the generation's shape (the step's versions, as its manifest records them,
   and the set of file groups it holds), and `result.json` in it listing its files by group and the
   step's row warnings. A run whose key is
   already there reuses that generation and writes nothing; a run on other rows under the same

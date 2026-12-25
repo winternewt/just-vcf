@@ -265,6 +265,19 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
 
+## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
+
+A `pgen` load holds about 0.7 KB per variant above a 250 MB base and takes about 70 µs a variant (synthetic filesets of
+100k, 400k and 1.2M variants: 320, 561 and 1,066 MB peak, 10.7, 41.3 and 84.1 s), so one person of the 84.3M-variant HGDP+1kGP
+panel takes about 9.5 GB and 3.2 hours. Our plan shows no in-memory fallback, so the growth is behind the scan (polars-bio
+`scan_pgen`, its DataFusion registration) or in `sink_parquet`: find which, fix what is ours, and give the correspondence
+seat what is upstream's. Beside it, the capability ancestry lacks: a load restricted to a list of sites (ancestry reads
+51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
+before and after. RM348's first item (the held-out curve) waits on this.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

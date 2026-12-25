@@ -62,21 +62,6 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
 
-## RM377 — Store and masked-edition residuals after RM375 and RM370
-**State:** building; built on branch rm377-store-residuals (4a6894f), merging on merge-rm377 · **Owner:** lead
-
-Severity: low · Status: not started; RM375's and RM370's residuals
-
-(1) Results cached before RM375 can no longer be found (their keys lack `read_key`) but are never swept: bump the layouts
-whose keys changed so the stale-version sweep removes them, or say why `clear_cache` is enough. (2) Ensembl 76–78's chrY
-(`a74384b1…`) is N over the PARs and over 78 runs (203,744 bases) inside UCSC hg38's chrY centromere entry (GJ212193.1,
-10,316,945–10,544,039), nowhere else: recognise it as a second masked chrY in `masked_contigs`, with packaged spans and
-provenance (measured, /cache/just-dna-cache/rm375/ensembl_78_vs_110_chrY_N_runs.txt). (3) The store records neither the
-edition nor the release a FASTA came from: record a stated edition alias at `add_fasta` once something reads it. (4) A CGA
-VCF written out loses its CGAPipeline caller and reloads as `blocks`: both fixes change the contract (write the caller line
-beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a `##just_vcf_absence_means` line, which any
-file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
-
 ## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
 **State:** building; on branch rm380-348-pgen-curve · **Owner:** lead
 

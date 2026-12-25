@@ -2683,3 +2683,20 @@ one (where they do not, say so: a cache entry is rebuilt by `clear_cache`, a dow
 fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where a manifest keeps no content digest, file
 that as its own item.
 
+
+## RM377 — Store and masked-edition residuals after RM375 and RM370
+**Ended:** 2026-12-25 · done in 2e42d01, residuals: none (desk #1323 open on the CGA caller line, kept under its default)
+**State:** building; built on branch rm377-store-residuals (4a6894f), merging on merge-rm377 · **Owner:** lead
+
+Severity: low · Status: not started; RM375's and RM370's residuals
+
+(1) Results cached before RM375 can no longer be found (their keys lack `read_key`) but are never swept: bump the layouts
+whose keys changed so the stale-version sweep removes them, or say why `clear_cache` is enough. (2) Ensembl 76–78's chrY
+(`a74384b1…`) is N over the PARs and over 78 runs (203,744 bases) inside UCSC hg38's chrY centromere entry (GJ212193.1,
+10,316,945–10,544,039), nowhere else: recognise it as a second masked chrY in `masked_contigs`, with packaged spans and
+provenance (measured, /cache/just-dna-cache/rm375/ensembl_78_vs_110_chrY_N_runs.txt). (3) The store records neither the
+edition nor the release a FASTA came from: record a stated edition alias at `add_fasta` once something reads it. (4) A CGA
+VCF written out loses its CGAPipeline caller and reloads as `blocks`: both fixes change the contract (write the caller line
+beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a `##just_vcf_absence_means` line, which any
+file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
+

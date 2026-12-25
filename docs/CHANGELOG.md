@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`readings`: a facet's padding no longer moves where a silent facet is read** (RM361 item 1). An allele's own
+  spelling, where a facet that does not state it is read, was the least `(pos, REF, ALT)` as written, so adding a
+  facet that pads it (DRAGEN's `GA`→`GTA`) or dropping the one that did not could turn another facet's `site` into
+  `other_span`. It is now the least of the stating rows' minimal spellings (a common suffix, then a common prefix,
+  trimmed; an indel keeps its anchor), so a padded SNV `CA`→`TA` reads as the SNV `C`→`T`. A repeat shift still
+  moves it (left-aligning needs the contig's sequence), pinned in a test and stated in docs/SCHEMA.md. **Values
+  change**: `pos`, `ref`, `alt` and `variant_class` of alleles only padded facets state, and silent facets' readings
+  there; `READINGS_VERSION` 3. Patch.
 - **`readings`: an allele inside another record of a facet is in that record's state** (RM361 item 2). A `covered`
   reading was `other` whatever covered it; now a record that failed a filter (DeepVariant's `RefCall`) gives
   `filtered`, a passing one with a haplotype uncalled `no_call`, a passing call of another allele (a deletion held)

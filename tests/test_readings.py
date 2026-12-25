@@ -495,3 +495,55 @@ def test_a_covered_allele_is_read_by_what_covers_it(tmp_path: Path, store: Refer
         602: ("reference", "covered", 600, ["PASS"]),
     }
     assert read[302]["gt_alleles"] == [None, None] and read[102]["copies"] is None
+
+
+def _silent_reading(facets: list[Loaded], silent: Loaded, pos_range: range) -> dict:
+    """`silent`'s reading of each allele starting in `pos_range`, keyed by VRS id: state, reading, and the
+    allele's own spelling."""
+    rows = readings(facets).rows.filter((pl.col("facet_id") == fid(silent)) & pl.col("pos").is_between(pos_range.start, pos_range.stop)).collect()
+    return {row["vrs_allele_id"]: (row["state"], row["reading"], row["pos"], row["ref"], row["alt"], row["variant_class"]) for row in rows.iter_rows(named=True)}
+
+
+def test_a_silent_facets_reading_does_not_move_when_a_facet_spells_the_allele_with_padding(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM361 item 1: a facet silent at an allele is read at the allele's own spelling, the least of the
+    minimal spellings (a common suffix, then a common prefix, trimmed; an indel keeps its anchor base) of the
+    rows stating it. Adding a facet that spells it with a base of padding, after it (DRAGEN's `GA`→`GTA`) or
+    before it (`CG`→`CGT` a base earlier), or a padded SNV (`CA`→`TA`), moves neither the allele's spelling
+    nor the silent facet's reading. Before, the least spelling as written decided it: `c`'s REF row there read
+    `other_span` beside the padded spelling and `site` beside the plain one."""
+    ins, left, sub = 300, 400, 500
+    plain = [
+        ("1", ins, base("1", ins), base("1", ins) + "T", "0/1", "PASS", {}),
+        ("1", left, base("1", left), base("1", left) + "T", "0/1", "PASS", {}),
+        snv("1", sub, "0/1"),
+    ]
+    alt_sub = plain[2][3]
+    padded = [
+        ("1", ins, base("1", ins, 2), base("1", ins) + "T" + base("1", ins + 1), "0/1", "PASS", {}),
+        ("1", left - 1, base("1", left - 1, 2), base("1", left - 1, 2) + "T", "0/1", "PASS", {}),
+        ("1", sub, base("1", sub, 2), alt_sub + base("1", sub + 1), "0/1", "PASS", {}),
+    ]
+    homref = [("1", p, base("1", p), ".", "0/0", "PASS", {}) for p in (ins, left, sub)]
+    a = facet(tmp_path, "a", plain, store)
+    d = facet(tmp_path, "d", padded, store)
+    c = facet(tmp_path, "c", homref, store)
+    alone = _silent_reading([a, c], c, range(250, 550))
+    beside = _silent_reading([a, c, d], c, range(250, 550))
+    padded_only = _silent_reading([d, c], c, range(250, 550))
+    assert len(alone) == 3 and all(value[:2] == ("reference", "site") for value in alone.values())
+    assert beside == alone
+    assert padded_only == alone
+    assert {value[5] for value in padded_only.values()} == {"indel", "snv"}
+
+
+def test_a_repeat_shift_still_moves_a_silent_facets_reading(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM361 item 1's remainder, pinned: trimming does not left-align (that needs the contig's sequence), so
+    an allele written only at the right end of a repeat is read there, and a facet that adds the left-aligned
+    spelling moves it. `c`'s `ref` block covers the right spelling's span and a `no_call` block the left's."""
+    a = facet(tmp_path, "a", [deletion(RIGHT, 2)], store)
+    d = facet(tmp_path, "d", [deletion(LEFT, 2)], store)
+    c = facet(tmp_path, "c", [block(480, LEFT + 2, "./."), block(LEFT + 3, 520, GQ="40")], store)
+    alone = _silent_reading([a, c], c, range(480, 520))
+    beside = _silent_reading([a, c, d], c, range(480, 520))
+    (vid,) = alone
+    assert alone[vid][:3] == ("reference", "ref_block", RIGHT) and beside[vid][:3] == ("no_call", "no_call_block", LEFT)

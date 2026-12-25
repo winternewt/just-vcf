@@ -12,7 +12,8 @@ N-way reading"); in short:
    id in its ALT's slot of `vrs_allele_ids`), so two spellings of one indel are one allele; a row with
    no id joins the allele whose id a row of the same spelling carries, else it is an allele of its
    spelling alone. The allele's own spelling, the one a facet that does not state it is read at, is
-   the least `(pos, REF, ALT)` among the rows stating it.
+   the least `(pos, REF, ALT)` of the rows stating it, each trimmed to its minimal spelling first
+   (`consensus._minimal_spelling`, RM361), so a facet that pads it with a base does not move it.
 2. **Each facet is read** by `consensus`'s rule (its `_readings`): a row stating the allele (`stated`),
    its one row at the position over the same REF span (`site`), a `ref` block over the whole REF span
    (`ref_block`), its silence where `absence_is_reference` reads it as reference (`absence`), or a
@@ -45,7 +46,7 @@ from just_vcf import cache
 from just_vcf.cache import cache_dir
 from just_vcf.concordance import _declared_contigs
 from just_vcf.concordance import _read as _read_genotype
-from just_vcf.consensus import CONSENSUS_VERSION, _assembly, _evidence, _parents, _passes, _readings, _shared_libraries, _stated_alleles, GpReading
+from just_vcf.consensus import CONSENSUS_VERSION, GpReading, _allele_sites, _assembly, _evidence, _parents, _passes, _readings, _shared_libraries, _stated_alleles
 from just_vcf.evidence import BlockGrade, GradeBasis
 from just_vcf.loading import SPILL_PART_ROWS, Loaded
 from just_vcf.person import Person
@@ -69,9 +70,10 @@ __all__ = [
     "summarize_readings",
 ]
 
-READINGS_VERSION = 2
+READINGS_VERSION = 3
 """The reading rule's version, a key of its spill's manifest: bumped whenever the rule changes what a row says (2: an
-allele inside another record of a facet, `covered`, is in that record's state, RM361)."""
+allele inside another record of a facet, `covered`, is in that record's state, RM361; 3: an allele's own spelling is
+the least of its stating rows' minimal spellings, RM361)."""
 
 
 class ReadingState(str, Enum):
@@ -422,18 +424,6 @@ _GENOTYPED = (ReadingKind.STATED.value, ReadingKind.SITE.value)
 _OTHER_ROWS = (ReadingKind.SEVERAL_ROWS.value, ReadingKind.OTHER_SPAN.value, ReadingKind.REF_UNSTATED.value)
 
 
-def _keyed(frame: pl.DataFrame, by_spelling: pl.DataFrame) -> pl.DataFrame:
-    """`frame`'s alleles with `_allele`, the key they meet by: the VRS id in their slot, else the id a row
-    of the same spelling carries, else their spelling."""
-    spelling = pl.concat_str([pl.col("pos").cast(pl.String), pl.col("_ref_key"), pl.col("alt")], separator=":")
-    return (
-        frame.with_columns(spelling.alias("_spell"))
-        .join(by_spelling, on="_spell", how="left", maintain_order="left")
-        .with_columns(pl.coalesce("_vid", "_spell_vid", pl.lit("spelling:") + pl.col("_spell")).alias("_allele"))
-        .drop("_spell", "_spell_vid")
-    )
-
-
 def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[str, set[str]], *, meet: str, gq_on_reference: bool,
             block_grade: BlockGrade, force: bool, counts: _Counts) -> pl.DataFrame | None:  # fmt: skip
     """`READINGS` for one contig, or None where no facet states an allele on it; adds to `counts`."""
@@ -442,24 +432,9 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
     for i, frame in enumerate(stated):
         counts.with_vid[i] += frame.filter(pl.col("_vid").is_not_null()).height
         counts.without_vid[i] += frame.filter(pl.col("_vid").is_null()).height
-    union = pl.concat([frame.select("pos", "_ref_key", "alt", "variant_class", "_vid") for frame in stated])
-    if union.is_empty():
+    if all(frame.is_empty() for frame in stated):
         return None
-    spelling = pl.concat_str([pl.col("pos").cast(pl.String), pl.col("_ref_key"), pl.col("alt")], separator=":")
-    # Under `spelling` (the control) no id meets anything: every allele is keyed by its spelling alone.
-    by_spelling = union.filter(pl.col("_vid").is_not_null() & pl.lit(meet == "vrs")).group_by(spelling.alias("_spell")).agg(pl.col("_vid").min().alias("_spell_vid"))
-
-    def keyed(frame: pl.DataFrame) -> pl.DataFrame:
-        return _keyed(frame if meet == "vrs" else frame.with_columns(pl.lit(None, dtype=pl.String).alias("_vid")), by_spelling).with_columns(frame["_vid"])
-
-    sites = (
-        keyed(union)
-        .sort("pos", "_ref_key", "alt")
-        .group_by("_allele", maintain_order=True)
-        .agg(pl.col("pos", "_ref_key", "alt", "variant_class").first(), pl.col("_vid").min())
-        .sort("pos", "_ref_key", "alt")
-        .with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_site"), pl.lit(chrom).alias("chrom"))
-    )
+    sites, keyed = _allele_sites(stated, chrom, meet=meet)
     per_facet = []
     for slot, (piece, row, frame, own) in enumerate(zip(pieces, rows, evidence, stated)):
         reading = _readings(

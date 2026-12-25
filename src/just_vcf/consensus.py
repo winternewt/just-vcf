@@ -43,7 +43,7 @@ import json
 import logging
 import math
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from enum import Enum
 from itertools import combinations
 from pathlib import Path
@@ -801,6 +801,78 @@ def _stated_alleles(evidence: pl.DataFrame) -> pl.DataFrame:
         .with_columns(variant_class_expr(pl.col("_ref_key"), pl.col("alt")).alias("variant_class"))
     )
     return exploded.filter(pl.col("variant_class").is_in(list(_SMALL)))
+
+
+def _minimal_spelling(frame: pl.DataFrame) -> pl.DataFrame:
+    """`frame` (`pos`, `_ref_key`, `alt`) with `_mpos`, `_mref`, `_malt`: each spelling at its least, a common
+    suffix trimmed, then a common prefix, while both alleles keep a base, so an indel keeps its anchor
+    (RM361). `GA`→`GTA` is `G`→`GT`, `CG`→`CGT` is `G`→`GT` a base later, `CA`→`TA` the SNV `C`→`T`. The
+    alleles are compared upper-cased, as VRS reads them, and `alt` keeps its own case. No base is shifted
+    across a repeat: that needs the contig's sequence."""
+    ref, alt = pl.col("_mref"), pl.col("_malt")
+    both = (ref.str.len_chars() > 1) & (alt.str.len_chars() > 1)
+    work = frame.with_columns(pl.col("pos").cast(pl.Int64).alias("_mpos"), pl.col("_ref_key").alias("_mref"), pl.col("alt").alias("_malt"))
+    # The suffix first, then the prefix, a base at a time over every row that still can be trimmed: a padded
+    # spelling has a base or two to lose, so the loops run a few times at most.
+    for prefix in (False, True):
+        while True:
+            same = ref.str.slice(0, 1) == alt.str.slice(0, 1).str.to_uppercase() if prefix else ref.str.slice(-1) == alt.str.slice(-1).str.to_uppercase()
+            trim = (both & same).fill_null(False)
+            if not work.select(trim.any()).item():
+                break
+            work = work.with_columns(
+                pl.when(trim).then(ref.str.slice(1) if prefix else ref.str.slice(0, ref.str.len_chars() - 1)).otherwise(ref).alias("_mref"),
+                pl.when(trim).then(alt.str.slice(1) if prefix else alt.str.slice(0, alt.str.len_chars() - 1)).otherwise(alt).alias("_malt"),
+                pl.when(trim & pl.lit(prefix)).then(pl.col("_mpos") + 1).otherwise(pl.col("_mpos")).alias("_mpos"),
+            )
+    return work
+
+
+def _allele_sites(stated: list[pl.DataFrame], chrom: str, *, meet: str, read: list[pl.DataFrame] | None = None) -> tuple[pl.DataFrame, Callable[[pl.DataFrame], pl.DataFrame]]:
+    """The alleles of one contig and how a facet's stated alleles meet them (RM323, RM361): `sites`
+    (`_allele`, `pos`, `_ref_key`, `alt`, `variant_class`, `_vid`, `_site`, `chrom`, and `_read` where `read`
+    is given) and `keyed`, which gives a frame of stated alleles (`_stated_alleles`) `_allele`, the key it
+    meets them by: under `meet = "vrs"` the VRS id in its ALT's slot, else the id a stated row of the same
+    spelling carries, else its spelling; under `spelling` (the tests' control) its spelling alone.
+
+    Every row of `stated` (each facet's stated alleles, filtered and no-call rows included) keys the
+    spelling-to-id map and spells the alleles: an allele's own spelling, where a facet that does not state
+    it is read, is the least `(pos, REF, ALT)` of the minimal spellings (`_minimal_spelling`) of the rows
+    stating it, and its class is that spelling's. With `read` (the rows `consensus` reads, a subset of
+    `stated` per facet), only the alleles some row of `read` states are sites, `_read` saying whether one of
+    those rows had its REF read; the spelling is still the least over every stating row, so the N-way
+    reading and `consensus` read a silent facet at the same spelling."""
+    columns = ("pos", "_ref_key", "alt", "variant_class", "_vid", "_ref_read")
+    union = pl.concat([frame.select(columns) for frame in stated])
+    spelling = pl.concat_str([pl.col("pos").cast(pl.String), pl.col("_ref_key"), pl.col("alt")], separator=":")
+    # Under `spelling` no id meets anything: every allele is keyed by its spelling alone.
+    by_spelling = union.filter(pl.col("_vid").is_not_null() & pl.lit(meet == "vrs")).group_by(spelling.alias("_spell")).agg(pl.col("_vid").min().alias("_spell_vid"))
+
+    def keyed(frame: pl.DataFrame) -> pl.DataFrame:
+        source = frame if meet == "vrs" else frame.with_columns(pl.lit(None, dtype=pl.String).alias("_vid"))
+        return (
+            source.with_columns(spelling.alias("_spell"))
+            .join(by_spelling, on="_spell", how="left", maintain_order="left")
+            .with_columns(pl.coalesce("_vid", "_spell_vid", pl.lit("spelling:") + pl.col("_spell")).alias("_allele"))
+            .drop("_spell", "_spell_vid")
+            .with_columns(frame["_vid"])
+        )
+
+    sites = (
+        _minimal_spelling(keyed(union))
+        .sort("_mpos", "_mref", "_malt")
+        .group_by("_allele", maintain_order=True)
+        .agg(pl.col("_mpos", "_mref", "_malt").first(), pl.col("_vid").min())
+        .select(
+            "_allele", pl.col("_mpos").cast(union.schema["pos"]).alias("pos"), pl.col("_mref").alias("_ref_key"), pl.col("_malt").alias("alt"),
+            variant_class_expr(pl.col("_mref"), pl.col("_malt")).cast(union.schema["variant_class"]).alias("variant_class"), "_vid",
+        )
+    )  # fmt: skip
+    if read is not None:
+        speaking = keyed(pl.concat([frame.select(columns) for frame in read])).group_by("_allele").agg(pl.col("_ref_read").any().alias("_read"))
+        sites = sites.join(speaking, on="_allele", how="inner")
+    sites = sites.sort("pos", "_ref_key", "alt").with_columns(pl.int_range(pl.len(), dtype=pl.UInt32).alias("_site"), pl.lit(chrom).alias("chrom"))
+    return sites, keyed
 
 
 def _copies_of(gt_alleles: str, alt: str) -> pl.Expr:

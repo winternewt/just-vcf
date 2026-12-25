@@ -4948,14 +4948,27 @@ spelling carries, else it is an allele of its spelling alone. Pairwise, `concord
 and spelling second, which is not transitive over N facets; this rule is what makes one grouping of
 them, and where a facet carries no id at all a warning names it (its indels meet the others by spelling
 only), as it does when none does. An allele's own spelling, where a facet that does not state it is read,
-is the least `(pos, REF, ALT)` among the rows stating it: the left-aligned one where callers left-align,
-and at one position the shortest REF (`G`→`GT` before a padded `GA`→`GTA`). `concordance(A, C)` reads a
-silent `C` at `A`'s spelling and `concordance(B, C)` at `B`'s, so where `A` spells an allele otherwise than
-the least spelling, the pair `(A, C)` can read `C` otherwise: at another position of a repeat, or at the same
-position over a REF of another length, where `C`'s one row there is over the same REF span for one spelling
-and not the other (`site` against `other_alleles`), or a block covers one span and not the other. Measured on
-RM322's HG002 chr22 (docs/GRID_TRIALS.md): 20 of 198,377 sites of DeepVariant 1.0 against DeepTrio 1.10, 106 of
-205,599 of DRAGEN's graph run (which pads many SNVs and insertions with a REF base) against DeepTrio.
+is the least `(pos, REF, ALT)` of the rows stating it, each trimmed first to its minimal spelling (RM361,
+`READINGS_VERSION` 3): a common suffix, then a common prefix, a base at a time while both alleles keep one, so
+an indel keeps its anchor base. DRAGEN's padded `GA`→`GTA` is `G`→`GT`, a `CG`→`CGT` a base earlier is `G`→`GT`,
+and a padded SNV `CA`→`TA` is the SNV `C`→`T`, its class `snv` (VRS reads them so; they carry one id). Until then
+the least spelling as written decided it, so which facets were read could move another's reading: in three
+synthetic cases (`tests/test_readings.py`), an insertion padded after its anchor, one padded before it and a
+padded SNV, beside a facet `C` with a REF row at the anchor, `C` read `other_span` (or `unknown`, a base early)
+beside the padded spelling and `site` beside the plain one, so adding or dropping the facet that wrote the plain
+spelling moved `C`'s reading in each; trimmed, none moves. A fourth case is the remainder: trimming shifts no
+base across a repeat, which needs the contig's sequence, so an allele written only at the right end of a repeat
+is read there, and a facet that adds the left-aligned spelling moves the reading to the left (pinned there:
+`ref_block` to `no_call_block` where `C`'s blocks differ). Callers left-align, so the remainder needs a facet
+that does not, beside one that does. Rejected for now: reading at the allele's VRS-justified span, which needs
+the reference store open inside `readings` and each contig's sequence in memory (248 MB for chr1) to place
+every indel again, as `mint_vrs_ids` already did. `concordance(A, C)` reads a silent `C` at `A`'s own
+spelling, so where `A` spells an allele otherwise than the allele's own spelling, the pair `(A, C)` can read `C`
+otherwise: at another position of a repeat, or over a REF of another length (`site` against `other_alleles`),
+or a block covers one span and not the other. Measured on RM322's HG002 chr22 (docs/GRID_TRIALS.md) before the
+trim: 20 of 198,377 sites of DeepVariant 1.0 against DeepTrio 1.10, 106 of 205,599 of DRAGEN's graph run (which
+pads many SNVs and insertions with a REF base) against DeepTrio. With the trim, `concordance(DRAGEN, C)` still
+reads `C` at DRAGEN's padded spelling where the N-way reading now reads the minimal one.
 
 **Each facet is read** by `consensus`'s rule (`consensus._readings`, the code both run), reported as
 `reading` (`ReadingKind`): `stated` (a row states the allele), `site` (its one row at the position over

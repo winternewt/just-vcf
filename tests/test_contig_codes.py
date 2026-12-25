@@ -15,6 +15,8 @@ import pytest
 from just_vcf import ContigNames, ReferenceStore, load, resolve_ref, write_vcf, write_vcf_zarr
 from just_vcf.coverage import alignment_coverage, read_coverage
 from just_vcf.karyotype import sex_chromosome_evidence
+from just_vcf.loading import Loaded
+from just_vcf.query import query
 from test_reference import SEQ, array_text, base, write_fasta
 from just_vcf.schema import CONTIG_ALIASES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, numbered_past_autosomes
 
@@ -369,3 +371,32 @@ def test_a_vcf_zarr_store_plink_wrote_reads_its_codes(tmp_path: Path) -> None:
     loaded = load(store)
     assert set(loaded.calls.collect()["chrom"]) == set(PLINK_CODED.values())
     assert not [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
+
+
+def test_query_reads_a_code_as_each_facet_read_its_contigs(tmp_path: Path) -> None:
+    """Fails on the unfixed code: `carries(chrom="23")` asked every facet for contig 23, so the array export, whose
+    `23` was read as X, answered as if it had no row there. Each facet now reads the asked name as it read its own
+    contigs: X in the array, contig 23 in a VCF that kept it. Asked by name, `X`, the VCF has nothing there."""
+    store = ReferenceStore.open(tmp_path / "grch37")
+    store.add_fasta(write_fasta(tmp_path / "grch37.fa", SEQ), assembly_label="GRCh37")
+    ref = base("X", 5)
+    alt = next(b for b in "ACGT" if b != ref)
+    rows = [("rs1", "1", 10, base("1", 10) * 2), ("rs2", "23", 5, ref)]
+    array_path = tmp_path / "genome.txt"
+    array_path.write_text(array_text(rows))
+    array = resolve_ref(load(array_path), store)
+    vcf_loaded = load(non_human_vcf(tmp_path / "nonhuman.vcf", [f"23\t5\t.\t{ref}\t{alt}\t50\tPASS\t.\tGT\t0/1"]))
+    both = Loaded(
+        facets=pl.concat([array.facets, vcf_loaded.facets], how="diagonal_relaxed"),
+        calls=pl.concat([array.calls, vcf_loaded.calls], how="diagonal_relaxed"),
+        blocks=pl.concat([array.blocks, vcf_loaded.blocks], how="diagonal_relaxed"),
+    )
+    array_id = array.facets.collect()["facet_id"].item()
+    vcf_id = vcf_loaded.facets.collect()["facet_id"].item()
+    by_code = {p.facet_id: p for p in query(both).carries(chrom="23", pos=5, ref=ref, alt=alt)}
+    # The array genotyped X:5 as its reference base: the asked ALT is not carried, read off its row.
+    assert (by_code[array_id].carried, by_code[array_id].rows) == (False, 1), by_code[array_id]
+    assert (by_code[vcf_id].carried, by_code[vcf_id].copies) == (True, 1), by_code[vcf_id]
+    by_name = {p.facet_id: p for p in query(both).carries(chrom="X", pos=5, ref=ref, alt=alt)}
+    assert (by_name[array_id].carried, by_name[array_id].rows) == (False, 1)
+    assert by_name[vcf_id].rows == 0 and by_name[vcf_id].carried is not True

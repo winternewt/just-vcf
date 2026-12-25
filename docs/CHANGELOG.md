@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`query(...).carries` reads a contig name as each facet read its own contigs** (RM364 item 3). Since RM357
+  `carries(chrom="23")` asked every facet for contig 23, so an array export, whose `23` was read as X, answered with
+  no row. Each facet now reads the name by its `contig_map`, and with PLINK's codes where it was read with them (an
+  array export or PLINK's table, `loading.PLINK_CODED_FORMATS`, or a fileset or VCF whose map shows a code read):
+  `query.asked_chrom`. A VCF that kept its 23 still answers for contig 23; `callable_at` says a coverage facet's 23
+  is contig 23. **Values change** for `carries` asked by a code against an array facet. Patch.
 - **A human VCF PLINK wrote reads its contigs 23 to 26 as X, Y, XY and MT; an array written with `source` names
   keeps its sex contigs** (RM364 items 1 and 2). PLINK 1.9's `--recode vcf` writes PLINK's codes by default
   (`--output-chr 26`) and PLINK 2's `--export vcf` under `--output-chr 26` (its default writes the names); the docs

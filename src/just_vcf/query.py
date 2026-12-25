@@ -37,7 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from just_vcf.callset import CLASS_UNSAID, absence_is_reference, blocks_per_probe, class_gate, reads_per_probe, row_class_expr, variant_class_expr
 from just_vcf.intervals import NO_CALL_REACHES, SPAN, SpanReading, span_blocks
-from just_vcf.loading import Loaded, load
+from just_vcf.loading import PLINK_CODED_FORMATS, Loaded, load
 from just_vcf.schema import (
     CONTIG_RANK,
     AbsenceMeans,
@@ -53,6 +53,7 @@ from just_vcf.schema import (
     StrandCheck,
     VariantClass,
     canonical_chrom,
+    reads_plink_codes,
 )
 from just_vcf.formats.spec import Family
 from just_vcf.sniff import Sniffed
@@ -631,6 +632,12 @@ class Query:
         Alleles are matched as the facet spells them: ask a facet `normalize` produced, with the allele
         left-aligned, or ask by VRS id after `mint_vrs_ids`. An array facet answers once `resolve_ref`
         has read its REF; before that its rows are `alleles_unresolved`.
+
+        `chrom` is read for each facet as that facet read its own contigs (`asked_chrom`): a spelling its
+        `contig_map` holds names the contig it was read as, and PLINK's codes (`23` for X, `24` Y, `25` XY,
+        `26` MT) name those contigs in a facet read with them (an array export, PLINK's `--recode 23` table,
+        a PLINK 2 fileset or a VCF PLINK wrote for a human genome). In any other facet `23` is contig 23, a
+        genome's 23rd (RM357): ask for `X` by name to ask every facet the same.
         """
         coordinates = (chrom, pos, ref, alt)
         if vrs_id is None and all(v is None for v in coordinates):
@@ -644,20 +651,23 @@ class Query:
             ref, alt = str(ref).upper(), str(alt).upper()
             if not (SEQUENCE_ALLELE.match(ref) and SEQUENCE_ALLELE.match(alt)) or ref == alt or int(pos) < 1:  # type: ignore[arg-type]
                 raise ValueError("ref and alt must be different sequence alleles (ACGTN) and pos a 1-based position")
-            chrom, pos = canonical_chrom(str(chrom)), int(pos)  # type: ignore[arg-type]
+            pos = int(pos)  # type: ignore[arg-type]
+            chroms = {facet["facet_id"]: asked_chrom(facet, str(chrom)) for facet in self._facets}
         span_end = (int(pos) + max(len(ref), 1) - 1) if by_position else None  # type: ignore[arg-type]
+        # Each facet's rows on the contig it reads the asked name as: two values at most (a code read or kept).
+        asked_on = pl.col("facet_id").replace_strict(chroms, default=None, return_dtype=pl.String) if by_position else None
         calls_filter = pl.lit(False)
         if vrs_id is not None:
             calls_filter = calls_filter | pl.col("vrs_allele_ids").list.slice(1).list.contains(vrs_id)
         if by_position:
-            calls_filter = calls_filter | ((pl.col("chrom") == chrom) & (pl.col("pos") <= span_end) & (pl.coalesce("end_pos", "pos") >= pos))
+            calls_filter = calls_filter | ((pl.col("chrom") == asked_on) & (pl.col("pos") <= span_end) & (pl.coalesce("end_pos", "pos") >= pos))
         columns = ["facet_id", "chrom", "pos", "ref", "source_ref", "ref_check", "alts", "vrs_allele_ids", "gt", "gt_alleles", "gq", "dp", "filters", "split_signal", "evidence_basis"]
         # The class an array's row probes (RM303), read only for a facet `reads_per_probe` names.
         row_class = row_class_expr(pl.coalesce("ref", "source_ref"), pl.col("alts"), pl.col("source_gt")).alias("row_class")
         frames = [self._loaded.calls.filter(calls_filter).select(*columns, row_class)]
         if by_position:
             frames.append(
-                self._loaded.blocks.filter((pl.col("chrom") == chrom) & (pl.col("pos") <= span_end) & (pl.col("end_pos") >= pos)).select(
+                self._loaded.blocks.filter((pl.col("chrom") == asked_on) & (pl.col("pos") <= span_end) & (pl.col("end_pos") >= pos)).select(
                     "facet_id", "chrom", pl.col("pos").cast(pl.Int64), pl.col("end_pos").cast(pl.Int64), pl.col("kind").cast(pl.String), "gq"
                 )
             )
@@ -665,10 +675,14 @@ class Query:
         calls = collected[0].to_dicts()
         blocks = collected[1].to_dicts() if by_position else []
         blocks_schema = collected[1].schema if by_position else None
-        asked = _Asked(vrs_id, chrom, pos, ref, alt, span_end) if by_position else _Asked(vrs_id, None, None, None, None, None)
+        def asked(facet: Mapping) -> _Asked:
+            if not by_position:
+                return _Asked(vrs_id, None, None, None, None, None)
+            return _Asked(vrs_id, chroms[facet["facet_id"]], pos, ref, alt, span_end)
+
         return tuple(
             _presence(
-                facet, [r for r in calls if r["facet_id"] == facet["facet_id"]], [b for b in blocks if b["facet_id"] == facet["facet_id"]], asked, blocks_schema
+                facet, [r for r in calls if r["facet_id"] == facet["facet_id"]], [b for b in blocks if b["facet_id"] == facet["facet_id"]], asked(facet), blocks_schema
             )
             for facet in self._facets
         )
@@ -687,6 +701,21 @@ class Query:
         if len(set(dimensions)) != len(dimensions):
             raise ValueError("a dimension is named twice")
         return dimensions
+
+
+def asked_chrom(facet: Mapping, chrom: str) -> str:
+    """The canonical contig `chrom` names in `facet`, read as the facet read its own contigs (RM364).
+
+    A spelling the facet's `contig_map` holds names the contig it was read as (`23` is X in an array export
+    that wrote 23, and 23 in a VCF that kept it). Another spelling reads by `schema.canonical_chrom`, with
+    PLINK's codes where the facet was read with them: its format always reads them (`loading.PLINK_CODED_FORMATS`),
+    or its `contig_map` shows them read (`schema.reads_plink_codes`: a PLINK 2 fileset or a VCF PLINK wrote).
+    A facet that read no code and holds no coded contig reads `23` as contig 23."""
+    mapping = facet.get("contig_map") or []
+    for entry in mapping:
+        if entry["source"] == chrom:
+            return entry["chrom"]
+    return canonical_chrom(chrom, plink_codes=facet.get("format_id") in PLINK_CODED_FORMATS or reads_plink_codes(mapping))
 
 
 class _Asked:

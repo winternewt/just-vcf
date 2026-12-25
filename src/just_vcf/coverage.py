@@ -1226,7 +1226,8 @@ def callable_sites(coverage: Coverage, sites: pl.LazyFrame | pl.DataFrame, *, mi
 
 
 def callable_at(coverage: Coverage, chrom: str, pos: int, *, min_depth: int) -> Callability:
-    """`callable_sites` for one position; `chrom` is made canonical first."""
+    """`callable_sites` for one position; `chrom` is made canonical first. A coverage facet names its contigs
+    as the BAM or summary does, so `23` is contig 23 here, never PLINK's X (RM357): ask for `X` by name."""
     row = (
         callable_sites(coverage, pl.DataFrame({"chrom": [canonical_chrom(chrom)], "pos": [pos]}, schema={"chrom": pl.String, "pos": pl.Int64}), min_depth=min_depth)
         .collect()

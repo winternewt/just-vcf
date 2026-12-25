@@ -64,7 +64,7 @@ covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
 ## RM370 — Masked editions after RM342 and RM343
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm375-370-store-followups · **Owner:** lead
 
 Severity: low · Status: not started; RM342's and RM343's residuals
 

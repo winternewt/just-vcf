@@ -14,9 +14,10 @@ import pytest
 from just_vcf import ReferenceStore, load, resolve_ref
 from just_vcf.imputation.contract import MARKER_REPORT, PANEL_SITES, TARGET, MarkerReason
 from just_vcf.imputation import markers as marker_module
-from just_vcf.imputation.markers import MARKER_COUNTS, TESTED, MarkerFit, fit_markers
+from just_vcf.imputation.markers import ALLELE_KEYS, KIND_UNKNOWN, MARKER_COUNTS, MARKER_PLACES, TESTED, MarkerFit, allele_keys, fit_markers
+from just_vcf.links import derived_links
 from just_vcf.loading import Loaded
-from just_vcf.schema import BLOCKS, CALLS, FACETS, canonical_order, conform, empty
+from just_vcf.schema import BLOCKS, CALLS, FACETS, LINKS, canonical_order, conform, empty
 from test_probes import coded_export, deletion, export, insertion, probe_row, write_manifest
 from test_reference import SEQ, write_fasta
 
@@ -57,7 +58,7 @@ def chip(*rows: dict, strand: str | None = "forward", **facet) -> Loaded:
     return Loaded(facets=facets, calls=canonical_order(conform(frame, CALLS)), blocks=empty(BLOCKS))
 
 
-def tested(**by_row: str | None) -> pl.DataFrame:
+def alternates(**by_row: str | None) -> pl.DataFrame:
     return pl.DataFrame({"source_row": [int(key[1:]) for key in by_row], "alt": list(by_row.values())}, schema=TESTED)
 
 
@@ -77,6 +78,8 @@ def assert_adds_up(fit: MarkerFit, loaded: Loaded) -> None:
     assert dict(report.schema) == dict(MARKER_REPORT) and dict(target.schema) == dict(TARGET) and dict(fit.counts.schema) == dict(MARKER_COUNTS)
     assert report["source_row"].to_list() == list(range(calls.height))
     assert report["pos"].to_list() == calls["pos"].to_list()
+    assert dict(fit.places.schema) == dict(MARKER_PLACES) and fit.places.select("source_row", "chrom", "pos").equals(report.select("source_row", "chrom", "pos"))
+    assert report["chrom"].to_list() == calls["chrom"].to_list(), "the report keeps the facet's contigs"
     assert (report["sent"] == report["reason"].is_null()).all(), "exactly one reason where not sent, none where sent"
     named = report.select("sent", pl.all_horizontal(pl.col("ref", "alt", "copies").is_not_null()).alias("all"), pl.any_horizontal(pl.col("ref", "alt", "copies").is_not_null()).alias("any"))
     assert (named["all"] == named["sent"]).all() and (named["any"] == named["sent"]).all(), "a record is named where one was sent, and only there"
@@ -119,10 +122,10 @@ ONE_MARKER = {
     "row 8": (marker(P, ["G", "G"]), [C, G, T], {}, (None, True, ("A", "G", 2))),
     "row 8, one copy": (marker(P, ["G"]), [G], {"one_copy": ["22"]}, (None, True, ("A", "G", 1))),
     "row 8, one copy written twice": (marker(P, ["G", "G"]), [G], {"one_copy": ["22"]}, (None, True, ("A", "G", 1))),
-    "row 9": (marker(P, ["A", "A"]), [C, G, T], {"tested": tested(r0="G")}, (None, True, ("A", "G", 0))),
-    "row 10": (marker(P, ["A", "A"]), [C, T], {"tested": tested(r0="G")}, (R.ALLELE_NOT_IN_PANEL, True, None)),
+    "row 9": (marker(P, ["A", "A"]), [C, G, T], {"tested": alternates(r0="G")}, (None, True, ("A", "G", 0))),
+    "row 10": (marker(P, ["A", "A"]), [C, T], {"tested": alternates(r0="G")}, (R.ALLELE_NOT_IN_PANEL, True, None)),
     "row 11": (marker(P, ["A", "A"]), [G, C, T, INSERTED], {}, (None, True, ("A", "C", 0))),
-    "row 11, a null tested allele": (marker(P, ["A", "A"]), [G, C], {"tested": tested(r0=None)}, (None, True, ("A", "C", 0))),
+    "row 11, a null tested allele": (marker(P, ["A", "A"]), [G, C], {"tested": alternates(r0=None)}, (None, True, ("A", "C", 0))),
     "row 11, one copy": (marker(P, ["A"]), [G], {"one_copy": ["22"]}, (None, True, ("A", "G", 0))),
     "row 12": (marker(P, ["A", "A"]), [INSERTED, DELETED], {}, (R.TESTED_ALLELE_UNKNOWN, True, None)),
 }
@@ -182,7 +185,7 @@ def test_a_marker_without_the_insertion_says_nothing_about_a_base_change() -> No
     codes, letters = marker(P, ["A", "A"], text="DD"), marker(P, ["A", "A"])
     assert outcome(only(fit_markers(chip(codes), sites(G, INSERTED)))) == ("tested_allele_unknown", True, None)
     assert outcome(only(fit_markers(chip(letters), sites(G, INSERTED)))) == (None, True, ("A", "G", 0))
-    known = fit_markers(chip(codes), sites(G, INSERTED), tested=tested(r0="AT"))
+    known = fit_markers(chip(codes), sites(G, INSERTED), tested=alternates(r0="AT"))
     assert outcome(only(known)) == (None, True, ("A", "AT", 0))
 
 
@@ -297,14 +300,230 @@ def test_one_letter_on_y_and_mt_is_a_valid_call_unasked() -> None:
 def test_plinks_xy_is_matched_as_x() -> None:
     loaded = chip(marker(P, ["A", "G"], chrom="XY"), marker(P, ["A", "G"], chrom="X"))
     fit = fit_markers(loaded, sites((P, "A", "G", 10, "X")))
-    assert fit.report["chrom"].to_list() == ["X", "X"] and fit.report["reason"].to_list() == [None, "duplicate_same"]
-    assert fit.target["chrom"].to_list() == ["X"]
+    assert fit.report["chrom"].to_list() == ["X", "XY"] and fit.report["reason"].to_list() == [None, "duplicate_same"]
+    assert fit.places["panel_chrom"].to_list() == ["X", "X"] and fit.places["place"].n_unique() == 1
+    assert fit.target["chrom"].to_list() == ["X"] and fit.counts["chrom"].to_list() == ["X"]
+    alone = fit_markers(chip(marker(P, ["A", "G"], chrom="XY")), sites((P, "A", "G", 10, "X")))
+    assert alone.report["chrom"].to_list() == ["XY"] and alone.target.select("chrom", "copies").rows() == [("X", 1)]
+    assert_adds_up(alone, chip(marker(P, ["A", "G"], chrom="XY")))
 
 
 @pytest.mark.parametrize("wrong", ["X", [("X", 200, 100)]])
 def test_a_one_copy_statement_that_cannot_be_read_is_refused(wrong: object) -> None:
     with pytest.raises(ValueError, match="one_copy"):
         fit_markers(chip(HET), sites(G), one_copy=wrong)
+
+
+# --- one change in several spellings (audit B; A2, C3, C4) -----------------------------------------------
+
+REPEAT = "GGATCCTTAC" + "CAG" * 60 + "TTGACCGATA" + "A" * 30 + "CGTACGGTCA"
+"""Two repeats, the first longer than one read of the reference to the left."""
+
+
+@pytest.fixture
+def repeats(tmp_path: Path) -> tuple[ReferenceStore, str]:
+    opened = ReferenceStore.open(tmp_path / "repeats")
+    digest = opened.add_fasta(write_fasta(tmp_path / "repeats.fa", {"22": REPEAT}), assembly_label="GRCh38")
+    return opened, digest
+
+
+def applied(pos: int, ref: str, alt: str) -> str:
+    """The contig with the change made: two spellings state one change exactly where this is equal."""
+    assert REPEAT[pos - 1 : pos - 1 + len(ref)] == ref
+    return REPEAT[: pos - 1] + alt + REPEAT[pos - 1 + len(ref) :]
+
+
+def spellings() -> list[tuple[int, str, str]]:
+    """Insertions and deletions of a unit all along the contig, anchored before or after, some with spare bases."""
+    draw, found = random.Random(3), []
+    for gap in range(1, len(REPEAT) - 8):
+        for unit in ("CAG", "A", REPEAT[gap : gap + 3], REPEAT[gap : gap + 1]):
+            before, after = draw.choice(((1, 0), (0, 1), (2, 2), (1, 3)))
+            before = min(before, gap)
+            after = after or int(before == 0)
+            left, right = REPEAT[gap - before : gap], REPEAT[gap : gap + after]
+            found.append((gap - before + 1, left + right, left + unit + right))
+            if REPEAT[gap : gap + len(unit)] == unit:
+                right = REPEAT[gap + len(unit) : gap + len(unit) + after]
+                found.append((gap - before + 1, left + unit + right, left + right))
+    return found
+
+
+def frame_of(rows: list[tuple[int, str, str]]) -> pl.DataFrame:
+    return pl.DataFrame([("22", *row) for row in rows], schema={"chrom": pl.String, "pos": pl.UInt32, "ref": pl.String, "alt": pl.String}, orient="row")
+
+
+def test_two_spellings_have_one_key_exactly_where_they_make_the_same_sequence(repeats: tuple[ReferenceStore, str]) -> None:
+    rows = spellings()
+    keyed = allele_keys(frame_of(rows), repeats[0])
+    assert keyed["key_aligned"].all() and keyed.select("pos", "ref", "alt").rows() == rows, "the frame's own rows, in its order"
+    by_key, by_sequence = defaultdict(set), defaultdict(set)
+    for index, (row, key) in enumerate(zip(rows, keyed.select("key_pos", "key_ref", "key_alt").iter_rows(), strict=True)):
+        assert applied(*key) == applied(*row), "the key makes the change the row makes"
+        by_key[key].add(index)
+        by_sequence[applied(*row)].add(index)
+    assert sorted(map(sorted, by_key.values())) == sorted(map(sorted, by_sequence.values()))
+    assert max(map(len, by_key.values())) > 50, "the repeat was met"
+
+
+def test_without_a_reference_a_key_is_trimmed_and_says_whether_that_was_enough(repeats: tuple[ReferenceStore, str]) -> None:
+    rows = frame_of(spellings())
+    trimmed, full = allele_keys(rows), allele_keys(rows, repeats[0])
+    names = ["key_pos", "key_ref", "key_alt"]
+    settled = trimmed["key_aligned"]
+    assert 0 < settled.sum() < rows.height
+    assert trimmed.filter(settled).select(names).equals(full.filter(settled).select(names)), "a key called aligned is the leftmost one"
+
+
+def test_a_key_is_withheld_where_there_is_no_change_or_no_sequence_to_move_along(repeats: tuple[ReferenceStore, str]) -> None:
+    store, digest = repeats
+    rows = pl.DataFrame(
+        [("22", 5, "C", "C"), ("22", 5, None, "C"), ("22", 5, "C", "<DEL>"), ("22", 5, "c", "g"), ("21", 14, "CAGC", "C"), ("22", 14, "TTTT", "T"), ("22", 9_999, "AA", "A")],
+        schema={"chrom": pl.String, "pos": pl.UInt32, "ref": pl.String, "alt": pl.String}, orient="row",
+    )  # fmt: skip
+    keyed = allele_keys(rows, store, collection=digest)
+    assert keyed.select(list(ALLELE_KEYS)).rows() == [
+        (None, None, None, None), (None, None, None, None), (None, None, None, None), (5, "C", "G", True),
+        (14, "CAGC", "C", False), (14, "TTTT", "T", False), (9_999, "AA", "A", False),
+    ]  # fmt: skip
+    empty_frame = allele_keys(rows.clear(), store)
+    assert empty_frame.is_empty() and {name: empty_frame.schema[name] for name in ALLELE_KEYS} == dict(ALLELE_KEYS)
+
+
+LEFT = (10, "CCAG", "C")
+"""One unit deleted from the first repeat, as a panel writes it."""
+SHIFTED = (20, "CAGC", "C")
+"""The same change as a chip can place it, anchored on the base after."""
+
+
+def spelled(row: tuple[int, str, str], copies: int, **slots) -> dict:
+    pos, ref, alt = row
+    return marker(pos, [ref, alt] if copies == 1 else [alt, alt] if copies == 2 else [ref, ref], ref, text={0: "II", 1: "ID", 2: "DD"}[copies], **slots)
+
+
+def test_an_indel_the_panel_writes_elsewhere_in_a_repeat_is_sent_on_the_panels_record(repeats: tuple[ReferenceStore, str]) -> None:
+    """Audit B: the row keeps its own position in the report and the target has the panel's. Without a reference it is missed,
+    and counted as one that may be."""
+    assert applied(*LEFT) == applied(*SHIFTED)
+    store, digest = repeats
+    loaded = chip(spelled(SHIFTED, 1), ref_seqcol_digest=digest)
+    fit = fit_markers(loaded, sites(LEFT), reference=store)
+    assert outcome(only(fit)) == (None, True, (LEFT[1], LEFT[2], 1)) and only(fit)["pos"] == SHIFTED[0]
+    assert fit.target.select("pos", "ref", "alt", "copies", "source_row").rows() == [(*LEFT, 1, 0)]
+    assert fit.places["place"].to_list() == [LEFT[0]] and fit.counts.select("indels", "unaligned").row(0) == (1, 0)
+    assert_adds_up(fit, loaded)
+    missed = fit_markers(loaded, sites(LEFT))
+    assert missed.target.is_empty() and missed.counts.select("indels", "unaligned").row(0) == (1, 1)
+
+
+def test_a_panel_record_that_is_not_leftmost_is_recognised_from_anywhere_in_the_repeat(repeats: tuple[ReferenceStore, str]) -> None:
+    """The panel's record starts at the far end of the repeat, more than one read of the reference away."""
+    store, digest = repeats
+    far = (188, "CAGT", "T")
+    assert applied(*far) == applied(*LEFT)
+    for record in (far, (8, "TACCAG", "TAC")):
+        fit = fit_markers(chip(spelled(SHIFTED, 2), ref_seqcol_digest=digest), sites(record), reference=store)
+        assert fit.target.select("pos", "ref", "alt", "copies").rows() == [(*record, 2)], record
+
+
+def test_two_probes_of_one_indel_at_two_positions_are_repeats_of_each_other(repeats: tuple[ReferenceStore, str]) -> None:
+    """A3: sent apart they would be one panel record twice. Both rows are still reported, each where it stands."""
+    store, digest = repeats
+    for second, reasons in ((1, [None, "duplicate_same"]), (2, ["duplicate_conflict"] * 2)):
+        loaded = chip(spelled(LEFT, 1), spelled(SHIFTED, second), ref_seqcol_digest=digest)
+        fit = fit_markers(loaded, sites(LEFT), reference=store)
+        assert fit.report["reason"].to_list() == reasons and fit.report["pos"].to_list() == [LEFT[0], SHIFTED[0]]
+        assert fit.places["place"].to_list() == [LEFT[0]] * 2 and fit.target.height == 2 - second
+        assert_adds_up(fit, loaded)
+
+
+def test_another_change_at_the_indels_place_is_a_disagreement_not_an_absent_position(repeats: tuple[ReferenceStore, str]) -> None:
+    store, digest = repeats
+    loaded = chip(spelled(SHIFTED, 1), ref_seqcol_digest=digest)
+    other = fit_markers(loaded, sites((10, "CCAGCAG", "C")), reference=store)
+    assert only(other)["reason"] == "allele_not_in_panel"
+    absent = fit_markers(loaded, sites((220, "C", "G")), reference=store)
+    assert only(absent)["reason"] == "position_not_in_panel"
+
+
+def test_a_tested_indel_is_recognised_for_a_person_without_it(repeats: tuple[ReferenceStore, str]) -> None:
+    store, digest = repeats
+    fit = fit_markers(chip(spelled(SHIFTED, 0), ref_seqcol_digest=digest), sites(LEFT), tested=alternates(r0=SHIFTED[2]), reference=store)
+    assert fit.target.select("pos", "copies").rows() == [(LEFT[0], 0)]
+
+
+def test_a_store_without_the_facets_collection_is_refused(repeats: tuple[ReferenceStore, str]) -> None:
+    with pytest.raises(ValueError, match="does not hold collection"):
+        fit_markers(chip(HET), sites(G), reference=repeats[0])
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_random_indels_in_repeats_are_accounted_for_once(seed: int, repeats: tuple[ReferenceStore, str]) -> None:
+    """T3 with places that move: every row once, every panel record at most once, and the target makes the change its row makes."""
+    store, digest = repeats
+    draw = random.Random(seed)
+    pool = spellings()
+    rows = [spelled(row, draw.choice((0, 1, 1, 2))) for row in draw.sample(pool, 60)]
+    records, seen = [], set()
+    for row in draw.sample(pool, 200):
+        if row not in seen:
+            seen.add(row)
+            records.append(row)
+    loaded = chip(*rows, ref_seqcol_digest=digest)
+    fit = fit_markers(loaded, sites(*records), reference=store)
+    assert_adds_up(fit, loaded)
+    assert not fit.target.select("pos", "ref", "alt").is_duplicated().any() and fit.target.height > 0
+    calls = canonical_order(loaded.calls).collect()
+    for sent in fit.target.iter_rows(named=True):
+        source = calls.row(sent["source_row"], named=True)
+        assert applied(sent["pos"], sent["ref"], sent["alt"]) == applied(source["pos"], source["ref"], source["alts"][0])
+
+
+# --- a lifted chip (audit B; A1, C3) ----------------------------------------------------------------------
+
+
+def lifted(loaded: Loaded, version: str | None) -> Loaded:
+    """`loaded` as `liftover` of that version labels it; None: its link was not kept."""
+    links = empty(LINKS)
+    if version is not None:
+        links = derived_links(links, "parent", "f", "liftover_to", step="liftover", step_version=version)
+    facets = loaded.facets.with_columns(pl.lit("liftover_to").alias("relation"), pl.lit("parent").alias("derived_from"))
+    return loaded.model_copy(update={"facets": facets, "links": links})
+
+
+NO_INSERT = marker(P, ["A", "A"], text="DD")
+"""The audit's row: resolved, an insertion probe without the insertion has a one-base REF."""
+
+
+@pytest.mark.parametrize("known", [None, "G"])
+def test_a_coded_marker_is_never_a_base_change(known: str | None) -> None:
+    """Whatever alternate is said to be tested, and whether its code was read or not."""
+    unread = marker(P, ["D", "D"], None, source_gt=None)
+    for row in (NO_INSERT, unread):
+        fit = fit_markers(lifted(chip(row), "25"), sites(G, INSERTED), tested=alternates(r0=known))
+        assert fit.target.is_empty() and fit.places["kind"].to_list() == ["indel"] and fit.counts["kind_unknown"].to_list() == [0]
+
+
+def test_a_lift_that_keeps_the_codes_leaves_the_kinds_known() -> None:
+    """A lifted base marker has no text, a lifted insertion marker keeps its codes."""
+    base_marker = marker(P + 9, ["A", "A"], source_gt=None)
+    fit = fit_markers(lifted(chip(NO_INSERT, base_marker), "25"), sites(G, (P + 9, "A", "C")))
+    assert fit.report["reason"].to_list() == ["tested_allele_unknown", None]
+    assert fit.target.select("pos", "alt", "copies").rows() == [(P + 9, "C", 0)]
+
+
+@pytest.mark.parametrize("version", ["24", None])
+def test_a_reference_only_marker_whose_codes_a_lift_dropped_is_withheld_and_counted(version: str | None) -> None:
+    """It may be an insertion probe, so it is neither sent as a base change nor a valid call. A marker that shows a base
+    change, or whose tested alternate is one, needs no code."""
+    rows = [marker(pos, alleles, source_gt=None) for pos, alleles in ((P, ["A", "A"]), (P + 1, ["A", "G"]), (P + 2, ["A", "A"]))]
+    records = sites(*[(pos, "A", "G") for pos in (P, P + 1, P + 2)])
+    loaded = lifted(chip(*rows), version)
+    fit = fit_markers(loaded, records, tested=alternates(r2="G"))
+    assert fit.report.select("reason", "detail", "valid_call").rows() == [("unresolved_by_loader", KIND_UNKNOWN, False), (None, None, True), (None, None, True)]
+    assert fit.places["kind"].to_list() == [None, "snv", "snv"] and fit.counts["kind_unknown"].to_list() == [1]
+    assert_adds_up(fit, loaded)
+    assert fit_markers(chip(*rows), records).counts["kind_unknown"].to_list() == [0], "the control: never lifted"
 
 
 # --- the whole input -----------------------------------------------------------------------------------
@@ -341,7 +560,7 @@ def test_two_facets_a_repeated_record_and_a_repeated_tested_row_are_refused() ->
     with pytest.raises(ValueError, match="more than once"):
         fit_markers(one, sites(G, G))
     with pytest.raises(ValueError, match="more than once"):
-        fit_markers(one, sites(G), tested=pl.concat([tested(r0="G"), tested(r0="C")]))
+        fit_markers(one, sites(G), tested=pl.concat([alternates(r0="G"), alternates(r0="C")]))
 
 
 def test_a_facet_with_no_rows_gives_empty_frames() -> None:
@@ -416,7 +635,7 @@ def random_input(seed: int) -> tuple[Loaded, pl.DataFrame, pl.DataFrame, list[st
             rows.append(marker(pos, [ref, draw.choice((ref, ref + "T"))], ref, text=draw.choice(("DD", "DI"))))
         else:
             rows.append(marker(pos, [draw.choice((ref, ref, *"ACGT")) for _ in range(draw.choice((1, 2, 2, 2)))], ref))
-    known = tested(**{f"r{row}": draw.choice("ACGT") for row in draw.sample(range(150), 40)})
+    known = alternates(**{f"r{row}": draw.choice("ACGT") for row in draw.sample(range(150), 40)})
     return chip(*rows, strand=draw.choice(("forward", "mixed", None))), sites(*records), known, draw.choice(([], ["22"]))
 
 

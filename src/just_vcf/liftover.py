@@ -53,11 +53,12 @@ short:
    (`source_ref_unstated`): that ALT was spelled against the `N`, so comparing the target's base with
    it, swapping and re-indexing the genotype would set an allele the source never placed against a
    base (`N` → `G`, `0/0`, over `A` where the target reads `G`, would lift as `G` → `A`, `1/1`).
-   **A reference call over a base the target writes otherwise** (3a, RM355, D9): a single-base `0/0` record
-   with no ALT left as `ref_mismatch_after_lift` is the variant the call implies on the target, REF the
-   target's base, ALT the source's, every haplotype that ALT, marked `evidence_basis = ref_block`
-   (`_derived_sites`); the report says `lift_derived`. A `0/0` naming an ALT the target's base is not gains the
-   target's REF (RM352, above) and is marked `ref_block` alike, `lift_ref_added` and `lift_derived` both.
+   **A reference call over a base the target writes otherwise** (3a, RM355, D9, D17): a `ref` block's base there
+   lifts as the variant the call implies (step 4). A single-base `0/0` record with no ALT does not (D17, RM378:
+   on HG002 such a record's `0/0` was mostly the caller's error): it stays behind as `ref_call_mismatch_after_lift`,
+   apart from `ref_mismatch_after_lift`, and is counted (`_derived_sites`). A `0/0` naming an ALT the target's
+   base is not gains the target's REF (RM352, above) and is marked `evidence_basis = ref_block`, the report saying
+   `lift_ref_added` and `lift_derived` both.
    **Silence over a base the target writes otherwise** (3b, RM367, D13): where a whole-genome VCF's silence reads as
    reference (`absence_support`, never forced), every base no row and no block covers is the source's base; where the
    target writes another, `from_silence=True` writes the variant a block there would give (`_silent_blocks`, lifted
@@ -187,7 +188,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 26
+LIFT_VERSION = 27
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -227,7 +228,9 @@ beside RM355's 24, and merged after it, where a `0/0` naming an ALT that gains t
 `evidence_basis = ref_block`, as step 3a marks a reference call re-spelled; 26: a whole-genome VCF's silence
 where the target writes another base is counted, passed over in a warning and `Lifted.silence`, or, asked for with
 `from_silence=True`, written as the variant D9 writes from a block, marked `evidence_basis = inferred_from_silence`,
-but never on a target base the chain reaches from two source regions (RM367, D13; schema 0.0.30).
+but never on a target base the chain reaches from two source regions (RM367, D13; schema 0.0.30); 27: a single-base
+`0/0` record with no ALT over a base the target writes otherwise left behind as `ref_call_mismatch_after_lift`, where
+24 wrote the variant it implies (RM378, D17; `ref` blocks' bases still derive).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -264,6 +267,7 @@ UNLIFTED_REASONS: frozenset[str] = frozenset(
         # What the target says about its alleles.
         "indel_minus_strand",
         "ref_mismatch_after_lift",
+        "ref_call_mismatch_after_lift",
         # Symbolic SVs (step 5).
         "sv_end_unlifted",
         "sv_ends_apart",
@@ -308,9 +312,14 @@ REASON_TEXT: dict[str, str] = {
     "indel_minus_strand": "an indel or SV on a minus-strand block lifted to the target contig's first base, with no base before it to anchor on",
     "ref_mismatch_after_lift": (
         "the target's REF equals none of the row's alleles and cannot be added as REF (it holds an N, or the row has no "
-        "sequence ALT, RM352) nor read as a reference call a variant is derived from (RM355), or an SV's or breakend's "
-        "padding base differs; for a reference block's base, the target's base is not the source's base the block called "
-        "(RM335) and no variant could be derived there (the block's ploidy unknown, or a base not ACGT; RM355)"
+        "sequence ALT, RM352), or an SV's or breakend's padding base differs; for a reference block's base, the target's "
+        "base is not the source's base the block called (RM335) and no variant could be derived there (the block's ploidy "
+        "unknown, or a base not ACGT; RM355)"
+    ),
+    "ref_call_mismatch_after_lift": (
+        "a single-base 0/0 record with no ALT over a base the target writes otherwise: the variant the call implies there "
+        "is not written, since on GIAB HG002 such a record's 0/0 was mostly the caller's error (D17, RM378); a ref block's "
+        "base still derives one"
     ),
     "breakend_not_lifted": (
         "a breakend ALT that is none of VCF's four forms or a single breakend (brackets that do not pair, bases other than ACGTN), "
@@ -367,11 +376,11 @@ REPORT = pl.Schema(
 """`Lifted.report`: the parent's `calls` row, then where it went (`lift_chrom`, 1-based `lift_pos`,
 the block's strand `+`/`-`, whether REF and an ALT swapped, whether the target's REF was added before the row's
 alleles, RM352) or why not (`lift_reason`, null when lifted), and `lift_derived`: True where the lifted row is a
-variant derived from the parent's reference call, a single-base `0/0` record with no ALT over a base the target
-writes otherwise (RM355, D9), or a `0/0` record naming an ALT whose target REF was added (then `lift_ref_added`
-is True too: RM352 built its alleles, and D9 marks it), False on any other lifted row, null where it did not lift. A
-row derived from a block has no parent row here: it is counted in the warnings, and marked in the facet
-(`evidence_basis = ref_block`)."""
+variant derived from the parent's reference call, a `0/0` record naming an ALT whose target REF was added (then
+`lift_ref_added` is True too: RM352 built its alleles, and D9 marks it), False on any other lifted row, null where it
+did not lift. A single-base `0/0` record with no ALT over a base the target writes otherwise does not lift
+(`ref_call_mismatch_after_lift`, D17). A row derived from a block has no parent row here: it is counted in the
+warnings, and marked in the facet (`evidence_basis = ref_block`)."""
 
 BLOCK_REPORT = pl.Schema({"lift_reason": pl.String, "pieces": pl.UInt64, "bases": pl.UInt64})
 """What a lift left behind of the `blocks` frame: per reason, the pieces and the bases in them."""
@@ -1779,7 +1788,7 @@ def _lift_contig(
                 pl.lit(None, dtype=pl.Int64).alias("_new_end"),
             ),
             {**_BND_PLACED, **_GAP_PLACED},
-        ).with_columns(pl.lit(False).alias("_derive"), pl.lit(False).alias("_derive_added"))
+        ).with_columns(pl.lit(False).alias("_derive_added"))
         if candidates.height:
             work = work.with_columns(pl.col("lift_reason").fill_null(pl.lit("no_chain_block")))
 
@@ -1794,7 +1803,7 @@ def _lift_contig(
         pl.when(ok).then(pl.col("_swap")).alias("lift_swapped"),
         pl.when(ok).then(pl.col("_add").fill_null(False)).alias("lift_ref_added"),
         pl.col("lift_reason"),
-        pl.when(ok).then(pl.col("_derive") | pl.col("_derive_added")).alias("lift_derived"),
+        pl.when(ok).then(pl.col("_derive_added")).alias("lift_derived"),
     )
     lifted = pl.concat(
         [
@@ -1808,23 +1817,25 @@ def _lift_contig(
 
 
 def _derived_sites(work: pl.DataFrame, vcf: bool, counts: Counter[str]) -> pl.DataFrame:
-    """Placed rows with `_derive`: a single-base `0/0` record with no ALT (a stated one, every haplotype called
-    reference, its source REF a base it states) left as `ref_mismatch_after_lift` because the target writes
-    another base there is a reference call of that base (RM355, D9). It lifts as the variant it implies on the
-    target: REF the target's base, ALT the source's (complemented on a minus strand), every haplotype that
-    ALT (`_lifted_rows`), marked `evidence_basis = ref_block`. Only where both bases are A, C, G or T. A
+    """Placed rows' reference calls over a base the target writes otherwise (step 3a).
+
+    A single-base `0/0` record with no ALT (a stated one, every haplotype called reference, its source REF a base it
+    states, both bases A, C, G or T) left as `ref_mismatch_after_lift` because the target writes another base there
+    is a reference call of that base. RM355 (D9) lifted it as the variant it implies; D17 (RM378) takes that back,
+    since on GIAB HG002 such a record's `0/0` was mostly the caller's error (1 of 12 judged rows agreed), so it stays
+    behind under a reason of its own, `ref_call_mismatch_after_lift`, apart from the rows no reading applies to. A
     half-called `0/.`, an array's letters (`source_ref_read` False: its row is the chip's genotype, not a reference
-    call) and an `N` the source wrote for REF (`ref_check = unstated`, F23) stay behind as before.
+    call) and an `N` the source wrote for REF (`ref_check = unstated`, F23) stay `ref_mismatch_after_lift`.
 
     A `0/0` naming an ALT the target's base is not lifts by RM352's rule (`_add`: the target's REF added, the
     genotype `1/1` over the source's REF), and is the same reference call re-spelled against the target, so it is
-    marked `ref_block` too (`_derive_added`, step 3a's decision: never `assay`, which would read as a caller's variant
-    call). Its alleles are RM352's, never rewritten as `_derive`'s are: the two never hold on one row."""
+    marked `ref_block` (`_derive_added`, step 3a's decision: never `assay`, which would read as a caller's variant
+    call). D17 leaves it so: HG002's public files hold no such record to measure it by."""
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
     gt = pl.col("gt")
     all_zero = gt.is_not_null() & (gt.list.len() > 0) & gt.list.eval(pl.element().is_not_null() & (pl.element() == 0)).list.all()
     bases = pl.col("ref").str.contains("^[ACGT]$") & pl.col("_t_ref").str.contains("^[ACGT]$")
-    derive = (
+    reference_call = (
         (pl.col("lift_reason") == "ref_mismatch_after_lift")
         & ~pl.col("_sv")
         & ~pl.col("_bnd")
@@ -1844,13 +1855,12 @@ def _derived_sites(work: pl.DataFrame, vcf: bool, counts: Counter[str]) -> pl.Da
         & all_zero
         & ~array_row(vcf)
     ).fill_null(False)
-    work = work.with_columns(derive.alias("_derive"), added.alias("_derive_added"))
-    counts["derived_site_rows"] += int(work["_derive"].sum())
-    counts["derived_added_rows"] += int(work["_derive_added"].sum())
-    return work.with_columns(
-        pl.when(pl.col("_derive")).then(None).otherwise(pl.col("lift_reason")).alias("lift_reason"),
-        pl.when(pl.col("_derive")).then(False).otherwise(pl.col("_swap")).alias("_swap"),
+    work = work.with_columns(
+        pl.when(reference_call).then(pl.lit("ref_call_mismatch_after_lift")).otherwise(pl.col("lift_reason")).alias("lift_reason"),
+        added.alias("_derive_added"),
     )
+    counts["derived_added_rows"] += int(work["_derive_added"].sum())
+    return work
 
 
 _BND_PLACED = {"_bnd_alts": CALLS["alts"], "_bnd_cipos": CALLS["cipos"], "_bnd_ciend": CALLS["ciend"]}
@@ -3127,16 +3137,6 @@ def _lifted_rows(
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
-    derive = pl.col("_derive").fill_null(False)
-    if out.select(derive.any()).item():
-        # A reference call over a base the target writes otherwise (`_derived_sites`, RM355): REF is the target's
-        # base, already read; the source's base, carried to the target's strand, is the one ALT every haplotype holds.
-        out = out.with_columns(
-            pl.when(derive).then(pl.concat_list(pl.col("_lifted_ref"))).otherwise(pl.col("alts")).alias("alts"),
-            pl.when(derive).then(pl.col("gt").list.eval(pl.element() + 1)).otherwise(pl.col("gt")).alias("gt"),
-            pl.when(derive).then(pl.col("_lifted_ref").repeat_by(pl.col("gt").list.len())).otherwise(pl.col("gt_alleles")).alias("gt_alleles"),
-            pl.when(derive).then(pl.lit(EvidenceBasis.REF_BLOCK.value)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(CALLS["evidence_basis"]).alias("evidence_basis"),
-        )
     derive_added = pl.col("_derive_added").fill_null(False)
     if out.select(derive_added.any()).item():
         # A `0/0` naming an ALT, its target REF added (`_derived_sites`): RM352's alleles, D9's mark.
@@ -3397,12 +3397,10 @@ def _warnings(
             f"{counts['gap_base_rows']} single-base row(s) and {counts['gap_base_block_bases']} block base(s) in a gap of exactly one base on "
             "both sides of one chain read as aligned, at the offset of the blocks either side; REF compared on the target as on any row"
         )
-    if counts["derived_site_rows"] or counts["derived_block_rows"]:
+    if counts["derived_block_rows"]:
         lines.append(
-            f"{counts['derived_block_rows'] + counts['derived_site_rows']} row(s) derived from a reference call where the target writes "
-            f"another base ({counts['derived_block_rows']} from ref blocks' bases, {counts['derived_site_rows']} from single-base 0/0 records "
-            "with no ALT): REF the target's base, ALT the source's, every haplotype that ALT, evidence_basis ref_block; no caller called "
-            "them variants (RM355)"
+            f"{counts['derived_block_rows']} row(s) derived from ref blocks' bases where the target writes another base: REF the "
+            "target's base, ALT the source's, every haplotype that ALT, evidence_basis ref_block; no caller called them variants (RM355)"
         )
     if counts["derived_added_rows"]:
         lines.append(

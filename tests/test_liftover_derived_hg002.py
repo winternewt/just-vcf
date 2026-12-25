@@ -1,4 +1,4 @@
-"""RM355 on real data: HG002's reference calls lifted to GRCh38 where the references differ, checked against GIAB.
+"""RM355 and RM378 on real data: HG002's reference calls lifted to GRCh38 where the references differ, checked against GIAB.
 
 Opt-in, public data only, counts only (no record is printed). Inputs as `tests/test_liftover_gap_base_hg002.py`
 reads them: GIAB HG002 v4.2.1's GRCh37 and GRCh38 benchmark VCFs and confident regions in `JUST_VCF_GIAB_DIR`, a
@@ -14,12 +14,13 @@ store holding GRCh37 and GRCh38 (`JUST_VCF_TEST_REFERENCE_DIR`), UCSC's hg19ToHg
    `HG002*.g.vcf.gz`, any cut: docs/PROVENANCE.md names Illumina's 2014 run, GATK 1.6 with gvcftools blocks, cut to
    chr21 and chr22), it is lifted and every derived row read against both benchmarks: where GRCh37's says the
    caller's reference call was right, GRCh38's must agree with the derived row. Where it says the call was wrong,
-   the derived row inherits the caller's error; those are counted, never asserted away. The file's own blocks are
-   measured too, though none derives where its calls mix ploidies: of the bases where the references differ under
-   one of its `ref` blocks, how many GIAB's benchmarks confirm as the source's base twice (the reference call
-   right, so a derived row would agree), and how many they show called otherwise. The rows from the file's
-   blocks (their GT ploidy kept, schema 0.0.29) must agree with GRCh38 at every GIAB reference site among them;
-   the rows from its `0/0` records are counted by FILTER, not asserted beyond a confirmed call never disagreeing.
+   the derived row inherits the caller's error; those are counted, never asserted away. The rows from the file's
+   blocks (their GT ploidy kept, schema 0.0.29) must agree with GRCh38 at every GIAB reference site among them.
+   Its single-base `0/0` records with no ALT over a base GRCh38 writes otherwise derive nothing (D17, RM378: RM355
+   measured them here at 1 of 12 judged rows agreeing with GRCh38's benchmark): each stays behind as
+   `ref_call_mismatch_after_lift`, the reason's count in `Lifted.reasons` is the report's, and GRCh37's benchmark
+   judges the caller's `0/0` there, counted by FILTER. A `0/0` naming an ALT (RM352's added REF, marked derived, or
+   the older swap to `1/1`) is read the same way where the file has one; this one has none.
 """
 
 from collections import Counter
@@ -88,11 +89,11 @@ def test_a_real_hg002_gvcfs_derived_rows_agree_with_grch38_where_its_reference_c
         lift = "not_judged" if after is None else ("agree" if after == sorted(row["alts"][0] for _ in row["gt"]) else "disagree")
         return call, lift
 
-    # The rows derived from 0/0 records, split by the record's own FILTER.
+    # The rows derived from 0/0 records naming an ALT (RM352's added REF), split by the record's own FILTER.
     sites: Counter[tuple[str, str, str]] = Counter()
     for parent in parents.iter_rows(named=True):
         row = derived.pop((parent["lift_chrom"], parent["lift_pos"]))
-        assert (parent["alts"] == [] or parent["lift_ref_added"]) and set(parent["gt"]) == {0}, "a 0/0 record, with no ALT or its target REF added"
+        assert parent["alts"] and parent["lift_ref_added"] and set(parent["gt"]) == {0}, "a 0/0 record naming an ALT, its target REF added"
         assert row["ref"] == inputs.sequences[("GRCh38", row["chrom"])][row["pos"] - 1] != row["alts"][0], "REF is GRCh38's base, ALT another"
         passed = "pass" if parent["filters"] in (None, ["PASS"]) else "filtered"
         sites[(passed, *judged(row, parent["chrom"], parent["pos"]))] += 1
@@ -107,11 +108,26 @@ def test_a_real_hg002_gvcfs_derived_rows_agree_with_grch38_where_its_reference_c
         one = by_target.get((row["chrom"], row["pos"]))
         site = "not_a_giab_site" if one is None else ("giab_reference" if one.kind == "reference" else "giab_called")
         blocks[(site, lift)] += 1
-    print(f"\nRM355 HG002 gVCF ({gvcf.name}): {calls.height} derived rows, {parents.height} from 0/0 records, {len(derived)} from ref blocks")
+    # The single 0/0 records with no ALT over a base GRCh38 writes otherwise (D17): left behind, the caller's call judged.
+    report = lifted.report.filter(pl.col("chrom").is_in(inputs.contigs))
+    behind = report.filter(pl.col("lift_reason") == "ref_call_mismatch_after_lift").collect()
+    assert lifted.reasons.get("ref_call_mismatch_after_lift", 0) == lifted.report.filter(pl.col("lift_reason") == "ref_call_mismatch_after_lift").collect().height
+    calls_behind: Counter[tuple[str, str]] = Counter()
+    for parent in behind.iter_rows(named=True):
+        assert parent["alts"] == [] and set(parent["gt"]) == {0} and len(parent["ref"]) == 1, "a single-base 0/0 record with no ALT"
+        source = inputs.sequences[("GRCh37", parent["chrom"])][parent["pos"] - 1]
+        before = genotype(inputs.records37[parent["chrom"]], b37[parent["chrom"]], parent["pos"] - 1, source)
+        call = "not_judged" if before is None else ("call_right" if before == [source, source] else "call_wrong")
+        calls_behind[("pass" if parent["filters"] in (None, ["PASS"]) else "filtered", call)] += 1
+    swapped = report.filter(pl.col("lift_swapped").fill_null(False) & pl.col("gt").list.eval(pl.element() == 0).list.all()).collect().height
+    print(f"\nRM355 HG002 gVCF ({gvcf.name}): {calls.height} derived rows, {parents.height} from 0/0 records naming an ALT, {len(derived)} from ref blocks")
+    print(f"RM378 HG002 gVCF single 0/0 records left behind by (FILTER, GRCh37 on the call): {dict(sorted(calls_behind.items()))}; 0/0 records swapped: {swapped}")
     print(f"RM355 HG002 gVCF 0/0 rows by (FILTER, GRCh37 on the call, GRCh38 on the row): {dict(sorted(sites.items()))}")
     print(f"RM355 HG002 gVCF block rows by (GIAB site kind on GRCh37, GRCh38 on the row): {dict(sorted(blocks.items()))}")
     print(f"RM355 HG002 gVCF warnings: {[w for w in lifted.loaded.warnings if 'derived' in w or 'ploidy' in w]}")
     assert len(derived) > 0, "the file's ref blocks, their GT ploidy kept (schema 0.0.29), derive rows"
+    assert behind.height > 0, "the file's single 0/0 records over a base GRCh38 writes otherwise stay behind (D17)"
+    assert report.filter(pl.col("lift_derived").fill_null(False) & (pl.col("alts").list.len() == 0)).collect().is_empty(), "no row derives from a 0/0 with no ALT"
     assert sum(n for (_, call, lift), n in sites.items() if call == "call_right" and lift == "disagree") == 0, sites
     assert blocks[("giab_reference", "disagree")] == 0, blocks
     assert blocks[("giab_reference", "agree")] > 0, blocks

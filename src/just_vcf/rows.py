@@ -52,6 +52,7 @@ from just_vcf.schema import (
     conform,
     contig_map,
     empty,
+    past_autosomes_warning,
     stated_provenance,
 )
 
@@ -156,7 +157,10 @@ def load_rows(
             f"assembly {label!r} is none of the labels just-vcf gives an assembly ({', '.join(ASSEMBLY_LENGTHS)}); panels and "
             "reference collections are matched by the label as written"
         )
+    # A caller's contig names are its own: PLINK's 23 to 26 are not read as X, Y, XY and MT here (RM357).
     contigs = contig_map(frame["chrom"].unique().to_list())
+    if (past := past_autosomes_warning([entry["chrom"] for entry in contigs])) is not None:
+        warnings.append(past)
     facet_id = _facet_id(calls, contigs, label, means, kind, classes)
     facet = {
         "facet_id": facet_id,

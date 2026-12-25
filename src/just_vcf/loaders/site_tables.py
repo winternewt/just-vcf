@@ -240,7 +240,7 @@ def _casava_snp_table(data: bytes, spec: FormatSpec) -> SiteTable:
     ref = pl.col("ref_base").str.to_uppercase()
     counts = {base: pl.col(f"{base.lower()}_bases").cast(pl.UInt32, strict=False) for base in _BASES}
     frame = frame.with_columns(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=False),
         pl.col("pos").alias("end_pos"),
         ids_expr("dbsnp").alias("ids"),
         pl.when(ref.str.contains(r"^[ACGTN]$")).then(pl.col("ref_base")).otherwise(None).alias("source_ref"),
@@ -337,7 +337,7 @@ def _casava_indel_table(data: bytes, spec: FormatSpec) -> SiteTable:
         frame = frame.filter(~(insertion & (pl.col("pos") == 1)))
     gq = pl.col("q_max_gtype").cast(pl.Int64, strict=False)
     frame = frame.with_columns(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=False),
         pl.when(insertion).then(pl.col("pos") - 1).otherwise(pl.col("pos")).cast(pl.UInt32).alias("pos"),
         pl.when(insertion).then(None).otherwise(pl.col("pos") + ref.str.len_chars().cast(pl.UInt32) - 1).cast(pl.UInt32).alias("end_pos"),
         pl.lit(None, dtype=pl.List(pl.String)).alias("ids"),
@@ -402,7 +402,7 @@ def _soapsnp_cns(data: bytes, spec: FormatSpec) -> SiteTable:
     frame = _positions(frame, "position", table)
     gq = pl.col("consensus_quality").cast(pl.Int64, strict=False)
     frame = frame.with_columns(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=False),
         pl.col("pos").alias("end_pos"),
         pl.lit(None, dtype=pl.List(pl.String)).alias("ids"),
         pl.when(pl.col("ref").str.contains(r"^[ACGTN]$")).then(pl.col("ref")).otherwise(None).alias("source_ref"),
@@ -500,7 +500,7 @@ def _color_variant_set(data: bytes, spec: FormatSpec) -> SiteTable:
     readable = pl.col("ref").str.contains(sequence) & pl.col("alt").str.contains(sequence)
     gt = pl.col("zygosity").replace_strict(_ZYGOSITY_GT, default=None, return_dtype=pl.List(pl.UInt8))
     frame = frame.with_columns(
-        *chrom_columns("chromosome"),
+        *chrom_columns("chromosome", plink_codes=False),
         pl.when(readable).then(pl.col("ref")).otherwise(None).alias("source_ref"),
         pl.when(readable).then(pl.concat_list("alt")).otherwise(None).alias("alts"),
         pl.when(readable).then(gt).otherwise(None).alias("gt"),
@@ -553,7 +553,7 @@ def _get_evidence_gff(data: bytes, spec: FormatSpec) -> SiteTable:
     if backwards:
         table.warnings.append(f"{backwards} row(s) whose end is not a position at or after their start dropped")
     frame = frame.filter(pl.col("_end").is_not_null() & (pl.col("_end") >= pl.col("pos").cast(pl.Int64)))
-    frame = frame.with_columns(pl.col("_end").cast(pl.UInt32).alias("end_pos"), *chrom_columns("chromosome"))
+    frame = frame.with_columns(pl.col("_end").cast(pl.UInt32).alias("end_pos"), *chrom_columns("chromosome", plink_codes=False))
 
     attributes = pl.col("attributes")
     is_ref = (pl.col("type") == "REF") & (attributes == ".")

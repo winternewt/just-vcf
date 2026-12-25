@@ -46,6 +46,7 @@ from just_vcf.karyotype import (
 from just_vcf.imputation import state_imputed_from
 from just_vcf.liftover import Chain, Lifted, liftover, read_chain
 from just_vcf.links import link_disagreements
+from just_vcf.loaders.vcf_zarr import VcfZarrStoreError
 from just_vcf.loading import (
     LOADABLE_FORMATS,
     DamagedBgzfError,
@@ -55,9 +56,11 @@ from just_vcf.loading import (
     NoSampleError,
     UnsupportedFormatError,
     load,
+    pgen_samples,
     table_samples,
     vcf_samples,
 )
+from just_vcf.loaders.pgen import PgenFilesetError
 from just_vcf.loaders.table import TableLayoutError
 from just_vcf.normalize import normalize
 from just_vcf.probes import AbsenceCause, ChipAbsence, ProbeSet, ProbeSetKind, chip_absence, learn_probe_sets, probe_set
@@ -74,6 +77,7 @@ from just_vcf.person import (
     people,
 )
 from just_vcf.query import Dimension, GenotypeClass, Presence, PresenceBasis, Query, query
+from just_vcf.readings import READINGS, ReadingKind, Readings, ReadingState, reading_groups, readings, summarize_readings
 from just_vcf.phasing import cis_phased_blocks
 from just_vcf.positions import LiftedPositions, lift_positions
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore, reference_dir, resolve_ref
@@ -176,6 +180,7 @@ __all__ = [
     "KaryotypicSex",
     "Pedigree",
     "PedigreeError",
+    "PgenFilesetError",
     "PedigreeAgreement",
     "PEDIGREE_CHECKS",
     "EXPECTED_KINSHIP",
@@ -188,6 +193,10 @@ __all__ = [
     "Presence",
     "PresenceBasis",
     "Query",
+    "READINGS",
+    "ReadingKind",
+    "ReadingState",
+    "Readings",
     "RecordReason",
     "RefCheck",
     "ReferenceMismatchError",
@@ -226,6 +235,7 @@ __all__ = [
     "VariantClass",
     "VcfWritten",
     "VectorPrior",
+    "VcfZarrStoreError",
     "VcfZarrWritten",
     "XCopies",
     "__version__",
@@ -263,6 +273,9 @@ __all__ = [
     "probe_set",
     "pairwise_relatedness",
     "read_chain",
+    "reading_groups",
+    "readings",
+    "summarize_readings",
     "read_pedigree",
     "read_coverage",
     "reference_dir",
@@ -273,6 +286,7 @@ __all__ = [
     "same_person",
     "state_imputed_from",
     "person_karyotype",
+    "pgen_samples",
     "person_sex_chromosome_evidence",
     "sex_chromosome_evidence",
     "sniff",

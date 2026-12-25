@@ -1439,7 +1439,6 @@ def read_records(
     carried key is present, as a typed null when the file does not declare it. `extra_info` are INFO
     keys read for selecting rows (`SF`), as lists of strings.
     """
-    left_out = left_out_of_copy(header)
     info, fmt, scanned_sample = _request(header, sample, extra_info)
     frame = scan(path, info, fmt, scanned_sample)
     if first_record is not None:
@@ -1463,6 +1462,16 @@ def read_records(
         for key in fmt:
             renames[f"fmt_{key}" if key in info else key] = f"fmt_{key}"
     frame = frame.rename({old: new for old, new in renames.items() if old in names})
+    return shape_records(frame, header, extra_info)
+
+
+def shape_records(frame: pl.LazyFrame, header: Header, extra_info: tuple[str, ...] = ()) -> pl.LazyFrame:
+    """Records whose INFO keys are `info_<KEY>` and FORMAT keys `fmt_<KEY>` (one sample's values) in the
+    shape `scan_stats` and `to_rows` read: each carried key's list or single value as its Number says, a
+    typed null for every carried key the records lack, the whole-number keys read as whole numbers, a
+    negative PS left out. `read_records` hands polars-bio's VCF records here; the VCF Zarr loader
+    (`loaders.vcf_zarr`, RM359) its own, read from a store with the store's sentinels already nulls."""
+    left_out = left_out_of_copy(header)
     # A kept key's column moves aside as polars-bio read it (`_keep:info.DP`), before any reshaping of the
     # carried ones; one that also selects a merge's rows (INFO/SF) stays for that too.
     read = set(frame.collect_schema().names())

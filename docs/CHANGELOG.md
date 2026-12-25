@@ -60,6 +60,72 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   target. `genotype_evidence` and `genotype_evidence_at` keep calls before blocks at one position the same way.
   `EvidenceBasis.REF_BLOCK` now reads "materialised from a reference call". No facet held such a row before, so no
   answer changes on an existing facet. Patch.
+- **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
+  S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
+  spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with
+  contig 23's calls on X, 24's on Y, 25's on XY and 26's on MT, silently. The codes now sit in their own table,
+  `schema.PLINK_CONTIG_CODES`, read through `canonical_chrom(name, plink_codes=True)` (and `canonical_chrom_expr`,
+  `contig_map`) by PLINK's `--recode 23` table, the array exports and a panel's sites only. VCF, gVCF, BAM and CRAM
+  coverage, coverage files, site tables, CGI, key=value, Nirvana and `load_rows` keep a contig `23` as `23`. A load
+  or coverage read whose contigs are numbered past 22, bare or `chr`-prefixed (`23`, a dog's `chr23`), warns once, with the count: such a file is no human genome, and
+  its build, karyotype and callset type, read by a human genome's layout, do not describe it. A VCF numbered so gets no
+  inferred callset type (the cow cut and a dense synthetic genome typed `panel` before; S13 saw dog, cow and horse typed
+  `wgs`), so `absence_means` is `unknown`; a type the header states stands. A VCF Zarr store (RM359) is read so too:
+  it warns once and gets no inferred type. A non-human file gets no build from its
+  contig lengths, so its karyotype is `no_build`. An opt-in test reads a cut of a public cow VCF
+  (`JUST_VCF_NONHUMAN_DIR`, `scripts/nonhuman_vcfs.py`, one of the files S15 named). **Values change** on files with
+  contigs 23 to 26 outside PLINK's tables and the arrays, a human VCF written with PLINK's numbering included, whose
+  23 is no longer read as X, and on VCFs numbered past 22, whose inferred `callset_type` and `absence_means` are withheld. `COVERAGE_VERSION` 3: every coverage facet's `facet_id` changes, and `alignment_coverage`
+  computes a cached file's windows again. Patch.
+- **`readings`: what each facet says at every allele, one row per allele and facet** (RM323, the facet grid's item
+  3). `concordance` takes two facets; `readings(person)` reads all of them at every allele any states, by
+  `consensus`'s own reading code, and gives each reading out with a state (`carries`, `reference`, `other`,
+  `no_call`, `unreadable`, `filtered`, `not_looked`), where it came from (`stated`, `site`, `ref_block`, `absence`
+  or why the facet says nothing), the genotype, its copies of the allele, the filters and the grade. Indels meet by
+  VRS id. The long frame is spilled per contig under the cache (`readings/`) and scanned lazily, never collected
+  whole. `Readings.summary` counts agreement patterns by stated library, route and caller (`summarize_readings`
+  takes any grouping); `Readings.pairs` counts what each pair of facets states, and a pair that states the same
+  alleles with the same copies throughout (one run read twice) is warned of. A `ref` block of GQ 0 reads
+  `reference` with `block_gq` 0, counted in a warning. Its test is agreement with `concordance` on every pair of a
+  synthetic set. `consensus` is unchanged. Cache manifests gain `source_sha256s` and `source_paths` for an entry
+  read from several sources, so `clear_cache(source=...)` removes a reading with any of its genomes. Minor: added.
+
+- **`load` reads a VCF Zarr store** (RM359, asked as S15 by just-dna-lite). A directory whose root attributes
+  name a `vcf_zarr_version` sniffs as the new format `vcf_zarr`, whatever it is called; polars-bio reads it
+  (Zarr format 2, version 0.4), and the rows are made by the VCF loader's rules, so a store gets a VCF's facet.
+  A store `write_vcf_zarr` wrote loads back with every carried `calls` column as written, except what the store
+  cannot hold, which is said: `source_gt` null (the genotypes are integers), a row with no GT back as `./.`,
+  FILTER `PASS` withheld where polars-bio's rendering cannot tell it from FILTER `.` (it renders a row with no
+  flag as PASS), `absence_means` unknown where the store's root counts blocks it left out, `ref` back in
+  `source_ref`, no VRS ids, PSO, PSQ, imputation quality or SVCLAIM, and a row the writer wrote unphased for a
+  hapLink or PSL set back unphased (a false negative the store does not record). A stated callset type is not
+  carried: it is inferred again from the rows, as after a `write_vcf` round trip. `sample_meta`,
+  `ploidy_statements` and `method_steps` are null unless the store's `vcf_meta_information` states them
+  (`write_vcf_zarr` writes `fileformat` alone); `vcf_version` is the store's. `source_sha256` is a digest of
+  the store's files. Contig lengths are read where the codec is none, gzip or zlib; a Blosc store's (bio2zarr's)
+  are unknown. Another version or Zarr format 3 is refused with the new `VcfZarrStoreError`; `keep_fields` is
+  refused for a store for now, its other arrays listed in `dropped_fields`. `vcf_samples` lists a store's
+  samples. The command line takes a store's directory as its input (any other directory is a usage error
+  naming no path), and refuses one polars-bio cannot read with the new exit code 14
+  (`ExitCode.VCF_ZARR_STORE`), in its own words; `VcfZarrStoreError` carries `reason` and `version` for it.
+  `loaders.vcf.shape_records` is `read_records`' shaping, split out for the store's records. The
+  example store is `assets/vcf_zarr/example.vcz`; FORMAT_REGISTRY.md regenerated. Additive: minor.
+- **PLINK 2 filesets load** (RM358, S14 from just-dna-lite). `load(path)` reads a `.pgen` (recognised by its magic
+  bytes `6c 1b` and a PLINK 2 storage mode, format `pgen`) with the `.pvar` and `.psam` beside it, through polars-bio's
+  `scan_pgen`, one sample at a time: `load(path, sample=…)` by IID, `just_vcf.pgen_samples(path)` listing them. The
+  `.pvar`'s REF is the row's `source_ref` only where the `.pgen` header states it is the reference's (control byte
+  bits 6-7); a provisional REF (a PLINK 1 import's A2, or a header that does not say) makes the row one of observed
+  letters, which `resolve_ref` reads as an array's, so an A1/A2 guess is never confirmed. The build comes from the
+  `.pvar` header (`##reference`, `##contig`), else is unknown; PLINK's codes 23 to 26 are X, Y, XY and MT, read by
+  RM357's `PLINK_CONTIG_CODES` only where the `.pvar` has no `##chrSet` line. Depth, quality, FILTER, blocks and caller are not
+  stated, so they stay null; a stored dosage is read, polars-bio's derived one is not. A `.pgen` inside an archive or
+  compression layer, a missing companion, or repeated IIDs are refused with `PgenFilesetError`, CLI exit 13 (new).
+  The CLI's no-sample refusal now reads for a `.psam` too. A `.pvar` ALT of `.` (PLINK 2's missing allele) is
+  refused whole by polars-bio 0.37.0, an upstream gap left as it is. PLINK 1 filesets stay unread; FORMATS.md, the
+  README and the refusal of a file not named `.pgen` give the lossless conversion, `plink2 --bfile <prefix>
+  --make-pgen --out <prefix>` (its REF provisional, so read as letters, unless plink2 gets `--ref-from-fa`). New: format `pgen`,
+  `pgen_samples`, `PgenFilesetError`, `ExitCode.PGEN_FILESET`; docs/SCHEMA.md "PLINK 2 filesets", FORMAT_REGISTRY.md
+  regenerated. Additive: minor.
 - **`liftover` reads a base in a one-base chain gap as aligned** (RM351, D8). A single-base row (REF and every ALT one
   base, a site record with no ALT included) on a base the chain leaves out as a gap of exactly one base on both sides
   (a `size 1 1` line) was left behind as `no_chain_block`. It is now placed at the offset of the blocks either side and

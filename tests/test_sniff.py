@@ -13,7 +13,7 @@ from pathlib import Path
 from just_vcf.formats import get_spec
 import pytest
 
-from just_vcf.sniff import HEAD_BYTE_CAP, Sniffed, SniffOutcome, open_payload, sniff
+from just_vcf.sniff import HEAD_BYTE_CAP, PGEN_MODES, Sniffed, SniffOutcome, open_payload, sniff
 
 TWENTYTHREE = get_spec("23andme").example
 VCF = get_spec("vcf").example
@@ -156,6 +156,18 @@ def test_binary_and_text_kinds(tmp_path: Path) -> None:
 def test_bcf_is_detected_by_magic(tmp_path: Path) -> None:
     result = sniff(_write(tmp_path / "calls", _bgzf_block(b"BCF\x02\x02" + b"\x00" * 64) + _bgzf_block(b"")))
     assert (result.outcome, result.format, result.layers) == (SniffOutcome.DETECTED, "bcf", ("bgzf",))
+
+
+def test_pgen_is_detected_by_magic_and_a_plink2_mode(tmp_path: Path) -> None:
+    """`6c 1b` and a PLINK 2 storage mode, by content under any name (here none); `6c 1b 01` is a PLINK 1
+    `.bed`, which is not declared, and another third byte is no PGEN."""
+    for mode in sorted(PGEN_MODES):
+        result = sniff(_write(tmp_path / f"matrix{mode:02x}", b"\x6c\x1b" + bytes([mode]) + b"\x00" * 9))
+        assert (result.outcome, result.format, result.evidence) == (SniffOutcome.DETECTED, "pgen", (f"6c 1b {mode:02x}",))
+    for mode in (0x01, 0x05, 0x30):
+        assert not sniff(_write(tmp_path / f"other{mode:02x}", b"\x6c\x1b" + bytes([mode]) + b"\x00" * 9))
+    zipped = sniff(_write(tmp_path / "matrix.gz", gzip.compress(b"\x6c\x1b\x02" + b"\x00" * 9)))
+    assert (zipped.format, zipped.layers) == ("pgen", ("gzip",))
 
 
 def test_unknown_empty_binary_and_missing_are_different_negatives(tmp_path: Path) -> None:

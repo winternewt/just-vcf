@@ -19,7 +19,7 @@ import polars as pl
 import pytest
 from typer.testing import CliRunner
 
-from just_vcf import ReferenceStore, load, normalize, resolve_ref
+from just_vcf import ReferenceStore, load, normalize, resolve_ref, write_vcf_zarr
 from just_vcf import cli
 from just_vcf.cli import ExitCode, app
 from just_vcf.formats import get_spec
@@ -31,6 +31,7 @@ import test_write_gvcf
 from test_load_rsid import _two_exports
 from test_write_vcf import as_set
 from test_reference import LENGTHS, SEQ, base, contig_lines, other, write_fasta
+from pgen_files import HET, HOM_ALT, Variant, write_fileset
 
 runner = CliRunner()
 
@@ -178,6 +179,22 @@ def test_refusals_have_their_own_exit_codes(tmp_path: Path) -> None:
 
     assert run("load", tmp_path / "absent.vcf").exit_code == ExitCode.USAGE
     assert logging.root.manager.disable == logging.NOTSET
+
+
+def test_a_plink2_fileset_loads_by_sample_and_its_refusals_name_no_one(tmp_path: Path) -> None:
+    """RM358 through the CLI: `--sample` picks one; a fileset missing its `.psam` exits 13, without the path."""
+    other_person = "John_Doe"
+    variants = [Variant("1", 100, "rs1", "A", "G", [HET, HOM_ALT])]
+    path = write_fileset(tmp_path / PERSON, "set", variants, [PERSON, other_person])
+    several = run("load", path)
+    assert several.exit_code == ExitCode.MULTI_SAMPLE
+    chosen = run("load", path, "--sample", other_person, "--json")
+    assert report(chosen)["facets"][0]["rows"] == 1
+    assert_private(chosen, PERSON, other_person)
+    (tmp_path / PERSON / "set.psam").unlink()
+    missing = run("load", path, "--sample", other_person)
+    assert missing.exit_code == ExitCode.PGEN_FILESET and ".psam" in missing.stderr
+    assert_private(missing, PERSON, other_person, str(tmp_path))
 
 
 def test_a_crash_is_told_from_a_refusal_and_its_message_withheld(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -556,3 +573,42 @@ def test_convert_writes_the_kept_fields_back_under_their_own_lines(tmp_path: Pat
     assert written["facet"]["kept_fields"] == {name: source.calls.select(pl.col("extra").struct.field(name).is_not_null().sum()).collect().item() for name in names}
     assert not any("not written" in warning for warning in written["warnings"])
     assert_private(result, PERSON, str(tmp_path))
+
+
+def _store(tmp_path: Path, name: str = f"{PERSON}.vcz") -> Path:
+    """A VCF Zarr store `write_vcf_zarr` wrote from a VCF whose sample is the person-like label (RM359)."""
+    source = vcf(tmp_path / "source.vcf", [("1", 100, "A", "G", "0/1"), ("1", 200, "C", "T", "1/1"), ("2", 300, "G", "GA", "0/1")])
+    return write_vcf_zarr(load(source), tmp_path / name).path
+
+
+def test_sniff_and_load_take_a_vcf_zarr_store_and_name_no_label(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    found = report(run("sniff", store, "--json"))
+    assert found["format"] == "vcf_zarr"
+    result = run("load", store, "--json")
+    [facet] = report(result)["facets"]
+    loaded = load(store)
+    facets, calls = pl.collect_all([loaded.facets, loaded.calls])
+    assert facet["facet_id"] == facets["facet_id"].item() and facet["rows"] == calls.height
+    assert_private(result, PERSON, str(tmp_path))
+
+
+def test_a_directory_that_is_no_store_is_a_usage_error_naming_no_path(tmp_path: Path) -> None:
+    folder = tmp_path / PERSON
+    folder.mkdir()
+    (folder / "genome.vcf").write_text("##fileformat=VCFv4.2\n")
+    for command in ("sniff", "load"):
+        result = run(command, folder)
+        assert result.exit_code == ExitCode.USAGE and "not a VCF Zarr store" in result.stderr
+        assert_private(result, PERSON, str(tmp_path))
+
+
+def test_a_store_polars_bio_cannot_read_has_its_own_exit_code_and_no_library_message(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    attrs = json.loads((store / ".zattrs").read_text())
+    (store / ".zattrs").write_text(json.dumps({**attrs, "vcf_zarr_version": "0.3"}))
+    result = run("load", store)
+    assert result.exit_code == ExitCode.VCF_ZARR_STORE == 14, "14: 13 is the PLINK 2 fileset's (RM358)"
+    assert "refused:" in result.stderr and "0.3" in result.stderr
+    assert_private(result, PERSON, str(tmp_path), f"{PERSON}.vcz")
+    assert "polars-bio reads version" not in result.stderr, "the library's own message is never printed"

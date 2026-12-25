@@ -4,12 +4,13 @@ import re
 
 import pytest
 
-from just_vcf.formats import BCF_FORMAT, FORMATS, REGISTRY, get_spec, validate_format
+from just_vcf.formats import BINARY_FORMATS, FORMATS, REGISTRY, VCF_ZARR_FORMAT, get_spec, validate_format
 from just_vcf.formats.spec import HeaderMode
 from just_vcf.reference import CHR1_LENGTHS
 from just_vcf.sniff import SniffOutcome, sniff
 
-TEXT_SPECS = [spec for spec in REGISTRY if spec.id != BCF_FORMAT]
+TEXT_SPECS = [spec for spec in REGISTRY if spec.id not in BINARY_FORMATS | {VCF_ZARR_FORMAT}]
+"""Every spec recognised from a text head: not one recognised by binary magic (BCF, PGEN) nor a VCF Zarr store (a directory)."""
 
 
 def test_ids_are_unique_and_match_the_vocabulary() -> None:

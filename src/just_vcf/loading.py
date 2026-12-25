@@ -26,7 +26,7 @@ from just_vcf.cache import cache_dir, file_sha256
 from just_vcf.formats import get_spec
 from just_vcf.formats.spec import Family
 from just_vcf.links import APPENDED_EXPORT, CALLER_SPLIT, kin_links
-from just_vcf.loaders import cgi, keyvalue, nirvana, rsid_table, site_tables, table, vcf
+from just_vcf.loaders import cgi, keyvalue, nirvana, pgen, rsid_table, site_tables, table, vcf, vcf_zarr
 from just_vcf.loaders.vcf import KeepFieldsError, MultiSampleError, NoSampleError
 from just_vcf.schema import (
     BLOCKS,
@@ -39,9 +39,12 @@ from just_vcf.schema import (
     CallsetType,
     ContentFilter,
     ExtraDeclaration,
+    canonical_chrom,
     canonical_order,
     contig_map,
     empty,
+    numbered_past_autosomes,
+    past_autosomes_warning,
     stated_provenance,
 )
 from just_vcf.sniff import Sniffed, SniffOutcome, build_from_hints, open_payload, sniff
@@ -51,7 +54,7 @@ logger = logging.getLogger(__name__)
 
 LOADABLE_FORMATS: frozenset[str] = (
     rsid_table.FORMATS | table.FORMATS | vcf.FORMATS | keyvalue.FORMATS | cgi.FORMATS | site_tables.FORMATS
-    | nirvana.FORMATS
+    | nirvana.FORMATS | pgen.FORMATS | vcf_zarr.FORMATS
 )
 """Format ids `load` can read. Grows as loaders land."""
 
@@ -257,6 +260,11 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         raise DamagedBgzfError(damage, None, file_sha256(sniffed.path))
     if not sniffed or sniffed.format not in LOADABLE_FORMATS:
         raise UnsupportedFormatError(sniffed)
+    if keep and sniffed.format in vcf_zarr.FORMATS:
+        raise vcf.KeepFieldsError(
+            f"keep_fields does not read a VCF Zarr store's own arrays yet: its INFO and FORMAT arrays other than the "
+            f"carried ones are listed in dropped_fields ({', '.join(keep)})"
+        )
     if keep and sniffed.format not in vcf.FORMATS:
         # A table's own extra columns are another matter (not built): a format without INFO or FORMAT has no key to keep.
         raise vcf.KeepFieldsError(
@@ -276,6 +284,10 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
             return _load_site_table(sniffed)
         if sniffed.format in nirvana.FORMATS:
             return _load_nirvana(sniffed, sample)
+        if sniffed.format in pgen.FORMATS:
+            return _load_pgen(sniffed, sample)
+        if sniffed.format in vcf_zarr.FORMATS:
+            return _load_vcf_zarr(sniffed, sample)
         return _load_rsid_table(sniffed)
 
 
@@ -287,14 +299,14 @@ def _load_rsid_table(sniffed: Sniffed) -> Loaded:
     if spec.columns and rsid_table.column_line_ok(data, spec) is False:
         warnings.append("the column line does not read rsid, chromosome, position, genotype; columns taken by position")
     # The four fields of the layout are all carried: none dropped, which is `[]`, not null (Decision 5).
-    first = _array_facet(sniffed, calls, build=sniffed.build, options={}, extra={"dropped_fields": [], **_chip(sniffed.format, data, calls, warnings)})
+    first = _array_facet(sniffed, calls, warnings, build=sniffed.build, options={}, extra={"dropped_fields": [], **_chip(sniffed.format, data, calls, warnings)})
     if appended is None:
         return _array_loaded(sniffed, first, warnings)
     # F3: the second export is its own facet, read by its own layout's rules; the two are never merged.
     # Its chip is not inferred: the 23andMe rule reads the first layout's rows, and no rule reads this one.
     # Nor is its build stated: the preamble that states one belongs to the first export, so the label
     # stays unknown until `resolve_ref` scores this export's own rows (F9).
-    second = _array_facet(sniffed, appended.calls, build=None, options={"part": 1}, extra={"relation": APPENDED_EXPORT, "dropped_fields": []})
+    second = _array_facet(sniffed, appended.calls, appended.warnings, build=None, options={"part": 1}, extra={"relation": APPENDED_EXPORT, "dropped_fields": []})
     warnings.append(
         f"a second export in another layout (an allele per column) follows the first {appended.after_rows} data "
         f"row(s): its {appended.calls.height} row(s) are their own facet (relation {APPENDED_EXPORT})"
@@ -312,7 +324,7 @@ def _load_table(sniffed: Sniffed, sample: str | None) -> Loaded:
     build = read.build if read.rows_state_build else sniffed.build or _sibling_build(sniffed)
     options = {} if read.sample_index is None else {"sample_index": read.sample_index}
     extra = {"sample": read.sample, "dropped_fields": read.dropped_columns, **_chip(sniffed.format, data, read.calls, read.warnings)}
-    return _array_loaded(sniffed, _array_facet(sniffed, read.calls, build=build, options=options, extra=extra), read.warnings)
+    return _array_loaded(sniffed, _array_facet(sniffed, read.calls, read.warnings, build=build, options=options, extra=extra), read.warnings)
 
 
 def _load_site_table(sniffed: Sniffed) -> Loaded:
@@ -351,7 +363,7 @@ def _load_site_table(sniffed: Sniffed) -> Loaded:
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, read.blocks is not None).value,
         **classes,
-        "contig_map": contig_map(read.calls["source_chrom"].drop_nulls().unique().to_list()),
+        "contig_map": _contigs(read.calls["source_chrom"].drop_nulls().unique().to_list(), warnings),
         "dropped_fields": read.dropped_columns,
     }
     for warning in warnings:
@@ -397,7 +409,7 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, False).value,
         **classes,
-        "contig_map": contig_map(source_chroms),
+        "contig_map": _contigs(source_chroms, warnings),
         "dropped_fields": nirvana.dropped_fields(head),
     }
     for warning in warnings:
@@ -408,6 +420,107 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
         blocks=empty(BLOCKS),
         warnings=tuple(warnings),
     )
+
+
+def _pgen_fileset(sniffed: Sniffed) -> tuple[Path, Path, Path | None]:
+    """The companions of a `.pgen` that `sniff` read as a plain file; refused inside an archive or a
+    compression layer, since polars-bio reads the three files of a fileset by their paths."""
+    if sniffed.layers or sniffed.member is not None:
+        raise pgen.PgenFilesetError("a PLINK 2 fileset is read from a plain .pgen beside its .pvar and .psam, not from inside an archive or a compression layer")
+    return pgen.fileset(sniffed.path)
+
+
+def pgen_samples(source: Path | str | Sniffed) -> list[str]:
+    """The sample ids (IIDs) of a PLINK 2 fileset, in `.psam` order, given its `.pgen`. They can be real
+    names: treat them as identifying."""
+    sniffed = source if isinstance(source, Sniffed) else sniff(Path(source))
+    if not sniffed or sniffed.format not in pgen.FORMATS:
+        raise UnsupportedFormatError(sniffed)
+    _, psam, _ = _pgen_fileset(sniffed)
+    return pgen.read_psam(psam).iids
+
+
+def _load_pgen(sniffed: Sniffed, sample: str | None) -> Loaded:
+    """A PLINK 2 fileset: one facet for the chosen sample, its REF as the `.pvar` writes it only where the
+    `.pgen` header states it is the reference's (`loaders.pgen`)."""
+    pvar_path, psam_path, pgi_path = _pgen_fileset(sniffed)
+    psam = pgen.read_psam(psam_path)
+    index = pgen.sample_index(psam, sample)
+    header = pgen.read_pgen_header(sniffed.path, pgi_path)
+    pvar = pgen.read_pvar_header(pvar_path)
+    source_sha256 = file_sha256(sniffed.path)
+    # The `.pgen` alone does not identify the data: its alleles and samples are in the companions.
+    options: dict = {"pvar_sha256": file_sha256(pvar_path), "psam_sha256": file_sha256(psam_path)}
+    if pgi_path is not None:
+        options["pgi_sha256"] = file_sha256(pgi_path)
+    if len(psam.iids) > 1:
+        options["sample_index"] = index
+    facet_id = _facet_id(source_sha256, sniffed.member, sniffed.format, options=options)
+    origin = _origin(sniffed, source_sha256)
+    with _work_copy(origin, "pgen") as work:
+        return _load_pgen_rows(sniffed, facet_id, source_sha256, origin, work / "rows.parquet", psam, index, header, pvar)
+
+
+def _load_pgen_rows(
+    sniffed: Sniffed,
+    facet_id: str,
+    source_sha256: str,
+    origin: cache.Origin,
+    rows_path: Path,
+    psam: "pgen.Psam",
+    index: int,
+    header: "pgen.PgenHeader",
+    pvar: "pgen.PvarHeader",
+) -> Loaded:
+    """Read the sample's rows once into a working parquet (with what the counts need), count them, and
+    spill the `calls` frame from it."""
+    variants = pgen.scan(sniffed.path, psam.iids[index])
+    pgen.calls_rows(variants, header, pvar).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    rows = pl.scan_parquet(rows_path)
+    counts = pgen.stats(variants.select("chrom"), rows)
+    warnings = pgen.warnings_for(counts, header, pvar)
+    spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
+    stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
+    warnings += list(hint_warnings)
+    contigs = pvar.contigs or []
+    label, basis, label_warnings = _assembly_label(stated, contigs)
+    warnings += label_warnings
+    # Classes are counted at load only where every row states its REF; otherwise `resolve_ref` counts
+    # them once it has read REF and derived the ALTs, over every row (RM301).
+    if counts["provisional"]:
+        classes: dict = {}
+    else:
+        classes, class_warnings = _variant_classes(facet_id, spilled, callset.stated_content_filters(pvar.meta), callset.named_content_filter(sniffed.path.name))
+        warnings += class_warnings
+    imputed_by = callset.imputation_marker(pvar.meta, list(pvar.info))
+    # No read evidence: a fileset states no depth, quality or likelihood, so RM4 types it only where the
+    # header names an imputation (a `.pvar` written from an imputed VCF keeps its INFO declarations).
+    kind = CallsetType.IMPUTED if imputed_by else None
+    logger.info("%s: callset type %s (%s)", facet_id, kind.value if kind else "unknown", imputed_by or "a PLINK 2 fileset states no read evidence")
+    human = pvar.chr_set is None
+    facet = {
+        "facet_id": facet_id,
+        "source_sha256": source_sha256,
+        "source_path": str(sniffed.path),
+        "member": sniffed.member,
+        "format_id": sniffed.format,
+        "family": sniffed.family.value if sniffed.family else None,
+        "vendor": get_spec(sniffed.format).vendor,
+        "sample": psam.iids[index],
+        "assembly_label": label,
+        "assembly_label_basis": basis.value if basis else None,
+        "sorted_name_length_pairs_digest": sorted_name_length_pairs_digest(contigs) if contigs else None,
+        "reference": detect_source(pvar.meta).reference if pvar.meta else None,
+        "callset_type": kind.value if kind else None,
+        "absence_means": callset.absence_means(kind, False).value,
+        **classes,
+        "contig_map": contig_map(counts["source_chroms"], plink_codes=human),
+        "header_contigs": pvar.contigs,
+        "dropped_fields": pgen.dropped_fields(pvar, psam),
+    }
+    for warning in warnings:
+        logger.warning("%s: %s", facet_id, warning)
+    return Loaded(facets=_facet_frame(facet), calls=spilled, blocks=empty(BLOCKS), warnings=tuple(warnings))
 
 
 def _load_keyvalue(sniffed: Sniffed) -> Loaded:
@@ -440,6 +553,7 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
         inference = callset.classify(spilled, ["DP"], None, _content_filter(classes))
         logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
         kind = inference.callset_type if inference else None
+        contig_warnings: list[str] = []
         facets.append(
             {
                 "facet_id": facet_id,
@@ -456,12 +570,12 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
                 "relation": CALLER_SPLIT,
                 "assembly_label": sniffed.build,
                 "assembly_label_basis": AssemblyLabelBasis.STATED.value if sniffed.build else None,
-                "contig_map": contig_map(counts["chroms"]),
+                "contig_map": _contigs(counts["chroms"], contig_warnings),
                 "dropped_fields": keyvalue.dropped_fields(head),
             }
         )
         calls_parts.append(spilled)
-        warnings += [f"{caller} facet: {w}" for w in [*keyvalue.warnings_for(counts, prefix), *class_warnings]]
+        warnings += [f"{caller} facet: {w}" for w in [*keyvalue.warnings_for(counts, prefix), *class_warnings, *contig_warnings]]
     links = kin_links([facet["facet_id"] for facet in facets], CALLER_SPLIT)
     return _multi_facet_loaded(facets, calls_parts, [empty(BLOCKS)] * len(facets), warnings, links)
 
@@ -553,7 +667,7 @@ def _load_cgi_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Origin, b
         # The files tile the genome in ref and no-call blocks, whatever the type (Decision 4).
         "absence_means": AbsenceMeans.BLOCKS.value,
         **classes,
-        "contig_map": contig_map(chromosomes["chromosome"].to_list()),
+        "contig_map": _contigs(chromosomes["chromosome"].to_list(), warnings),
         "dropped_fields": cgi.dropped_fields(sniffed.format, header),
     }
     for warning in warnings:
@@ -737,12 +851,14 @@ def _sibling_build(sniffed: Sniffed) -> str | None:
 def _array_facet(
     sniffed: Sniffed,
     calls: pl.DataFrame,
+    warnings: list[str],
     *,
     build: str | None,
     options: dict,
     extra: dict,
 ) -> tuple[dict, pl.LazyFrame]:
-    """One facet of a genotype table: an array-like facet row and its calls, in canonical order."""
+    """One facet of a genotype table: an array-like facet row and its calls, in canonical order; a warning
+    on its contigs goes to `warnings`."""
     source_sha256 = file_sha256(sniffed.path)
     facet_id = _facet_id(source_sha256, sniffed.member, sniffed.format, options=options)
     callset = (
@@ -765,7 +881,8 @@ def _array_facet(
         "assembly_label_basis": AssemblyLabelBasis.STATED.value if build else None,
         "callset_type": callset.value if callset else None,
         "absence_means": AbsenceMeans.UNKNOWN.value,
-        "contig_map": contig_map(calls["source_chrom"].unique().to_list()),
+        # An array export's 23 to 26 are PLINK's codes, as its rows were read (`text.chrom_columns`).
+        "contig_map": _contigs(calls["source_chrom"].unique().to_list(), warnings, plink_codes=True),
         **{name: value for name, value in extra.items() if value is not None},
     }
     return facet, canonical_order(rsid_table.to_calls_frame(calls, facet_id))
@@ -779,6 +896,17 @@ def _array_loaded(sniffed: Sniffed, facet: tuple[dict, pl.LazyFrame], warnings: 
     return Loaded(facets=_facet_frame(row), calls=calls, blocks=empty(BLOCKS), warnings=tuple(warnings))
 
 
+def _contigs(source_names: list[str], warnings: list[str], *, plink_codes: bool = False, declared: Sequence[str] = ()) -> list[dict[str, str]]:
+    """The facet's `contig_map` (read with `plink_codes` as the rows were), and `past_autosomes_warning`
+    appended to `warnings` where a contig of the rows or of the header (`declared`) is numbered past 22:
+    such a file is no human genome, and is never read as one silently (RM357, S13)."""
+    mapping = contig_map(source_names, plink_codes=plink_codes)
+    warning = past_autosomes_warning([*(entry["chrom"] for entry in mapping), *(canonical_chrom(name) for name in declared)])
+    if warning is not None:
+        warnings.append(warning)
+    return mapping
+
+
 def _facet_frame(facet: dict) -> pl.LazyFrame:
     """One `facets` row from the columns a loader knows; every other column null."""
     return pl.LazyFrame([facet], schema={name: FACETS[name] for name in facet}).select(
@@ -787,8 +915,11 @@ def _facet_frame(facet: dict) -> pl.LazyFrame:
 
 
 def vcf_samples(source: Path | str | Sniffed) -> list[str]:
-    """The sample names of a VCF, in file order. They can be real names: treat them as identifying."""
+    """The sample names of a VCF (or a VCF Zarr store), in file order. They can be real names: treat them
+    as identifying."""
     sniffed = source if isinstance(source, Sniffed) else sniff(Path(source))
+    if sniffed and sniffed.format in vcf_zarr.FORMATS:
+        return vcf_zarr.samples(vcf_zarr.open_store(sniffed.path))
     if not sniffed or sniffed.format not in vcf.FORMATS:
         raise UnsupportedFormatError(sniffed)
     if sniffed.format == vcf.BCF:
@@ -1044,8 +1175,15 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             facet_id, spilled, stated_filters, named_filter, infer_filter=source.callset_type is not CallsetType.ARRAY
         )
         part_warnings += class_warnings
+        contigs = _contigs(stats["chroms"], part_warnings, declared=[contig["name"] for contig in header.contigs])
+        past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
         if source.callset_type:
             kind = source.callset_type
+        elif past_22:
+            # The inference counts a human genome's autosomes and spans: it does not describe a genome numbered
+            # past 22, so the type is withheld, and absence with it (RM357); `_contigs`' warning says so. A type the
+            # header states stands.
+            kind = None
         else:
             imputed_by = callset.imputation_marker(header.meta, list(header.info))
             inference = callset.classify(spilled, list(header.format), imputed_by, _content_filter(classes))
@@ -1090,7 +1228,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                     else callset.absence_means(kind, stats["any_block"], omitted_called_reference=omitted_called_reference)
                 ).value,
                 **classes,
-                "contig_map": contig_map(stats["chroms"]),
+                "contig_map": contigs,
                 "header_contigs": header.contigs,
                 "vcf_version": header.version,
                 "sample_meta": header.sample_meta,
@@ -1125,6 +1263,142 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         warnings=tuple(warnings),
         # Sorted by name, as `extra`'s fields are; a key no part read has none.
         extra_declarations=tuple(declared[name] for name in sorted(declared)),
+    )
+
+
+def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
+    """A VCF Zarr store (RM359), read by polars-bio and turned into `calls` and `blocks` by the VCF
+    loader's rules (`loaders.vcf_zarr`). The facet is a VCF's, from what the store says; what a store
+    cannot say (the header lines it does not hold, the blocks `write_vcf_zarr` leaves out, the GT text)
+    is unknown, never filled from the store's `just_vcf` attributes, which describe another facet."""
+    store = vcf_zarr.open_store(sniffed.path)
+    sample_ids = vcf_zarr.samples(store)
+    if len(sample_ids) > 1 and sample is None:
+        raise vcf.MultiSampleError(f"{sniffed.path}: {len(sample_ids)} samples; pass sample= to load one (just_vcf.vcf_samples lists them)")
+    if sample is not None and sample not in sample_ids:
+        raise vcf.MultiSampleError(f"{sniffed.path}: the requested sample is not in the store")
+    if not sample_ids:
+        raise vcf.NoSampleError(f"{sniffed.path}: a sites-only VCF Zarr store, with no sample to load")
+    chosen = sample if sample is not None else sample_ids[0]
+    store_contigs = vcf_zarr.contigs(store)
+    header = vcf_zarr.header(store, sample_ids, store_contigs)
+    warnings: list[str] = []
+    if store_contigs is None:
+        warnings.append(
+            "contigs: the store's contig_id and contig_length arrays are in a codec just-vcf does not read, and polars-bio "
+            "does not return them: header_contigs and the lengths' assembly evidence are unknown"
+        )
+    if "GT" not in header.format:
+        warnings.append("no GT: the store has no call_genotype array, so no row's genotype is read (gt is null, unknown, on every row)")
+    elif (header.version_tuple or (0, 0)) >= (4, 4):
+        warnings.append(
+            f"{header.version} store: call_genotype_phased is one flag per call and says nothing of VCF 4.4's leading phase "
+            "indicator, so phased[0] is withheld (null) on every row"
+        )
+    blocks_left_out = store.just_vcf.get("blocks_not_written")
+    if isinstance(blocks_left_out, int) and blocks_left_out > 0:
+        warnings.append(
+            f"{blocks_left_out} reference/no-call block(s) of the facet this store was written from were left out by write_vcf_zarr "
+            "(VCF Zarr has no blocks): absence is unknown, not read from blocks the store does not hold"
+        )
+    source_sha256 = vcf_zarr.store_sha256(sniffed.path)
+    facet_id = _facet_id(source_sha256, None, sniffed.format, options={"sample_index": sample_ids.index(chosen)})
+    origin = cache.Origin(source_sha256=source_sha256, source_path=str(sniffed.path.resolve()), member=None)
+    source = detect_source(header.meta)
+    warnings += source.warnings
+    stated, _, hint_warnings = build_from_hints(get_spec("vcf"), "\n".join(header.meta))
+    warnings += list(hint_warnings)
+    label, basis, label_warnings = _assembly_label(stated, header.contigs)
+    warnings += label_warnings
+    masks = masked.masking(
+        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+    )
+    warnings += masks.warnings
+
+    read = vcf_zarr.records(store, header, chosen)
+    warnings += read.warnings
+    stats = vcf.scan_stats(read.frame)
+    calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False)
+    warnings += row_warnings
+    calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
+    masked_here = bool(masks.contigs) and not stats["any_block"] and source.callset_type in (None, CallsetType.WGS)
+    if masked_here:
+        blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
+    calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
+    spilled = pl.scan_parquet(calls_paths)
+    if masked_here:
+        warnings.append(
+            f"{masks.spans} hard-masked span(s) of the {masked.EDITION} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
+            "where the caller saw N, read as no_call blocks"
+        )
+    flagged, marker_rows = vcf.split_groups(spilled, stats["ploidy_max"] or 1)
+    warnings += vcf.split_warnings(flagged, marker_rows, header)
+    classes, class_warnings = _variant_classes(
+        facet_id,
+        spilled,
+        callset.stated_content_filters(header.meta),
+        callset.named_content_filter(sniffed.path.name),
+        infer_filter=source.callset_type is not CallsetType.ARRAY,
+    )
+    warnings += class_warnings
+    # As for a VCF (RM357): contigs numbered past 22 warn once, and a type the header does not state is not
+    # inferred by a human genome's counts, so absence stays unknown.
+    contigs = _contigs(stats["chroms"], warnings, declared=[contig["name"] for contig in header.contigs])
+    past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
+    if source.callset_type:
+        kind = source.callset_type
+    elif past_22:
+        kind = None
+    else:
+        inference = callset.classify(spilled, list(header.format), callset.imputation_marker(header.meta, list(header.info)), _content_filter(classes))
+        logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
+        kind = inference.callset_type if inference else None
+    absence = AbsenceMeans.UNKNOWN if blocks_left_out else callset.absence_means(kind, stats["any_block"])
+    likelihoods = vcf.gl_source(header)
+    facet = {
+        "facet_id": facet_id,
+        "source_sha256": source_sha256,
+        "source_path": str(sniffed.path),
+        "member": None,
+        "format_id": sniffed.format,
+        "family": sniffed.family.value if sniffed.family else None,
+        "vendor": source.vendor,
+        "caller": source.caller,
+        "caller_version": source.caller_version,
+        # A store keeps only the header lines its `vcf_meta_information` holds (`write_vcf_zarr` writes `fileformat`
+        # alone): what no pair states is unknown, null, never the `[]` a VCF header read whole would give.
+        "ploidy_statements": source.ploidy_statements or None,
+        "callset_type": kind.value if kind else None,
+        "phasing_method": source.phasing_method,
+        "reference": source.reference,
+        "aligner": source.aligner,
+        "aligner_version": source.aligner_version,
+        "method_steps": [step.as_row() for step in source.steps] or None,
+        "relation": None,
+        "sample": chosen,
+        "assembly_label": label,
+        "assembly_label_basis": basis.value if basis else None,
+        "sorted_name_length_pairs_digest": sorted_name_length_pairs_digest(header.contigs),
+        "absence_means": absence.value,
+        **classes,
+        "contig_map": contigs,
+        "header_contigs": header.contigs if store_contigs is not None else None,
+        "vcf_version": vcf_zarr.stated_version(store),
+        "sample_meta": header.sample_meta or None,
+        "dropped_fields": vcf_zarr.dropped_fields(header),
+        "split_marker": ",".join(sorted(header.split_markers)) if marker_rows else None,
+        "gl_source": likelihoods.value if likelihoods else None,
+    }
+    frame = pl.LazyFrame([facet], schema={name: FACETS[name] for name in facet}).select(
+        [pl.col(name) if name in facet else pl.lit(None, dtype=dtype).alias(name) for name, dtype in FACETS.items()]
+    )
+    for warning in warnings:
+        logger.warning("%s: %s", facet_id, warning)
+    return Loaded(
+        facets=frame,
+        calls=vcf.with_split_groups(spilled, flagged),
+        blocks=pl.scan_parquet(blocks_paths),
+        warnings=tuple(warnings),
     )
 
 

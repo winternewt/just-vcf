@@ -2190,3 +2190,71 @@ disagree): they are the test's control. `lift_positions` keeps `chain_gap`. The 
 bases as ours alone. `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's half day, plus the opt-in
 HG002 count.
 
+
+## RM357 — PLINK's contig codes 23 to 26 rewrite a VCF's own contigs 23 to 26 as X, Y, XY and MT
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM364
+**State:** building; built on branch rm357-plink-codes-scoped (9f8f26f), merging with RM358, RM359 and RM323 · **Owner:** lead
+
+Severity: high for any file with 23 or more autosomes (every non-human VCF), none for a human one · Status: not started
+
+Reported as S13 item 1 by just-dna-lite (2026-12-24): a VCF declaring contigs 1 to 38 and X, and a real cow VCF, load with
+contig 23's calls on X, 24's on Y, 25's on XY and 26's on MT, silently. Read against main: `schema.CONTIG_ALIASES` holds
+PLINK's array codes (`"23": "X"` to `"26": "MT"`) beside the spellings, and every reader that canonicalises a contig name
+applies the whole table (`canonical_chrom_expr`, `site_genotypes`, `breakends`, `coverage`), so the codes reach VCF, BAM and
+coverage reads too. The codes belong to the formats that use them (PLINK's text tables, the array exports); a VCF or BAM
+names its contigs in its own header. A file whose contigs then stay as written is no human file, and whatever S12's desk
+question ([#995](https://github.com/fogbank-isles/desk/issues/995)) decides, it must not be read as one silently. Ships as a
+patch; the changelog names S13. A test needs a VCF that declares contigs past 22 and a control that the codes still map in a
+PLINK text table.
+
+
+## RM358 — A loader for PLINK 2 filesets, through polars-bio's `scan_pgen`
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM360
+**State:** building; built on branch rm358-pgen-loader (2b88b02), merges with RM357 and RM359 · **Owner:** lead
+
+Severity: medium · Status: not started
+
+Asked as S14 by just-dna-lite (2026-12-24). polars-bio reads a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) lazily, choosing
+samples, with `scan_pgen` / `read_pgen` (in the mirror at the lock's 0.37.0, `polars_bio/io.py`), so by the person's
+2026-09-28 rule ("if it is here for free, let it be") a loader belongs here: one sample or several, the facet a VCF gets, and
+what such a file cannot state (depth, quality, FILTER, reference blocks, often the build) said as unknown, never guessed. A
+new loader is additive: a minor release. Not in this item: PLINK 1 filesets (`.bed`, `.bim`, `.fam`), which polars-bio does
+not read (its `scan_bed` is the interval format); `plink2 --make-pgen` converts one losslessly, and the reporter's case for
+it, AADR's present-day and ancient genotypes, is read here already from AADR's EIGENSTRAT release (`build_aadr_panel`). A
+PLINK 1 reader of our own is a new item if a consumer still needs it. just-dna-lite offers public test filesets of both kinds.
+
+
+## RM359 — A loader for VCF Zarr, through polars-bio's `scan_vcf_zarr`
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM362
+**State:** building; built on branch rm359-vcf-zarr-loader (f133a3f), merges with RM357, RM358 and RM323 · **Owner:** lead
+
+Severity: medium · Status: not started
+
+Asked as S15 by just-dna-lite (2026-12-24). just-vcf writes VCF Zarr 0.4 (`write_vcf_zarr`) and reads none. polars-bio reads
+it with `scan_vcf_zarr` / `read_vcf_zarr` (since 0.31, so in the lock's 0.37.0: `polars_bio/io.py` in the mirror), so by the
+person's 2026-09-28 rule ("if it is here for free, let it be") the loader belongs here: the facet a VCF gets, and a round
+trip through `write_vcf_zarr` as its first test, with what the store does not carry said as unknown. Additive: a minor release.
+
+
+## RM323 — An N-way reading: consensus's per-facet states given out as rows
+**Ended:** 2026-12-24 · done in 927f6d3, residuals: RM361
+**State:** building; built on branch rm323-nway-reading (357eb4a), merges with RM357, RM358 and RM359 · **Owner:** lead
+
+Severity: medium · Status: not started; item 3 of the facet grid
+
+`concordance` takes two facets (39 cells are 741 runs). `consensus` already reads every facet at every stated allele
+(`stated`, `site`, `ref_block`, `absence`, silent with a reason) but returns only counts. Give the reading out: one row
+per allele and facet, its state (carries it, called reference, called something else, no-call, filtered, not looked at),
+genotype and confidence; a summary counting agreement patterns by library, route and caller (RM320). No winner picked
+(charter 8), no state folded into a boolean (charter 7). Meets indels by VRS id, as `concordance` does, not by spelling
+as `consensus` does today; its test is agreement with `concordance` on every pair.
+
+The lead's calls, listed for veto: the frame is long (allele × facet), lazy, spilled to parquet in the cache under a key
+of the facets' ids and the library version, like `consensus`'s; computed on demand, never stored in the person's store.
+This amends RM280's rejection of per-facet rows as a second copy of the parents' calls: here they are the answer asked
+for, and not kept. Sized at about a day of a builder's time.
+
+The pm's survey (§ 1.3 of the findings above): `consensus` already builds one row per allele and facet internally, in
+seven states; RM323 publishes those rather than computing them again, each `ref_block` row with its grade (in the slice
+tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
+

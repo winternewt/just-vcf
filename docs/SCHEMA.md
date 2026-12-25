@@ -2161,12 +2161,27 @@ same rule as the package: a new nullable column is minor, and a rename or retype
 | Option | Cost |
 |---|---|
 | A. Verbatim per source (`chr1`, `1`, `23`) | Every cross-facet join has to know every spelling |
-| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. Array codes `23`→`X`, `24`→`Y`, `26`→`MT`. T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
+| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. PLINK's codes `23`→`X`, `24`→`Y`, `25`→`XY`, `26`→`MT` only where the format writes them (PLINK's text tables, the array exports, a panel's integer chromosome); a VCF, BAM, coverage file, site table or caller's rows keep a contig `23` as named (RM357). T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
 | C. The seqcol's own names | Needs the seqcol at load time, and it is not always known then |
 
 **Recommendation: B.** Array code `25` (the X pseudo-autosomal region) is kept as its own contig, `XY`
 (PLINK's name for it), and not mapped to `X`, because that would drop the PAR fact. `contig_map`
-records `25 → XY`. It ranks after `MT` (Decision 11).
+records `25 → XY`. It ranks after `MT` (Decision 11). A PLINK 2 fileset maps the four codes in its own loader, and only where its `.pvar` declares no
+chromosome set ("PLINK 2 filesets").
+
+**PLINK's codes belong to the formats that use them** (RM357, S13). PLINK numbers X, Y, the PAR and the
+mitochondrion 23 to 26, and its `--recode 23` table and the array exports (23andMe's layout, AncestryDNA,
+FTDNA, Final Reports) write them so; `schema.PLINK_CONTIG_CODES` holds them apart from the spellings in
+`CONTIG_ALIASES`, and only those loaders read with them (`canonical_chrom(..., plink_codes=True)`), their
+`contig_map` too. A VCF, a BAM or a coverage file names its contigs in its own header, where `23` is a
+genome's 23rd: a cow's or a dog's, which have 29 and 38 numbered autosomes. Read as `X`, its calls would sit
+beside the file's own X. A load whose rows or header name a contig numbered past 22, bare or `chr`-prefixed (a dog's
+`chr23`, which the table never stripped), warns, once, with the count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
+genome's layout (the build from contig lengths, the karyotype, the callset type) does not describe it. A VCF so
+numbered gets no inferred `callset_type` (the rules count a human genome's autosomes and span), so `absence_means` is
+`unknown`; a type its header states stands. A human
+VCF written with PLINK's numbering gets the same warning, its `23` kept as `23`: which genome numbers a
+contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 
 ## Decision 8: PGP freeBayes + VarScan2 merges
 
@@ -2744,6 +2759,82 @@ polars 1.x and 2.x. Two facets with no `source_sha256` share no known source, so
 | `write_vcf`, `write_vcf_zarr`, `Store` | supported; a store needs `subject` | REF not read: a row is written with its `source_ref`, as a file's is; letters are refused, `ref_unresolved` |
 | `state_imputed_from` | supported, on either side | |
 | `chip_absence`, `learn_probe_sets` | not supported: every cause null with the reason, and passed over | no vendor export or chip is named |
+
+## PLINK 2 filesets (RM358)
+
+A PLINK 2 fileset is three files: the `.pgen` genotype matrix, the `.pvar` variants (VCF-shaped: `##` lines,
+then `#CHROM POS ID REF ALT` and optional `QUAL`, `FILTER`, `INFO`, `CM`) and the `.psam` samples. polars-bio reads
+it (`scan_pgen`), one row per `.pvar` variant with the chosen samples' genotypes, and `loaders.pgen` makes each
+sample a facet of the frames above, with no column and no term added. `load(path)` takes the `.pgen`, recognised
+by its magic bytes and a PLINK 2 storage mode; the companions are found beside it by its name, as polars-bio finds
+them, so a `.pgen` inside an archive or a compression layer, or not named `.pgen`, is refused
+(`PgenFilesetError`). One sample is loaded at a time, chosen by its IID (`load(path, sample=…)`, listed by
+`pgen_samples`), as Decision 10 has it; a `.psam` whose IIDs repeat is refused, since no IID then names one
+sample. PLINK 1 filesets (`.bed`, `.bim`, `.fam`) are not read: polars-bio does not read them, and
+`plink2 --make-pgen` converts one.
+
+**Whose REF.** A `.pvar` writes REF and ALT, but REF there is the reference's only where PLINK 2 knew it. Its
+`.pgen` header says so in the control byte's bits 6-7 (pgenlib: `00` not stored, `01` every REF is the
+reference's, `10` every REF is provisional, `11` one flag per variant): a PLINK 1 import makes A2, by PLINK 1's convention the
+major allele, the REF. The rule:
+
+- a row whose REF the header states as the reference's (`01`, or its flag clear under `11`) is a VCF row:
+  `source_ref` and `alts` from the `.pvar`, `gt` the hardcall's indices, `ref_check = not_run`,
+  `source_ref_read` true. `resolve_ref` compares that REF with the reference, `match` or `mismatch`, as for a
+  VCF;
+- every other row (`10`, `00`, a flag set under `11`) is a row of observed letters, as an array's:
+  `gt_alleles` holds the hardcall's alleles and `source_ref`, `alts`, `gt` and `ref_check` are null,
+  `source_ref_read` false. `resolve_ref` reads REF from the reference and derives the ALTs from the letters, so
+  an A1/A2 guess is never compared and confirmed. `00` is such a row though PLINK reads it as known: the file
+  itself states nothing (charter 9). Letters are read only at a site whose every allele is one base. At an
+  indel, an MNV or a symbolic allele, which allele is REF decides the span (`AT`/`A` is a deletion from `AT` or
+  an insertion after `A`), and a lone `A` would read as one base at `pos`, a reference call where the person
+  may carry the deletion; so the genotype is left unread there (`gt_alleles` null, `end_pos` null, counted), and
+  `resolve_ref` reads nothing for it;
+- a `.pvar` without a `#CHROM` line is in BIM column order, whose allele columns are A1/A2, so every row of it is
+  a row of observed letters whatever the header says.
+
+`variant_classes` is counted at load only where every row states its REF; otherwise `resolve_ref` counts it once
+REF is read (RM301), over every row it read, stated and derived, so a facet whose rows are partly letters is not
+counted from the stated part alone. Its `content_filter` then stays null, as for any genotype table `resolve_ref`
+counts. On such a facet `resolve_ref` also checks the strand of the rows of letters (F13), as an array's.
+
+**A `.pvar` ALT of `.`** (PLINK 2's missing allele, written for a site monomorphic in the sample) is refused by
+polars-bio 0.37.0 for the whole fileset ("malformed ALT allele list"); the load fails with polars-bio's error.
+That is an upstream gap, not worked around here.
+
+**Genotypes.** A PGEN hardcall is two alleles or missing. A missing one is a no-call of both, `[null, null]`, as
+VCF's `./.`. PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
+`SEX` says) as a homozygous pair, so `gt` has two entries wherever a call was made: the ploidy is not the file's
+statement, and `ploidy_statements` stays null. `phased` is read for a heterozygous call only, `[true, true]` or
+`[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a
+homozygous call says nothing about phase, and `phased` is null. A phase set (mode 0x11's) is not read: polars-bio
+does not emit it, so every phased het is in its chromosome's implicit set. `dosage` is the ALT dosage the file
+stores, on a biallelic row whose REF is stated; polars-bio derives a `DS` from the hardcall where none is stored,
+which is not the file's and is not read, and a stored dosage on a row of letters or a multi-allelic row is left
+out, counted (the ALT it counts is not known, or is one of several). A row with a stored dosage and no hardcall
+keeps the dosage beside its no-call.
+
+**What a fileset does not state** is unknown: `qual`, `filters`, `gq`, `dp`, `ad`, `gl` and `gp` are null on
+every row, there are no blocks, and `caller`, `method_steps`, `phasing_method`, `gl_source` and `vcf_version` are
+null. `callset_type` is `imputed` where the `.pvar` header names an imputation (an `R2` INFO declaration survives a
+`.pvar` written from an imputed VCF), else null: with no read evidence RM4 types nothing else, so `absence_means`
+is `unknown`. `vendor` is the format's, `PLINK 2`, as `plink_23`'s is `PLINK`. `sample` is the IID.
+`dropped_fields` names the `.pvar` columns polars-bio does not read (`pvar.QUAL`, `pvar.FILTER`, `pvar.INFO`,
+`pvar.CM`) and the `.psam` columns but IID (`psam.SEX`, `psam.PAT`, …); INFO keys are not listed one by one,
+since no INFO is read. `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
+alleles and the samples are in them.
+
+**The build** is read from the `.pvar` header by the VCF's rules: `##reference=` and `##contig` `assembly=` by
+the build hints, `##contig` lengths by RM4's inference, `facets.reference` by the source detector's rule, and
+`header_contigs` and `sorted_name_length_pairs_digest` from the `##contig` lines. A header with none of them, a
+headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a dependency; a warning says so) leave
+the build unknown, never a default.
+
+**Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
+PLINK table (`schema.PLINK_CONTIG_CODES`, `plink_codes=True`, RM357) only where the `.pvar` declares no
+chromosome set: under any `##chrSet` line they are contigs of their own, as written, with a warning (no form of
+the line is read as human, so a human set declared that way keeps its codes too: unknown, never a guess). A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)
 
@@ -3462,10 +3553,13 @@ frame stops working when its files go.
   (the decompressed payload the key=value and Complete Genomics loaders read while they spill, kind
   `work_copy`, emptied when the load ends, failed or not), `frames/` (spills: `frames_spill`,
   `rejoin_spill`, `resolve_spill`, `vrs_spill`, `normalize_spill`, `lift_spill`), `coverage/`
-  (`coverage_spill`) and `stats/` (a VCF load's warning counts, `scan_stats`, below). Beside each is
+  (`coverage_spill`), `stats/` (a VCF load's warning counts, `scan_stats`, below) and `readings/` (the N-way
+  reading's long frame, `readings_spill`, RM323: "An N-way reading"). Beside each is
   `<name>.json`, its manifest, and `<name>.lock`, an OS file lock the writer holds while it writes.
   The manifest names the root source (sha256 and resolved path), which every derived facet carries
-  down from its parent, so a genome's derived spills go with its copies.
+  down from its parent, so a genome's derived spills go with its copies. An entry read from several facets
+  (`readings_spill`) names every parent's root source (`source_sha256s`, `source_paths`, fields an older version
+  ignores), and goes with any one of them.
 - An entry of an older version is removed when the step that owns its kind next runs (`load` for
   copies and load spills). Older means no version key ahead of the running version's and at least
   one behind, compared numerically (`0.0.9` is behind `0.0.11`); a key the running version has and
@@ -3571,7 +3665,7 @@ frame stops working when its files go.
   reload a lookup but hand back the rows an older loader wrote whenever a fix forgets its bump.
 - `clear_cache` removes what the caller names, even under a live `Loaded`; that frame's next
   `collect` then fails. It skips an entry whose lock is held, and touches nothing outside `vcf/`,
-  `keyvalue/`, `cgi/`, `frames/`, `coverage/` and `stats/`: the reference store under `reference/` is
+  `keyvalue/`, `cgi/`, `frames/`, `coverage/`, `stats/` and `readings/`: the reference store under `reference/` is
   not a cache of a genome. A source's cached stats carry its digest and go with its copies.
 - Rejected: a size cap with least-recently-used eviction. `last_used` is when a step wrote or reused an
   entry, not when a frame last read it, so a cap could evict under a live frame without anyone asking.
@@ -3835,6 +3929,79 @@ beside it and renamed into place.
   2026-10-23 on a PGP-HMS participant's largest VCF facet: 37,559,140 rows in 378 s, a 454 MB
   store, which polars-bio counts back in 2.4 s. The same person's 11 facets (60 M calls, 27 M
   blocks) make a 1.26 GB parquet store, each add taking seconds after its load.
+
+### Loading a VCF Zarr store (RM359)
+
+`load(store)` reads a VCF Zarr 0.4 store in Zarr format 2 (format id `vcf_zarr`), the one polars-bio reads,
+whoever wrote it. polars-bio returns its records; `loaders.vcf_zarr` turns them into the records the VCF
+loader reads, so `calls` and `blocks` come out by the VCF rules, and the facet is a VCF's. A store of
+another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`. A
+sites-only store is refused with `NoSampleError`, and several samples need `sample=`, as a VCF does
+(`vcf_samples` lists a store's). `keep_fields` is refused for now: the store's other INFO and FORMAT
+arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
+
+- **The facet's identity** is the store's own: `source_sha256` is a digest over every file in the store
+  (its relative path and its sha256, sorted by path), so a copy is the same facet and a changed chunk or
+  attribute is another; `member` is null, since a store is read in place. The root's `just_vcf`
+  attributes describe the facet the store was written from and fill nothing here: not `facet_id`, not
+  `source_sha256`, not `derived_from`. A loaded store is a source, with no parent.
+- **The header is the store's**: `vcf_meta_information` as written (`write_vcf_zarr` writes only
+  `fileformat`, so `vcf_version` is the version it states, 4.3 or 4.5, not the source's), a contig per
+  `contig_id` with its `contig_length`, a FILTER per `filter_id`, and an INFO or FORMAT key per array,
+  Number from its last dimension. A store keeps only the header lines its `vcf_meta_information` holds,
+  so `sample_meta`, `ploidy_statements` and `method_steps` are filled from what it states and are
+  otherwise null, unknown, never the `[]` a VCF header read whole gives; a vendor, caller, reference or
+  aligner likewise. `write_vcf_zarr` writes `fileformat` alone, so from its stores all of these are
+  null. `dropped_fields` names the INFO and FORMAT arrays the frames do not carry; unlike a VCF's, it
+  leaves out no carried key for a declaration polars-bio's text reader refuses, since a store's arrays
+  are typed (a VCF 4.3 store's float `call_CN` is carried). A store of VCF 4.4 or later has `phased[0]`
+  withheld on every row, with a warning: its phase flag says nothing of a leading phase indicator.
+- **Contigs** are read by the standard library from `contig_id` and `contig_length`, since polars-bio
+  does not return them; it reads a store with no compressor, gzip or zlib (what `write_vcf_zarr`
+  writes). A store compressed otherwise (bio2zarr's Blosc) has `header_contigs` null, the lengths'
+  build evidence unknown, with a warning.
+- **What the round trip keeps.** Every `calls` column `write_vcf_zarr` writes comes back as it wrote it
+  (`tests/test_load_vcf_zarr.py` compares column by column, and a guard there requires every `CALLS`
+  column to be filled by one of its fixtures or named in its `NOT_IN_STORE` table): positions, `end_pos`
+  (from `variant_length`, so a symbolic allele keeps its span; the store has no INFO END), REF in
+  `source_ref`, ALTs, ids, QUAL, GT with its phase, GQ, HQ, DP, AD, GL, GP, DS, PS with its set, FT, CN,
+  SVTYPE, CIPOS, CIEND, per-ALT CN and SVLEN, and the split flag (as a `marker` signal, as a `write_vcf`
+  round trip reads it). Of the facet: the sample, `header_contigs`, `contig_map` and the name-length
+  digest as the store names its contigs (the source's own names only under `contig_names=source`;
+  canonical under the default), and a build the lengths give. `callset_type`, `absence_means` and the
+  content filter are inferred again from the rows, as a `write_vcf` round trip infers them: a type the
+  source's header stated (array, imputed) is not carried, so an array export with no read-evidence key
+  comes back of unknown type, its absence unknown. `gl_source` is what the store holds: `gl`, where the
+  source's was `gl_over_pl`.
+- **What it loses, said so.** Not in a store at all: `ref` (written as the store's REF and read back into
+  `source_ref`, so `ref` is null and `ref_check` is `not_run` until `resolve_ref`), `vrs_allele_ids` and
+  `vrs_errors`, PSO and PSQ (`phase_set_ordinals`, `phase_set_qualities`), the imputation qualities and
+  `sv_claim`: null. `source_gt` is null, as for a BCF: the store holds integer genotypes, and the text is
+  polars-bio's rendering. A row the source had no GT for was written as missing alleles and comes back
+  `./.` at the store's ploidy. A first haplotype's phase a VCF 4.4+ source withheld comes back as the
+  store's VCF 4.3 says it (a VCF 4.5 store withholds it again). **A false negative**: a row phased by a
+  CGI hapLink or with a slot in a VCF 4.5 PSL set was written unphased, which the writer warns about but
+  the store does not record, so it comes back unphased with no phase set. FILTER: polars-bio renders a
+  row with no filter flag set as `PASS`, as it renders the PASS flag; the loader counts the flags (where
+  the codec is one it reads), and when no row lacks a flag `PASS` is PASS, when no row has the PASS flag
+  it is FILTER `.`, and when both occur, or the flags cannot be read, every `PASS` is withheld (`filters`
+  null) with a warning, never read as either. A CIPOS or CIEND holding -1 or -2 was written missing.
+  Blocks are not in a store: where the root's `blocks_not_written` counts any, `absence_means` is
+  `unknown`, with a warning, whatever the rows would say. Rows `write_vcf_zarr` left out under
+  `resolved_only=True` are recorded nowhere in the store, so their absence cannot be told.
+- **Values the spec writes as sentinels** are read as nulls: an integer -1 or -2, a float NaN (its
+  missing `0x7F800001` and padding `0x7F800002` keep their payloads through polars-bio, but the loader
+  reads every NaN as null and drops float padding only by cutting a list to its row's count by its
+  Number: alleles, ALTs, or genotypes of a haploid or diploid GT), a string `.` or `""`. A list of
+  nothing but missing values is null, as the writer writes a null list. Where no count is known (a G
+  list in a store without `call_genotype`, or on a ploidy above 2), the list is not cut: one the writer
+  padded is then withheld by the VCF rule (`to_rows`, not one per genotype, counted), or, above
+  diploid, keeps its trailing padding as nulls.
+- **Registration.** polars-bio's `scan_vcf_zarr` registers a store under its directory's stem, so two
+  stores named alike, scanned from several threads, race on that one name and fail ("table already
+  exists", "No table named", P6(a)), though each reads its own rows; the loader registers each under a
+  name of its own, keyed on the store's files (path, size, modification time, inode) so a store rewritten
+  in place is read anew (`loaders.vcf_zarr._register`), as the VCF loader keys a VCF.
 
 ## What an imputation server checks (RM287)
 
@@ -4825,7 +4992,9 @@ its method's silence error, as that block would, never its genotype error or a b
 the population prior's name where its table held the allele). A sidecar, not `calls` columns: Decision 6's columns hold what a
 source states about a site, and these say how the consensus came about. Rejected: columns in `calls`,
 which every other facet would carry null and which would bump `SCHEMA_VERSION`; and the
-per-facet readings as rows, which copy the parents' calls into a second place.
+per-facet readings as rows, which copy the parents' calls into a second place. `readings` gives those
+readings out on demand instead (RM323, "An N-way reading"): computed, spilled to the cache, never part of a
+facet.
 
 The first check on a public genome is docs/CONSENSUS.md.
 
@@ -4834,6 +5003,131 @@ parents' allele lists do not share and which no other just-vcf measurement uses;
 likelihood by default (Decision 3: a posterior already holds its source's prior, which would count
 once per facet); one rate for every reading, which would let a whole genome's silence (one-sided
 rates of 1 to 30%, docs/METHOD_ATLAS.md) weigh like a stated genotype (0.05 to 3%).
+
+## An N-way reading (RM323)
+
+`readings(person, *, gq_on_reference=False, block_grade="likelihoods", force=False, reference=None)`
+(`just_vcf.readings`) says what each facet of one person says at every allele any of them states, one row
+per allele and facet. `concordance` compares two facets, so a grid of 39 cells is 741 runs; `consensus`
+already reads every facet at every allele, per contig, and folds what it reads into a posterior. This
+gives those readings out and weighs nothing: no winner is picked (charter 8), no state is folded into a
+boolean (charter 7), and no atlas or rate is asked for. It is a measurement over N facets, not a facet: no
+`facets` row, no link, nothing in the store; computed on demand and spilled to the cache. Its shape is
+just-vcf's own (charter 2). No frame gains a column, so `SCHEMA_VERSION` is unchanged. The pm's grid
+proposal (docs/proposals/PROPOSAL_FACET_GRID.md, item 3) and RM322's trials (docs/GRID_TRIALS.md) are where
+it comes from.
+
+**Parents** are taken as `consensus` takes them ("A consensus posterior", "Parents"): a `Person` or
+`Loaded`s of one subject, two facets or more, on one assembly by the same rule (`reference=` where their
+collections differ), no consensus facet. Facets whose lineages meet are read side by side with
+`consensus`'s refusal as a warning, since nothing is weighed. Facets come in `facet_id` order.
+
+**The alleles** are every sequence ALT any facet states in any row, filtered and `./.` rows included, as
+`concordance` takes them (`consensus` takes only the alleles stated in rows it reads). They meet by VRS
+id, as `concordance` meets them, never by spelling as `consensus` does: a row's id is the one in its ALT's
+slot of `vrs_allele_ids` (slot `k + 1`). A row with no id joins the allele whose id a row of the same
+spelling carries, else it is an allele of its spelling alone. Pairwise, `concordance` meets by id first
+and spelling second, which is not transitive over N facets; this rule is what makes one grouping of
+them, and where a facet carries no id at all a warning names it (its indels meet the others by spelling
+only), as it does when none does. An allele's own spelling, where a facet that does not state it is read,
+is the least `(pos, REF, ALT)` among the rows stating it: the left-aligned one where callers left-align,
+and at one position the shortest REF (`G`→`GT` before a padded `GA`→`GTA`). `concordance(A, C)` reads a
+silent `C` at `A`'s spelling and `concordance(B, C)` at `B`'s, so where `A` spells an allele otherwise than
+the least spelling, the pair `(A, C)` can read `C` otherwise: at another position of a repeat, or at the same
+position over a REF of another length, where `C`'s one row there is over the same REF span for one spelling
+and not the other (`site` against `other_alleles`), or a block covers one span and not the other. Measured on
+RM322's HG002 chr22 (docs/GRID_TRIALS.md): 20 of 198,377 sites of DeepVariant 1.0 against DeepTrio 1.10, 106 of
+205,599 of DRAGEN's graph run (which pads many SNVs and insertions with a REF base) against DeepTrio.
+
+**Each facet is read** by `consensus`'s rule (`consensus._readings`, the code both run), reported as
+`reading` (`ReadingKind`): `stated` (a row states the allele), `site` (its one row at the position over
+the same REF span), `ref_block` (a `ref` block over the position and, of a REF longer than a base, over
+every base of it, RM329), `absence` (no row and no block, its silence reference by
+`absence_is_reference`), or why it says nothing: `covered` (inside another record of it, a deletion),
+`several_rows`, `other_span`, `ref_unstated`, `class_not_carried`, `no_call_block`, `unknown`. A filtered
+row is read as any other: its filter is a state, never a reason to drop its genotype. The genotype of the
+row read is read for copies of the allele as `concordance` reads it (`_holds`): a haplotype holds the
+allele's change, does not, is null, or cannot be read (another allele of its row, of another length, over
+the allele's span, F21).
+
+**The state** (`ReadingState`), from the reading and the genotype, its inputs kept in the row:
+
+| State | When |
+|---|---|
+| `filtered` | a `stated` or `site` row that failed a filter (`PASS` or `.` pass), whatever its genotype |
+| `carries` | the genotype read holds the allele on one haplotype or more (`1/.` included) |
+| `unreadable` | no haplotype holds it, one cannot be read |
+| `no_call` | no haplotype holds it and one is null, or there is no genotype; or `no_call_block` |
+| `reference` | every haplotype is REF; or `ref_block`, at whatever confidence the block states; or `absence` |
+| `other` | fully called, no copy, a haplotype not REF (another ALT of the site); or `covered`, `several_rows`, `other_span`, `ref_unstated` |
+| `not_looked` | `class_not_carried`, `unknown` |
+
+The row (`READINGS`): the allele (`chrom`, `pos`, `ref` upper-cased, `alt`, `variant_class`,
+`vrs_allele_id`), `facet_id`, `state`, `reading`; where the facet wrote it (`facet_pos`, and of a stated
+row its own `facet_ref`, `facet_alt`); the row read's `gt_alleles` and `filters`; `copies` (the haplotypes
+holding the allele, null where one is null or unreadable, and null for a block or an absence, which hold
+no genotype; as `concordance`'s `a_copies`); `ploidy`; `grade_basis` and `confidence` (a row as
+`genotype_evidence` grades it; a `ref` block by the block rule, a phred of hom-ref, the weakest block's over
+a REF span, RM339; an absence `absent_reference` with no number); `copy_probabilities`, the distribution
+over 0..ploidy copies where the reading states one (a row's likelihoods or posterior, a block's
+likelihoods or its GQ spread at a known ploidy); `block_gq`, the GQ of the `ref` block read, and over a
+longer REF span the least GQ of the blocks over its bases, which need not be the block `confidence` grades by
+(the weakest by the block rule; under the default, by its likelihoods); `derived`, True where the row read
+(`stated` or `site`) is one `liftover` derived from a reference call (`DERIVED_EVIDENCE`, RM355), which `consensus`
+reads with its method's silence error, False for the facet's own record, null for a block, an absence or no row.
+Canonical order: contig, `pos`, `ref`, `alt`, then the facets in `facet_id` order.
+
+**A `ref` block of GQ 0 reads `reference`**, with `block_gq` 0 and its grade (decided for RM323, 2026-12-24).
+RM322 found DRAGEN covers the bases a deletion removes with such blocks where DeepVariant writes a no-call.
+A GQ of 0 is the block's own number for no confidence, a quantified 0, never a null; the block's genotype
+says reference. Remapping it to `no_call` would be a threshold over the grade that `concordance` and
+`consensus` do not apply (both read `ref_block` at any GQ; RM339 grades it by the weakest block), so the
+N-way rows would no longer agree with them; whether RM329's rule should withhold a reading at GQ 0 is a
+rule change to both, left to the lead. Each facet's count of such readings is a warning, and `block_gq`
+sets them apart in the rows; a pattern counts them as `reference`.
+
+**The frame is spilled** to `readings/<key>/` under the cache (kind `readings_spill`, "The cache under the
+lazy frames"), one part per contig or per run of small contigs up to `SPILL_PART_ROWS`, written as each
+contig is read and dropped; `Readings.rows` scans the parts, in canonical order with no sort. `<key>` digests
+the facets' ids and the options; each run writes the frame again and names the generation by its bytes, as
+`load` does, since a filtered `Loaded` keeps its facet's id. The manifest lists every parent's root source,
+so `clear_cache(source=...)` given any of them removes the entry. Rejected: keying the result by the facet
+ids and versions alone, which would hand a filtered parent's reading the whole facet's rows.
+
+**Summaries.** `summarize_readings(readings, by=SUMMARY_BY)` counts alleles per agreement pattern
+(`READING_PATTERNS`): per allele, one entry per group of facets (`reading_groups`: the facets grouped by the
+`by` columns, in order of their values, nulls last), each the states of the group's facets as `state=count`
+in `ReadingState` order (`carries=2,reference=1`). `Readings.summary` groups by `SUMMARY_BY`, the stated
+library, the stated route and the caller (RM320); a null is a value of its own, so the facets that state
+nothing are one group. `by=("facet_id",)` gives every facet its own entry. It reads the spill in Polars'
+streaming engine, every aggregation a sum (polars 1.44 runs a sorted or list aggregation in memory).
+
+**Facets that share reads.** `consensus`'s RM324 lines name facets of one stated library, and count those
+that state none where some do; here one more line says when none states one. A library is a label the
+caller may make identifying, so no line prints one. Two facets of one run (RM322: a DeepTrio gVCF and its
+own VCF, neither stating a library) are told by their rows: `Readings.pairs` (`READING_PAIRS`) counts, for
+every pair, the alleles both state, those only one states, and of those both state how many have the same
+`copies`; a pair that states the same alleles with the same copies throughout is warned of by facet id and
+named in `Readings.facets.reads_alike`. Nothing is refused or weighed differently.
+
+**Its test is `concordance`.** On every pair of a synthetic set covering every state, each `concordance`
+site is matched by VRS id with the two facets' rows: a pair both state agrees in `reading` (`stated`) and
+`copies`, and the agreement follows from the copies; a pair met by `site` reads `site` with its copies; a
+one-sided allele's silent facet maps to `concordance`'s `absence` (`ref_block`, `no_call_block`,
+`absence` as `reference`, `unknown`, `class_not_carried`, and `several_rows`, `other_span`, `ref_unstated`
+as `other_alleles`); and the alleles either facet states are exactly the pair's sites. Two rules differ
+and are pinned there: `covered` is `consensus`'s own (`concordance` reads a position inside a facet's record
+by its blocks and its absence rule); and the spelling a silent facet is read at (above), which the synthetic set
+keeps from mattering. A third: a facet stating one allele in several rows is read by its first, where
+`concordance` keeps every pairing (a warning counts them). The control meets alleles by spelling, as
+`consensus` does, and fails on exactly the alleles two facets spell differently. On RM322's HG002 chr22, three
+pairs read 598,415 `concordance` sites: the one-run pair (a DeepTrio gVCF against its own VCF) agreed on all
+194,439; the other two on all but `covered` (1,323 and 2,370) and the spelling cases above, plus 6 alleles
+DeepVariant 1.0 states in two rows.
+
+Rejected: per-facet rows inside `consensus`'s result, which RM280 rejected as a second copy of the parents'
+calls; here they are the answer asked for, and not kept. Building them from `concordance` pairs: a pair of
+whole genomes held 11.6 to 23.4 GB (F42), and one `consensus` pass over ten facets 7.6 GB.
 
 ## The PCA path's uncertainty: a leave-one-chromosome-out jackknife (RM5)
 
@@ -4984,6 +5278,23 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.28** (2026-12-24, RM357, S13: PLINK's codes kept to the formats that use them): no column
+  changes, so `SCHEMA_VERSION` stays. A VCF's, a BAM's, a coverage file's, a site table's (CASAVA, SOAPsnp, Color,
+  GET-Evidence), a CGI, key=value or Nirvana file's, and `load_rows`' contig `23`, `24`, `25` or `26` keeps its name in
+  `chrom` and `contig_map`, where it read `X`, `Y`, `XY` and `MT` (Decision 7). PLINK's `--recode 23` table, the array
+  exports and a panel's sites read the codes as before. A load whose contigs are numbered past 22 (`23`, `chr23`) warns once, and a VCF's inferred `callset_type` is
+  withheld for it (`absence_means` `unknown`). **Values change** on such files only. `COVERAGE_VERSION` 3, since `alignment_coverage`'s spill is keyed by the header and held
+  the old names: every coverage facet's `facet_id` changes, and a cached alignment's windows are computed again.
+
+- **No version change** (2026-12-24, RM323: the N-way reading): no column changes. `readings` gives out what each
+  facet says at every allele any of them states, one row per allele and facet, with a state, the genotype and its
+  grade ("An N-way reading"), spilled to the cache under `readings/` (kind `readings_spill`). Indels meet by VRS id.
+  `consensus` is unchanged and still meets them by spelling. Minor: an added function.
+
+- **A loader, still 0.0.28** (2026-12-24, RM358: PLINK 2 filesets): no column changes, so `SCHEMA_VERSION` stays. A
+  `.pgen` loads as a facet of the frames as they are ("PLINK 2 filesets"); its REF is the `.pvar`'s only where the
+  `.pgen` header states it is the reference's, and every other row is a row of observed letters for `resolve_ref`.
 
 - **Rule change, still 0.0.28** (2026-12-24, RM339: the grade of a tiled span): no column changes, so `SCHEMA_VERSION`
   stays. Where several `ref` blocks tile the REF span of an allele longer than a base, `consensus` grades the facet's

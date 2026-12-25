@@ -1,0 +1,24 @@
+{
+ "chunks": [
+  10000,
+  2
+ ],
+ "compressor": {
+  "id": "gzip",
+  "level": 6
+ },
+ "dimension_separator": ".",
+ "dtype": "|O",
+ "fill_value": "",
+ "filters": [
+  {
+   "id": "vlen-utf8"
+  }
+ ],
+ "order": "C",
+ "shape": [
+  1,
+  2
+ ],
+ "zarr_format": 2
+}

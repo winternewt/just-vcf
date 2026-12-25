@@ -17,10 +17,12 @@ break is recorded in the changelog.
 - **Loads** the file's format, recognised from its content (compression and archive layers peeled by
   magic bytes, never by extension). Array and table exports: 23andMe (every chip version, and a copy
   re-saved as CSV), AncestryDNA, FamilyTreeDNA (Family Finder and Big Y), Living DNA, Genes for Good,
-  deCODEme, SelfDecode, Genos, Color, Illumina GenomeStudio final reports, PLINK `--recode 23`, and
-  bare rsid tables. Sequencing outputs: VCF, BCF and gVCF, Complete Genomics `var` and `masterVar`,
-  Illumina CASAVA SNP and indel tables, Nirvana JSON, SOAPsnp and GET-Evidence GFF. `LOADABLE_FORMATS`
-  lists them all.
+  deCODEme, SelfDecode, Genos, Color, Illumina GenomeStudio final reports, PLINK `--recode 23`, PLINK 2
+  filesets (`.pgen`, `.pvar`, `.psam`; a PLINK 1 `.bed`/`.bim`/`.fam` set converts with
+  `plink2 --bfile <prefix> --make-pgen --out <prefix>`, docs/FORMATS.md) and bare rsid tables. Sequencing
+  outputs: VCF, BCF and gVCF, a VCF Zarr store (a directory, version 0.4), Complete Genomics `var` and
+  `masterVar`, Illumina CASAVA SNP and indel tables, Nirvana JSON, SOAPsnp and GET-Evidence GFF.
+  `LOADABLE_FORMATS` lists them all.
 - **Takes rows you already hold** (`load_rows`): a frame of positions and genotypes becomes a facet like a
   loaded file's. You state the assembly, what an absent site means and which variant classes were kept; what you leave out is unknown.
 - **Describes each facet** it loads: the genome build (stated by the file or inferred from it, and
@@ -38,7 +40,8 @@ break is recorded in the changelog.
 - **Mints VRS allele ids** (`mint_vrs_ids`) with [gtars](https://github.com/databio/gtars).
 - **Writes** VCF 4.3, or 4.5 where a row holds a phase set (`write_vcf`, BGZF with a tabix index),
   gVCF with the reference blocks (`blocks=True`), and VCF Zarr (`write_vcf_zarr`).
-- **Compares** facets: `concordance` allele by allele, `relatedness` (KING-robust) and `same_person`,
+- **Compares** facets: `concordance` allele by allele, `readings` for every facet of a person at once (what
+  each says at every allele, one row per allele and facet), `relatedness` (KING-robust) and `same_person`,
   and `people` to group one person's files and check they agree. Structural variants take part: each
   allele's stated length is kept, and a symbolic `<DEL>`, `<DUP>` or `<INV>` meets the breakends
   another caller wrote for the same junction, as truvari's `decompose` does. `query` answers counts
@@ -119,12 +122,15 @@ just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF]
 ```
 
 `--keep-field` (repeatable, VCF and gVCF only) passes `keep_fields` through: `load` counts the rows
-holding each kept key, never a value, and `convert` writes them back out.
+holding each kept key, never a value, and `convert` writes them back out. `FILE` may be a VCF Zarr
+store's directory; any other directory is a usage error.
 
 Every command takes `--json`. Exit codes: 0 done, 1 crash, 2 usage, 3 unsupported format, 4 several
 samples (or `--sample` not in the file), 5 no sample, 6 reference mismatch, 7 damaged BGZF, 8 table
 layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `--facet`, 12 a
-`--keep-field` naming a key the file uses to mark split records.
+`--keep-field` naming a key the file uses to mark split records, 13 a PLINK 2 fileset that cannot be read
+as one (not a plain `.pgen`, a companion missing, or repeated IIDs), 14 a VCF Zarr store polars-bio cannot
+read (another version, or Zarr format 3).
 
 ## Configuration
 

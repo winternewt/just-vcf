@@ -1,5 +1,6 @@
 import os
 import sys
+from importlib.metadata import version
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -68,9 +69,11 @@ THREAD_VARIABLES = (
 STACKED_RUNS = 2
 """The share is divided once more by this: several agents' test runs stack on one machine."""
 _SHELL_SET = frozenset(name for name in THREAD_VARIABLES if name in os.environ)
-POLARS_FLOOR = 2
-"""polars 1.44 deadlocks with one thread: four workers at POLARS_MAX_THREADS=1 all sat in a futex wait sinking a store's
-parquet (2026-12-25; polars 2.1 does not). Its pool never goes below this while 1.x is admitted."""
+POLARS_FLOOR = 4 if version("polars").split(".")[0] == "1" else 1
+"""polars 1.44 deadlocks on a small pool: `loading._spill_files` sinks calls and blocks at once through one
+`pl.collect_all`, and with POLARS_MAX_THREADS at 1 or 2 every worker sat in a futex wait there (2026-12-25; 3 and 4 passed,
+polars 2.1 runs at 1). Read from the installed version, never by importing polars here. Goes with polars 1.x (RM373 fixes
+the sink itself)."""
 
 
 def _share(name: str, threads: int) -> str:

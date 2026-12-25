@@ -66,7 +66,7 @@ from just_vcf.imputation.contract import (
     phase_block,
 )
 from just_vcf.imputation.genetic_map import GeneticMap
-from just_vcf.imputation.panel import families, open_panel, pedigree_of, subset_panel
+from just_vcf.imputation.panel import families, open_panel, panel_manifest, pedigree_of, subset_panel
 from just_vcf.imputation.runner import job_folder
 from just_vcf.links import NORMALIZED, PHASED_FROM, derived_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches
@@ -510,6 +510,8 @@ class _Run:
         self.settings: dict[str, str] = {}
         self.failed_repeats: dict[str, list[str]] = {}
         self.from_silence = self.silence_disagrees = 0
+        self.lost_records: dict[tuple[str, int], int | None] = {}
+        """Per contig and half: records the half would hold, had the panel not left them out over somebody in the other half."""
         self._sides: tuple[frozenset[str], frozenset[str]] | None = None
         self._halves: dict[tuple[str, int], Panel | None] = {}
 
@@ -720,7 +722,9 @@ class _Run:
             if self._sides is None:
                 self._sides = panel_halves(pedigree_of(self.panel), pl.read_parquet(self.panel.people)["sample"].to_list(), seed=self.seed)
             try:
-                self._halves[chrom, index] = self._kept_half(chrom, self._sides[index])
+                half = self._kept_half(chrom, self._sides[index])
+                self.lost_records[chrom, index] = panel_manifest(half.folder).contigs[chrom].lost
+                self._halves[chrom, index] = half
             except ValueError as error:
                 logger.warning("contig %s: half %d of the panel cannot be used: %s", chrom, index + 1, error)
                 self._halves[chrom, index] = None
@@ -741,6 +745,11 @@ class _Run:
                 shutil.rmtree(folder)
             # A half may lack a record the build left out over somebody in the other half: it is only ever voted with.
             return subset_panel(self.panel, folder, keep=people, relatives=False, contigs=[chrom], allow_lost=True, threads=self.threads)
+
+    def lost(self) -> str:
+        """The records the halves lack so, together; a panel that keeps no account of what it left out cannot say."""
+        counts = list(self.lost_records.values())
+        return "unknown" if None in counts else str(sum(count for count in counts if count is not None))
 
     def failures(self) -> dict[str, object]:
         """What did not finish, by contig: empty for a whole result."""
@@ -926,6 +935,7 @@ def _record(run: _Run, tables: _Tables, options: dict) -> RunRecord:
         settings={
             **{f"engine.{name}": value for name, value in run.settings.items()},
             "repeats": str(run.repeats),
+            "panel_half_records_lost": run.lost(),
             "silence_as_reference": str(run.silent is not None).lower(),
             "memory_gb": str(run.memory_gb),
         },

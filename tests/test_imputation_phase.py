@@ -29,7 +29,7 @@ from just_vcf.imputation.phase import (  # noqa: E402
     panel_label, phase_from_panel,
 )
 import just_vcf.imputation.phase as phase_module  # noqa: E402
-from just_vcf.imputation.panel import open_panel  # noqa: E402
+from just_vcf.imputation.panel import build_panel, open_panel  # noqa: E402
 from just_vcf.links import NORMALIZED, PHASED_FROM, link_disagreements  # noqa: E402
 from just_vcf.loading import Loaded  # noqa: E402
 from just_vcf.schema import BLOCKS, CALLS, FACETS, canonical_order, conform  # noqa: E402
@@ -282,7 +282,7 @@ def test_a_genotype_the_engine_changed_leaves_ours_and_is_counted(panel: tuple) 
     assert phased.record.markers["genotype_disagrees"] == changed.height
     assert any(warning.startswith(f"{changed.height} row(s) came back") for warning in phased.loaded.warnings)
     written = phased.loaded.calls.with_row_index("row").filter(pl.col("row").is_in(changed["row"].to_list())).collect()
-    assert not written["phased"].explode().any()
+    assert not written["phased"].list.any().any()
 
 
 class Broken(StubEngine):
@@ -614,6 +614,30 @@ def test_only_the_contigs_asked_for_are_halved_and_a_damaged_half_is_made_again(
     (halves[0] / "sites.parquet").write_bytes(b"cut short")
     assert run(person, both, StubEngine(sites, double), contigs=["21"], folder=folder).joins.equals(whole.joins)
     assert all(open_panel(half).contigs.keys() == {"21"} for half in halves)
+
+
+def test_records_a_half_lacks_over_somebody_else_are_counted_in_the_record(tmp_path: Path, panel: tuple) -> None:
+    """R2, C8: the panel left two records out over one person; the half without that person would hold them."""
+    source, haplotypes = panel
+    places = sites_of(source).filter((pl.col("ac") > 10) & (pl.col("ac") < 70) & pl.col("pos").is_unique())["pos"].to_list()[:2]
+    with pysam.BGZFile(str(source.contigs[CONTIG].path)) as handle:
+        lines = handle.read().decode().splitlines()
+    column = next(line for line in lines if line.startswith("#CHROM")).split("\t").index("P009")
+    for i, line in enumerate(lines):
+        fields = line.split("\t")
+        if len(fields) > column and fields[1] in map(str, places):
+            fields[column] = "0/1"
+            lines[i] = "\t".join(fields)
+    raw = tmp_path / "chr22.vcf"
+    raw.write_text("\n".join(lines) + "\n")
+    built = build_panel({CONTIG: raw}, pl.read_parquet(source.people), tmp_path / "built", name="built", release="1")
+    sites = sites_of(source)
+    person = facet_of(person_rows(sites, haplotypes[PERSON]))
+    counted = run(person, built, StubEngine(sites, haplotypes[PERSON]))
+    assert set(places).isdisjoint(sites_of(built)["pos"]) and counted.record.settings["panel_half_records_lost"] == str(len(places))
+    assert counted.joins["repeats"].max() == 4
+    # This one keeps no account of what it left out: that is said, not taken for none.
+    assert run(person, source, StubEngine(sites, haplotypes[PERSON])).record.settings["panel_half_records_lost"] == "unknown"
 
 
 def test_a_contig_with_no_heterozygote_is_not_run_and_says_nothing_was_sent(panel: tuple) -> None:

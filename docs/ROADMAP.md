@@ -241,8 +241,7 @@ Every place of a chip file comes back measured, imputed with the chance of each 
 place carries a PHRED-like confidence from those chances, capped by what the engine prints; a filter by it never deletes and
 never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, with its go-or-stop test (the added marks at
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
-before the full test starts; weeks on this machine go back to the person with the figure. Blocks the release, not the build:
-the charter's sentence that imputation servers make the facets is the person's to change. Same builder rule as RM365.
+before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
 **State:** after RM355 · **Owner:** lead

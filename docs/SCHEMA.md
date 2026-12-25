@@ -2106,7 +2106,10 @@ beside the file's own X. A load whose rows or header name a contig numbered past
 `chr23`, which the table never stripped), warns, once, with the count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
 genome's layout (the build from contig lengths, the karyotype, the callset type) does not describe it. A VCF so
 numbered gets no inferred `callset_type` (the rules count a human genome's autosomes and span), so `absence_means` is
-`unknown`; a type its header states stands.
+`unknown`; a type its header states stands. Site tables, CGI's native files, the key=value table and Nirvana's
+JSON follow the same rule (RM364): each producer writes a human genome's names, but the loaders keep the chromosome
+field as written, so such a file can name a contig past 22 (one converted or edited by another tool), and then no
+callset type is inferred from its rows; CGI's `#TITLE` stating a whole genome stands.
 
 **A VCF PLINK wrote** (RM364) is the one VCF read with the codes. PLINK 1.9's `--recode vcf` names X, Y, XY and
 MT 23 to 26 by default (its `--output-chr` default is `26`, "always numeric"), and PLINK 2's `--export vcf`

@@ -400,3 +400,79 @@ def test_query_reads_a_code_as_each_facet_read_its_contigs(tmp_path: Path) -> No
     by_name = {p.facet_id: p for p in query(both).carries(chrom="X", pos=5, ref=ref, alt=alt)}
     assert (by_name[array_id].carried, by_name[array_id].rows) == (False, 1)
     assert by_name[vcf_id].rows == 0 and by_name[vcf_id].carried is not True
+
+
+# RM364 item 4: site tables, CGI's native files, the key=value table and Nirvana's JSON keep their chromosome field as
+# written, so a file of theirs can name contigs past 22; the callset type their rows would give is then withheld, as a
+# VCF's is. Each format gets a dense synthetic file whose rows the inference types (`panel`) on 22 autosomes and X.
+DENSE_SITES = range(1000, 1_000_000, 9000)
+HUMAN_NAMES = [*(str(n) for n in range(1, 23)), "X"]
+
+
+def _casava(names: list[str]) -> str:
+    head = "Index\tSample Name\tChr Id\tPosition\tA Bases\tC Bases\tG Bases\tT Bases\tCall\tTotal Bases\tBases Used\tCall 1 Score\tCall 2 Score\tRef Base\tCall Type\tdbSNP SNP Name\tGenes\n"
+    rows = [f"{i}\tS1\t{c}\t{p}\t14\t0\t12\t0\tGA\t26\t26\t120.5\t98.2\tG\tHet1\t\t" for i, (c, p) in enumerate(((c, p) for c in names for p in DENSE_SITES), 1)]
+    return head + "\n".join(rows) + "\n"
+
+
+def _keyvalue(names: list[str]) -> str:
+    fields = "FBGenoType=0/1\tFBRefAlleleCount=12\tFBReferenceAlleleQ=475\tFBTotalDepth=33\tVSGenoType=0/1\tVSRefAlleleCount=12\tVSReferenceAlleleQ=39\tVSTotalDepth=31"
+    return "".join(f"chr{c}\t{p}\tG\tA\t{fields}\n" for c in names for p in DENSE_SITES)
+
+
+def _nirvana(names: list[str]) -> str:
+    header = {"annotator": "Illumina Annotation Engine 1.5.1.0", "creationTime": "2016-12-02 12:36:47", "schemaVersion": 4, "dataVersion": "84.22.36", "samples": ["S1"]}
+    positions = [
+        json.dumps({
+            "chromosome": f"chr{c}", "refAllele": "G", "position": p, "quality": 40.0, "filters": ["PASS"], "altAlleles": ["A"],
+            "samples": [{"variantFreq": 0.5, "totalDepth": 30, "genotypeQuality": 40, "alleleDepths": [15, 15], "genotype": "0/1"}],
+        })
+        for c in names for p in DENSE_SITES
+    ]  # fmt: skip
+    return '{"header":' + json.dumps(header, separators=(",", ":")) + ',"positions":[\n' + ",\n".join(positions) + "\n]}\n"
+
+
+def _cgi_var(names: list[str]) -> str:
+    head = (
+        "#GENERATED_BY\tcgatools\n#SOFTWARE_VERSION\t2.5.0.24\n#FORMAT_VERSION\t2.5\n#GENOME_REFERENCE\tNCBI build 37\n#TYPE\tVAR-ANNOTATION\n\n"
+        ">locus\tploidy\tallele\tchromosome\tbegin\tend\tvarType\treference\talleleSeq\tvarScoreVAF\tvarScoreEAF\tvarFilter\thapLink\txRef\talleleFreq\talternativeCalls\n"
+    )
+    rows, locus = [], 0
+    for c in names:
+        for p in DENSE_SITES:
+            locus += 1
+            rows.append(f"{locus}\t2\t1\tchr{c}\t{p - 1}\t{p}\tsnp\tG\tA\t120\t120\tPASS\t\t\t\t")
+            rows.append(f"{locus}\t2\t2\tchr{c}\t{p - 1}\t{p}\tref\tG\tG\t98\t98\tPASS\t\t\t\t")
+    return head + "\n".join(rows) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("format_id", "make", "name"),
+    [("casava_snp_table", _casava, "snps.txt"), ("freebayes_varscan2_keyvalue", _keyvalue, "calls.tsv"), ("nirvana_json", _nirvana, "s.json"), ("cgi_var", _cgi_var, "var.tsv")],
+)
+def test_other_callset_formats_past_22_get_no_inferred_type(tmp_path: Path, format_id: str, make, name: str) -> None:
+    """Fails on the unfixed code: these loaders warned of the contigs past 22 and typed the rows (`panel`) anyway. The
+    control, the same rows on 22 autosomes and X, is typed, so the withholding is the contigs' doing."""
+    past = tmp_path / "past" / name
+    past.parent.mkdir()
+    past.write_text(make(NON_HUMAN))
+    loaded = load(past)
+    facets = loaded.facets.collect()
+    assert set(facets["format_id"]) == {format_id}
+    assert [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
+    assert facets["callset_type"].to_list() == [None] * facets.height
+    assert set(facets["absence_means"]) <= {"unknown", "blocks"}
+    human = tmp_path / "human" / name
+    human.parent.mkdir()
+    human.write_text(make(HUMAN_NAMES))
+    control = load(human).facets.collect()
+    assert None not in control["callset_type"].to_list(), control.select("callset_type")
+
+
+def test_a_cgi_file_that_states_a_whole_genome_keeps_it_past_22(tmp_path: Path) -> None:
+    """A type the file states stands, as a VCF header's does: only the inference is withheld."""
+    path = tmp_path / "var.tsv"
+    path.write_text(_cgi_var(NON_HUMAN).replace("#TYPE\tVAR-ANNOTATION\n", "#TYPE\tVAR-ANNOTATION\n#TITLE\tWhole Human Genome Sequencing\n", 1))
+    loaded = load(path)
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+    assert loaded.facets.collect()["callset_type"].to_list() == ["wgs"]

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import zlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -350,9 +350,8 @@ def _load_site_table(sniffed: Sniffed) -> Loaded:
         warnings += class_warnings
     else:
         classes = {}
-    inference = callset.classify(calls, read.read_evidence, None, _content_filter(classes))
-    logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-    kind = inference.callset_type
+    contigs, past_22 = _contig_reading(read.calls["source_chrom"].drop_nulls().unique().to_list(), warnings)
+    kind = _inferred_type(facet_id, past_22, lambda: callset.classify(calls, read.read_evidence, None, _content_filter(classes)))
     build = read.build or sniffed.build
     facet = {
         "facet_id": facet_id,
@@ -368,7 +367,7 @@ def _load_site_table(sniffed: Sniffed) -> Loaded:
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, read.blocks is not None).value,
         **classes,
-        "contig_map": _contigs(read.calls["source_chrom"].drop_nulls().unique().to_list(), warnings),
+        "contig_map": contigs,
         "dropped_fields": read.dropped_columns,
     }
     for warning in warnings:
@@ -396,10 +395,9 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
     warnings = nirvana.warnings_for(counts, other)
     classes, class_warnings = _variant_classes(facet_id, spilled, [], callset.named_content_filter(sniffed.member or sniffed.path.name))
     warnings += class_warnings
-    inference = callset.classify(spilled, list(nirvana.READ_EVIDENCE), None, _content_filter(classes))
-    logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-    kind = inference.callset_type
     source_chroms = sorted(set(pl.scan_ndjson(copy, schema={"chromosome": pl.String}).select(pl.col("chromosome").unique()).collect()["chromosome"].drop_nulls().to_list()))
+    contigs, past_22 = _contig_reading(source_chroms, warnings)
+    kind = _inferred_type(facet_id, past_22, lambda: callset.classify(spilled, list(nirvana.READ_EVIDENCE), None, _content_filter(classes)))
     facet = {
         "facet_id": facet_id,
         "source_sha256": source_sha256,
@@ -414,7 +412,7 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, False).value,
         **classes,
-        "contig_map": _contigs(source_chroms, warnings),
+        "contig_map": contigs,
         "dropped_fields": nirvana.dropped_fields(head),
     }
     for warning in warnings:
@@ -555,10 +553,9 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
         # No header line records a filtering command here; the member's own name is read for its words only.
         # The filter comes first: a facet cut to its indels has a whole genome's floor of its own (RM4).
         classes, class_warnings = _variant_classes(facet_id, spilled, [], callset.named_content_filter(sniffed.member or sniffed.path.name))
-        inference = callset.classify(spilled, ["DP"], None, _content_filter(classes))
-        logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-        kind = inference.callset_type if inference else None
         contig_warnings: list[str] = []
+        contigs, past_22 = _contig_reading(counts["chroms"], contig_warnings)
+        kind = _inferred_type(facet_id, past_22, lambda: callset.classify(spilled, ["DP"], None, _content_filter(classes)))
         facets.append(
             {
                 "facet_id": facet_id,
@@ -575,7 +572,7 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
                 "relation": CALLER_SPLIT,
                 "assembly_label": sniffed.build,
                 "assembly_label_basis": AssemblyLabelBasis.STATED.value if sniffed.build else None,
-                "contig_map": _contigs(counts["chroms"], contig_warnings),
+                "contig_map": contigs,
                 "dropped_fields": keyvalue.dropped_fields(head),
             }
         )
@@ -648,13 +645,13 @@ def _load_cgi_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Origin, b
     # Unanchored alleles (`""`) count as indels; the member's own name is read for its words only.
     classes, class_warnings = _variant_classes(facet_id, spilled, [], callset.named_content_filter(sniffed.member or sniffed.path.name))
     warnings += class_warnings
+    contigs, past_22 = _contig_reading(chromosomes["chromosome"].to_list(), warnings)
     if cgi.states_whole_genome(header):
+        # Stated, so it stands whatever the contigs, as a VCF header's stated type does (RM357).
         kind: CallsetType | None = CallsetType.WGS
     else:
         # The header is silent (28 of 250 PGP-HMS files have no #TITLE): the rows say, as for a VCF (RM4).
-        inference = callset.classify(spilled, list(cgi.READ_EVIDENCE), None, _content_filter(classes))
-        logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-        kind = inference.callset_type
+        kind = _inferred_type(facet_id, past_22, lambda: callset.classify(spilled, list(cgi.READ_EVIDENCE), None, _content_filter(classes)))
     facet = {
         "facet_id": facet_id,
         "source_sha256": source_sha256,
@@ -672,7 +669,7 @@ def _load_cgi_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Origin, b
         # The files tile the genome in ref and no-call blocks, whatever the type (Decision 4).
         "absence_means": AbsenceMeans.BLOCKS.value,
         **classes,
-        "contig_map": _contigs(chromosomes["chromosome"].to_list(), warnings),
+        "contig_map": contigs,
         "dropped_fields": cgi.dropped_fields(sniffed.format, header),
     }
     for warning in warnings:
@@ -919,6 +916,18 @@ def _read_contigs(contigs: list[dict], plink_codes: bool) -> list[dict]:
     """A header's `##contig` lines named as the rows are read (`plink_codes`), for what reads a human genome's
     layout from them (`_assembly_label`); the facet's `header_contigs` keep the names as written."""
     return [{**contig, "name": canonical_chrom(contig["name"], plink_codes=True)} for contig in contigs] if plink_codes else contigs
+
+
+def _inferred_type(facet_id: str, past_22: bool, classify: Callable[[], "callset.CallsetInference"]) -> CallsetType | None:
+    """The callset type RM4 infers from the rows (`classify`), or None, uninferred, where a contig is numbered past 22:
+    the rules count a human genome's autosomes and span, which do not describe such a file (RM357, RM364). For the
+    loaders whose type only the rows give; `past_autosomes_warning` has said why."""
+    if past_22:
+        logger.info("%s: callset type unknown (contigs numbered past 22: not inferred)", facet_id)
+        return None
+    inference = classify()
+    logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
+    return inference.callset_type
 
 
 def _contig_reading(

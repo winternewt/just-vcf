@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Site tables, CGI's native files, the key=value table and Nirvana's JSON get no inferred callset type when their
+  contigs run past 22** (RM364 item 4), as a VCF does since RM357. Their chromosome field is free text the loaders keep
+  as written, so such a file can name contigs past 22; they warned of it and then typed the rows anyway (`panel` on a
+  dense synthetic file of each). CGI's stated whole genome (`#TITLE`) stands. The past-22 warning now ends "no callset
+  type is inferred from the rows" for every format. **Values change** on such files: `callset_type` null, and
+  `absence_means` `unknown` (CGI keeps `blocks`). Patch.
 - **`query(...).carries` reads a contig name as each facet read its own contigs** (RM364 item 3). Since RM357
   `carries(chrom="23")` asked every facet for contig 23, so an array export, whose `23` was read as X, answered with
   no row. Each facet now reads the name by its `contig_map`, and with PLINK's codes where it was read with them (an

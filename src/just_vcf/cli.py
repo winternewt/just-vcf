@@ -94,9 +94,9 @@ class ExitCode(IntEnum):
     `convert` was refused a contig one of its steps reads from (`DamagedReferenceError`: REF, normalization, VRS ids, a
     lift's source or target, a block's base; RM375)."""
     NO_CALL_SPANS = 16
-    """A whole genome's no-call blocks that a VCF written without `--gvcf` would leave out, so that a load of it
-    would read them as weak reference (`NoCallSpansError`, RM382): `--gvcf` writes them, `--drop-no-calls` leaves
-    them out."""
+    """A whole genome's no-call blocks, or a whole-genome gVCF's positions outside every block, that a VCF written
+    without `--gvcf` would leave out, so that a load of it would read them as weak reference (`NoCallSpansError`,
+    RM382, RM383): `--gvcf` writes the blocks, `--drop-no-calls` leaves them out."""
 
 
 REDACTED = "<redacted>"
@@ -315,7 +315,10 @@ def convert_command(
     resolved_only: Annotated[bool, typer.Option("--resolved-only", help="Write the rows that can be VCF and count the rest.")] = False,
     drop_no_calls: Annotated[
         bool,
-        typer.Option("--drop-no-calls", help="Without --gvcf, leave a whole genome's no-call blocks out; a load of the VCF reads them as weak reference."),
+        typer.Option(
+            "--drop-no-calls",
+            help="Without --gvcf, leave a whole genome's no-call blocks, and a gVCF's positions outside its blocks, out; a load of the VCF reads them as weak reference.",
+        ),
     ] = False,
     plain: Annotated[bool, typer.Option("--plain", help="Write plain text, without BGZF or an index.")] = False,
     as_json: _JSON = False,
@@ -731,10 +734,11 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
         counts = ", ".join(f"{n} {reason}" for reason, n in err.counts.items())
         _refuse(ExitCode.UNWRITABLE_ROWS, f"refused: {sum(err.counts.values())} row(s) cannot be written as VCF ({counts}); --resolved-only writes the rest")
     except NoCallSpansError as err:
+        what = f"{err.count} no-call block(s)" + (" and the positions outside every block of a gVCF" if err.outside_blocks else "")
         _refuse(
             ExitCode.NO_CALL_SPANS,
-            f"refused: {err.count} no-call block(s) of a whole genome would not be written, and a load of the VCF would read them "
-            "as weak reference; --gvcf writes them, --drop-no-calls leaves them out",
+            f"refused: {what} of a whole genome would not be written, and a load of the VCF would read them as weak reference; "
+            "--gvcf writes the blocks, --drop-no-calls leaves them out",
         )
     except UnsortedRowsError:
         _refuse(ExitCode.UNSORTED_ROWS, "refused: the rows are not in the order load emits them")

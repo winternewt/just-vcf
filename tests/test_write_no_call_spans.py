@@ -164,3 +164,29 @@ def test_a_whole_genomes_no_call_span_never_reloads_as_weak_reference(tmp_path: 
     again = load(kept.path)
     assert again.facets.collect().select("callset_type", "absence_means").row(0) == ("wgs", "blocks")
     assert support(again, INSIDE) == ["block"], "the span reloads as the no call the caller wrote"
+
+
+def test_a_whole_genome_gvcfs_positions_outside_every_block_never_reload_as_weak_reference(tmp_path: Path, genomes) -> None:
+    """RM383: a gVCF's position outside every block is unknown, and a file written without blocks reloads it as a
+    whole genome's silence. The gVCF cut to its reference blocks holds no no-call block, so only that gap is
+    at stake: refused without blocks; `drop_no_calls=True` writes it, and its warning says what the reload
+    reads at the gap, which the reload then reads."""
+    _, paths = genomes
+    whole = load(paths["gvcf"])
+    first = whole.model_copy(update={"blocks": whole.blocks.filter(pl.col("kind") == "ref")})
+    facet = first.facets.collect().row(0, named=True)
+    assert (facet["callset_type"], facet["absence_means"]) == ("wgs", "blocks"), "the test needs a whole-genome gVCF"
+    assert first.blocks.filter(pl.col("kind") == "no_call").select(pl.len()).collect().item() == 0
+    assert support(first, GAP, INSIDE) == ["none", "none"], "outside every block, the gVCF says nothing"
+
+    with pytest.raises(NoCallSpansError) as refused:
+        write_vcf(first, tmp_path / "out.vcf.gz")
+    assert (refused.value.count, refused.value.outside_blocks) == (0, True)
+    assert not (tmp_path / "out.vcf.gz").exists()
+
+    dropped = write_vcf(first, tmp_path / "dropped.vcf.gz", drop_no_calls=True)
+    [said] = [w for w in dropped.warnings if "drop_no_calls=True" in w]
+    assert "outside every block" in said and "weak reference" in said
+    back = load(dropped.path)
+    assert back.facets.collect().select("callset_type", "absence_means").row(0) == ("wgs", "weak_reference")
+    assert support(back, GAP, INSIDE) == ["absence", "absence"], "what the warning says a load reads there"

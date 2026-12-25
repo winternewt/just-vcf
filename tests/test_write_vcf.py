@@ -219,7 +219,8 @@ def test_a_cgi_hap_link_is_no_ps_and_its_haplotypes_are_written_unphased(tmp_pat
     set out and writes the genotype unphased; masterVarBeta's read counts go out as AD."""
     loaded = load(write_cgi(tmp_path, master_var_text(LINKED), "masterVarBeta-GS000000004-ASM.tsv.bz2"))
     linked = loaded.calls.filter(pl.col("phase_sets").is_not_null()).select(pl.len()).collect().item()
-    written = write_vcf(loaded, tmp_path / "out.vcf.gz", resolved_only=True)
+    # A whole genome its header states, in blocks: written without them, its silence is left out (RM383).
+    written = write_vcf(loaded, tmp_path / "out.vcf.gz", resolved_only=True, drop_no_calls=True)
     body = [line.split("\t") for line in plain_text(written.path).splitlines() if not line.startswith("#")]
     formats = [dict(zip(row[8].split(":"), row[9].split(":"))) for row in body]
     assert len(body) == loaded.calls.select(pl.len()).collect().item() and linked > 0

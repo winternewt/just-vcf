@@ -127,7 +127,8 @@ def test_an_anchored_insertion_point_is_minted_and_written(tmp_path: Path, grch3
     assert minted.height == 3
     assert all(len(ids) == 2 and None not in ids for ids in minted["vrs_allele_ids"].to_list())
     normalized = normalize(resolved, grch37_store)
-    written = write_vcf(normalized, tmp_path / "points.vcf.gz", resolved_only=True)
+    # A CGI `var` file stating a whole genome: without blocks its positions outside them are left out (RM383).
+    written = write_vcf(normalized, tmp_path / "points.vcf.gz", resolved_only=True, drop_no_calls=True)
     back = {(r["chrom"], r["pos"], r["source_ref"], tuple(r["alts"])) for r in load(written.path).calls.collect().iter_rows(named=True)}
     read = normalized.calls.filter(pl.col("ref").is_not_null()).collect()
     assert back == {(r["chrom"], r["pos"], r["ref"], tuple(r["alts"])) for r in read.iter_rows(named=True)}
@@ -275,7 +276,7 @@ def test_a_point_that_says_no_insertion_gets_no_genotype_at_the_base_before(tmp_
     assert "2 insertion point(s) where every called haplotype is the empty allele" in warnings, warnings
     assert "no haplotype called" not in warnings, warnings
 
-    written = write_vcf(normalize(resolved, grch37_store), tmp_path / "points.vcf", compress=False, resolved_only=True)
+    written = write_vcf(normalize(resolved, grch37_store), tmp_path / "points.vcf", compress=False, resolved_only=True, drop_no_calls=True)
     records = vcf_records(written.path)
     at = [(r[3], r[4], r[9].split(":")[0]) for r in records if int(r[1]) == s]
     assert at == [(b, other(b), "1/1")], "only the SNV is written at the base before the point"

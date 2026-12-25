@@ -109,8 +109,9 @@ declaration in `loaded.extra_declarations`. `write_vcf` and `write_vcf_zarr` wri
 out under those declarations, and `normalize`, `rejoin_split` and `liftover` carry a per-ALT or
 per-allele list (Number A or R) with its allele. Rows that cannot be valid VCF (an array call whose REF
 could not be read, say) raise `UnwritableRowsError` unless `resolved_only=True` writes the rest. A whole
-genome's no-call blocks raise `NoCallSpansError` where the file would hold no block (a load of it would read
-them as weak reference): `blocks=True` writes them, `drop_no_calls=True` leaves them out.
+genome's no-call blocks, and a whole-genome gVCF's positions outside every block, raise `NoCallSpansError` where
+the file would hold no block (a load of it would read them as weak reference): `blocks=True` writes the blocks,
+`drop_no_calls=True` leaves them out.
 
 ## Command line
 

@@ -175,9 +175,11 @@ def as_whole_genome(loaded: Loaded) -> Loaded:
 
 
 def test_a_whole_genomes_no_call_blocks_are_refused_where_the_file_holds_no_block(tmp_path: Path, setup) -> None:
-    """RM382, the guard case by case on the fixture (the reload's side is `test_write_no_call_spans.py`): two
-    no-call blocks, refused without blocks; left out with `drop_no_calls=True`, counted in a warning; never
-    refused where any block is written, nor on a facet that is not a whole genome."""
+    """RM382 and RM383, the guard case by case on the fixture (the reload's side is `test_write_no_call_spans.py`):
+    two no-call blocks, refused without blocks; left out with `drop_no_calls=True`, counted in a warning; never
+    refused where any block is written, nor on a facet that is not a whole genome. A whole-genome gVCF cut to its
+    reference blocks is refused too: its positions outside every block are unknown, and read as weak reference
+    from a file without blocks."""
     store, loaded = setup
     no_calls = loaded.blocks.filter(pl.col("kind") == "no_call").select(pl.len()).collect().item()
     assert no_calls == 2 and loaded.facets.collect()["callset_type"].to_list() != ["wgs"]
@@ -186,15 +188,24 @@ def test_a_whole_genomes_no_call_blocks_are_refused_where_the_file_holds_no_bloc
     genome = as_whole_genome(loaded)
     with pytest.raises(NoCallSpansError) as refused:
         write_vcf(genome, tmp_path / "out.vcf.gz")
-    assert refused.value.count == no_calls and not (tmp_path / "out.vcf.gz").exists()
+    assert (refused.value.count, refused.value.outside_blocks) == (no_calls, True) and not (tmp_path / "out.vcf.gz").exists()
     dropped = write_vcf(genome, tmp_path / "dropped.vcf.gz", drop_no_calls=True)
     assert dropped.blocks_not_written == 8 and dropped.blocks_written == 0
-    assert [w for w in dropped.warnings if w.startswith(f"{no_calls} no-call block(s) of a whole genome not written")]
+    assert [w for w in dropped.warnings if w.startswith(f"{no_calls} no-call block(s) and the positions outside every block of a whole genome not written")]
     # Every block written: a load reads the file as a gVCF, its silence outside the blocks unknown.
     assert write_vcf(genome, tmp_path / "kept.g.vcf.gz", blocks=True, reference=store).blocks_written == 8
-    # Reference blocks alone: nothing a reload could read stronger, so written without blocks as before.
+    # Reference blocks alone: no no-call block, but the gVCF's positions outside them would reload stronger (RM383).
     only_refs = genome.model_copy(update={"blocks": genome.blocks.filter(pl.col("kind") == "ref")})
-    assert write_vcf(only_refs, tmp_path / "refs.vcf.gz").blocks_not_written == 6
+    with pytest.raises(NoCallSpansError) as refused:
+        write_vcf(only_refs, tmp_path / "refs.vcf.gz")
+    assert (refused.value.count, refused.value.outside_blocks) == (0, True)
+    refs = write_vcf(only_refs, tmp_path / "refs.vcf.gz", drop_no_calls=True)
+    assert refs.blocks_not_written == 6
+    assert [w for w in refs.warnings if w.startswith("the positions outside every block of a whole genome not written")]
+    # Not a gVCF: a whole genome's silence already reads as weak reference, so its reference blocks are all a
+    # file without blocks leaves out, and the reload reads them weaker. Written as before.
+    plain = only_refs.model_copy(update={"facets": only_refs.facets.with_columns(pl.lit("weak_reference").alias("absence_means"))})
+    assert write_vcf(plain, tmp_path / "plain.vcf.gz").blocks_not_written == 6
 
 
 def test_no_block_written_because_none_can_be_read_is_refused_too(tmp_path: Path) -> None:

@@ -74,7 +74,7 @@ Severity: low · Status: not started; RM339's residuals
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
 ## RM345 — `###` header keys other than `reference` and `contig` go unread
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm345-364-header-sources · **Owner:** lead
 
 Severity: low · Status: not started; RM340's residual 3
 

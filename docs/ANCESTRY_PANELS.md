@@ -163,9 +163,23 @@ Middle Eastern people, whose group it lacks, 11 are (the twelfth, a Druze placed
 catches no more of them and flags twice as many people the panel holds. Drawn people sit at another distance than
 real ones (median 0.9 against the fold's 0.64), so these shares order the cuts and do not calibrate one.
 
-**The default is provisional**, and says so: the one panel with real held-out people cannot separate 1.1 from 1.5,
-since none of its 60 reaches 0.85, and the panel that has a group missing was read with drawn people. RM348's
-HGDP+1kGP curve, once F44 allows it, is what would settle it.
+**The first five real held-out people on `1000g`** (2026-12-25, the HGDP+1kGP read above; three Druze and two
+Bedouin, each read through the loader at 47,808 to 48,329 of `1000g`'s 53,526 sites, 3.2 hours a person):
+
+| IID's population | leader | vote | ratio | rank |
+|---|---|---|---|---|
+| Druze (3) | EUR, EUR, EUR | 1.0, 1.0, 1.0 | 1.67, 1.76, 2.01 | 1.0 each |
+| Bedouin (2) | EUR, AMR | 0.9, 0.5 | 2.45, 3.04 | 1.0 each |
+
+Every one is named a group `1000g` does not hold, three of them by a unanimous vote of all 20 neighbours, and every
+one is flagged at 1.5 and at every cut up to 1.6, each farther from the group's own people than any of the 20
+compared with. The drawn Middle Easterners' ratios (median 2.05) bracket these; real people are not systematically
+nearer. Five people is five people, and none of them is a person `1000g` *does* hold, so this bounds the misses and
+not the false flags.
+
+**The default is provisional**, and says so: the one panel with real held-out people of groups it holds cannot
+separate 1.1 from 1.5, since none of its 60 reaches 0.85, and the false-flag side on `1000g` is still drawn people.
+RM348's HGDP+1kGP curve, once F44 allows it, is what would settle it.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut

@@ -122,7 +122,7 @@ from just_vcf.sniff import Sniffed, SniffOutcome, open_payload, sniff
 from just_vcf.store import Store, StoreAdded, StoreConflictError, StoredFacet, StoreError, StoreManifest, StoreVersionError, migrate_store
 from just_vcf.store_migration import FilledUnknown, MigrationApplied, StoreMigration
 from just_vcf.vcf_zarr import VCF_ZARR_VERSION, VcfZarrWritten, write_vcf_zarr
-from just_vcf.writing import BlockAllele, ContigNames, UnsortedRowsError, UnwritableRowsError, VcfWritten, write_vcf
+from just_vcf.writing import BlockAllele, ContigNames, NoCallSpansError, UnsortedRowsError, UnwritableRowsError, VcfWritten, write_vcf
 from just_vcf.vrs import mint_vrs_ids, vrs_withheld
 
 __version__ = version("just-vcf")
@@ -180,6 +180,7 @@ __all__ = [
     "Loaded",
     "KeepFieldsError",
     "MultiSampleError",
+    "NoCallSpansError",
     "NoSampleError",
     "PairKey",
     "EvidenceBasis",

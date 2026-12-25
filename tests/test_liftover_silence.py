@@ -229,7 +229,8 @@ def test_a_producer_that_omits_its_reference_calls_is_read_too(tmp_path: Path) -
 def test_the_mark_survives_a_write_and_a_reload(tmp_path: Path) -> None:
     store, loaded, chain, target = setup(tmp_path, False)
     lifted = liftover(loaded, chain, store, target=target, from_silence=True)
-    written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf.gz")
+    # The lifted whole genome keeps a no-call block, which a VCF without blocks leaves out (RM382).
+    written = write_vcf(lifted.loaded, tmp_path / "lifted.vcf.gz", drop_no_calls=True)
     text = gzip.decompress(written.path.read_bytes()).decode()
     assert "JUST_VCF_EVIDENCE=inferred_from_silence" in text and "inferred_from_silence" in text.split("#CHROM")[0]
     back = load(written.path).calls.collect()

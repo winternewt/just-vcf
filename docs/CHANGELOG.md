@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`write_vcf` refuses to leave out a whole genome's no-call blocks where the file would hold no block** (RM382).
+  A load of a VCF without blocks reads its silence as a whole genome's, so a no-call span left out by `blocks=False`
+  came back as weak reference where the facet read it as no call: stronger than the caller said. On a whole-genome
+  facet (`callset_type = wgs`) whose file would hold no block (`blocks=False`, or every block `block_ref_unread`), any
+  no-call block left out, its own or a masked span the header does not restate, now raises `NoCallSpansError`
+  (`count`). `blocks=True` writes them; the new `drop_no_calls=True` leaves them out with a warning saying what a load
+  then reads there. `convert` refuses so with exit code 16 (`ExitCode.NO_CALL_SPANS`) unless `--gvcf` or the new
+  `--drop-no-calls`; `somalier_relate`'s own writes pass `drop_no_calls=True`, since somalier reads sites, not
+  just-vcf's reading of silence. Writing the spans alone as `./.` records was rejected: each needs a REF base, so a
+  resolved facet and its store, and one such record makes the file a gVCF whose silence everywhere else is unknown
+  (SCHEMA, "Writing blocks back out"). **Breaks** a `write_vcf(loaded, path)` of a whole-genome gVCF or CGA vcfBeta
+  facet, which wrote before: pass `blocks=True` or `drop_no_calls=True`. Facets of any other callset type write as
+  before. `tests/test_write_no_call_spans.py` writes two synthetic whole genomes (a gVCF, a CGA vcfBeta) and reloads them.
 - **Ensembl 76 to 78's chrY is a second masked chrY** (RM377). Those releases write chrY's two PARs and 78 runs inside
   its centromere model (203,744 bases) as `N`, md5 `a74384b1…`, where 79 to 109 write NCBI's masked chrY; a header
   stating that md5 masked nothing before. Now it masks chrY with those 80 spans (3,304,736 bases), packaged as

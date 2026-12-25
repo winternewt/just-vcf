@@ -85,6 +85,17 @@ What is written, and the rules it follows:
   FORMAT GT, GQ, MIN_DP and GL where the frame holds them (it holds no block DP). GT is `0/0` for a
   `ref` block and `./.` for a `no_call` one, at the block's own `ploidy` (its GT's, schema 0.0.29), else
   the ploidy its GL implies, else the ploidy of the contig's calls; `load` reads the ploidy back. Blocks and calls are merged one contig at a time, by position, calls first.
+- **A whole genome's no-call blocks** are refused (`NoCallSpansError`) where the file would hold no
+  block at all, `blocks=False` or every block `block_ref_unread` (RM382). A load of a file without
+  blocks reads its silence as a whole genome's, weak reference, so the positions the facet reads as
+  no call would come back stronger than the caller said. `blocks=True` writes them;
+  `drop_no_calls=True` leaves them out, with a warning saying what a load then reads there. Writing
+  them alone as `./.` records was rejected: each needs a REF base (a resolved facet and its store,
+  which a `blocks=False` caller did not pass), and one such record makes the file read as a gVCF,
+  its silence everywhere else unknown. The guard reads the facet's own `callset_type`, never a guess
+  at what a load of the file will infer, so a whole genome its header states (a CGI `var` file's) is
+  refused even where its rows are too few for a load to call them one. A facet of any other callset
+  type is written as before: a load infers the type from the rows, which do not show a whole genome.
 - **A hard-masked edition** (RM332) is written as `##reference=`, the facet's `reference` as held (a
   base name, `<file>`, names joined by `/`), beside the `##contig` md5s the facet stated, so a load of
   the file reads the same edition (RM342). The no-call blocks `load` made over its masked spans are not
@@ -152,6 +163,7 @@ from just_vcf.schema import (
     SCHEMA_VERSION,
     VCF_KEY,
     BlockKind,
+    CallsetType,
     EvidenceBasis,
     ExtraDeclaration,
     PhaseSetKind,
@@ -400,6 +412,21 @@ class UnsortedRowsError(ValueError):
     """The rows are not grouped by contig with positions ascending, which a VCF requires."""
 
 
+class NoCallSpansError(ValueError):
+    """A whole genome's no-call blocks that the file would leave out while it holds no block at all
+    (RM382). A load of such a file reads its silence as a whole genome's, so their positions would come
+    back as weak reference where the facet reads them as no call. `blocks=True`, with the reference store
+    REF was read from, writes them; `drop_no_calls=True` leaves them out on purpose."""
+
+    def __init__(self, facet_id: str, count: int) -> None:
+        self.count = count
+        super().__init__(
+            f"{facet_id}: {count} no-call block(s) of a whole genome would not be written, and a load of a file that "
+            "holds no block reads their positions as weak reference; pass blocks=True with the reference store REF was "
+            "read from to write them, or drop_no_calls=True to leave them out"
+        )
+
+
 class VcfWritten(BaseModel):
     """What `write_vcf` wrote."""
 
@@ -447,6 +474,7 @@ def write_vcf(
     blocks: bool = False,
     reference: "ReferenceStore | Path | str | None" = None,
     block_allele: BlockAllele = BlockAllele.STAR,
+    drop_no_calls: bool = False,
 ) -> VcfWritten:
     """Write `loaded`'s one facet to `path` as a VCF 4.3, or 4.5 where a row holds a PSL phase set
     (BGZF unless `compress=False`).
@@ -474,6 +502,12 @@ def write_vcf(
     header restates the edition, and a load of the file derives the same blocks from it, where they are
     the only blocks it holds (`blocks_restated`). Written as `./.` blocks, they would make the file read
     as a gVCF, its silence everywhere else unknown (`masked.restate`).
+
+    A whole genome's no-call blocks (`callset_type = wgs`) are refused with `NoCallSpansError` where the
+    file would hold no block at all (`blocks=False`, or every block `block_ref_unread`) and they would not
+    be restated: a load of the file reads its silence as a whole genome's, weak reference, where the facet
+    reads them as no call (RM382). `blocks=True` writes them; `drop_no_calls=True` leaves them out, with a
+    warning that says what a load of the file then reads there.
     """
     path = Path(path)
     if index and not compress:
@@ -517,6 +551,16 @@ def write_vcf(
     restated = masked.restate(facet, held, names.contigs, other_blocks=bool(blocks_written))
     warnings += restated.warnings
     unrestated = sum(h.blocks for h in held.values()) - restated.blocks
+    # A file without a single block reads its silence as a whole genome's where its rows show one, which a
+    # whole-genome facet's do: its no-call blocks left out would read as weak reference
+    # there, stronger than the caller said (RM382). Writing them as `./.` records needs a REF base, and
+    # makes the file a gVCF whose silence everywhere else is unknown, so they are refused instead.
+    dropped_no_calls = 0
+    if not blocks_written and facet["callset_type"] == CallsetType.WGS.value:
+        own_no_calls = own_blocks.filter(pl.col("kind") == BlockKind.NO_CALL.value).select(pl.len()).collect().item()
+        dropped_no_calls = own_no_calls + unrestated
+    if dropped_no_calls and not drop_no_calls:
+        raise NoCallSpansError(facet_id, dropped_no_calls)
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -587,10 +631,21 @@ def write_vcf(
             f"{own_count} reference/no-call block(s) not written: pass blocks=True, with the reference store REF "
             "was read from, to write them as gVCF reference blocks"
         )
-    if unrestated:
+    if dropped_no_calls:
+        warnings.append(
+            f"{dropped_no_calls} no-call block(s) of a whole genome not written (drop_no_calls=True): the file holds no "
+            "block, so a load reads its silence as a whole genome's and their positions as weak reference, where this "
+            "facet reads them as no call"
+        )
+    if unrestated and blocks_written:
         warnings.append(
             f"{unrestated} no-call block(s) over hard-masked spans not written: the file holds blocks of the facet's own, so "
             "a load reads it as a gVCF and derives no spans; it reads them as outside its blocks, unknown as before"
+        )
+    elif unrestated and not dropped_no_calls:
+        warnings.append(
+            f"{unrestated} no-call block(s) over hard-masked spans not written: the header does not restate them, so a "
+            "load reads them as the file's silence, which says nothing on a facet that is not a whole genome"
         )
 
     in_blocks = plan.has if plan is not None and blocks_written else {}

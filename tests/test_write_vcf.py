@@ -205,7 +205,8 @@ def test_an_unanchored_allele_is_never_written(tmp_path: Path) -> None:
     empty_ref = calls.filter(pl.col("source_ref") == "").height
     empty_alt = calls.filter((pl.col("source_ref") != "") & pl.col("alts").list.contains("")).height
     assert empty_ref == 2 and empty_alt == 1, "an insertion point and an uncalled one; one deletion"
-    written = write_vcf(loaded, tmp_path / "out.vcf.gz", resolved_only=True)
+    # A CGI `var` facet is a whole genome with no-call blocks, which a VCF without blocks leaves out (RM382).
+    written = write_vcf(loaded, tmp_path / "out.vcf.gz", resolved_only=True, drop_no_calls=True)
     assert written.rows_skipped["ref_unresolved"] == empty_ref
     assert written.rows_skipped["alt_not_an_allele"] >= empty_alt
     body = [line.split("\t") for line in plain_text(written.path).splitlines() if not line.startswith("#")]
@@ -508,7 +509,7 @@ def test_a_cgi_var_facet_keeps_its_allele_scores_through_vcf(tmp_path: Path) -> 
     loaded = load(write_cgi(tmp_path, var_text(LOCI), "var-GS000000001-ASM.tsv.bz2"))
     original = loaded.calls.collect()
     assert original["hq"].is_not_null().sum() > 0
-    written = write_vcf(loaded, tmp_path / "out.vcf.gz", resolved_only=True)
+    written = write_vcf(loaded, tmp_path / "out.vcf.gz", resolved_only=True, drop_no_calls=True)
     reloaded = load(written.path)
     back = reloaded.calls.collect()
     assert back.height == written.rows_written and back["hq"].is_not_null().sum() > 0

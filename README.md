@@ -108,7 +108,9 @@ in `facets.dropped_fields`; a VCF or VCF Zarr load can opt in to them, `just_vcf
 declaration in `loaded.extra_declarations`. `write_vcf` and `write_vcf_zarr` write the kept keys back
 out under those declarations, and `normalize`, `rejoin_split` and `liftover` carry a per-ALT or
 per-allele list (Number A or R) with its allele. Rows that cannot be valid VCF (an array call whose REF
-could not be read, say) raise `UnwritableRowsError` unless `resolved_only=True` writes the rest.
+could not be read, say) raise `UnwritableRowsError` unless `resolved_only=True` writes the rest. A whole
+genome's no-call blocks raise `NoCallSpansError` where the file would hold no block (a load of it would read
+them as weak reference): `blocks=True` writes them, `drop_no_calls=True` leaves them out.
 
 ## Command line
 
@@ -118,7 +120,7 @@ The command line prints counts and aggregates only, never rows, sample names or 
 just-vcf sniff FILE                      # format, family, container layers, stated build
 just-vcf load FILE [--sample NAME] [--keep-field info.KEY ...]  # each facet: assembly, callset type, caller, chip, row counts
 just-vcf check FILE --reference REF      # REF read from the reference; ref_check and VRS counts
-just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF] [--normalize] [--lift CHAIN --target-reference FASTA] [--vrs] [--gvcf]
+just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF] [--normalize] [--lift CHAIN --target-reference FASTA] [--vrs] [--gvcf | --drop-no-calls]
 just-vcf verify-reference [STORE]       # every sequence read back against the digests the store recorded; outcome counts
 ```
 
@@ -132,7 +134,8 @@ layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `
 `--keep-field` naming a key the file uses to mark split records, 13 a PLINK 2 fileset that cannot be read
 as one (not a plain `.pgen`, a companion missing, or repeated IIDs), 14 a VCF Zarr store polars-bio cannot
 read (another version, or Zarr format 3), 15 a damaged reference store (`verify-reference` found a sequence
-whose bases no longer hash to what the store recorded, or `check` or `convert` was refused a contig so).
+whose bases no longer hash to what the store recorded, or `check` or `convert` was refused a contig so), 16 a
+whole genome's no-call blocks that `convert` without `--gvcf` would leave out (`--drop-no-calls` leaves them out).
 
 ## Configuration
 

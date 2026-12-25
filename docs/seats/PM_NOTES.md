@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-24, evening)
+## Now (2026-12-25, night)
 
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
@@ -28,11 +28,12 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The imputation branch's full plan** is private: the overlay, `imputation-branch-2026-12-24/PROPOSAL.md`, on the person's clean-room specification. This pm session has read GenoPred's
   ancestry code, so it writes no code for the branch; a builder must be a fresh session. Phasing (part C, NGP) goes first.
 - **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Phasing first, for NGP (D12). TRUST rows are in, public data only. The HG002 trial is done; files in `/data/just-dna-cache/pm-trials/imputation/`. The
-  charter's sentence on imputation servers is theirs to change; wording proposed there.
+  charter's sentence is theirs to change; the wording to use is desk #1006's, which counts phasing in, not the proposal's.
 - **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
-- **D11, ancestry "fits no group":** accepted, RM363, the lead builds it after RM358. Still to pass to just-prs/lead: GenoPred's score scaling by PC position, and that RM346's fix needs
-  a release plus their pin raised above 0.2.
-- **Asked 2026-12-24, no answer yet:** a 0.2.2 with RM346's fix alone, or wait for 0.3.0 (the pm's pick: 0.2.2).
+- **D11, ancestry "fits no group":** accepted, RM363, the lead is building it. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
+- **On the desk since 2026-12-25:** #1005, a 0.2.2 with RM346's fix alone or wait for 0.3.0 (default: wait); #1006, the charter's sentence on imputation, now or at the
+  extra's release (default: at release). just-prs is on 0.2.1, pinned `<0.3`: it takes a 0.2.2 by its lock, not 0.3.0. Only the changelog conflicts when the fix goes on v0.2.1.
+- **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
@@ -41,7 +42,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
 - **With the lead:** the vendor layouts for RM2 (654208296).
-- **Nothing waits on the person** as of 2026-12-24 19:50 CET. Dates ahead: 2026-12-29 (polars-bio's wheel answer), 2027-01-15 (VRS 2.1, D7).
+- **Dates ahead:** 2026-12-29 (polars-bio's wheel answer), 2027-01-15 (VRS 2.1, D7).
 - **Answered:** ngp/lead sent a real Strelka2 2.9.10 header (654180565) and takes the long layout; the account is marked.
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 - **Kit:** the exit 4 punch-in fault is filed as #1605, by others; nothing owed.

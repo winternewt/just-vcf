@@ -13,18 +13,23 @@ combined with another quality.
   at one position are one place, and one of them counts though a slot is uncalled: the other row holds it.
 
 `marked` notes each row's place and the one before it, in frame order, before a step changes anything;
-`settled` compares, on the rows the step made, in the order they will stand in. The step carries the two
+`settled` compares, on the rows the step made, in the order they will stand in. A load is such a step too: it
+sorts the file's records and may share them between callers' facets (`file_order_losses`). The step carries the two
 helper columns (`MARKS`) between. A frame with no phase quality is never marked, so it costs one null check.
 """
 
 import polars as pl
 
-from just_vcf.schema import PhaseSetKind
+from just_vcf.schema import PhaseSetKind, canonical_order
 
 MARKS: dict[str, pl.DataType] = {"_pq_place": pl.Int64(), "_pq_before": pl.Int64()}
 """The helper columns: the row's own place, and the place before it in its phase set (`_FIRST`: none)."""
 
 _FIRST = -1
+
+SELECTED = "_pq_selected"
+"""On a merge's share as it is staged: true on the share's own rows, false on the sample's other records, which
+are there to say which place is before which (`file_order_losses`)."""
 
 READ = ("chrom", "pos", "gt_alleles", "phase_sets", "phase_set_kinds", "split_signal", "phase_quality")
 """The `calls` columns the rule reads."""
@@ -107,6 +112,17 @@ def marked_lazily(calls: pl.LazyFrame) -> pl.LazyFrame:
 
 LOST = "had their phase_quality set to null"
 """What every `lost_warning` line says, so a step reading a reused spill's warnings knows it."""
+
+
+def file_order_losses(rows: pl.DataFrame) -> pl.Series:
+    """Which of a load's rows (`_pq_row`), given in the file's order with `READ`, canonical order's keys and
+    `SELECTED`, hold a quality measured against a place that is not the one before them in the facet: canonical
+    order puts the records of one position otherwise than the file did, or the place is not among the selected."""
+    kept = marked(rows).filter(pl.col(SELECTED))
+    before = kept.select("_pq_row", pl.col("phase_quality").alias("_was"))
+    after, _ = settled(canonical_order(kept.lazy()).collect())
+    both = before.join(after.select("_pq_row", "phase_quality"), on="_pq_row", how="left", maintain_order="left")
+    return both.filter(pl.col("_was").is_not_null() & pl.col("phase_quality").is_null())["_pq_row"]
 
 
 def lost_warning(rows: int, cause: str) -> str:

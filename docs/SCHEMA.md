@@ -564,12 +564,19 @@ its own phase set. So:
     too, and PSQ is the quality), is not read, each counted; one outside 0..65535 or not a whole number is left
     out, counted under that reason alone. Where a PS that could not be read withholds the phase, the quality goes
     with it, under the PS's warning. A PQ on a reference-block record is not read.
+  - **A load is such a step.** A file's quality was measured in the file's order. Canonical order sorts the records of
+    one position by their alleles, so a file ordered A, B, C, D with B and C at one position can stand A, C, B, D,
+    and then B, C and D each have another place before them: null, in one counted warning. So it is where a merge's
+    records go to their callers' facets (Decision 8): the place before a record is looked for among all the records
+    of its sample's column, and a quality measured against one that another caller's facet holds, or none, is null.
+    With a column per caller each phase set is the caller's own and nothing is lost.
   - **When a step may keep it.** A quality stays only while the place before its row in the phase set is still the
     same place; else it is null. It is never moved to another row nor combined with another. *A place* is a row of
     the set whose genotype tells the haplotypes apart, two different called alleles: a homozygous row is none, so
     dropping or keeping one decides nothing. The rows of one split site (`split_signal`) at one position are one
     place, a half such as `1/.` included. A set's first row has no place before it, and keeps what it holds while
-    that stays so. The rule is `just_vcf.phase_quality`, one function for every step: `normalize` (a moved indel, a
+    that stays so. The rule is `just_vcf.phase_quality`, one function for every step: a VCF or VCF
+    Zarr load, below; `normalize` (a moved indel, a
     dropped duplicate), `liftover` (a row left behind, an inversion, which turns the order round; and null with
     the phase on another contig), `rejoin_split` (a site whose rows disagree on phase is no place any more) and the
     writers (a row left out, or written without its phase). Each says in one warning how many it nulled.
@@ -5232,6 +5239,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.29** (2026-12-25: the file's order and the phase quality): no column changes. A VCF or VCF
+  Zarr load nulls a `phase_quality` whose place before it in the file is not the one before it in the facet, because
+  canonical order or a merge's split into callers' facets put another there (Decision 2, "The phase quality"), counted
+  in one warning a facet. `STATS_VERSION` 7. The column itself is new in 0.0.29, so no released value changes.
 
 - **Rule change, still 0.0.29** (2026-12-25: a re-joined site whose rows name different phase sets): no column
   changes. `rejoin_split` withholds the phase of a site whose rows disagree on their phase set or on being phased, where

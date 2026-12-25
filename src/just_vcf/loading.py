@@ -19,7 +19,7 @@ from typing import BinaryIO
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
 
-from just_vcf import bgzf, cache, callset, masked
+from just_vcf import bgzf, cache, callset, masked, phase_quality
 from just_vcf.assembly import infer_assembly, sorted_name_length_pairs_digest
 from just_vcf.chip import ChipOutcome, detect_chip, header_lines
 from just_vcf.cache import cache_dir, file_sha256
@@ -725,14 +725,18 @@ def _work_copy(origin: cache.Origin, directory: str) -> Iterator[Path]:
 def _spill(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origin: cache.Origin) -> tuple[pl.LazyFrame, pl.LazyFrame]:
     """Spill a facet's rows (`_spill_files`) and return scans of the calls and the blocks, each in
     canonical order as it is read."""
-    calls_parts, blocks_parts = _spill_files(facet_id, calls, blocks, origin)
+    calls_parts, blocks_parts, _ = _spill_files(facet_id, calls, blocks, origin)
     return pl.scan_parquet(calls_parts), pl.scan_parquet(blocks_parts)
 
 
-def _spill_files(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origin: cache.Origin) -> tuple[list[Path], list[Path]]:
+def _spill_files(
+    facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origin: cache.Origin, ploidy: int = 2
+) -> tuple[list[Path], list[Path], int]:
     """Write a facet's `calls` and `blocks` to parquet in canonical order, as a generation of
     `frames/<facet_id>-<SCHEMA_VERSION>/` (`just_vcf.cache.Spill`), and return each frame's part files
-    in reading order.
+    in reading order, and how many phase qualities the sort or the share left without the place they were
+    measured against (`_settle_file_order`, before the key is taken, so a generation is named by what it
+    holds). `ploidy` is the largest the rows' genotypes have.
 
     A global sort holds every column in memory (11 GB for a 6.4M-call VCF), so the rows are first sunk
     unsorted in one streaming pass, then sorted a part at a time (`canonical_parts`). The frames scan
@@ -753,6 +757,7 @@ def _spill_files(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origi
                 blocks.sink_parquet(staged_blocks, row_group_size=SPILL_ROW_GROUP, lazy=True),
             ]
         )
+        lost = _settle_file_order(staged_calls, ploidy)
         key = spill.key([staged_calls, staged_blocks], {"facet_id": facet_id})
         done = spill.find(key)
         if done is None:
@@ -760,7 +765,44 @@ def _spill_files(facet_id: str, calls: pl.LazyFrame, blocks: pl.LazyFrame, origi
             staged_calls.unlink()
             staged_blocks.unlink()
             done = spill.commit(key, parts, [])
-    return done.files("calls"), done.files("blocks")
+    return done.files("calls"), done.files("blocks"), lost
+
+
+def _settle_file_order(staged: Path, ploidy: int) -> int:
+    """The staged `calls`, in the file's order, rewritten with each phase quality null whose place before it in the
+    file is not the one before it in the facet (`phase_quality.file_order_losses`), and only the facet's own rows
+    where the sample's others stand beside them (`phase_quality.SELECTED`); how many were nulled. A frame with no
+    phase quality costs one null check."""
+    scan = pl.scan_parquet(staged)
+    schema = scan.collect_schema()
+    own = pl.col(phase_quality.SELECTED) if phase_quality.SELECTED in schema else pl.lit(True)
+    losses: list[int] = []
+    if scan.select((own & pl.col("phase_quality").is_not_null()).any()).collect().item():
+        # The rows of one split site are one place, so the patterns the load flags after the spill are read here too.
+        flagged, _ = vcf.split_groups(scan.filter(own), ploidy)
+        columns = dict.fromkeys(("facet_id", *phase_quality.READ, "end_pos", "source_ref", "alts"))
+        rows = scan.with_row_index("_pq_row").select("_pq_row", *columns, own.alias(phase_quality.SELECTED))
+        rows = vcf.with_split_groups(rows, flagged).with_columns(pl.when(phase_quality.SELECTED).then("split_signal").alias("split_signal"))
+        losses = phase_quality.file_order_losses(rows.collect()).to_list()
+    if not losses and phase_quality.SELECTED not in schema:
+        return 0
+    lost = pl.col("_pq_row").is_in(losses)
+    settled = staged.with_name(f"{staged.stem}-settled.parquet")
+    (
+        scan.with_row_index("_pq_row")
+        .filter(own)
+        .with_columns(pl.when(~lost).then(pl.col("phase_quality")).alias("phase_quality"))
+        .drop("_pq_row", phase_quality.SELECTED, strict=False)
+        .sink_parquet(settled, row_group_size=SPILL_ROW_GROUP)
+    )
+    settled.replace(staged)
+    return len(losses)
+
+
+_FILE_ORDER_CAUSE = (
+    "the file puts another record before it in its phase set than the facet does (canonical order sorts the records of one "
+    "position, and a merge's records go to their callers' facets)"
+)
 
 
 def canonical_batches(counts: dict[str, int]) -> list[list[str]]:
@@ -1152,7 +1194,9 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             if masked_here:
                 blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
             # Spilled in canonical order a part at a time, never with a global sort (`_spill_files`).
-            calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
+            calls_paths, blocks_paths, pq_lost = _spill_files(facet_id, calls_frame, blocks_frame, origin, stats["ploidy_max"] or 1)
+            if pq_lost:
+                part_warnings.append(phase_quality.lost_warning(pq_lost, _FILE_ORDER_CAUSE))
         if stats.get("unsourced"):
             # The file's, not a caller's: no caller prefix (Decision 8).
             warnings.append(
@@ -1324,7 +1368,9 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     masked_here = bool(masks.contigs) and not stats["any_block"] and source.callset_type in (None, CallsetType.WGS)
     if masked_here:
         blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
-    calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
+    calls_paths, blocks_paths, pq_lost = _spill_files(facet_id, calls_frame, blocks_frame, origin, stats["ploidy_max"] or 1)
+    if pq_lost:
+        warnings.append(phase_quality.lost_warning(pq_lost, _FILE_ORDER_CAUSE))
     spilled = pl.scan_parquet(calls_paths)
     if masked_here:
         warnings.append(

@@ -41,7 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
-from just_vcf.phase_quality import in_ps_set
+from just_vcf.phase_quality import SELECTED, in_ps_set
 from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
@@ -1064,13 +1064,19 @@ class Part:
     def select(self, records: pl.LazyFrame) -> pl.LazyFrame:
         """`records` restricted to this part's rows. An `f` after an index marks the record as
         filtered in that source; the record is still that source's."""
-        if self.sf is None:
-            return records
+        return records if self.sf is None else records.filter(self._takes())
+
+    def marked(self, records: pl.LazyFrame) -> pl.LazyFrame:
+        """Every one of `records`, with `SELECTED` true on this part's: what a phase quality is read against, since
+        the place before a record in its sample's phase set may be a record another part takes."""
+        return records.with_columns(self._takes().alias(SELECTED))
+
+    def _takes(self) -> pl.Expr:
         indices = pl.col("info_SF").list.eval(pl.element().str.strip_chars_end("f"))
         keep = indices.list.contains(str(self.sf))
         if self.sf_alone:
             keep = keep & indices.list.eval(pl.element() != str(self.sf)).list.any().not_()
-        return records.filter(keep.fill_null(False))
+        return keep.fill_null(False)
 
     def unsourced(self, records: pl.LazyFrame) -> pl.LazyFrame | None:
         """The records of a merge that no part takes, which land in no facet: INFO/SF absent or empty,
@@ -1682,6 +1688,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
         # Reading GT makes polars-bio parse every sample field here, where a value it cannot parse
         # can still be retried (P7), rather than when the caller collects the frames.
         pl.col("fmt_GT").null_count().alias("gt_missing"),
+        pl.col("fmt_PQ").count().alias("pq_rows"),
         # From the text, as the other loaders count it: `gt` is UInt8, so `0/300` reads `[0, null]` there.
         past_alts(_gt_body(), alts.list.len()).fill_null(False).sum().alias("past_alts"),
         # And `0/300` over 300 ALTs: an allele the row has, at an index `gt` cannot hold.
@@ -1714,7 +1721,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
     return row
 
 
-STATS_VERSION = 6
+STATS_VERSION = 7
 """Bumped whenever `scan_stats` could return something else for the same file under the same request:
 its own expressions and helpers (`_hq_slots`, `_end_stats`, `_psl_stats`, `_fits`, `_alts_expr`,
 `past_alts`, `past_gt`…), how `read_records` shapes the records before the pass sees them
@@ -1725,7 +1732,8 @@ computed is never read, and the sweep retires its entry. The source of this modu
 never a stale count. 2: the imputation quality keys' counts (`_imputation_quality_stats`, RM287).
 3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`).
 5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19).
-6: PQ's counts (`_pq_of_a_phase`, and `out_PQ`; schema 0.0.29's `phase_quality`)."""
+6: PQ's counts (`_pq_of_a_phase`, and `out_PQ`; schema 0.0.29's `phase_quality`).
+7: the records with a PQ (`pq_rows`), which say whether a merge's share is read beside the whole file."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
@@ -1849,11 +1857,15 @@ def read_part(
     `read_sha256` is the digest of the bytes at `path`; `origin` names the source and the facet, for
     the entry's manifest. A cached result skips the pass where a value polars-bio cannot parse would
     have been met first (P7): it is stored only after a pass over the same bytes, under the same
-    request and the same polars-bio, succeeded, so the spill reads what that pass read."""
+    request and the same polars-bio, succeeded, so the spill reads what that pass read.
+
+    Where the part is a merge's share and holds a phase quality, the records are all of the sample's, the part's
+    marked (`Part.marked`): the spill settles the qualities against the whole file and keeps the part's."""
     raw = read_records(path, header, part.sample, first, extra_info=part.info)
     records = part.select(raw)
     key = stats_key(path, read_sha256, header, part, origin)
-    return records, cached_stats(key, origin, lambda: scan_stats(records, part.unsourced(raw)))
+    stats = cached_stats(key, origin, lambda: scan_stats(records, part.unsourced(raw)))
+    return part.marked(raw) if part.sf is not None and stats["pq_rows"] else records, stats
 
 
 def _fits(vector: pl.Expr, key: str, alts: pl.Expr) -> pl.Expr:
@@ -2281,8 +2293,9 @@ def to_rows(
     )
     present = set(rows.collect_schema().names())
     kept = [extra_struct(header, present)] if header.keep else []
-    calls = rows.filter(~pl.col("_block")).select([name for name in CALLS.names() if name != "facet_id" and name in present] + kept)
-    blocks = rows.filter(pl.col("_block")).select(
+    selected = [SELECTED] if SELECTED in present else []
+    calls = rows.filter(~pl.col("_block")).select([name for name in CALLS.names() if name != "facet_id" and name in present] + kept + selected)
+    blocks = rows.filter(pl.col("_block") & (pl.col(SELECTED) if selected else pl.lit(True))).select(
         "chrom",
         "pos",
         "end_pos",
@@ -2725,7 +2738,10 @@ def dropped_fields(header: Header, data: list[bytes] = ()) -> list[str]:
 
 
 def to_frames(calls: pl.LazyFrame, blocks: pl.LazyFrame, facet_id: str) -> tuple[pl.LazyFrame, pl.LazyFrame]:
+    held = calls.collect_schema()
+    # A merge's share read beside the whole file (`read_part`) keeps its mark, which the spill reads and drops.
+    schema = pl.Schema({**calls_schema(held), **({SELECTED: pl.Boolean} if SELECTED in held else {})})
     return (
-        conform(calls.with_columns(pl.lit(facet_id).alias("facet_id"), source_ref_read_at_load()), calls_schema(calls.collect_schema())),
+        conform(calls.with_columns(pl.lit(facet_id).alias("facet_id"), source_ref_read_at_load()), schema),
         conform(blocks.with_columns(pl.lit(facet_id).alias("facet_id")), BLOCKS),
     )

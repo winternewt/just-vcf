@@ -14,6 +14,7 @@ import pytest
 from just_vcf import Loaded, ReferenceStore, liftover, load, normalize, rejoin_split, resolve_ref, write_vcf, write_vcf_zarr
 from just_vcf import phase_quality as rule
 from just_vcf.schema import CALLS
+from test_load_fbvs import COLUMNS, META
 
 rng = random.Random(365)
 _BASES = "".join(rng.choice("ACGT") for _ in range(1000))
@@ -124,6 +125,79 @@ def test_a_pq_beside_a_psl_set_is_not_read(tmp_path: Path) -> None:
     assert [w for w in loaded.warnings if " PQ " in w] == [
         "1 PQ value(s) on a call whose PSL names a phase set (PSQ is the quality there) left out"
     ]
+
+
+# --- the file's order, and a merge's shares ------------------------------------------------------
+
+
+def at_120(alt: str, sample: str) -> str:
+    return f"1\t120\t.\t{base(120)}\t{alt}\t50\tPASS\t.\tGT:PS:PQ\t{sample}"
+
+
+def tied(swapped: bool) -> list[str]:
+    """A, then two records of one position that are no split site, then D and E. Canonical order puts the insertion
+    first where the inserted base sorts before the other record's base; `swapped` writes the file the other way."""
+    longer, other = sorted([base(120) + "A", next(b for b in "TGC" if b not in base(120) and b > base(120) + "A")])
+    pair = [at_120(longer, "0|1:1:20"), at_120(other, "0|1:1:21")]
+    return [snv(110, "0|1:1:10"), *(pair[::-1] if swapped else pair), snv(130, "0|1:1:30"), snv(140, "0|1:1:40")]
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_quality_measured_against_a_record_the_sort_moves_is_null(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swapped: bool) -> None:
+    """Audit A (P3, P4): a file ordered A-B-C-D whose B and C share a position can stand A-C-B-D in the frame; only
+    where the file already has canonical order do the three after A keep theirs."""
+    assert base(120) in "AC", "the seeded base leaves a later one to sort after the insertion"
+    loaded = load(vcf(tmp_path, tied(swapped)))
+    calls = loaded.calls.collect()
+    assert calls["alts"].list.first().to_list()[1:3] == sorted(calls["alts"].list.first().to_list()[1:3]), "canonical order"
+    want = [10, None, None, None, 40] if swapped else [10, 20, 21, 30, 40]
+    assert calls["phase_quality"].to_list() == want and calls.schema == CALLS
+    said = [w for w in loaded.warnings if rule.LOST in w]
+    assert len(said) == swapped and all(w.startswith("3 row(s) ") for w in said)
+    assert load(tmp_path / "in.vcf").warnings == loaded.warnings, "a spill found again says the same"
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_a_store_s_order_is_settled_as_a_vcf_s_is(tmp_path: Path, swapped: bool) -> None:
+    loaded = load(vcf(tmp_path, tied(False)))
+    order = pl.Series([0, 2, 1, 3, 4] if swapped else [0, 1, 2, 3, 4])
+    # The store as its writer measured it: each quality against the record before it in the store.
+    calls = loaded.calls.collect()[order].with_columns(pl.Series("phase_quality", [10, 20, 21, 30, 40], dtype=pl.UInt16))
+    store = write_vcf_zarr(loaded.model_copy(update={"calls": calls.lazy()}), tmp_path / "out.vcz", variants_chunk_size=2)
+    back = load(store.path)
+    assert back.calls.collect()["phase_quality"].to_list() == ([10, None, None, None, 40] if swapped else [10, 20, 21, 30, 40])
+    assert sum(rule.LOST in w for w in back.warnings) == swapped
+
+
+def test_a_split_site_s_rows_are_one_place_in_either_order(tmp_path: Path) -> None:
+    g, t = alts_of(120, 2)
+    records = [snv(110, "0|1:1:10"), at_120(t, "0|1:1:20"), at_120(g, "1|0:1:20"), snv(130, "0|1:1:30")]
+    loaded = load(vcf(tmp_path, records))
+    assert loaded.calls.collect()["split_signal"].null_count() == 2, "read as one split site"
+    assert loaded.calls.collect()["phase_quality"].to_list() == [10, 20, 20, 30]
+
+
+@pytest.mark.parametrize("columns", [1, 2])
+def test_a_quality_against_another_caller_s_record_is_null(tmp_path: Path, columns: int) -> None:
+    """One data column holds both callers' records in one phase set, so a caller's facet loses the records between its
+    own; with a column per caller each phase set is the caller's own, and nothing between its records was in it."""
+    takers = {110: 0, 120: 1, 130: 0, 140: 0, 150: 1, 160: 1, 170: 7, 180: 0}  # 170 names no caller of the merge
+    records = []
+    for pos, sf in takers.items():
+        cells = [f"0|1:1:{pos - 100}"] if columns == 1 else [f"0|1:1:{pos - 100}" if sf == i else "." for i in (0, 1)]
+        records.append("\t".join([snv(pos, "").rstrip("\t").replace("PASS\t.", f"PASS\tSF={sf}"), *cells]))
+    path = tmp_path / "merge.vcf"
+    header = "\t".join([COLUMNS, *["S1", "S2"][:columns]])
+    path.write_text("\n".join([*META, PS_LINE, PQ_LINE, header, *("chr" + record for record in records)]) + "\n")
+    loaded = load(path)
+    ids = dict(loaded.facets.select("caller", "facet_id").collect().iter_rows())
+    got = {caller: qualities(loaded.calls.filter(pl.col("facet_id") == facet_id)) for caller, facet_id in ids.items()}
+    want = {"freeBayes": {110: 10, 130: None, 140: 40, 180: None}, "VarScan2": {120: None, 150: None, 160: 60}}
+    if columns == 2:
+        want = {caller: {pos: pos - 100 for pos in rows} for caller, rows in want.items()}
+    assert got == want
+    said = sorted(w.split(":")[0] for w in loaded.warnings if rule.LOST in w)
+    assert said == ([] if columns == 2 else ["VarScan2 facet", "freeBayes facet"])
 
 
 # --- writing ------------------------------------------------------------------------------------

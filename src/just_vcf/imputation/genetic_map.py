@@ -1,8 +1,8 @@
 """The genetic map (R5): distances in centimorgans, the parts of X, and the test chromosomes drawn by length.
 
 A map is read from PLINK `.map` rows (chromosome, id, centimorgans, 1-based position) as the publisher of
-Beagle's maps offers them for GRCh38, and written back in the format each engine reads. The file states no
-build: the caller passes a map of the panel's assembly. Nothing here fetches one.
+Beagle's maps offers them for GRCh38, or from GLIMPSE's layout, under the same checks, and written back in the format each
+engine reads. The file states no build: the caller passes a map of the panel's assembly. Nothing here fetches one.
 
 In the publisher's GRCh38 archive X is one series through both pseudo-autosomal regions, under the one name
 `X` (looked at on 2026-12-25), so a pseudo-autosomal position is asked for on `X` like any other.
@@ -38,7 +38,7 @@ MAP_FORMATS = frozenset({"plink", "glimpse"})
 AUTOSOMES = tuple(str(number) for number in range(1, 23))
 
 _GZIP_MAGIC = b"\x1f\x8b"
-_FIELDS = ("chrom", "id", "cm", "pos")
+_LAYOUTS = {"plink": ("chrom", "id", "cm", "pos"), "glimpse": ("pos", "chrom", "cm")}
 
 
 @dataclass(frozen=True, eq=False)
@@ -59,13 +59,14 @@ class GeneticMap:
         `25` is `XY`, kept as a chromosome of its own). The publisher's archive holds every chromosome twice,
         with and without `chr`: equal copies are one, and copies that differ are refused. Refused too
         (`ValueError`, naming the file and line): a row without four fields, a position or distance that is no
-        number, a position not above the one before it, a distance below the one before it, and no map at all.
+        finite number, a position not above the one before it, a distance below the one before it, a chromosome with
+        a single marker (it tells no distance), and no map at all.
         """
         markers: dict[str, tuple[np.ndarray, np.ndarray]] = {}
         digests: list[tuple[str, str]] = []
         for name, data in _members(path):
             digests.append((name, hashlib.sha256(data).hexdigest()))
-            for chrom, found in _read(name, data).items():
+            for chrom, found in _read(name, data, "plink").items():
                 known = markers.setdefault(chrom, found)
                 if not all(np.array_equal(a, b) for a, b in zip(known, found, strict=True)):
                     raise ValueError(f"{path.name} holds two different maps of chromosome {chrom}; the second is {name}")
@@ -77,6 +78,15 @@ class GeneticMap:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
         order = sorted(markers, key=lambda chrom: (CONTIG_RANK.get(chrom, len(CONTIG_RANK)), chrom))
         return cls(markers={chrom: markers[chrom] for chrom in order}, digest=digest)
+
+    @classmethod
+    def from_glimpse(cls, path: Path) -> "GeneticMap":
+        """Read one file (plain or gzip) in GLIMPSE's layout: a header line, then position, chromosome, centimorgans.
+        The rows are held to `from_plink`'s rules, and a file whose first line is already a marker is refused."""
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        markers = _read(path.name, gzip.decompress(data) if data.startswith(_GZIP_MAGIC) else data, "glimpse")
+        return cls(markers=markers, digest=digest)
 
     @property
     def chroms(self) -> tuple[str, ...]:
@@ -184,18 +194,24 @@ def _members(path: Path) -> Iterator[tuple[str, bytes]]:
         yield path.name, gzip.decompress(data) if data.startswith(_GZIP_MAGIC) else data
 
 
-def _read(name: str, data: bytes) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+def _read(name: str, data: bytes, layout: str) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """One file's markers per canonical chromosome, checked in the file's own order: sorting would hide a fault."""
+    names_of_fields = _LAYOUTS[layout]
     rows = (
         lines(data)
         .with_row_index("line_number", offset=1)
         .with_columns(pl.col("line").str.extract_all(r"\S+").alias("fields"))
         .filter(pl.col("fields").list.len() > 0)
     )
+    if layout == "glimpse":
+        first = rows.head(1)
+        _refuse(first.filter(pl.col("fields").list.get(0).cast(pl.Int64, strict=False).is_not_null()), name, "is a marker: the file has no header")
+        rows = rows.slice(1)
     if rows.is_empty():
         raise ValueError(f"{name} is empty")
-    _refuse(rows.filter(pl.col("fields").list.len() != len(_FIELDS)), name, "does not have the four fields of a PLINK map")
-    rows = rows.select("line_number", *(pl.col("fields").list.get(i).alias(field) for i, field in enumerate(_FIELDS))).with_columns(
+    fault = "does not have the four fields of a PLINK map" if layout == "plink" else "does not have the three fields of a GLIMPSE map"
+    _refuse(rows.filter(pl.col("fields").list.len() != len(names_of_fields)), name, fault)
+    rows = rows.select("line_number", *(pl.col("fields").list.get(i).alias(field) for i, field in enumerate(names_of_fields))).with_columns(
         pl.col("cm").cast(pl.Float64, strict=False), pl.col("pos").cast(pl.Int64, strict=False)
     )
     _refuse(rows.filter(pl.col("cm").is_null() | ~pl.col("cm").is_finite()), name, "has a distance that is no number")
@@ -206,6 +222,7 @@ def _read(name: str, data: bytes) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         own = rows.filter(pl.col("chrom").is_in([source for source, canonical in names.items() if canonical == chrom]))
         _refuse(own.filter(pl.col("pos").diff() <= 0), name, f"has a position on chromosome {chrom} not above the one before it")
         _refuse(own.filter(pl.col("cm").diff() < 0), name, f"has a distance on chromosome {chrom} below the one before it")
+        _refuse(own if own.height == 1 else own.clear(), name, f"is the only marker of chromosome {chrom}, which tells no distance")
         markers[chrom] = (own["pos"].to_numpy(), own["cm"].to_numpy())
     return markers
 

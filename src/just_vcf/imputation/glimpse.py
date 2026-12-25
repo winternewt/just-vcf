@@ -11,14 +11,13 @@ and takes the first half of the shared places from the one and the rest from the
 
 **A broken link.** With no shared heterozygote, or as many for as against, ligate joins the windows all the same and does not say
 so. It also changes over halfway whatever the places there say: on HG002 (chr22, 2026-12-25) two windows sharing 283 heterozygotes agreed on 149 of
-them, the change-over fell among the others, and the join made there was given by neither window and wrong by the family-based key. So every join of the linked file is looked up in the windows' own files (`mark_unlinked`): it stands only if a window that
-phased both places gave it that way. One that no window gave is a guess, and the heterozygote after it gets `phased` False in
-`EngineResult.rows`. **That value means "not joined to the heterozygote before it": the row starts a new phase set.** A reader that only
-skipped the row and joined its neighbours would restore the guess. `phase_block` numbers the sets. The program itself writes every
-genotype as phased, so nothing else sets the value, and `settings["unlinked_windows"]` counts them. The file (`EngineResult.vcf`) is left as written.
+them, the change-over fell among the others, and the join made there was given by neither window and wrong by the family-based key. So
+every join of the linked file is looked up in the windows' own files (`mark_unlinked`): it stands only if a window that phased both places gave it
+that way, both having come back with the genotype sent. A place that came back changed is dropped by whoever reads the rows, so it can link nothing. A join
+no window gave is a guess, and the heterozygote after it gets `starts_set` in `EngineResult.rows` (`contract.phase_block`); `phased` stays as the
+program wrote it, true on every genotype. `settings["unlinked_windows"]` counts the breaks. The file (`EngineResult.vcf`) is left as written.
 """
 
-import gzip
 import logging
 import os
 import time
@@ -30,6 +29,7 @@ import polars as pl
 
 from just_vcf.imputation.contract import EngineError, EngineJob, EngineResult, FailureReason, ProgramRun, heterozygous
 from just_vcf.imputation.engine_io import check_engine_rows, check_target, read_engine_rows, write_target
+from just_vcf.imputation.genetic_map import GeneticMap
 from just_vcf.imputation.runner import program_digest, run_program
 
 logger = logging.getLogger(__name__)
@@ -87,8 +87,8 @@ class Glimpse2:
         return (folder / PHASE_PROGRAM).resolve(), (folder / LIGATE_PROGRAM).resolve()
 
     def run(self, job: EngineJob) -> EngineResult:
-        """Phase one autosome's sent places. `rows` holds what the program returned, a genotype it changed included, with `phased`
-        False on a heterozygote that no window joins to the one before it (the module's docstring).
+        """Phase one autosome's sent places. `rows` holds what the program returned, a genotype it changed included, with
+        `starts_set` on a heterozygote that no window joins to the one before it (the module's docstring).
 
         `job.window_cm` sets the window (4 cM); a smaller one takes less memory, the program having no limit of its own to
         pass `job.memory_gb` to. `job.region` leaves out the places beyond it. `run` in the result sums all the programs' runs: their
@@ -110,20 +110,20 @@ class Glimpse2:
             )
         phase_program, ligate_program = self.programs()
 
-        target = job.target
+        chrom, target = job.panel.chrom, job.target
         if job.region is not None:
             target = target.filter(pl.col("pos").is_between(*job.region))
         if target.is_empty():
             raise EngineError(FailureReason.INPUT_INVALID, f"no place of chromosome {job.panel.chrom} was given to phase")
-        # The panel's site table is not in the job. What this can check is the target against itself; whether a place is in the
-        # panel shows in the output, which holds only the places the program found in both files.
+        # Without the panel's sites in the job, the target is checked against itself; whether a place is in the panel then shows
+        # in the output alone, which holds only the places the program found in both files.
         sites = target.select(_ALLELE)
         check_target(target, sites if job.sites is None else job.sites)
         folder = job.folder.resolve()
         sent = write_target(target, folder / "glimpse_target.vcf.gz", contig_name=job.panel.contig_name, likelihoods=True)
 
         window_cm = job.window_cm or WINDOW_CM
-        ladder = _FLAT_MAP if job.genetic_map is None else read_map(job.genetic_map)
+        ladder = _FLAT_MAP if job.genetic_map is None else read_map(job.genetic_map, chrom)
         plan = windows(target["pos"].to_list(), ladder, region=job.region, window_cm=window_cm)
         budget = _Budget(job.timeout_s)
         runs: list[ProgramRun] = []
@@ -134,7 +134,6 @@ class Glimpse2:
             runs.append(run_program(argv, folder=folder, timeout_s=budget.left()))
             files.append(_written(out, PHASE_PROGRAM))
 
-        chrom = job.panel.chrom
         if len(files) == 1:
             vcf = files[0]
             rows, decimals = read_engine_rows(vcf, target, chrom=chrom)
@@ -144,8 +143,8 @@ class Glimpse2:
             listing.write_text("".join(f"{path}\n" for path in files))
             runs.append(run_program(ligate_command(ligate_program, job, listing=listing, out=vcf), folder=folder, timeout_s=budget.left()))
             linked, decimals = read_engine_rows(_written(vcf, LIGATE_PROGRAM), target, chrom=chrom)
-            rows = mark_unlinked(linked, [read_engine_rows(path, target, chrom=chrom)[0] for path in files])
-            unlinked = rows.select((heterozygous() & ~pl.col("phased")).sum()).item()
+            rows = mark_unlinked(linked, [read_engine_rows(path, target, chrom=chrom)[0] for path in files], target)
+            unlinked = rows.select((heterozygous() & pl.col("starts_set")).sum()).item()
         if rows.is_empty():
             raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, "GLIMPSE2 returned no place")
         check_engine_rows(rows, sites, decimals, need_haplotypes=False)
@@ -228,19 +227,13 @@ _FLAT_MAP = Ladder((0, 300_000_000), (0.0, 300.0))
 """1 cM per million bases: what the program itself assumes without a map."""
 
 
-def read_map(path: Path) -> Ladder:
-    """A map in GLIMPSE's format: a header, then `position contig cM` lines, for one contig, gzipped or not."""
-    with path.open("rb") as handle:
-        packed = handle.read(2) == b"\x1f\x8b"
-    text = gzip.decompress(path.read_bytes()).decode() if packed else path.read_text()
-    fields = [line.split() for line in text.splitlines()[1:] if line.strip()]
-    try:
-        rungs = [(int(pos), float(cm)) for pos, _, cm in fields]
-    except ValueError as error:
-        raise ValueError(f"{path.name} is no genetic map in GLIMPSE's format (position, contig, cM after a header line)") from error
-    if len(rungs) < 2 or any(b[0] <= a[0] or b[1] < a[1] for a, b in zip(rungs, rungs[1:], strict=False)):
-        raise ValueError(f"{path.name}: a genetic map needs two positions or more, each above the one before, and a distance that never falls")
-    return Ladder(tuple(pos for pos, _ in rungs), tuple(cm for _, cm in rungs))
+def read_map(path: Path, chrom: str) -> Ladder:
+    """A map in GLIMPSE's format, which must be of `chrom` alone: the program reads past the contig column, and would take any."""
+    whole = GeneticMap.from_glimpse(path)
+    if whole.chroms != (chrom,):
+        raise ValueError(f"{path.name} is a genetic map of {', '.join(whole.chroms)}, not of chromosome {chrom} alone")
+    pos, cm = whole.markers[chrom]
+    return Ladder(tuple(pos.tolist()), tuple(cm.tolist()))
 
 
 def windows(
@@ -309,12 +302,13 @@ def _buffered(places: list[int], ladder: Ladder, starts: list[int], last: int, b
 # --- the links between windows ----------------------------------------------------------------------
 
 
-def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame]) -> pl.DataFrame:
-    """`linked` (`ENGINE_ROWS` of the linked file) with `phased` False on each heterozygote whose join to the one before it no
-    window gave. `parts`: the windows' own rows, in order.
+def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame], target: pl.DataFrame) -> pl.DataFrame:
+    """`linked` (`ENGINE_ROWS` of the linked file) with `starts_set` on each heterozygote whose join to the one before it no window
+    gave. `parts`: the windows' own rows, in order. `target`: what was sent.
 
-    A join is looked at between neighbouring heterozygotes. A window gives it if it holds both as phased heterozygotes, the same way round to
-    each other. The link moves from one window's rows to the next's at a single place, so a border breaks one join at most. More, or
+    A join is looked at between neighbouring heterozygotes that were sent as such and came back in order. Every other row is passed over as if it were
+    not there, since no reader keeps it: two windows that share only a place sent homozygous are not linked by it. A window gives a join if it
+    holds both ends as heterozygotes in order, the same way round to each other. The link moves from one window's rows to the next's at a single place, so a border breaks one join at most. More, or
     a record or genotype no window returned, is `ENGINE_OUTPUT_INVALID`: the file is not the windows put together. A turn of a whole window is no
     change: which copy is first says nothing (P6).
     """
@@ -329,16 +323,15 @@ def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame]) -> pl.DataFra
     ):
         raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, "GLIMPSE2's linked file does not hold the places and genotypes of its windows")
 
-    hets = linked.with_row_index("row").filter(heterozygous() & pl.col("phased")).select("row", *record, "hap1")
+    sent = target.filter(pl.col("copies") == 1).select(record)
+    in_order = heterozygous() & pl.col("phased")
+    hets = linked.with_row_index("row").filter(in_order).join(sent, on=record, how="semi", maintain_order="left").select("row", *record, "hap1")
     given = pl.repeat(False, hets.height, dtype=pl.Boolean, eager=True)
     for part in parts:
-        own = part.filter(heterozygous() & pl.col("phased")).select(*record, pl.col("hap1").alias("own"))
+        own = part.filter(in_order).select(*record, pl.col("hap1").alias("own"))
         turn = hets.join(own, on=record, how="left", maintain_order="left").select((pl.col("hap1") == pl.col("own")).alias("turn"))
         given = given | turn.select((pl.col("turn") == pl.col("turn").shift(1)).fill_null(False)).to_series()
     broken = hets.with_columns(given=given, before=pl.col("pos").shift(1)).filter(pl.col("before").is_not_null() & ~pl.col("given"))
-    if broken.is_empty():
-        return linked
-
     borders = [(after["pos"].min(), before["pos"].max()) for before, after in zip(parts, parts[1:], strict=False)]
     for before, pos in broken.select("before", "pos").iter_rows():
         # a join over a stretch without heterozygotes may span several borders; it uses the first one left
@@ -347,7 +340,7 @@ def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame]) -> pl.DataFra
             raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, "GLIMPSE2's linked file changes the phase within a window")
         del borders[: at + 1]
     unlinked = pl.int_range(pl.len(), dtype=pl.UInt32).is_in(broken["row"].to_list())
-    return linked.with_columns((pl.col("phased") & ~unlinked).alias("phased"))
+    return linked.with_columns((pl.col("starts_set").fill_null(False) | unlinked).alias("starts_set"))
 
 
 # --- small parts ------------------------------------------------------------------------------------

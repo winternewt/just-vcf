@@ -82,6 +82,8 @@ def test_two_different_maps_of_one_chromosome_are_refused(tmp_path: Path) -> Non
         ("pos\tchr\tcM\n1000\t22\t0.5\n", "line 1 does not have the four fields"),
         ("22 . far 1000\n", "line 1 has a distance that is no number"),
         ("22 . nan 1000\n", "line 1 has a distance that is no number"),
+        ("22 . 0.5 1000\n22 . inf 2000\n", "line 2 has a distance that is no number"),
+        (map_text("22") + "21 . 0.5 1000\n", "line 5 is the only marker of chromosome 21"),
         ("22 . 0.5 near\n", "line 1 has no position"),
         ("22 . 0.5 0\n", "line 1 has no position"),
         ("", "empty"),
@@ -92,6 +94,54 @@ def test_a_faulty_map_is_refused_with_its_line(tmp_path: Path, text: str, messag
     """R5. Rows are checked as the file orders them: sorted first, a row out of place would pass."""
     with pytest.raises(ValueError, match=message):
         read(tmp_path, text)
+
+
+def glimpse_text(rows: list[tuple[object, object]], contig: str = "chr22") -> str:
+    return "pos\tchr\tcM\n" + "".join(f"{pos}\t{contig}\t{cm}\n" for pos, cm in rows)
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_a_map_in_glimpses_layout_reads_as_the_same_map_in_plinks(tmp_path: Path, packed: bool) -> None:
+    """R5: one map, two layouts, one set of checks."""
+    path = tmp_path / "chr22.gmap"
+    path.write_bytes(gzip.compress(glimpse_text(ROWS).encode()) if packed else glimpse_text(ROWS).encode())
+    own, other = GeneticMap.from_glimpse(path), read(tmp_path, map_text("22"))
+    assert own.chroms == other.chroms == ("22",)
+    assert all((a == b).all() for a, b in zip(own.markers["22"], other.markers["22"], strict=True))
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [(1_000, 0.5)],
+        [(1_000, 0.5), (2_000, "nan"), (3_000, 0.7)],
+        [(1_000, 0.5), (2_000, "inf")],
+        [(1_000, "-inf"), (2_000, 0.5)],
+        [(1_000, 0.5), (2_000, "far")],
+        [("near", 0.5), (2_000, 0.6)],
+        [(0, 0.5), (2_000, 0.6)],
+        [(2_000, 0.5), (1_000, 0.6)],
+        [(1_000, 0.5), (1_000, 0.6)],
+        [(1_000, 0.6), (2_000, 0.5)],
+        [],
+    ],
+)
+def test_both_layouts_refuse_the_same_faults(tmp_path: Path, rows: list[tuple[object, object]]) -> None:
+    """R5 (audit A). Read apart, one layout took a lone marker and the other a distance of infinity."""
+    plink, glimpse = tmp_path / "a.map", tmp_path / "a.gmap"
+    plink.write_text("".join(f"chr22 . {cm} {pos}\n" for pos, cm in rows))
+    glimpse.write_text(glimpse_text(rows))
+    for reader, path in ((GeneticMap.from_plink, plink), (GeneticMap.from_glimpse, glimpse)):
+        with pytest.raises(ValueError, match=path.name):
+            reader(path)
+
+
+def test_a_glimpse_map_without_its_header_is_refused(tmp_path: Path) -> None:
+    """The first marker would be taken for the header and lost."""
+    path = tmp_path / "chr22.gmap"
+    path.write_text(glimpse_text(ROWS).split("\n", 1)[1])
+    with pytest.raises(ValueError, match="no header"):
+        GeneticMap.from_glimpse(path)
 
 
 def test_a_folder_and_a_zip_without_a_map_are_refused(tmp_path: Path) -> None:
@@ -135,7 +185,7 @@ def test_an_unknown_chromosome_is_refused_never_answered(tmp_path: Path) -> None
 
 
 def test_a_length_runs_from_the_first_marker_to_the_last(tmp_path: Path) -> None:
-    own = read(tmp_path, map_text("22") + map_text("21", [(5, 2.0)]))
+    own = read(tmp_path, map_text("22") + map_text("21", [(5, 2.0), (9, 2.0)]))
     assert own.length_cm("22") == ROWS[-1][1] - ROWS[0][1]
     assert own.length_cm("21") == 0
 
@@ -203,7 +253,7 @@ def test_test_chromosomes_refuse_a_share_or_a_map_that_cannot_be_drawn_from(tmp_
     for share in (0.0, -0.1, 1.01, float("nan")):
         with pytest.raises(ValueError, match="share"):
             test_chromosomes(whole, seed=1, share=share)
-    for text in (map_text("X"), map_text("22", ROWS[:1])):
+    for text in (map_text("X"), map_text("22", ROWS[:2])):  # the first two are 0 apart
         with pytest.raises(ValueError, match="no length on any autosome"):
             test_chromosomes(read(tmp_path, text), seed=1)
     with caplog.at_level(logging.WARNING):

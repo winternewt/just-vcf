@@ -18,8 +18,7 @@ from imputation_fixtures import make_panel  # noqa: E402
 
 from just_vcf.imputation import glimpse  # noqa: E402
 from just_vcf.imputation.contract import (  # noqa: E402
-    phase_block,
-    ENGINE_ROWS, PANEL_SITES, TARGET, Engine, EngineError, EngineJob, FailureReason, Panel, PanelContig, ProgramRun,
+    ENGINE_ROWS, PANEL_SITES, TARGET, Engine, EngineError, EngineJob, FailureReason, Panel, PanelContig, ProgramRun, heterozygous, phase_block,
 )
 from just_vcf.imputation.glimpse import Glimpse2, Ladder, Window, mark_unlinked, windows  # noqa: E402
 
@@ -33,7 +32,7 @@ EVEN = Ladder((1, 60_000_001), (0.0, 60.0))
 def _rows(positions: list[int], pairs: list[tuple[int, int]]) -> pl.DataFrame:
     return pl.DataFrame(
         [
-            {"chrom": "22", "pos": pos, "ref": "A", "alt": "C", "sent": True, "imputed": False, "hap1": one, "hap2": two, "phased": True}
+            {"chrom": "22", "pos": pos, "ref": "A", "alt": "C", "sent": True, "imputed": False, "hap1": one, "hap2": two, "phased": True, "starts_set": False}
             for pos, (one, two) in zip(positions, pairs, strict=True)
         ],
         schema=ENGINE_ROWS,
@@ -65,7 +64,14 @@ def _person(seed: int, places: int, *, het: float = 0.5) -> tuple[list[int], lis
 
 
 def _unlinked(rows: pl.DataFrame) -> list[int]:
-    return rows.filter(~pl.col("phased"))["pos"].to_list()
+    return rows.filter(pl.col("starts_set"))["pos"].to_list()
+
+
+def _sent(rows: pl.DataFrame, copies: dict[int, int] | None = None) -> pl.DataFrame:
+    """The target these rows answer: every genotype as it came back, except at the positions of `copies`."""
+    own = (pl.col("hap1") + pl.col("hap2")).cast(pl.Int64)
+    changed = pl.col("pos").cast(pl.Int64).replace_strict(copies or {-1: -1}, default=None, return_dtype=pl.Int64)
+    return rows.with_row_index("source_row").with_columns(copies=pl.coalesce(changed, own)).select(list(TARGET)).cast(dict(TARGET))
 
 
 # --- what it is and what it refuses -------------------------------------------------------------
@@ -171,18 +177,32 @@ def test_the_command_always_states_seed_threads_regions_and_indels(tmp_path: Pat
 def test_a_map_is_read_and_followed_between_its_rungs(tmp_path: Path) -> None:
     path = tmp_path / "chr.gmap"
     path.write_text("pos\tchr\tcM\n1000\t22\t0\n2000\t22\t1\n5000\t22\t1\n6000\t22\t3\n")
-    ladder = glimpse.read_map(path)
+    ladder = glimpse.read_map(path, "22")
     assert ladder.cm_at(1_500) == pytest.approx(0.5)
     assert (ladder.cm_at(1), ladder.cm_at(4_000), ladder.cm_at(9_999)) == (0.0, 1.0, 3.0)
     assert (ladder.pos_at(1.0), ladder.pos_at(2.0), ladder.pos_at(99.0)) == (2_000, 5_500, 6_000)
 
 
-@pytest.mark.parametrize("body", ["1000\t22\t0\n", "2000\t22\t0\n1000\t22\t1\n", "1000\t22\t1\n2000\t22\t0\n", "chr22 . 1.4 1000\nchr22 . 1.5 2000\n"])
+@pytest.mark.parametrize("body", ["1000\t22\t0\n", "2000\t22\t0\n1000\t22\t1\n", "1000\t22\t0\n2000\t22\tinf\n", "chr22 . 1.4 1000\nchr22 . 1.5 2000\n"])
 def test_a_file_that_is_no_such_map_is_refused(tmp_path: Path, body: str) -> None:
+    """R5: the checks are `genetic_map`'s own (`tests/test_imputation_genetic_map.py`)."""
     path = tmp_path / "chr.gmap"
     path.write_text("pos\tchr\tcM\n" + body)
-    with pytest.raises(ValueError, match="genetic map"):
-        glimpse.read_map(path)
+    with pytest.raises(ValueError, match="chr.gmap"):
+        glimpse.read_map(path, "22")
+
+
+@pytest.mark.parametrize("contig", ["22", "chr22"])
+def test_a_map_of_another_contig_is_refused(tmp_path: Path, contig: str) -> None:
+    """R5 (audit A): the program reads past the contig column, so another chromosome's map would be used without a word."""
+    path = tmp_path / "chr.gmap"
+    path.write_text(f"pos\tchr\tcM\n1000\t{contig}\t0\n2000\t{contig}\t1\n")
+    assert glimpse.read_map(path, "22").cm == (0.0, 1.0)
+    with pytest.raises(ValueError, match="chromosome 21"):
+        glimpse.read_map(path, "21")
+    path.write_text(path.read_text() + "3000\t21\t2\n4000\t21\t3\n")
+    with pytest.raises(ValueError, match="chromosome 22"):
+        glimpse.read_map(path, "22")
 
 
 def _holds(plan: list[Window], places: list[int]) -> list[set[int]]:
@@ -264,7 +284,7 @@ def test_a_link_backed_by_shared_heterozygotes_stands(seed: int, turn: bool) -> 
     before, after = whole[:60], whole[40:]
     after = _turned(after) if turn else after
     linked = _link(before, after)
-    marked = mark_unlinked(linked, [before, after])
+    marked = mark_unlinked(linked, [before, after], _sent(linked))
     assert _unlinked(marked) == []
     assert marked["hap1"].to_list() == whole["hap1"].to_list()
 
@@ -278,9 +298,9 @@ def test_without_a_shared_heterozygote_the_next_one_starts_anew(turn: bool) -> N
     before, after = whole[:60], whole[40:]
     after = _turned(after) if turn else after
     first_after = whole.filter((pl.col("pos") > positions[59]) & (pl.col("hap1") != pl.col("hap2")))["pos"][0]
-    marked = mark_unlinked(_link(before, after), [before, after])
+    marked = mark_unlinked(_link(before, after), [before, after], _sent(_link(before, after)))
     assert _unlinked(marked) == [first_after]
-    assert marked.drop("phased").equals(_link(before, after).drop("phased"))
+    assert marked.drop("starts_set").equals(_link(before, after).drop("starts_set"))  # `phased` is the engine's word and stays
 
     blocks = marked.with_columns(phase_block())
     assert blocks.filter(pl.col("pos") < first_after)["phase_block"].unique().to_list() == [0]
@@ -292,15 +312,15 @@ def test_windows_that_disagree_leave_the_one_answer_each_side_took() -> None:
     positions = [1_000 * (i + 1) for i in range(8)]
     before = _rows(positions[:6], [(0, 1)] * 6)
     after = _rows(positions[2:], [(1, 0), (1, 0), (0, 1), (0, 1), (0, 1), (0, 1)])
-    assert _unlinked(mark_unlinked(_link(before, after), [before, after])) == []
+    assert _unlinked(mark_unlinked(_link(before, after), [before, after], _sent(_link(before, after)))) == []
 
 
 def test_a_join_both_windows_contradict_is_cut() -> None:
     """The control for the turn itself: two windows opposite throughout, put together without turning the second."""
     positions = [1_000 * (i + 1) for i in range(8)]
     before, after = _rows(positions[:6], [(0, 1)] * 6), _rows(positions[2:], [(1, 0)] * 6)
-    assert _unlinked(mark_unlinked(_link(before, after), [before, after])) == []
-    assert _unlinked(mark_unlinked(pl.concat([before[:4], after[2:]]), [before, after])) == [positions[4]]
+    assert _unlinked(mark_unlinked(_link(before, after), [before, after], _sent(_link(before, after)))) == []
+    assert _unlinked(mark_unlinked(pl.concat([before[:4], after[2:]]), [before, after], _sent(before[:4].vstack(after[2:])))) == [positions[4]]
 
 
 def test_a_stretch_without_heterozygotes_over_several_windows_is_one_break() -> None:
@@ -308,16 +328,64 @@ def test_a_stretch_without_heterozygotes_over_several_windows_is_one_break() -> 
     pairs = [(0, 0) if 30 <= i < 170 else (0, 1) for i in range(200)]
     whole = _rows(positions, pairs)
     parts = [whole[:70], whole[50:130], whole[110:]]
-    assert _unlinked(mark_unlinked(whole, parts)) == [positions[170]]
+    assert _unlinked(mark_unlinked(whole, parts, _sent(whole))) == [positions[170]]
 
 
 def test_two_records_at_one_position_can_be_told_apart() -> None:
     """A base change and an insertion at one position, the windows changing over between them, with nothing shared on either side."""
     before, after = _rows([1_000, 2_000], [(0, 1), (0, 1)]), _rows([2_000, 3_000], [(0, 1), (0, 1)]).with_columns(alt=pl.Series(["AC", "C"]))
     linked = pl.concat([before, after])
-    marked = mark_unlinked(linked, [before, after])
-    assert marked["phased"].to_list() == [True, True, False, True]
+    marked = mark_unlinked(linked, [before, after], _sent(linked))
+    assert marked["starts_set"].to_list() == [False, False, True, False]
+    assert marked["phased"].all()
     assert marked.with_columns(phase_block())["phase_block"].to_list() == [0, 0, 1, 1]
+
+
+def _windows_joined_by(shared: int) -> tuple[pl.DataFrame, list[pl.DataFrame], list[int]]:
+    """Two windows of heterozygotes that share the `shared` places in the middle and nothing else."""
+    positions = [1_000 * (i + 1) for i in range(8 + shared)]
+    whole = _rows(positions, [(0, 1)] * len(positions))
+    return whole, [whole[: 4 + shared], whole[4:]], positions
+
+
+@pytest.mark.parametrize("shared", [1, 2, 3])
+def test_a_place_that_came_back_changed_links_nothing(shared: int) -> None:
+    """P2, P3 (audit A): sent homozygous and returned heterozygous, a place is dropped afterwards. Windows that share only such
+    places say nothing of the places on either side, though each join to a dropped one was given."""
+    whole, parts, positions = _windows_joined_by(shared)
+    between = positions[4 : 4 + shared]
+    assert _unlinked(mark_unlinked(whole, parts, _sent(whole))) == []
+
+    marked = mark_unlinked(whole, parts, _sent(whole, dict.fromkeys(between, 2)))
+    assert _unlinked(marked) == [positions[4 + shared]]
+    kept = marked.with_columns(phase_block()).filter(~pl.col("pos").is_in(between))
+    assert kept.group_by("phase_block", maintain_order=True).len()["len"].to_list() == [4, 4]
+
+
+def test_one_place_that_came_back_as_sent_is_enough_to_link() -> None:
+    """The control of the test above: of three shared places the first and the last changed, and the middle one links."""
+    whole, parts, positions = _windows_joined_by(3)
+    assert _unlinked(mark_unlinked(whole, parts, _sent(whole, {positions[4]: 0, positions[6]: 2}))) == []
+
+
+def test_a_place_that_was_never_sent_links_nothing() -> None:
+    whole, parts, positions = _windows_joined_by(1)
+    target = _sent(whole).filter(pl.col("pos") != positions[4])
+    assert _unlinked(mark_unlinked(whole, parts, target)) == [positions[5]]
+
+
+def test_a_place_written_out_of_order_links_nothing_and_breaks_nothing() -> None:
+    """`phased` false: the order of its alleles is unknown. Neighbours one window holds stay joined over it; across windows it is no witness."""
+    whole, parts, positions = _windows_joined_by(1)
+
+    def unordered(rows: pl.DataFrame, pos: int) -> pl.DataFrame:
+        return rows.with_columns(phased=pl.col("phased") & (pl.col("pos") != pos))
+
+    inside, shared = positions[1], positions[4]
+    assert _unlinked(mark_unlinked(unordered(whole, inside), [unordered(part, inside) for part in parts], _sent(whole))) == []
+    marked = mark_unlinked(unordered(whole, shared), [unordered(part, shared) for part in parts], _sent(whole))
+    assert _unlinked(marked) == [positions[5]]
+    assert marked.filter(~pl.col("phased"))["pos"].to_list() == [shared]
 
 
 def test_a_file_that_is_not_its_windows_put_together_is_refused() -> None:
@@ -325,12 +393,12 @@ def test_a_file_that_is_not_its_windows_put_together_is_refused() -> None:
     positions, pairs = _person(2, 100, het=1.0)
     whole = _rows(positions, pairs)
     before, after = whole[:60], whole[40:]
-    assert _unlinked(mark_unlinked(whole, [before, after])) == []
+    assert _unlinked(mark_unlinked(whole, [before, after], _sent(whole))) == []
     turned_inside = pl.concat([whole[:10], _turned(whole[10:])])
     another_genotype = pl.concat([whole[:10], whole[10:11].with_columns(hap1=pl.lit(1, pl.UInt8), hap2=pl.lit(1, pl.UInt8)), whole[11:]])
     for broken in (turned_inside, another_genotype, pl.concat([whole[:10], whole[11:]]), pl.concat([whole[:11], whole[10:]])):
         with pytest.raises(EngineError) as refused:
-            mark_unlinked(broken, [before, after])
+            mark_unlinked(broken, [before, after], _sent(whole))
         assert refused.value.reason is FailureReason.ENGINE_OUTPUT_INVALID
 
 
@@ -441,17 +509,19 @@ def test_one_window_needs_no_linking(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_a_run_says_where_two_windows_could_not_be_linked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phased_person) -> None:  # noqa: ANN001
-    """The file still joins the two sides; the rows do not. The control is the same run without the empty stretch, which has no such row."""
+    """The file still joins the two sides; the rows do not, though each is `phased` as the engine wrote it. The control is the same run without the empty stretch, which has no such row."""
     panel, target, truth = phased_person
     job = _job(tmp_path / "job", panel.contigs["22"], target, window_cm=2.0)
     whole = _run(StandIn(truth), monkeypatch, job)
     assert whole.rows["phased"].all()
+    assert _unlinked(whole.rows) == []
 
     stretch = (22_900_000, 25_100_000)  # around the border at 24 cM
     result = _run(StandIn(truth, homozygous=stretch), monkeypatch, job.model_copy(update={"folder": tmp_path / "again"}))
     assert result.settings["unlinked_windows"] == "1"
     first_after = result.rows.filter((pl.col("hap1") != pl.col("hap2")) & (pl.col("pos") > stretch[1]))["pos"][0]
     assert _unlinked(result.rows) == [first_after]
+    assert result.rows["phased"].all()
 
 
 def test_no_place_sent_is_an_invalid_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -472,20 +542,64 @@ def test_time_is_counted_over_all_the_programs(tmp_path: Path, monkeypatch: pyte
 # --- the real programs --------------------------------------------------------------------------
 
 
+Truth = dict[tuple[int, str, str], tuple[int, int, str | None]]
+"""A key's two copies at a place, and the phase set it puts them in; None where it does not phase them."""
+
+
+def _judged_joins(rows: pl.DataFrame, target: pl.DataFrame, truth: Truth) -> tuple[int, int]:
+    """Wrong and judged joins. The joins come first, as the engine makes them: each heterozygote that came back as sent with the
+    one before it, in one phase set. Only then is the key asked, at the two ends; a join whose ends it does not phase in one set is not judged."""
+    key = ["pos", "ref", "alt"]
+    kept = (
+        rows.with_columns(phase_block())
+        .join(target.select(*key, "copies"), on=key, how="left", maintain_order="left")
+        .filter(heterozygous() & pl.col("phased") & (pl.col("copies") == 1))
+        .select(*key, "hap1", "phase_block")
+        .rows()
+    )
+    wrong = judged = 0
+    for (*before, first, block), (*after, second, next_block) in zip(kept, kept[1:], strict=False):
+        ends = [truth.get(tuple(end), (0, 0, None)) for end in (before, after)]
+        if block != next_block or ends[0][2] is None or ends[0][2] != ends[1][2] or any(one == two for one, two, _ in ends):
+            continue
+        judged += 1
+        wrong += (first == second) != (ends[0][0] == ends[1][0])
+    return wrong, judged
+
+
+def test_a_join_is_judged_only_where_the_engine_made_it_and_the_key_phases_both_ends() -> None:
+    """P3 (audit A). Six heterozygotes, the engine wrong once, between the fourth and the fifth. Filtering to the key's places first would
+    make joins of its own over whatever lies between."""
+    positions = [1_000 * (i + 1) for i in range(6)]
+    rows = _rows(positions, [(0, 1)] * 4 + [(1, 0)] * 2)
+    truth: Truth = {(pos, "A", "C"): (0, 1, "a") for pos in positions}
+    assert _judged_joins(rows, _sent(rows), truth) == (1, 5)
+    # the key does not phase the fourth: neither join it is in is judged, and the third and the fifth are no join
+    assert _judged_joins(rows, _sent(rows), truth | {(positions[3], "A", "C"): (0, 1, None)}) == (0, 3)
+    # the key's own set ends after the third: what lies between its sets it does not say
+    assert _judged_joins(rows, _sent(rows), truth | {(pos, "A", "C"): (0, 1, "b") for pos in positions[3:]}) == (1, 4)
+    assert _judged_joins(rows, _sent(rows), {place: call for place, call in truth.items() if place[0] != positions[3]}) == (0, 3)
+    # a set starts at the fifth: the engine did not make that join
+    broken = rows.with_columns(starts_set=pl.col("pos") == positions[4])
+    assert _judged_joins(broken, _sent(rows), truth) == (0, 4)
+    # the fourth came back changed: it is left out, and the join over it is the engine's own, and wrong
+    assert _judged_joins(rows, _sent(rows, {positions[3]: 2}), truth) == (1, 4)
+
+
 def test_the_real_programs_phase_two_linked_windows_of_hg002(imputation_dir: Path, tmp_path: Path) -> None:
     """B1, B2, B7 on public data: HG002 against the 1000 Genomes panel over 2 million bases of chromosome 22, in two windows. Of the
-    neighbouring heterozygotes the family-based key phases, few joins may be wrong; the same joins against a shuffled key are the control."""
+    joins the engine made whose two ends the family-based key phases, few may be wrong; the same joins against a shuffled key are the control."""
     panel, key = imputation_dir / "slice/panel5.vcf.gz", imputation_dir / "slice/hg002.split.vcf.gz"
     ladder = imputation_dir / "map/chr22.b38.gmap.gz"
     if not all(path.exists() for path in (panel, key, ladder)):
         pytest.skip("the chr22 slice or its map is absent")
     region = (25_000_001, 27_000_000)
-    truth: dict[tuple[int, str, str], tuple[int, int, bool]] = {}
+    truth: Truth = {}
     with pysam.VariantFile(str(key)) as records:
         for record in records:
             call = record.samples[0]
             if record.pos <= region[1] and len(call["GT"]) == 2 and set(call["GT"]) <= {0, 1}:
-                truth[(record.pos, record.ref, record.alts[0])] = (*call["GT"], call.phased)
+                truth[(record.pos, record.ref, record.alts[0])] = (*call["GT"], str(call.get("PS")) if call.phased else None)
     with pysam.VariantFile(str(panel), drop_samples=True) as records:
         known = [(record.pos, record.ref, record.alts[0]) for record in records if record.pos <= region[1]]
     target = pl.DataFrame(
@@ -494,7 +608,7 @@ def test_the_real_programs_phase_two_linked_windows_of_hg002(imputation_dir: Pat
     )
     contig = PanelContig(chrom="22", path=panel, index=Path(f"{panel}.tbi"), sha256="0" * 64, contig_name="chr22", records=len(known), dropped={})
     # a window of the region's own half, wherever the map puts it
-    along = glimpse.read_map(ladder)
+    along = glimpse.read_map(ladder, "22")
     middle = (along.cm_at(region[0]) + along.cm_at(region[1])) / 2
     job = _job(tmp_path, contig, target, genetic_map=ladder, region=region, threads=2, window_cm=middle)
     result = Glimpse2(imputation_dir / "bin").run(job)
@@ -504,19 +618,10 @@ def test_the_real_programs_phase_two_linked_windows_of_hg002(imputation_dir: Pat
     assert result.rows.select("pos", "ref", "alt").equals(target.select("pos", "ref", "alt"))
     assert result.decimals is not None
     assert result.decimals <= 3
-    keyed = [
-        (first, truth[(pos, ref, alt)][0])
-        for pos, ref, alt, first, second in result.rows.select("pos", "ref", "alt", "hap1", "hap2").iter_rows()
-        if first != second and truth[(pos, ref, alt)][2] and sum(truth[(pos, ref, alt)][:2]) == 1
-    ]
-    shuffled = [key for _, key in keyed]
-    random.Random(0).shuffle(shuffled)
-
-    def wrong(own: list[int], other: list[int]) -> float:
-        turns = [a == b for a, b in zip(own, other, strict=True)]
-        return sum(a != b for a, b in zip(turns, turns[1:], strict=False)) / (len(turns) - 1)
-
-    own = [first for first, _ in keyed]
-    assert len(own) > 500
-    assert wrong(own, [key for _, key in keyed]) < 0.04
-    assert wrong(own, shuffled) > 0.3
+    wrong, judged = _judged_joins(result.rows, target, truth)
+    phased = [place for place, (one, two, phase_set) in truth.items() if phase_set is not None and one != two]
+    turned = random.Random(0).choices([False, True], k=len(phased))
+    shuffled = truth | {place: (truth[place][1], truth[place][0], truth[place][2]) if turn else truth[place] for place, turn in zip(phased, turned, strict=True)}
+    assert judged > 500
+    assert wrong / judged < 0.04
+    assert _judged_joins(result.rows, target, shuffled)[0] / judged > 0.3

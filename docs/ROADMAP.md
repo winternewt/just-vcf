@@ -9,27 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
-**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM332's residuals 2–5, 7–9
-
-1. The store records no edition: a gtars alias maps to one collection, an edition (Ensembl primary_assembly against
-   toplevel) can be several. A read-only "masked contigs by md5" on `ReferenceStore` would be additive; the Ensembl
-   release needs a place of its own.
-2. Ensembl 100–109's chrY is caught by md5 alone, and that its md5 equals NCBI's masked chrY (`ce3e3110…`) is unchecked.
-3. Editions masked further (GIAB's `maskedGRC` sets, DRAGEN-GATK's `Homo_sapiens_assembly38_masked`, DRAGEN's own hg38)
-   are not recognised by name, though they hold the same 49 spans and more.
-4. somalier's `--unknown` path (`somalier.py`) reads `weak_reference` silence through and never sees the spans; 0 of the
-   15,289 packaged GRCh38 sites fall inside them today, so a test pins that rather than a fix.
-5. The md5s derived from UCSC's 2bit copies of chr21 and chr22 differ from NCBI's `M5:`; the cause is unstated. Only
-   NCBI's values ship.
-6. `concordance` and `consensus` were not run on a masked facet; they read a no-call block before the absence rule, so
-   they should answer unknown there. A test each.
-7. `write_vcf_zarr` counts the spans among the blocks it cannot write, so its warning count grows for a masked facet:
-   say so in its warning, or name the spans apart.
-What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
-
 ## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
 **State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
 

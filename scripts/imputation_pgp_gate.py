@@ -32,6 +32,7 @@ import time
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from enum import Enum
 from pathlib import Path
 
@@ -84,7 +85,8 @@ GENOME_BASES = 3.1e9
 CHIP_FORMATS = frozenset({"23andme", "23andme_csv"})
 TRUTH_FORMATS = ("cgi_var", "cgi_master_var", "vcf_cgi", "vcf_freebayes_varscan2")
 """PGP's own sequencing, in the order a person's files are preferred."""
-CGI_FORMATS = frozenset(TRUTH_FORMATS[:3])
+BLOCK_FORMATS = frozenset(TRUTH_FORMATS[:2])
+"""Those that write the spans they called reference as rows of their own."""
 SEQUENCING_FOLDERS = ("arvados-", "evidence-")
 
 PANEL, BEST_GROUP = "panel", "best_group"
@@ -150,14 +152,14 @@ class Pair(BaseModel):
 def _write_json(path: Path, value: BaseModel | dict) -> None:
     """Whole or not at all: a file that exists was finished."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
     part.write_text(value.model_dump_json(indent=1) if isinstance(value, BaseModel) else json.dumps(value, indent=1, sort_keys=True))
     os.replace(part, path)
 
 
 def _write_parquet(path: Path, frame: pl.DataFrame) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
+    part = path.with_name(f"{path.name}.{os.getpid()}.part")
     frame.write_parquet(part)
     os.replace(part, path)
 
@@ -227,11 +229,12 @@ def agreement(chip: Loaded, genome: Loaded, truth: Truth, sites: pl.DataFrame) -
 def known_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.Series:
     """Copies of `effect_allele` in the person's genome at each site (`PANEL_SITE_COLUMNS`), null where it does not say.
 
-    just-vcf's own panel reading, with two changes. A place with no row is reference only where the source states the places it called
-    reference. A row holding an allele beyond the site's two still says how many copies of `effect_allele` it has: else a place with two
+    just-vcf's own panel reading, with two changes. A place with no row is reference only inside a block the source called reference, whatever
+    the facet says of silence: a lifted facet says nothing of it, since the chain has gaps, but its lifted blocks still state what they stated. A row holding an allele beyond the site's two still says how many copies of `effect_allele` it has: else a place with two
     alternates would be known only in people who lack the other one.
     """
-    read = read_site_genotypes(genome, facet_of(genome), sites)
+    silence = AbsenceMeans.BLOCKS if truth is Truth.REFERENCE_STATED else AbsenceMeans.UNKNOWN
+    read = read_site_genotypes(genome, replace(facet_of(genome), absence_means=silence.value), sites)
     beyond = read.filter(pl.col("basis") == SiteBasis.UNUSABLE.value).select("site").join(sites.with_row_index("site"), on="site", how="left")
     base = pl.element().is_in(["A", "C", "G", "T"])
     rows = (
@@ -249,18 +252,18 @@ def known_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.Series
         .select("site", "effect_allele", pl.col("gt_alleles").list.get(0).alias("_a"), pl.col("gt_alleles").list.get(1).alias("_b"))
         .select("site", (pl.col("_a") == pl.col("effect_allele")).cast(pl.UInt8).add((pl.col("_b") == pl.col("effect_allele")).cast(pl.UInt8)).alias("_beyond"))
     )
-    silent = pl.lit(truth is Truth.VARIANTS_ONLY) & (pl.col("basis") == SiteBasis.ABSENT_AS_REFERENCE.value)
     return (
         read.join(counted, on="site", how="left", maintain_order="left")
-        .select(pl.when(~silent).then(pl.coalesce("count", "_beyond")).cast(pl.UInt8).alias("copies"))
+        .select(pl.coalesce("count", "_beyond").cast(pl.UInt8).alias("copies"))
         .to_series()
     )
 
 
 def truth_of(genome: Loaded) -> Truth:
-    """Whether the source states the places it called reference."""
+    """Whether the source states the places it called reference, as blocks. Asked of the file as loaded, before any lift. A file that leaves
+    out what it called reference does not count: once lifted, its silence and a gap of the chain look the same."""
     means = genome.facets.select(pl.col("absence_means").cast(pl.String)).collect().item()
-    return Truth.REFERENCE_STATED if means in (AbsenceMeans.BLOCKS.value, AbsenceMeans.REFERENCE.value) else Truth.VARIANTS_ONLY
+    return Truth.REFERENCE_STATED if means == AbsenceMeans.BLOCKS.value else Truth.VARIANTS_ONLY
 
 
 def check_pair(person: str, chip_name: str, chip_file: Sniffed, truths: Sequence[Sniffed], keep: Path | None = None) -> Pair:
@@ -348,15 +351,17 @@ def pairs(
     participants: Path = typer.Option(..., help="PGP-HMS's participants folder"),
     per_chip: int = typer.Option(PEOPLE_PER_CHIP, help="admitted people wanted per chip"),
     limit: int | None = typer.Option(None, help="look at this many people at most (a trial)"),
+    only_chip: list[str] = typer.Option(list(CHIPS), help="these chips only; one process per chip may share --work"),
 ) -> None:
     """Find and check the people who have both files, drawn by seed until enough are admitted per chip."""
+    if set(only_chip) - set(CHIPS):
+        raise typer.BadParameter(f"chips are {', '.join(CHIPS)}")
     found, counts = survey(participants, limit)
-    for chip in CHIPS:
-        counts[f"people_{chip}"] = len(found[chip])
+    for chip in only_chip:
         wanted = len(found[chip]) if chip in TAKE_EVERYONE else per_chip
         drawn = draw_order(found[chip], chip)
         # People whose genome can say no come first: only they can decide.
-        states = [name for name in drawn if found[chip][name][1][0].format in CGI_FORMATS]
+        states = [name for name in drawn if found[chip][name][1][0].format in BLOCK_FORMATS]
         admitted = 0
         for person in states + [name for name in drawn if name not in set(states)]:
             if admitted >= wanted:
@@ -370,7 +375,7 @@ def pairs(
                 logger.info("%s: %s, %s, %.0f s", chip, pair.state.value, pair.truth.value if pair.truth else "truth not read", pair.seconds)
             admitted += pair.state is PairState.ADMITTED
         logger.info("%s: %d people with both files, %d admitted of %d wanted", chip, len(found[chip]), admitted, wanted)
-    _write_json(work / "survey.json", dict(counts))
+    _write_json(work / "survey.json", {**counts, **{f"people_{chip}": len(found[chip]) for chip in CHIPS}})
     table = [pair.model_dump(mode="json") for pair in read_pairs(work)]
     if table:
         _write_parquet(work / "pairs.parquet", pl.DataFrame(table, infer_schema_length=None))
@@ -390,6 +395,11 @@ def to_target(loaded: Loaded, store: ReferenceStore, chains: Mapping[str, Chain]
         raise ReferenceMismatchError(f"no chain from {build} to {TARGET_BUILD} was given")
     lifted = liftover(resolved, chains[build], store, target=store.collection_for(TARGET_BUILD))
     return lifted.loaded, lifted.reasons
+
+
+def contigs_read(loaded: Loaded) -> set[str]:
+    """The contigs with at least one row whose REF was read."""
+    return set(loaded.calls.filter(pl.col("ref").is_not_null()).select("chrom").unique().collect()["chrom"])
 
 
 def on_contigs(loaded: Loaded, contigs: Sequence[str]) -> Loaded:
@@ -418,8 +428,11 @@ def prepare(
             continue
         begun = time.monotonic()
         chip, chip_left = to_target(load(Path(pair.chip_path), subject=pair.person), store, chains)
-        Store.open(folder / "chip", subject=pair.person).add(chip)
         genome, genome_left = to_target(Store.open(work / "read" / pair.key).loaded(), store, chains)
+        missing = sorted(set(TEST_CONTIGS) - contigs_read(chip) | set(TEST_CONTIGS) - contigs_read(genome))
+        if missing:
+            raise typer.BadParameter(f"no row on chromosome {', '.join(missing)} was read: the reference store or the chain lacks it")
+        Store.open(folder / "chip", subject=pair.person).add(chip)
         Store.open(folder / "truth", subject=pair.person).add(genome)
         rows = {name: one.calls.select(pl.len()).collect().item() for name, one in (("chip", chip), ("truth", genome))}
         _write_json(folder / "done.json", {"rows": rows, "chip_left_behind": chip_left, "truth_left_behind": genome_left, "seconds": round(time.monotonic() - begun, 1)})

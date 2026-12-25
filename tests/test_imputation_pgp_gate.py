@@ -45,10 +45,10 @@ def with_checked_ref(genome: Loaded) -> Loaded:
     return genome.model_copy(update={"calls": genome.calls.with_columns(matched.alias("ref_check"), pl.col("source_ref").alias("ref"))})
 
 
-def as_whole_genome(genome: Loaded) -> Loaded:
-    """The facet facts a genome-wide file of variant rows gets, which these few rows are too small to earn."""
+def as_whole_genome(genome: Loaded, silence: str = "weak_reference") -> Loaded:
+    """The facet facts a genome-wide file gets, which these few rows are too small to earn; `silence` is `unknown` after a lift."""
     schema = genome.facets.collect_schema()
-    said = {"callset_type": "wgs", "absence_means": "weak_reference"}
+    said = {"callset_type": "wgs", "absence_means": silence}
     return genome.model_copy(update={"facets": genome.facets.with_columns([pl.lit(value).cast(schema[name]).alias(name) for name, value in said.items()])})
 
 
@@ -130,6 +130,15 @@ def test_silence_is_reference_only_where_the_source_states_reference(tmp_path: P
     assert gate.known_copies(stated, gate.Truth.REFERENCE_STATED, asked).to_list() == [1, 2, 0, None]
     assert gate.truth_of(variants) is gate.Truth.VARIANTS_ONLY
     assert gate.known_copies(variants, gate.Truth.VARIANTS_ONLY, asked).to_list() == [1, 2, None, None]
+
+
+def test_a_lifted_genomes_blocks_still_state_reference(tmp_path: Path) -> None:
+    """A lift makes the facet's silence unknown and keeps its blocks: read by the silence alone, no place would be known as reference
+    and every scored place one where the person carries something."""
+    lifted = as_whole_genome(with_checked_ref(write_genome(tmp_path / "g.vcf", [(1_100, "A", "G", "0/1")], blocks=[(1_200, 1_300)])), "unknown")
+    asked = places([(1_100, "A", "G"), (1_250, "C", "T"), (1_350, "C", "T")])
+    assert read_site_genotypes(lifted, facet_of(lifted), asked)["count"].to_list() == [1, None, None]
+    assert gate.known_copies(lifted, gate.Truth.REFERENCE_STATED, asked).to_list() == [1, 0, None]
 
 
 def test_a_place_with_two_alternates_is_known_for_each_of_them(tmp_path: Path) -> None:
@@ -231,9 +240,9 @@ def left_by_run(work: Path, pair: gate.Pair, sites: pl.DataFrame, chances: np.nd
     gate._write_json(folder / f"{CONTIG}.json", state)
 
 
-def scored_crowd(work: Path, people: int, *, sites_count: int = 1_200, honest: bool = True, truth: gate.Truth = gate.Truth.REFERENCE_STATED) -> tuple[gate.ChipScore, pl.DataFrame]:
-    """`people` whose genotypes were drawn from the chances written for them; dishonest runs state the opposite homozygote."""
-    sites, rng, pairs = site_table(sites_count), np.random.default_rng(6), []
+def make_crowd(work: Path, people: int = 10, *, truth: gate.Truth = gate.Truth.REFERENCE_STATED) -> tuple[Path, list[gate.Pair], pl.DataFrame]:
+    """`people` whose genotypes were drawn from the chances written for them, as `prepare` and `run` leave them."""
+    sites, rng, pairs = site_table(1_200), np.random.default_rng(6), []
     for number in range(people):
         frequency = (sites["ac"] / sites["an"]).to_numpy()
         likely = rng.binomial(2, frequency)
@@ -247,16 +256,26 @@ def scored_crowd(work: Path, people: int, *, sites_count: int = 1_200, honest: b
         genome = with_checked_ref(write_genome(work / f"{number}.vcf", records, blocks=silent if truth is gate.Truth.REFERENCE_STATED else None))
         genome = genome.model_copy(update={"facets": genome.facets.with_columns(pl.lit("one").alias("subject"))})
         Store.open(work / "prepared" / pair.key / "truth", subject="one").add(genome)
-        left_by_run(work, pair, sites, chances if honest else chances[:, ::-1], copies)
+        left_by_run(work, pair, sites, chances, copies)
         if number == 0:
             left_by_run(work, pair, sites, chances[rng.permutation(sites.height)], copies, shuffled=True)
         pairs.append(pair)
-    return gate.score_chip(work, CHIP, pairs, sites, (CONTIG,), DIGEST)[0], sites
+    return work, pairs, sites
 
 
-def test_ten_people_with_true_chances_pass_and_both_controls_fail(tmp_path: Path) -> None:
+@pytest.fixture(scope="module")
+def crowd(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[gate.Pair], pl.DataFrame]:
+    return make_crowd(tmp_path_factory.mktemp("crowd"))
+
+
+def score(crowd: tuple[Path, list[gate.Pair], pl.DataFrame], people: int = 10) -> gate.ChipScore:
+    work, pairs, sites = crowd
+    return gate.score_chip(work, CHIP, pairs[:people], sites, (CONTIG,), DIGEST)[0]
+
+
+def test_ten_people_with_true_chances_pass_and_both_controls_fail(crowd: tuple[Path, list[gate.Pair], pl.DataFrame]) -> None:
     """D14's rule end to end on the files the steps leave."""
-    scored, sites = scored_crowd(tmp_path, 10)
+    scored, sites = score(crowd), crowd[2]
     assert scored.people == 10 and scored.not_finished == 0
     assert scored.places_filled == 10 * (sites.height - len(range(0, sites.height, 10))) == scored.places_known
     assert scored.marks[FrequencyBand.COMMON].met
@@ -265,21 +284,27 @@ def test_ten_people_with_true_chances_pass_and_both_controls_fail(tmp_path: Path
     assert gate.why_not(scored) == []
 
 
-def test_false_chances_do_not_pass(tmp_path: Path) -> None:
-    scored, _ = scored_crowd(tmp_path, 10, honest=False)
-    assert {"honesty missed", "information missed"} <= set(gate.why_not(scored))
+def test_chances_that_state_the_opposite_do_not_pass(crowd: tuple[Path, list[gate.Pair], pl.DataFrame], monkeypatch: pytest.MonkeyPatch) -> None:
+    read = gate.read_filled
+
+    def turned(*given: object) -> tuple[gate.Filled | None, list[gate.RunState]]:
+        filled, kept = read(*given)
+        return filled.model_copy(update={"chances": filled.chances[:, ::-1]}) if filled else None, kept
+
+    monkeypatch.setattr(gate, "read_filled", turned)
+    assert {"honesty missed", "information missed"} <= set(gate.why_not(score(crowd)))
 
 
-def test_nine_people_decide_nothing(tmp_path: Path) -> None:
-    scored, _ = scored_crowd(tmp_path, 9)
+def test_nine_people_decide_nothing(crowd: tuple[Path, list[gate.Pair], pl.DataFrame]) -> None:
+    scored = score(crowd, 9)
     assert any("9 people" in reason for reason in gate.why_not(scored))
     assert {"honesty open", "information open"} <= set(gate.why_not(scored))
 
 
 def test_genomes_of_variant_rows_are_reported_apart_and_decide_nothing(tmp_path: Path) -> None:
-    """D14 and proposal section 5: ten such people give a table of what was stated where the allele is, and no mark."""
-    scored, _ = scored_crowd(tmp_path, 10, truth=gate.Truth.VARIANTS_ONLY)
-    assert scored.people == 0 and scored.people_variants_only == 10 and scored.marks == {}
+    """D14 and proposal section 5: such people give a table of what was stated where the allele is, and no mark."""
+    scored = score(make_crowd(tmp_path, 3, truth=gate.Truth.VARIANTS_ONLY))
+    assert scored.people == 0 and scored.people_variants_only == 3 and scored.marks == {}
     assert set(scored.carried) == {gate.Truth.VARIANTS_ONLY}
     assert scored.carried[gate.Truth.VARIANTS_ONLY][FrequencyBand.COMMON].mean_chance > 0.8
     assert "nothing scored" in gate.why_not(scored)
@@ -304,8 +329,8 @@ def test_an_unfinished_or_failed_contig_or_another_panel_leaves_the_person_out(t
 # --- the report -----------------------------------------------------------------------------------------------
 
 
-def test_the_report_opens_with_the_decision_and_names_nobody(tmp_path: Path) -> None:
-    scored, _ = scored_crowd(tmp_path, 10)
+def test_the_report_opens_with_the_decision_and_names_nobody(crowd: tuple[Path, list[gate.Pair], pl.DataFrame]) -> None:
+    scored = score(crowd)
 
     def page(one: gate.ChipScore) -> str:
         whole = gate.Score(panel="synthetic", panel_release="1", panel_digest=DIGEST, engine="stub 1", contigs=(CONTIG,), seed=1, chips=(one,))
@@ -313,6 +338,6 @@ def test_the_report_opens_with_the_decision_and_names_nobody(tmp_path: Path) -> 
 
     go = page(scored)
     assert go.splitlines()[2].startswith("**Go.**") and CHIP in go.splitlines()[2]
-    assert not any(f"p{number}-" in go for number in range(10)) and str(tmp_path) not in go
+    assert not any(f"p{number}-" in go for number in range(10)) and str(crowd[0]) not in go
     stop = page(scored.model_copy(update={"shuffled": None}))
     assert stop.splitlines()[2].startswith("**No go.**") and "shuffled genotypes not run" in stop

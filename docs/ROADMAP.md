@@ -103,7 +103,7 @@ fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where
 that as its own item.
 
 ## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm380-348-pgen-curve · **Owner:** lead
 
 Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
 

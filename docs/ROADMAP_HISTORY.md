@@ -2509,3 +2509,22 @@ use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-re
 (4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
 why not.
 
+
+## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
+**Ended:** 2026-12-25 · done in fcca315, residuals: none (desk #1291 open, shipped under its default)
+**State:** building; built on branch rm367-356-lift-silence-gaps, one follow-up running; ships under desk #1291 default (keep, off by default) · **Owner:** lead
+
+Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
+its last section
+
+Where a whole-genome VCF without reference blocks is silent at a base the assemblies differ at, `liftover` writes, when the
+caller asks for it, the row RM355 writes from a block: homozygous for the source's base at the contig's ploidy, with its own
+evidence value beside `ref_block` (inferred from silence), no `gq` or `dp`, a grade below a block's, kept through `write_vcf`
+and a reload, and never taken by `consensus` for an independent witness. Off by default: the lift then counts such sites in its
+report and one warning. Only where `absence_support` reads silence as (weak) reference; arrays, exomes, panels, filtered files
+and unknown silence are refused with the reason, `force` included. One base first (indels wait for RM356). Test before building:
+HG002's public plain VCF from a caller, GRCh37 to GRCh38, against GIAB's GRCh38 benchmark (recovered against invented inside the
+confident regions; written outside them counted apart; the same run's gVCF says which silences were no-calls), with a control
+VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
+hundred and the question returns to the person.
+

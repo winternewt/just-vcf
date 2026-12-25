@@ -54,7 +54,8 @@ def _physical_cores() -> int:
 # Threads per test process: the physical cores shared out among pytest-xdist's workers, never each worker's own pool of
 # one thread per logical core (four workers on 16 logical cores made about 50 threads apiece, which slows a run rather
 # than speeding it; the person, 2026-12-25: "Scale threads to real cores number. 48 threads is not speadup, it is
-# slowdown"). Each library reads its variable when it is first imported, so this runs before any test module imports
+# slowdown"), and halved again since many agents' runs stack on this one machine (same day: "stacked pytests still waste
+# thread switching context without real benefit ... add yet another one 1/2 multiplier"). Each library reads its variable when it is first imported, so this runs before any test module imports
 # polars, polars-bio (DataFusion's tokio runtime), or numpy's BLAS. A value the shell already set stands.
 THREAD_VARIABLES = (
     "POLARS_MAX_THREADS",
@@ -64,9 +65,11 @@ THREAD_VARIABLES = (
     "OPENBLAS_NUM_THREADS",
     "MKL_NUM_THREADS",
 )
+STACKED_RUNS = 2
+"""The share is divided once more by this: several agents' test runs stack on one machine."""
 _SHELL_SET = frozenset(name for name in THREAD_VARIABLES if name in os.environ)
 for _name in THREAD_VARIABLES:
-    os.environ.setdefault(_name, str(_physical_cores()))
+    os.environ.setdefault(_name, str(max(1, _physical_cores() // STACKED_RUNS)))
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -79,7 +82,7 @@ def pytest_configure(config: pytest.Config) -> None:
         return
     workers = getattr(config.option, "numprocesses", None)
     if isinstance(workers, int) and workers > 1:
-        share = str(max(1, _physical_cores() // workers))
+        share = str(max(1, _physical_cores() // workers // STACKED_RUNS))
         for name in THREAD_VARIABLES:
             if name not in _SHELL_SET:
                 os.environ[name] = share

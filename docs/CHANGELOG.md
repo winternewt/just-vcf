@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load` and `Store.add` no longer hang on polars 1.x with a small thread pool** (RM373). `loading._spill_files` sank
+  a facet's calls and blocks together in one `pl.collect_all` of lazy sinks, and `store._sink_facet` its four frames the
+  same way. On polars 1.44, once a plan holds a `map_batches` function that calls the engine (the canonical `chrom`
+  does), every thread sat in a futex wait for good when the pool had no more threads than there were sinks: a gVCF
+  load at POLARS_MAX_THREADS 1 or 2, a store add of such frames at 1 or 2, four synthetic sinks at 2 to 4. Both now
+  sink through `loading.sink_parquets`, together on polars 2 and one after the other on 1.x (`loading._JOINT_SINKS`).
+  A load's joint sink already read the source once per frame, so on 1.x only the sinks' parallelism goes: on a
+  3.3M-record synthetic gVCF at 4 threads the sinks took 1.5 to 1.9 times as long and the load 18 to 27% longer. The
+  test suite's floor of 4 polars threads under 1.x is gone. No change in values or files. Patch.
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
   carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`

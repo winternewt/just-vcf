@@ -1,6 +1,5 @@
 import os
 import sys
-from importlib.metadata import version
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -69,19 +68,16 @@ THREAD_VARIABLES = (
 STACKED_RUNS = 2
 """The share is divided once more by this: several agents' test runs stack on one machine."""
 _SHELL_SET = frozenset(name for name in THREAD_VARIABLES if name in os.environ)
-POLARS_FLOOR = 4 if version("polars").split(".")[0] == "1" else 1
-"""polars 1.44 deadlocks on a small pool: `loading._spill_files` sinks calls and blocks at once through one
-`pl.collect_all`, and with POLARS_MAX_THREADS at 1 or 2 every worker sat in a futex wait there (2026-12-25; 3 and 4 passed,
-polars 2.1 runs at 1). Read from the installed version, never by importing polars here. Goes with polars 1.x (RM373 fixes
-the sink itself)."""
 
 
-def _share(name: str, threads: int) -> str:
-    return str(max(POLARS_FLOOR, threads) if name == "POLARS_MAX_THREADS" else max(1, threads))
+def _share(threads: int) -> str:
+    """One pool's share: polars' too, down to one thread on either major since `loading.sink_parquets` stopped polars
+    1.44's joint sink from waiting forever on a small pool (RM373; its floor was 4 under 1.x before)."""
+    return str(max(1, threads))
 
 
 for _name in THREAD_VARIABLES:
-    os.environ.setdefault(_name, _share(_name, _physical_cores() // STACKED_RUNS))
+    os.environ.setdefault(_name, _share(_physical_cores() // STACKED_RUNS))
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -97,7 +93,7 @@ def pytest_configure(config: pytest.Config) -> None:
         threads = _physical_cores() // workers // STACKED_RUNS
         for name in THREAD_VARIABLES:
             if name not in _SHELL_SET:
-                os.environ[name] = _share(name, threads)
+                os.environ[name] = _share(threads)
 
 
 def _opt_in_dir(name: str, value: str | None = None) -> Path:

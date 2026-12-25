@@ -66,7 +66,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from just_vcf.cache import _acquire, _release
 from just_vcf.links import LINEAGE_RELATIONS, canonical_links
-from just_vcf.loading import SPILL_ROW_GROUP, Loaded
+from just_vcf.loading import SPILL_ROW_GROUP, Loaded, sink_parquets
 from just_vcf.person import Person, SameSubjectCheck, SubjectError
 from just_vcf.query import FacetRedactor
 from just_vcf.schema import BLOCKS, CALLS, EXTRA, FACETS, LINKS, SCHEMA_VERSION, empty
@@ -472,12 +472,12 @@ def _links_of(links: pl.DataFrame, facet_id: str) -> pl.DataFrame:
 def _sink_facet(directory: Path, frames: dict[str, pl.LazyFrame]) -> None:
     """Sink one facet's four frames into `directory` and sync them: an add and a migration write a
     facet's files the same way."""
-    pl.collect_all(
+    sink_parquets(
         [
-            frames["facets"].sink_parquet(directory / "facets.parquet", lazy=True),
-            frames["calls"].sink_parquet(directory / "calls.parquet", row_group_size=SPILL_ROW_GROUP, lazy=True),
-            frames["blocks"].sink_parquet(directory / "blocks.parquet", row_group_size=SPILL_ROW_GROUP, lazy=True),
-            frames["links"].sink_parquet(directory / "links.parquet", lazy=True),
+            (frames["facets"], directory / "facets.parquet", None),
+            (frames["calls"], directory / "calls.parquet", SPILL_ROW_GROUP),
+            (frames["blocks"], directory / "blocks.parquet", SPILL_ROW_GROUP),
+            (frames["links"], directory / "links.parquet", None),
         ]
     )
     for name in FRAMES:

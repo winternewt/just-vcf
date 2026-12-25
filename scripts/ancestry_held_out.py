@@ -23,23 +23,62 @@ Who is held out is the caller's choice (`--people`, a file of IIDs with a popula
 docs say which sets were used (docs/ANCESTRY_PANELS.md). The fileset's `.psam` holds the HGDP+1kGP labels.
 
     uv run python scripts/ancestry_held_out.py read PGEN PANEL_DIR OUT people.tsv --shard 0 --shards 4
+
+Each process caps its polars, rayon, tokio and BLAS pools at the physical cores divided by `--shards`, so several
+shards together use the machine's cores once (CLAUDE.md §4).
     uv run python scripts/ancestry_held_out.py curve PANEL_DIR 1000g OUT
     uv run python scripts/ancestry_held_out.py range PANEL_DIR 1000g OUT
 """
 
 import logging
+import os
+import sys
 import time
 from pathlib import Path
 
-import numpy as np
-import polars as pl
-import typer
-from threadpoolctl import threadpool_limits
 
-from just_vcf import clear_cache, load
-from just_vcf.ancestry._projection import DEFAULT_MISSING, project_samples
-from just_vcf.ancestry.pca import knn_vote, load_pca_panel, neighbour_distance, panel_fit, project_dosage
-from just_vcf.ancestry.sites import facet_of, site_dosages
+def _physical_cores() -> int:
+    """The machine's physical cores: distinct (package, core) pairs in /proc/cpuinfo, else the logical count."""
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.is_file():
+        pairs: set[tuple[str, str]] = set()
+        package = core = ""
+        for line in cpuinfo.read_text().splitlines():
+            key, _, value = line.partition(":")
+            key, value = key.strip(), value.strip()
+            if key == "physical id":
+                package = value
+            elif key == "core id":
+                core = value
+                pairs.add((package, core))
+        if pairs:
+            return len(pairs)
+    return os.cpu_count() or 1
+
+
+# Threads per process: the physical cores shared out among the shards this run fans into, never one thread per
+# logical core in each of them (the person, 2026-12-25: "Scale threads to real cores number. 48 threads is not
+# speadup, it is slowdown"; `tests/conftest.py` does the same for pytest's workers, and CLAUDE.md §4 has the rule).
+# The shard count is read from the command line here, because every one of these libraries reads its variable when
+# it is first imported, which is the line below; a value the shell set stands.
+_SHARDS = 1
+for _n, _argument in enumerate(sys.argv):
+    if _argument == "--shards" and _n + 1 < len(sys.argv):
+        _SHARDS = max(int(sys.argv[_n + 1]), 1)
+    elif _argument.startswith("--shards="):
+        _SHARDS = max(int(_argument.split("=", 1)[1]), 1)
+for _name in ("POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "TOKIO_WORKER_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_name, str(max(_physical_cores() // _SHARDS, 1)))
+
+import numpy as np  # noqa: E402
+import polars as pl  # noqa: E402
+import typer  # noqa: E402
+from threadpoolctl import threadpool_limits  # noqa: E402
+
+from just_vcf import clear_cache, load  # noqa: E402
+from just_vcf.ancestry._projection import DEFAULT_MISSING, project_samples  # noqa: E402
+from just_vcf.ancestry.pca import knn_vote, load_pca_panel, neighbour_distance, panel_fit, project_dosage  # noqa: E402
+from just_vcf.ancestry.sites import facet_of, site_dosages  # noqa: E402
 
 SEED = 20261225
 LEVELS = "0,0.2,0.4,0.6,0.7,0.8,0.9,0.95"

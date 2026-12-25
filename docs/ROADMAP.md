@@ -291,14 +291,6 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
 
-## RM354 — liftover: a `*` allele carried beside a sequence ALT
-**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
-
-Severity: low · Status: not started; the pm's proposal, item 5
-
-A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
-the target, as bcftools does. Size: an hour.
-
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

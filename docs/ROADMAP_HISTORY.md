@@ -2299,3 +2299,13 @@ Severity: low · Status: not started; the pm's proposal, item 4
 `DS` on a swapped row is withheld today; carry it as ploidy minus `DS` for one ALT and a known ploidy (the genotype's
 length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
 
+
+## RM354 — liftover: a `*` allele carried beside a sequence ALT
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 5
+
+A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
+the target, as bcftools does. Size: an hour.
+

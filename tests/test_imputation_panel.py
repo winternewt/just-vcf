@@ -5,6 +5,7 @@ Counts are checked against a second reading of the written file with pysam, whic
 
 import gzip
 import hashlib
+import json
 import random
 import threading
 from collections.abc import Iterator
@@ -22,10 +23,11 @@ from imputation_fixtures import make_panel  # noqa: E402
 from just_vcf.imputation import panel as panel_module  # noqa: E402
 from just_vcf.imputation.contract import PANEL_PEOPLE, PANEL_SITES, SUPER_POPULATIONS, Panel  # noqa: E402
 from just_vcf.imputation.panel import (  # noqa: E402
-    MANIFEST, build_panel, fetch_contig, open_panel, people_disagreements, read_people, relatives_of, scramble_panel, subset_panel,
+    MANIFEST, PANEL_FILE, build_panel, families, fetch_contig, open_panel, panel_manifest, pedigree_of, people_disagreements, read_people, relatives_of,
+    scramble_panel, subset_panel, upgrade_panel,
 )
 
-LENGTHS = {"22": 50_818_468, "X": 156_040_895}
+LENGTHS = {"21": 46_709_983, "22": 50_818_468, "X": 156_040_895}
 NON_PAR, PAR1 = 50_000_000, 1_000_000
 Key = tuple[int, str, str]
 
@@ -240,6 +242,49 @@ def test_a_source_that_cannot_be_trusted_is_refused_and_leaves_nothing(fault: st
     assert left == (["panel", "note"] if fault == "folder_in_use" else [])
 
 
+@pytest.mark.parametrize("key", ["PS", "PSL", "HP", "PID"])
+def test_a_source_phased_only_within_sets_is_refused(key: str, tmp_path: Path) -> None:
+    """R1, P3: `|` holds within a set alone, so two sets written as one contig would state an order nobody established.
+    A set nobody names (`.`) is the whole contig, by VCF's own rule, and a person who is left out may name one."""
+    people = people_table([1, 2] * 3)
+    genotypes = ["0|1", "1|0", "1|1", "0|0", "0|1", "0|0"]
+
+    def tagged(sets: list[str]) -> list[str]:
+        return [
+            record(100 + i, "A", "C", [f"{genotype}:7:{name if person == 0 else '.'}" for person, genotype in enumerate(genotypes)], form=f"GT:DP:{key}")
+            for i, name in enumerate(sets)
+        ]
+
+    with pytest.raises(ValueError, match=f"phase sets .{key}."):
+        build(tmp_path / "sets", people, tagged(["10", "20"]))
+    assert not (tmp_path / "sets" / "panel").exists()
+    for name, sets, options in (("unnamed", [".", "."], {}), ("elsewhere", ["10", "20"], {"exclude": ["Q00"]})):
+        assert build(tmp_path / name, people, tagged(sets), **options).contigs["22"].records == 2
+
+
+def test_the_file_says_of_its_filter_what_the_source_said(tmp_path: Path) -> None:
+    """R1: a record nobody judged is kept, and is not called PASS; a subset and a scramble say the same."""
+    draw, people = random.Random(15), people_table([1, 2] * 5)
+    verdicts = {100 + i: "PASS" if i % 3 else "." for i in range(12)}
+    made = build(tmp_path, people, [record(pos, "A", "C", dealt(draw, 10), verdict=verdict) for pos, verdict in verdicts.items()], min_ac=0)
+    cut = subset_panel(made, tmp_path / "cut", exclude=["Q00"])
+    for panel in (made, cut, scramble_panel(cut, tmp_path / "scrambled", seed=1)):
+        with pysam.VariantFile(str(panel.contigs["22"].path)) as file:
+            assert {rec.pos: ".".join(rec.filter) or "." for rec in file} == verdicts
+        assert panel_manifest(panel.folder).contigs["22"].filter == {".": 4, "PASS": 8}
+
+
+def test_the_manifest_says_how_alleles_were_taken_and_counts_indels_that_could_lie_further_left(tmp_path: Path) -> None:
+    """R1: no reference is read, so a record is never moved. An indel whose two alleles end alike fits one base further left."""
+    people = people_table([1, 2] * 3)
+    good = ["0|1", "1|0", *["0|0"] * 4]
+    spelled = {(100, "CA", "C"): False, (200, "AA", "A"): True, (300, "A", "ATA"): True, (400, "A", "AT"): False, (500, "A", "C"): False}
+    made = build(tmp_path, people, [record(*key, good) for key in spelled])
+    manifest = panel_manifest(made.folder)
+    assert manifest.contigs["22"].not_leftmost == sum(spelled.values()) and list(site_counts(made)) == list(spelled)
+    assert manifest.reference is None and "as the source spells them" in manifest.alleles
+
+
 # --- X ------------------------------------------------------------------------------------------------
 
 
@@ -314,6 +359,16 @@ def test_a_parent_either_table_names_counts_and_the_disagreements_are_counted(tm
     assert dict(people.select("sample", "sex").iter_rows())["D"] == 1
 
 
+def test_a_father_only_one_table_names_and_neither_lists_still_joins_his_children(tmp_path: Path) -> None:
+    files = two_tables(
+        tmp_path, ["F1 A X 0 1 GBR EUR", "F2 B X 0 2 GBR EUR", "F3 C 0 0 1 GBR EUR"], ["A Y 0 1", "B 0 0 2", "C Y 0 1"],
+    )
+    people = read_people(*files)
+    assert people["sample"].to_list()[:3] == ["A", "B", "C"]
+    for person in ("X", "Y", "A"):
+        assert relatives_of(people, [person]) >= {"A", "B", "C"}
+
+
 def test_relatives_are_found_over_any_number_of_steps_and_through_absent_parents() -> None:
     """R2: parents, children, siblings and family ids; the person is among their own relatives, a stranger is not."""
     people = people_table([1] * 8, {1: (0, None), 2: (1, None)}).with_columns(
@@ -324,7 +379,7 @@ def test_relatives_are_found_over_any_number_of_steps_and_through_absent_parents
     assert relatives_of(people, ["Q03"]) == {"Q03", "Q04", "Q05"}
     assert relatives_of(people, ["Q06"]) == {"Q06"}
     assert relatives_of(people, []) == frozenset()
-    with pytest.raises(ValueError, match="not in the panel's people table"):
+    with pytest.raises(ValueError, match="not in the pedigree"):
         relatives_of(people, ["Q00", "nobody"])
 
 
@@ -392,10 +447,101 @@ def test_everybody_left_in_keeps_their_own_genotypes(tmp_path: Path) -> None:
 
 def test_a_subset_that_names_nobody_or_a_stranger_is_refused(tmp_path: Path) -> None:
     source, haplotypes = make_panel(tmp_path / "panel")
+    assert pedigree_of(source).equals(pl.read_parquet(source.people))
     for options in ({}, {"exclude": ["P000"], "keep": ["P001"]}, {"exclude": ["stranger"]}, {"exclude": []}, {"keep": list(haplotypes)}, {"keep": []}):
         with pytest.raises(ValueError):
             subset_panel(source, tmp_path / "out", **options)
     assert not (tmp_path / "out").exists()
+
+
+def test_someone_held_out_who_is_only_named_as_a_parent_takes_the_children_along(tmp_path: Path) -> None:
+    """R2, C2: the panel does not hold Q00 or `elsewhere`, but it holds their children."""
+    draw, people = random.Random(16), people_table([1, 2] * 5, {6: (0, None), 7: (0, None)})
+    people = people.with_columns(pl.when(pl.col("sample").is_in(["Q02", "Q03"])).then(pl.lit("elsewhere")).otherwise("mother").alias("mother"))
+    made = build(tmp_path, people, [record(100 + i, "A", "C", dealt(draw, 10)) for i in range(20)])
+    without = subset_panel(made, tmp_path / "without", exclude=["Q00"], relatives=False)
+    assert "Q00" not in pl.read_parquet(without.people)["sample"].to_list() and pedigree_of(without).equals(people)
+    for name, source, person, gone in (("a", without, "Q00", {"Q00", "Q06", "Q07"}), ("b", made, "elsewhere", {"Q02", "Q03"})):
+        cut = subset_panel(source, tmp_path / name, exclude=[person])
+        assert set(cut.excluded) == gone and not gone & set(pl.read_parquet(cut.people)["sample"])
+    with pytest.raises(ValueError, match="not in the panel's pedigree"):
+        subset_panel(made, tmp_path / "c", exclude=["nobody"])
+
+
+def test_families_join_people_through_someone_the_panel_does_not_hold(tmp_path: Path) -> None:
+    """R2: what halves are drawn by. Q01's parent and child are held, Q01 is not: a table of those held alone parts them."""
+    draw, people = random.Random(17), people_table([1, 2] * 5, {1: (0, None), 2: (1, None), 3: (8, None)})
+    made = build(tmp_path, people, [record(100 + i, "A", "C", dealt(draw, 10)) for i in range(20)])
+    without = subset_panel(made, tmp_path / "without", exclude=["Q01"], relatives=False)
+    held = pl.read_parquet(without.people)
+    groups = families(pedigree_of(without), held["sample"])
+    assert groups["sample"].to_list() == held["sample"].to_list()
+    by_name = dict(groups.iter_rows())
+    assert by_name["Q00"] == by_name["Q02"] and by_name["Q03"] == by_name["Q08"]
+    assert len(set(by_name.values())) == held.height - 2
+    apart = dict(families(held, held["sample"]).iter_rows())
+    assert apart["Q00"] != apart["Q02"]
+    assert families(people.reverse()).equals(families(people))
+    with pytest.raises(ValueError, match="not in the pedigree"):
+        families(people, ["nobody"])
+
+
+def test_a_subset_that_would_need_a_record_the_build_left_out_is_refused_or_says_so(tmp_path: Path) -> None:
+    """R2: 200 and 300 were left out over Q00's genotype alone, 400 over Q00's and Q02's, 500 over everybody's."""
+    people = people_table([1, 2] * 5)
+    good = ["0|1", "1|0", "1|1", *["0|1"] * 7]
+    records = [
+        record(100, "A", "C", good), record(200, "A", "C", [".|.", *good[1:]]), record(300, "A", "C", ["0/1", *good[1:]]),
+        record(400, "A", "C", ["0/1", "1|0", ".|.", *good[3:]]), record(500, "A", "C", [".|."] * 10),
+    ]
+    made = build(tmp_path, people, records)
+    lost = lambda panel: panel_manifest(panel.folder).contigs["22"].lost  # noqa: E731
+    assert lost(made) == 0
+    assert lost(subset_panel(made, tmp_path / "other", exclude=["Q01"])) == 0
+    with pytest.raises(ValueError, match="2 records"):
+        subset_panel(made, tmp_path / "refused", exclude=["Q00"])
+    assert not (tmp_path / "refused").exists()
+    first = subset_panel(made, tmp_path / "first", exclude=["Q00"], allow_lost=True)
+    assert lost(first) == 2
+    assert lost(subset_panel(first, tmp_path / "again", exclude=["Q01"])) == 2  # nothing new is lost
+    with pytest.raises(ValueError, match="1 records"):
+        subset_panel(first, tmp_path / "more", exclude=["Q02"])
+    # What a build from the source itself holds beyond the subset is exactly what was said to be lost.
+    direct = build(tmp_path / "direct", people, records, exclude=["Q00"])
+    assert len(site_counts(direct).keys() - site_counts(first).keys()) == lost(first)
+
+
+def test_a_record_left_out_over_many_people_is_lost_only_to_a_subset_without_that_many(tmp_path: Path) -> None:
+    people = people_table([1, 2] * 100)
+    records = [record(100, "A", "C", ["0|1"] * 200), record(200, "A", "C", [".|."] * 150 + ["0|1"] * 50)]
+    made = build(tmp_path, people, records)
+    names = people["sample"].to_list()
+    assert panel_manifest(subset_panel(made, tmp_path / "fits", keep=names[100:]).folder).contigs["22"].lost == 0
+    with pytest.raises(ValueError, match="1 records"):
+        subset_panel(made, tmp_path / "refused", keep=names[150:])
+
+
+@pytest.mark.parametrize("way", ["subset", "scramble"])
+def test_only_the_contigs_asked_for_are_written_and_they_are_the_same(way: str, tmp_path: Path) -> None:
+    draw, people = random.Random(18), people_table([1, 2] * 5)
+    sources = {
+        chrom: write_source(tmp_path / f"{chrom}.vcf", people, [record(1000 + i, "A", "C", dealt(draw, 10), chrom=chrom) for i in range(20)], chrom=chrom)
+        for chrom in ("21", "22")
+    }
+    made = build_panel(sources, people, tmp_path / "panel", name="n", release="1")
+
+    def make(name: str, **options: object) -> Panel:
+        if way == "subset":
+            return subset_panel(made, tmp_path / name, exclude=["Q00"], **options)
+        return scramble_panel(made, tmp_path / name, seed=1, **options)
+
+    whole, one = make("whole"), make("one", contigs=["chr22"])
+    assert list(whole.contigs) == ["21", "22"] and list(one.contigs) == ["22"]
+    assert one.contigs["22"].sha256 == whole.contigs["22"].sha256
+    assert pl.read_parquet(one.sites).equals(pl.read_parquet(whole.sites).filter(pl.col("chrom") == "22"))
+    for wrong in (["20"], []):
+        with pytest.raises(ValueError, match="contigs"):
+            make("wrong", contigs=wrong)
 
 
 # --- the control ---------------------------------------------------------------------------------------
@@ -456,6 +602,7 @@ def test_a_panel_reopens_where_it_was_moved_and_a_changed_file_is_refused(tmp_pa
     moved = tmp_path / "moved"
     made.folder.rename(moved)
     assert open_panel(moved).digest == made.digest and open_panel(moved).contigs["22"].path.parent == moved
+    assert {path.name for path in moved.iterdir()} >= {"pedigree.parquet", "withheld.parquet"}
     for path in sorted(moved.iterdir()):
         content = path.read_bytes()
         path.write_bytes(content.replace(b'"release": "1"', b'"release": "2"') if path.suffix == ".json" else content[:-1] + bytes([content[-1] ^ 1]))
@@ -485,6 +632,59 @@ def test_a_panel_whose_file_changed_is_not_cut(tmp_path: Path) -> None:
     source.contigs["22"].path.write_bytes(source.contigs["22"].path.read_bytes() + b"\0")
     with pytest.raises(ValueError, match="not the one it was built with"):
         subset_panel(source, tmp_path / "cut", exclude=["P000"])
+
+
+def as_layout_1(panel: Panel, folder: Path) -> Path:
+    """The panel as the first version wrote it: PASS in every record, no pedigree, no list of what was withheld."""
+    folder.mkdir()
+    plain = folder / "chr22.vcf"
+    plain.write_text(gzip.decompress(panel.contigs["22"].path.read_bytes()).decode().replace("\t.\t.\tAC=", "\t.\tPASS\tAC="))
+    pysam.tabix_index(str(plain), preset="vcf", force=True)
+    for name in ("sites.parquet", "people.parquet"):
+        (folder / name).write_bytes((panel.folder / name).read_bytes())
+    now = json.loads((panel.folder / PANEL_FILE).read_text())
+    old = {name: now[name] for name in ("name", "release", "assembly_label", "min_ac", "excluded", "made")} | {
+        "layout": 1,
+        "contigs": {chrom: {name: one[name] for name in ("contig_name", "records", "dropped")} for chrom, one in now["contigs"].items()},
+        "files": {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(folder.iterdir())},
+    }
+    old["digest"] = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+    (folder / PANEL_FILE).write_text(json.dumps(old))
+    return folder
+
+
+def test_a_panel_of_the_first_layout_is_upgraded_without_a_rebuild(tmp_path: Path) -> None:
+    draw, people = random.Random(19), people_table([1, 2] * 5, {9: (0, None)})
+    records = [record(100 + i, "A", "C", dealt(draw, 10), verdict=".") for i in range(20)]
+    made = build(tmp_path, people, records, exclude=["Q01"], min_ac=0)
+    old, source = as_layout_1(made, tmp_path / "old"), tmp_path / "source.vcf"
+    before = {path.name: path.read_bytes() for path in old.iterdir()}
+    with pytest.raises(ValueError, match="upgrade"):
+        open_panel(old)
+    new = upgrade_panel(old, tmp_path / "new", {"22": source}, people)
+    assert open_panel(new.folder) == new and {path.name: path.read_bytes() for path in old.iterdir()} == before
+    assert new.contigs["22"].path.read_bytes() == before["chr22.vcf.gz"]
+    assert carried(new) == carried(made) and site_counts(new) == site_counts(made)
+    assert panel_manifest(new.folder).contigs["22"].filter == {"not_recorded": 20}
+    assert set(subset_panel(new, tmp_path / "cut", exclude=["Q00"]).excluded) == {"Q00", "Q01", "Q09"}
+    tagged = write_source(tmp_path / "tagged.vcf", people, records)
+    tagged.write_text(tagged.read_text().replace("#CHROM", '##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">\n#CHROM', 1))
+    with pytest.raises(ValueError, match="phase sets"):
+        upgrade_panel(old, tmp_path / "x", {"22": tagged}, people)
+    with pytest.raises(ValueError, match="people table"):
+        upgrade_panel(old, tmp_path / "x", {"22": source}, people.with_columns(pl.lit("F").alias("family")))
+    (old / "sites.parquet").write_bytes(before["sites.parquet"][:-1])
+    with pytest.raises(ValueError, match="not the file"):
+        upgrade_panel(old, tmp_path / "x", {"22": source}, people)
+    assert not (tmp_path / "x").exists()
+
+
+def test_a_panel_of_the_first_layout_that_left_records_out_over_a_person_is_built_again(tmp_path: Path) -> None:
+    draw, people = random.Random(20), people_table([1, 2] * 5)
+    records = [record(100 + i, "A", "C", dealt(draw, 10)) for i in range(20)] + [record(500, "A", "C", [".|.", *["0|1"] * 9])]
+    old = as_layout_1(build(tmp_path, people, records), tmp_path / "old")
+    with pytest.raises(ValueError, match="build it again"):
+        upgrade_panel(old, tmp_path / "new", {"22": tmp_path / "source.vcf"}, people)
 
 
 # --- fetching ------------------------------------------------------------------------------------------

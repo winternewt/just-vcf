@@ -1,7 +1,8 @@
 """The reference panel (R1, R2): fetched when asked, built into engine-ready files, cut to fewer people, scrambled.
 
 A panel is a folder: per contig a BGZF VCF with its `.tbi` (the one form both Beagle and GLIMPSE2 read), the site
-table, the people table, and `panel.json`, by which `open_panel` reopens it and refuses a changed file. Building,
+table, the people table, the pedigree (everybody the source's tables list, held or not), the records left out over
+somebody's genotype, and `panel.json`, by which `open_panel` reopens it and refuses a changed file. Building,
 cutting and scrambling are one pass over the source's text (`_write_contig`): genotypes are read, checked, counted and
 written as numpy blocks. The source's own counts are never read; every AC and AN is counted from the genotypes kept.
 
@@ -18,10 +19,11 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import zlib
 from collections import Counter, deque
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from itertools import chain
@@ -80,7 +82,18 @@ PEOPLE_FILES = {
 """The population file and the pedigree file `read_people` joins: address and sha256, retrieved 2026-12-25."""
 
 SITES_FILE, PEOPLE_FILE, PANEL_FILE = "sites.parquet", "people.parquet", "panel.json"
-_LAYOUT = 1
+PEDIGREE_FILE, WITHHELD_FILE = "pedigree.parquet", "withheld.parquet"
+_LAYOUT = 2
+
+PHASE_SET_KEYS = frozenset({"PS", "PSL", "HP", "PID"})
+"""FORMAT keys that name a phase set: VCF's own two, and those of GATK's read-backed phasing."""
+
+WITHHELD = pl.Schema(
+    {"chrom": pl.String, "pos": pl.UInt32, "ref": pl.String, "alt": pl.String, "reason": pl.String, "people_count": pl.UInt32, "people": pl.List(pl.String)}
+)
+"""The records a build left out over somebody's genotype, and over whose: without those people the record would qualify.
+`people` is null past `_MOST_NAMED` of them, where the count alone is kept."""
+_MOST_NAMED = 64
 
 _ATTEMPTS = 5
 _TIMEOUT_S = 60
@@ -201,6 +214,11 @@ def read_people(population_file: Path, pedigree_file: Path) -> pl.DataFrame:
         family = {groups[row["sample"]]: row["family"] or row["sample"] for row in reversed(twice.to_dicts())}
         label = [family.get(groups.get(row["sample"], ""), row["family"]) for row in people.iter_rows(named=True)]
         people = people.with_columns(pl.Series("family", label, dtype=pl.String))
+        # The parent whose name gave way is not in any `father` or `mother` now: a row keeps the name findable.
+        listed = set(people["sample"].to_list())
+        gone = sorted({row[parent] for row in twice.iter_rows(named=True) for parent in ("father", "mother") if row[parent]} - listed)
+        absent = pl.DataFrame({"sample": gone, "family": [family[groups[name]] for name in gone]}, schema={"sample": pl.String, "family": pl.String})
+        people = pl.concat([people, absent], how="diagonal")
     return people.cast(dict(PANEL_PEOPLE))
 
 
@@ -247,23 +265,48 @@ def _disagreements(joined: pl.DataFrame) -> dict[str, int]:
 
 
 def relatives_of(people: pl.DataFrame, samples: Iterable[str]) -> frozenset[str]:
-    """Everyone in `people` related to one of `samples`, **the samples themselves included**: joined, over any number of
-    steps, by a parent, a child, a shared parent or a shared family id. A parent who is not in the table still joins
-    their children. A name the table does not know at all is refused, since nobody could be left out for it."""
+    """Everyone listed in `people` who is related to one of `samples`, and **the samples themselves**: joined, over any number
+    of steps, by a parent, a child, a shared parent or a shared family id. Give the whole pedigree (`read_people`,
+    `pedigree_of`), not the people a panel holds: a person who is not held still joins those who are. One of `samples` may be
+    named only as a parent. A name the table does not know at all is refused, since nobody could be left out for it."""
     groups = _groups(_links(people))
     wanted = set(samples)
     if unknown := wanted - groups.keys():
-        raise ValueError(f"{len(unknown)} of {len(wanted)} people are not in the panel's people table")
+        raise ValueError(f"{len(unknown)} of {len(wanted)} people are not in the pedigree")
     roots = {groups[name] for name in wanted}
-    return frozenset(name for name in people["sample"].to_list() if groups[name] in roots)
+    return frozenset(name for name in people["sample"].to_list() if groups[name] in roots) | wanted
+
+
+def families(pedigree: pl.DataFrame, samples: Iterable[str] | None = None) -> pl.DataFrame:
+    """`sample` and `group` (both text): two people are related, as `relatives_of` means it, exactly where their groups are
+    equal. One row per name of `samples`, in that order, or else per name the pedigree lists or names as a parent, by name.
+    A group is called by the first of its names, so the order of the pedigree's rows does not matter."""
+    groups = {name: root for name, root in _groups(_links(pedigree)).items() if not name.startswith(_FAMILY)}
+    label: dict[str, str] = {}
+    for name in sorted(groups):
+        label.setdefault(groups[name], name)
+    names = sorted(groups) if samples is None else list(samples)
+    if unknown := [name for name in names if name not in groups]:
+        raise ValueError(f"{len(unknown)} of {len(names)} people are not in the pedigree")
+    return pl.DataFrame({"sample": names, "group": [label[groups[name]] for name in names]}, schema={"sample": pl.String, "group": pl.String})
+
+
+def pedigree_of(panel: Panel) -> pl.DataFrame:
+    """Everybody the panel's source tables list, held or not, `PANEL_PEOPLE`: what `relatives_of` and `families` take. A panel
+    another program wrote (no `panel.json`) has only its people table."""
+    held = _read_manifest(panel.folder) is None
+    return pl.read_parquet(panel.people if held else panel.folder / PEDIGREE_FILE)
+
+
+_FAMILY = "family\t"
+"""A family id can be a person's own name: the tab, which no name holds, keeps the two apart."""
 
 
 def _links(people: pl.DataFrame) -> list[tuple[str, str]]:
     links = []
     for sample, family, father, mother in people.select("sample", "family", "father", "mother").iter_rows():
         links.append((sample, sample))
-        # A family id can be a person's own name: the tab, which no name holds, keeps the two apart.
-        links += [(sample, other) for other in (father, mother, f"family\t{family}" if family else None) if other]
+        links += [(sample, other) for other in (father, mother, f"{_FAMILY}{family}" if family else None) if other]
     return links
 
 
@@ -303,16 +346,23 @@ def build_panel(
     deletions below `INDEL_BELOW` bases, one record per alternate, from records whose FILTER is `PASS` or `.` (a file
     filtered before it was written states no verdict: those are counted in the log), whose every genotype among the
     people kept is phased and present, and whose rarer allele is seen `min_ac` times among them. The rest is counted
-    by reason, one count per alternate, in `PanelContig.dropped`. Alleles are taken as the source spells them, less
-    bases shared at their right end: no reference sequence is read here.
+    by reason, one count per alternate, in `PanelContig.dropped`; what was left out over somebody's genotype is also kept
+    by name (`WITHHELD`), so that a subset without them is not taken for complete.
+
+    A source phased only within phase sets is refused (`PHASE_SET_KEYS`): a panel's `|` holds for the whole contig. The file
+    states each record's FILTER as the source did. Alleles are taken as the source spells them, less bases shared at their
+    right end: no reference sequence is read here, and the manifest says so and counts the indels whose spelling shows that
+    they could lie further left. `people`: the whole pedigree, those not in the sources included; the panel keeps it.
     """
     people = _checked_people(people)
     wanted = {_panel_chrom(chrom): Path(path) for chrom, path in sources.items()}
     if len(wanted) != len(sources):
         raise ValueError("two sources are given for one chromosome")
     excluded = relatives_of(people, exclude)
+    if not wanted:
+        raise ValueError("no source file was given")
     made = {"kind": "built", "sources": {chrom: file_sha256(path) for chrom, path in wanted.items()}}
-    return _make(wanted, people, folder, name=name, release=release, excluded=excluded, earlier=(), min_ac=min_ac, threads=threads, made=made, seed=None)
+    return _make(wanted, people, folder, name=name, release=release, excluded=excluded, earlier=(), min_ac=min_ac, threads=threads, made=made)
 
 
 def subset_panel(
@@ -322,66 +372,154 @@ def subset_panel(
     exclude: Iterable[str] | None = None,
     keep: Iterable[str] | None = None,
     relatives: bool = True,
+    contigs: Iterable[str] | None = None,
+    allow_lost: bool = False,
     threads: int = 1,
 ) -> Panel:
     """The panel without some of its people (R2), in a folder of its own: the places are chosen again and every count is
     made again from the people left.
 
-    Give one of `exclude` (those people go, and with `relatives` everyone related to them) and `keep` (exactly those
-    people stay; `relatives` changes nothing). `excluded` of the result names everyone left out, here and before.
+    Give one of `exclude` (those people go, and with `relatives` everyone related to them by the panel's whole pedigree; a
+    person the panel does not hold, or knows only as a parent, takes their relatives along) and `keep` (exactly those people
+    stay; `relatives` changes nothing). `excluded` of the result names everyone left out, here and before. `contigs`: only those.
+
+    A record the build left out over a person's genotype is not in the panel, and would belong in a panel without that person.
+    A subset that would need such records is refused: build it from the source, with `exclude`. With `allow_lost` it is made
+    without them, and its manifest counts them (`lost`).
     """
     if (exclude is None) == (keep is None):
         raise ValueError("give either the people to exclude or the people to keep")
-    people = pl.read_parquet(panel.people)
-    held = set(people["sample"].to_list())
+    pedigree = pedigree_of(panel)
+    held = frozenset(pl.read_parquet(panel.people)["sample"].to_list())
     named = frozenset(exclude if exclude is not None else keep or ())
-    if unknown := named - held:
-        raise ValueError(f"{len(unknown)} of {len(named)} people are not in the panel")
     if keep is not None:
-        out = frozenset(held - named)
+        if unknown := named - held:
+            raise ValueError(f"{len(unknown)} of {len(named)} people are not in the panel")
+        out = held - named
     else:
-        out = relatives_of(people, named) if relatives else named
+        known = set(families(pedigree)["sample"].to_list())
+        if unknown := named - known:
+            raise ValueError(f"{len(unknown)} of {len(named)} people are not in the panel's pedigree")
+        out = held & (relatives_of(pedigree, named) if relatives else named)
     if not out:
         raise ValueError("nobody would be left out")
-    return _remake(panel, people, folder, name=panel.name, excluded=out, min_ac=_min_ac(panel), threads=threads, made={"kind": "subset"}, seed=None)
+    return _remake(
+        panel, pedigree, folder, name=panel.name, excluded=out, contigs=contigs, allow_lost=allow_lost, min_ac=_min_ac(panel), threads=threads,
+        made={"kind": "subset"}, seed=None,
+    )
 
 
-def scramble_panel(panel: Panel, folder: Path, *, seed: int, threads: int = 1) -> Panel:
+def scramble_panel(panel: Panel, folder: Path, *, seed: int, contigs: Iterable[str] | None = None, threads: int = 1) -> Panel:
     """The control (TP2): at every position the haplotypes' alleles are dealt out again among all the people, so nothing
     is left of who carries what beside what. `ac` and `an` of every place stay; the counts by super-population are those
     of the new genotypes. Records at one position are dealt together, so two alternates never land on one copy that did not hold
-    both. On X outside the pseudo-autosomal regions a man's one copy is dealt as one. The same seed gives the same file."""
-    made = {"kind": "scrambled", "seed": seed}
-    people = pl.read_parquet(panel.people)
-    return _remake(panel, people, folder, name=f"{panel.name}-scrambled", excluded=frozenset(), min_ac=0, threads=threads, made=made, seed=seed)
+    both. On X outside the pseudo-autosomal regions a man's one copy is dealt as one. The same seed gives the same file, a
+    contig's whether or not others are asked for beside it (`contigs`)."""
+    return _remake(
+        panel, pedigree_of(panel), folder, name=f"{panel.name}-scrambled", excluded=frozenset(), contigs=contigs, allow_lost=True, min_ac=0,
+        threads=threads, made={"kind": "scrambled", "seed": seed}, seed=seed,
+    )
+
+
+def upgrade_panel(folder: Path, out: Path, sources: Mapping[str, Path], people: pl.DataFrame) -> Panel:
+    """A panel `build_panel` wrote in layout 1, given what layout 2 adds, in the folder `out`. No genotype is read again: the
+    contigs' files and the two tables are linked (copied to another file system) after a check against their digests.
+
+    `sources` and `people` are what it was built from. Of a source only the header is read: that it lists the panel's people
+    and declares no phase set. Refused where the old manifest cannot rule out that a record was left out over a person's
+    genotype, or that two records of one place came in another order: such a panel is built again. The files keep the PASS
+    layout 1 wrote in every record, and the manifest says that the source's own FILTER was not recorded.
+    """
+    old = json.loads((folder / PANEL_FILE).read_text())
+    if old.get("layout") != 1 or old["made"].get("kind") != "built":
+        raise ValueError("only a panel built in layout 1 is upgraded; make a subset or a scrambled one again from the upgraded panel")
+    if hashlib.sha256(json.dumps({name: old[name] for name in old if name != "digest"}, sort_keys=True).encode()).hexdigest() != old["digest"]:
+        raise ValueError(f"the panel's {PANEL_FILE} was changed after it was built")
+    _check_files(folder, old["files"])
+    unsure = {*_OVER_A_PERSON, "rarer_allele_too_few", "same_position_and_alleles"}
+    for chrom, one in old["contigs"].items():
+        if found := sorted(unsure & one["dropped"].keys()):
+            raise ValueError(f"chromosome {chrom} left records out ({', '.join(found)}) that a subset may need: build it again")
+    pedigree = _checked_people(people)
+    held = pl.read_parquet(folder / PEOPLE_FILE)
+    if not held.equals(held.select("sample").join(pedigree, on="sample", how="left", maintain_order="left")):
+        raise ValueError("the people table is not the one the panel was built with")
+    given = {_panel_chrom(chrom): Path(path) for chrom, path in sources.items()}
+    if given.keys() != old["contigs"].keys():
+        raise ValueError("give one source for each of the panel's chromosomes")
+    left = {*held["sample"].to_list(), *old["excluded"]}
+    for chrom, path in given.items():
+        header = _read_header(path)
+        if set(header.samples) != left:
+            raise ValueError(f"the source for chromosome {chrom} does not hold the panel's people")
+        if header.phase_sets:
+            raise ValueError(f"the source for chromosome {chrom} declares phase sets ({', '.join(header.phase_sets)}): build it again")
+    sites = pl.read_parquet(folder / SITES_FILE)
+    contigs = {
+        chrom: _Contig(**one, filter={"not_recorded": one["records"]}, not_leftmost=_not_leftmost(sites.filter(pl.col("chrom") == chrom)), lost=0)
+        for chrom, one in old["contigs"].items()
+    }
+
+    def write(work: Path) -> PanelManifest:
+        for name in old["files"]:
+            try:
+                os.link(folder / name, work / name)
+            except OSError:
+                shutil.copyfile(folder / name, work / name)
+        pedigree.write_parquet(work / PEDIGREE_FILE)
+        WITHHELD.to_frame().write_parquet(work / WITHHELD_FILE)
+        return PanelManifest(
+            layout=_LAYOUT, name=old["name"], release=old["release"], assembly_label=old["assembly_label"], min_ac=old["min_ac"],
+            excluded=tuple(old["excluded"]), contigs=contigs, made={**old["made"], "upgraded_from": old["digest"]}, files={},
+        )
+
+    return _finish(out, write)
 
 
 def open_panel(folder: Path) -> Panel:
     """Reopen a panel this module made. Every file is read and compared with its digest in `panel.json`; a missing or
     changed one is refused (about a second per gigabyte on a warm disk)."""
+    manifest = panel_manifest(folder)
+    _check_files(folder, manifest.files)
+    if manifest.computed_digest() != manifest.digest:
+        raise ValueError(f"the panel's {PANEL_FILE} was changed after it was built")
+    return manifest.panel(folder)
+
+
+def panel_manifest(folder: Path) -> "PanelManifest":
+    """What a panel's `panel.json` says, its files unchecked: what its source stated and what was not established."""
     manifest = _read_manifest(folder)
     if manifest is None:
         raise FileNotFoundError(f"{folder.name} holds no {PANEL_FILE}: it is not a finished panel")
-    for name, sha256 in manifest.files.items():
+    return manifest
+
+
+def _check_files(folder: Path, files: Mapping[str, str]) -> None:
+    for name, sha256 in files.items():
         path = folder / name
         if not path.is_file():
             raise FileNotFoundError(f"the panel's {name} is missing")
         if file_sha256(path) != sha256:
             raise ValueError(f"the panel's {name} is not the file it was built with")
-    panel = manifest.panel(folder)
-    if manifest.computed_digest() != manifest.digest:
-        raise ValueError(f"the panel's {PANEL_FILE} was changed after it was built")
-    return panel
 
 
 class _Contig(BaseModel):
     contig_name: str
     records: int
     dropped: dict[str, int]
+    filter: dict[str, int]
+    """Records by what the source's FILTER said: `PASS`, or `.` where it stated no verdict. The file says the same.
+    `not_recorded`: an upgraded panel, whose file says PASS throughout."""
+    not_leftmost: int
+    """Insertions and deletions whose spelling alone shows that they could lie further left. They stay as spelled, and the same
+    change spelled further left does not match them."""
+    lost: int | None
+    """Records a panel built from the source for these people would judge anew, and this one lacks: the build left them out
+    over the genotypes of people who are not in it. Null: the panel it was made from does not say."""
 
 
-class _Manifest(BaseModel):
-    """`panel.json`: everything of a `Panel` but where it lies, so the folder can be moved."""
+class PanelManifest(BaseModel):
+    """`panel.json`: everything of a `Panel` but where it lies, so the folder can be moved, and what its records rest on."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -393,6 +531,10 @@ class _Manifest(BaseModel):
     excluded: tuple[str, ...]
     contigs: dict[str, _Contig]
     made: dict[str, object]
+    phase: str = "over the whole contig: the source names no phase set"
+    alleles: str = "as the source spells them, less bases both share at the right end; not left-aligned here"
+    reference: str | None = None
+    """The sequence REF and the alignment were checked against. None: neither was."""
     files: dict[str, str]
     digest: str = ""
 
@@ -422,14 +564,15 @@ def _contig_file(chrom: str) -> str:
     return f"chr{chrom}.vcf.gz"
 
 
-def _read_manifest(folder: Path) -> _Manifest | None:
+def _read_manifest(folder: Path) -> PanelManifest | None:
     path = folder / PANEL_FILE
     if not path.is_file():
         return None
-    manifest = _Manifest.model_validate_json(path.read_text())
-    if manifest.layout != _LAYOUT:
-        raise ValueError(f"the panel has layout {manifest.layout}; this version reads {_LAYOUT}: build it again")
-    return manifest
+    stated = json.loads(path.read_text())
+    if stated.get("layout") != _LAYOUT:
+        way = "upgrade it with `upgrade_panel`, or build it again" if stated.get("layout") == 1 else "build it again"
+        raise ValueError(f"the panel has layout {stated.get('layout')}; this version reads {_LAYOUT}: {way}")
+    return PanelManifest.model_validate(stated)
 
 
 def _min_ac(panel: Panel) -> int:
@@ -453,22 +596,54 @@ def _checked_people(people: pl.DataFrame) -> pl.DataFrame:
 
 
 def _remake(
-    panel: Panel, people: pl.DataFrame, folder: Path, *, name: str, excluded: frozenset[str], min_ac: int, threads: int, made: dict[str, object], seed: int | None
+    panel: Panel,
+    pedigree: pl.DataFrame,
+    folder: Path,
+    *,
+    name: str,
+    excluded: frozenset[str],
+    contigs: Iterable[str] | None,
+    allow_lost: bool,
+    min_ac: int,
+    threads: int,
+    made: dict[str, object],
+    seed: int | None,
 ) -> Panel:
-    for contig in panel.contigs.values():
-        if file_sha256(contig.path) != contig.sha256:
-            raise ValueError(f"the panel's file for chromosome {contig.chrom} is not the one it was built with")
-    sources = {chrom: contig.path for chrom, contig in panel.contigs.items()}
-    made = {**made, "from": panel.digest}
+    chosen = list(panel.contigs) if contigs is None else [_panel_chrom(chrom) for chrom in contigs]
+    if not chosen or not set(chosen) <= panel.contigs.keys():
+        raise ValueError(f"the contigs asked for are not among the panel's: {', '.join(panel.contigs)}")
+    manifest = _read_manifest(panel.folder)
+    withheld = None
+    if manifest is not None:
+        _check_files(panel.folder, {name: manifest.files[name] for name in (PEOPLE_FILE, PEDIGREE_FILE, WITHHELD_FILE)})
+        withheld = pl.read_parquet(panel.folder / WITHHELD_FILE).filter(pl.col("chrom").is_in(chosen))
+        before = _needed_again(withheld, frozenset(panel.excluded))
+        more = _needed_again(withheld, excluded.union(panel.excluded)).height - before.height
+        if more and not allow_lost:
+            raise ValueError(
+                f"{more} records were left out of the panel only over people this subset leaves out: build it from the source with `exclude`, "
+                "or pass `allow_lost=True` to go without them"
+            )
+    for chrom in chosen:
+        if file_sha256(panel.contigs[chrom].path) != panel.contigs[chrom].sha256:
+            raise ValueError(f"the panel's file for chromosome {chrom} is not the one it was built with")
     return _make(
-        sources, _checked_people(people), folder, name=name, release=panel.release, excluded=excluded, earlier=panel.excluded, min_ac=min_ac,
-        threads=threads, made=made, seed=seed, rule=_min_ac(panel),
+        {chrom: panel.contigs[chrom].path for chrom in chosen}, _checked_people(pedigree), folder, name=name, release=panel.release, excluded=excluded,
+        earlier=panel.excluded, min_ac=min_ac, threads=threads, made={**made, "from": panel.digest}, seed=seed, parent=(_min_ac(panel), withheld, manifest),
     )
+
+
+def _needed_again(withheld: pl.DataFrame, gone: frozenset[str]) -> pl.DataFrame:
+    """The records whose every fault lies with people now gone. Where the people are too many to be named, those that can be."""
+    if withheld.is_empty() or not gone:
+        return withheld.clear()
+    named = pl.col("people").list.eval(pl.element().is_in(sorted(gone))).list.all()
+    return withheld.filter(pl.when(pl.col("people").is_null()).then(pl.col("people_count") <= len(gone)).otherwise(named))
 
 
 def _make(
     sources: Mapping[str, Path],
-    people: pl.DataFrame,
+    pedigree: pl.DataFrame,
     folder: Path,
     *,
     name: str,
@@ -478,40 +653,51 @@ def _make(
     min_ac: int,
     threads: int,
     made: dict[str, object],
-    seed: int | None,
-    rule: int | None = None,
+    seed: int | None = None,
+    parent: tuple[int, pl.DataFrame | None, PanelManifest | None] | None = None,
 ) -> Panel:
-    """Write every contig, the tables and the manifest beside `folder`, then rename the whole to it. `rule` is the
-    `min_ac` to record where it is not the one applied (a scrambled panel drops nothing, and is cut by its source's rule)."""
-    if not sources:
-        raise ValueError("no source file was given")
-    if folder.exists() and any(folder.iterdir()):
-        raise FileExistsError(f"{folder.name} is there and not empty")
-    folder.parent.mkdir(parents=True, exist_ok=True)
+    """Write every contig, the tables and the manifest. `parent`, of a panel made from another: the `min_ac` that one was built
+    with, which is recorded (a scrambled panel applies none, and is cut by its source's rule), what it withheld, and its
+    manifest; the last two None where it has none."""
     chroms = sorted(sources, key=CONTIG_RANK.__getitem__)
     headers = {chrom: _read_header(sources[chrom]) for chrom in chroms}
     samples = headers[chroms[0]].samples
     if any(header.samples != samples for header in headers.values()):
         raise ValueError("the sources do not hold the same people in the same order")
-    crew = _Crew.of(samples, people, excluded)
-    if absent := people.height - len(samples):
-        log.warning("%d of the people table's %d people are not in the source files", absent, people.height)
+    crew = _Crew.of(samples, pedigree, excluded)
+    rule, held_back, before = parent if parent is not None else (min_ac, WITHHELD.to_frame(), None)
+    out = tuple(sorted({*earlier, *(excluded & set(samples))}))
 
+    def write(work: Path) -> PanelManifest:
+        contigs, tables, withheld = {}, [], [] if held_back is None else [held_back]
+        for chrom in chroms:
+            deal = None if seed is None else _Deal(crew, np.random.default_rng([seed, CONTIG_RANK[chrom]]))
+            contig, sites, faults = _write_contig(sources[chrom], chrom, headers[chrom], work / _contig_file(chrom), crew, min_ac=min_ac, threads=threads, deal=deal)
+            changed: dict[str, object] = {"lost": None if held_back is None else _needed_again(held_back.filter(pl.col("chrom") == chrom), frozenset(out)).height}
+            if before is not None and "not_recorded" in before.contigs[chrom].filter:
+                changed["filter"] = {"not_recorded": contig.records}  # its PASS is not the source's word, and does not become it here
+            contigs[chrom] = contig.model_copy(update=changed)
+            tables.append(sites)
+            withheld.append(faults)
+        pl.concat(tables).write_parquet(work / SITES_FILE)
+        crew.people.write_parquet(work / PEOPLE_FILE)
+        pedigree.write_parquet(work / PEDIGREE_FILE)
+        pl.concat(withheld).write_parquet(work / WITHHELD_FILE)
+        return PanelManifest(layout=_LAYOUT, name=name, release=release, assembly_label=ASSEMBLY, min_ac=rule, excluded=out, contigs=contigs, made=made, files={})
+
+    return _finish(folder, write)
+
+
+def _finish(folder: Path, write: Callable[[Path], PanelManifest]) -> Panel:
+    """Let `write` fill a folder beside `folder`, add the digests and `panel.json`, and rename the whole to it."""
+    if folder.exists() and any(folder.iterdir()):
+        raise FileExistsError(f"{folder.name} is there and not empty")
+    folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder.parent, prefix=f".{folder.name}-") as scratch:
         work = Path(scratch) / "panel"
         work.mkdir()
-        contigs, tables = {}, []
-        for chrom in chroms:
-            deal = None if seed is None else _Deal(crew, np.random.default_rng([seed, CONTIG_RANK[chrom]]))
-            contigs[chrom], sites = _write_contig(sources[chrom], chrom, headers[chrom], work / _contig_file(chrom), crew, min_ac=min_ac, threads=threads, deal=deal)
-            tables.append(sites)
-        pl.concat(tables).write_parquet(work / SITES_FILE)
-        crew.people.write_parquet(work / PEOPLE_FILE)
-        manifest = _Manifest(
-            layout=_LAYOUT, name=name, release=release, assembly_label=ASSEMBLY, min_ac=min_ac if rule is None else rule,
-            excluded=tuple(sorted({*earlier, *excluded})), contigs=contigs, made=made,
-            files={path.name: file_sha256(path) for path in sorted(work.iterdir())},
-        )
+        manifest = write(work)
+        manifest = manifest.model_copy(update={"files": {path.name: file_sha256(path) for path in sorted(work.iterdir())}})
         manifest = manifest.model_copy(update={"digest": manifest.computed_digest()})
         (work / PANEL_FILE).write_text(manifest.model_dump_json(indent=1) + "\n")
         os.replace(work, folder)
@@ -532,6 +718,8 @@ class _Header:
     samples: list[str]
     contigs: dict[str, tuple[str, int | None]]
     """By canonical name: the name as written and its stated length."""
+    phase_sets: list[str]
+    """The `PHASE_SET_KEYS` it declares."""
 
 
 @dataclass(frozen=True)
@@ -602,12 +790,29 @@ class _Row:
     plain: bool
     """The genotype text can be read as a block: one alternate, `GT` alone."""
     genotypes: bytes
+    verdict: str
+    """FILTER as the source states it: `PASS` or `.`."""
+    phase_sets: dict[str, int]
+    """The `PHASE_SET_KEYS` its FORMAT holds, and which field of a genotype's text each is."""
+
+
+_OVER_A_PERSON = ("genotype_missing", "genotype_not_phased", "one_copy_unexpected", "more_than_two_copies", "two_alleles_on_one_copy")
+"""Why a record is left out over somebody's genotype, in the order a record with several is counted under."""
+
+
+@dataclass(frozen=True)
+class _Fault:
+    row: _Row
+    reason: str
+    people: np.ndarray
+    """Whose genotypes are at fault, by their place among the kept, for any of the reasons."""
 
 
 def _write_contig(
     source: Path, chrom: str, header: _Header, out: Path, crew: _Crew, *, min_ac: int, threads: int, deal: _Deal | None
-) -> tuple[_Contig, pl.DataFrame]:
-    """Read `source` once and write its qualifying records to `out` with an index; return the counts and the site table."""
+) -> tuple[_Contig, pl.DataFrame, pl.DataFrame]:
+    """Read `source` once and write its qualifying records to `out` with an index; return the counts, the site table and what
+    was left out over somebody's genotype (`WITHHELD`)."""
     if chrom == "X" and crew.people["sex"].null_count():
         raise ValueError(f"{crew.people['sex'].null_count()} people have no stated sex, so their copies of X cannot be counted")
     written_name, length = header.contigs.get(chrom, (f"chr{chrom}", None))
@@ -619,6 +824,7 @@ def _write_contig(
     dropped: Counter[str] = Counter()
     alleles: list[tuple[int, str, str]] = []
     counted: list[np.ndarray] = []
+    verdicts: Counter[str] = Counter()
     head = _header_text(written_name, length, crew.people["sample"].to_list())
     seen_pos, last_pos, at_last = 0, 0, set()
 
@@ -657,6 +863,7 @@ def _write_contig(
             data, sizes = _lines(written_name, rows, first, second)
             sink.write(data)
             alleles += [(row.pos, row.ref, row.alt) for row in rows]
+            verdicts.update(row.verdict for row in rows)
             counted.append(np.concatenate([ac, an, sizes[:, None]], axis=1))
     if not alleles:
         raise ValueError(f"the source for chromosome {chrom} gave no record; left out: {dict(sorted(dropped.items()))}")
@@ -669,10 +876,35 @@ def _write_contig(
     indexer.add(pl.DataFrame(span).with_columns(pl.lit(written_name).alias("name")))
     with out.with_name(f"{out.name}.tbi").open("wb") as raw, BgzfWriter(raw, level=6, threads=1) as index:
         index.write(indexer.build(sink.virtual_offset))
-    if unstated := dropped.pop(_UNSTATED, 0):
-        log.info("chromosome %s: %d records state no filter verdict (`.`); taken as filtered by the publisher", chrom, unstated)
+    if verdicts["."]:
+        log.info("chromosome %s: %d records state no filter verdict (`.`); kept, and written so", chrom, verdicts["."])
+    if not_leftmost := _not_leftmost(table):
+        log.warning("chromosome %s: %d insertions or deletions could lie further left; kept as the source spells them", chrom, not_leftmost)
     log.info("chromosome %s: %d records, left out %s", chrom, table.height, dict(sorted(dropped.items())))
-    return _Contig(contig_name=written_name, records=table.height, dropped=dict(sorted(dropped.items()))), table
+    contig = _Contig(
+        contig_name=written_name, records=table.height, dropped=dict(sorted(dropped.items())), filter=dict(sorted(verdicts.items())), not_leftmost=not_leftmost,
+        lost=0,
+    )
+    return contig, table, _withheld(chrom, reader.faults, crew)
+
+
+def _not_leftmost(sites: pl.DataFrame) -> int:
+    """How many insertions and deletions end in the same base in both alleles: each can be spelled one base further left,
+    whatever the reference holds there. The only place without a base to its left is the contig's first."""
+    alike = pl.col("ref").str.tail(1) == pl.col("alt").str.tail(1)
+    return sites.filter((pl.col("kind") == AlleleKind.INDEL.value) & alike & (pl.col("pos") > 1)).height
+
+
+def _withheld(chrom: str, faults: list[_Fault], crew: _Crew) -> pl.DataFrame:
+    names = crew.people["sample"].to_list()
+    return pl.DataFrame(
+        [
+            (chrom, one.row.pos, one.row.ref, one.row.alt, one.reason, one.people.size, [names[i] for i in one.people] if one.people.size <= _MOST_NAMED else None)
+            for one in faults
+        ],
+        schema=WITHHELD,
+        orient="row",
+    )
 
 
 def _site_table(chrom: str, alleles: list[tuple[int, str, str]], counts: np.ndarray) -> pl.DataFrame:
@@ -689,7 +921,6 @@ def _site_table(chrom: str, alleles: list[tuple[int, str, str]], counts: np.ndar
     )
 
 
-_UNSTATED = "."
 
 
 def _judged(lines: list[bytes], chrom: str, dropped: Counter[str]) -> list[_Row]:
@@ -707,17 +938,17 @@ def _judged(lines: list[bytes], chrom: str, dropped: Counter[str]) -> list[_Row]
         if verdict not in (b"PASS", b"."):
             dropped["filter_not_passed"] += len(alts)
             continue
-        dropped[_UNSTATED] += verdict == b"."
         if form != b"GT" and not form.startswith(b"GT:"):
             dropped["genotype_missing"] += len(alts)
             continue
+        phase_sets = {key: at for at, key in enumerate(form.decode().split(":")) if key in PHASE_SET_KEYS}
         source_ref = ref_text.decode().upper()
         for index, source_alt in enumerate(alts, start=1):
             ref, alt, reason = _alleles(source_ref, source_alt)
             if reason is not None:
                 dropped[reason] += 1
             else:
-                rows.append(_Row(int(pos), ref, alt, index, len(alts), form == b"GT" and len(alts) == 1, genotypes))
+                rows.append(_Row(int(pos), ref, alt, index, len(alts), form == b"GT" and len(alts) == 1, genotypes, verdict.decode(), phase_sets))
     return rows
 
 
@@ -752,6 +983,7 @@ class _Genotypes:
         widths = np.where(crew.source_men, 2, 4)
         self._one_copy_size = int(widths.sum())
         self._starts = (np.cumsum(widths) - widths)[crew.columns]
+        self.faults: list[_Fault] = []
 
     def read(self, rows: list[_Row], one_copy: np.ndarray, dropped: Counter[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The alleles, and the indexes of the rows that qualify; the others are counted and their alleles are void."""
@@ -768,15 +1000,17 @@ class _Genotypes:
                 first[chosen], second[chosen], done[chosen] = block(text)
         good = np.ones(len(rows), dtype=bool)
         for i in np.flatnonzero(~done):
-            first[i], second[i], reason = self._field_by_field(rows[i], bool(one_copy[i]))
-            if reason is not None:
-                dropped[reason] += 1
+            first[i], second[i], fault = self._field_by_field(rows[i], bool(one_copy[i]))
+            if fault is not None:
+                dropped[fault.reason] += 1
+                self.faults.append(fault)
                 good[i] = False
         if one_copy.any() and self._crew.men.any():
-            two = good & one_copy & (first[:, self._crew.men] != second[:, self._crew.men]).any(axis=1)
-            if two.any():
-                dropped["two_alleles_on_one_copy"] += int(two.sum())
-                good &= ~two
+            differs = first[:, self._crew.men] != second[:, self._crew.men]
+            for i in np.flatnonzero(good & one_copy & differs.any(axis=1)):
+                dropped["two_alleles_on_one_copy"] += 1
+                self.faults.append(_Fault(rows[i], "two_alleles_on_one_copy", np.flatnonzero(self._crew.men)[differs[i]]))
+                good[i] = False
         return first, second, np.flatnonzero(good)
 
     def _two_copies(self, text: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -801,21 +1035,27 @@ class _Genotypes:
         )
         return first & 1, second & 1, regular
 
-    def _field_by_field(self, row: _Row, one_copy: bool) -> tuple[np.ndarray, np.ndarray, str | None]:
+    def _field_by_field(self, row: _Row, one_copy: bool) -> tuple[np.ndarray, np.ndarray, _Fault | None]:
         """Each distinct genotype text is read once, so the cost is a sort of the record's fields, not a loop over people."""
         fields = np.array(row.genotypes.split(b"\t"))
         if fields.size != self._crew.total:
             raise ValueError(f"a record of the source has {fields.size} genotypes for {self._crew.total} people")
         texts, which = np.unique(fields[self._crew.columns], return_inverse=True)
-        read = [_genotype(text, row.index, row.alternates) for text in texts.tolist()]
+        texts = texts.tolist()
+        for key, at in row.phase_sets.items():
+            if any(len(parts) > at and parts[at] not in (b".", b"") for parts in (text.split(b":") for text in texts)):
+                raise ValueError(f"the source names phase sets ({key}): its genotypes are phased only within them, and a panel's must be over the whole contig")
+        read = [_genotype(text, row.index, row.alternates) for text in texts]
         reasons = np.array([one[2] or "" for one in read])[which]
         if one_copy:
             reasons[(reasons == "one_copy_unexpected") & self._crew.men] = ""
         first, second = (np.array([one[side] for one in read], dtype=np.uint8)[which] for side in (0, 1))
-        for reason in ("genotype_missing", "genotype_not_phased", "one_copy_unexpected", "more_than_two_copies"):
-            if (reasons == reason).any():
-                return first, second, reason
-        return first, second, None
+        reason = next((reason for reason in _OVER_A_PERSON if (reasons == reason).any()), None)
+        if reason is None:
+            return first, second, None
+        # A man with two alleles is at fault too, though the record is counted under another's reason.
+        at_fault = (reasons != "") | (one_copy & self._crew.men & (first != second))
+        return first, second, _Fault(row, reason, np.flatnonzero(at_fault))
 
 
 def _genotype(text: bytes, index: int, alternates: int) -> tuple[int, int, str | None]:
@@ -859,7 +1099,7 @@ def _lines(contig_name: str, rows: list[_Row], first: np.ndarray, second: np.nda
     body, width = text.tobytes(), text.shape[1]
     ac = (first.sum(axis=1, dtype=np.int64) + second.sum(axis=1, dtype=np.int64)).tolist()
     an = 2 * first.shape[1]
-    heads = [f"{contig_name}\t{row.pos}\t.\t{row.ref}\t{row.alt}\t.\tPASS\tAC={n};AN={an}\tGT\t".encode() for row, n in zip(rows, ac, strict=True)]
+    heads = [f"{contig_name}\t{row.pos}\t.\t{row.ref}\t{row.alt}\t.\t{row.verdict}\tAC={n};AN={an}\tGT\t".encode() for row, n in zip(rows, ac, strict=True)]
     data = b"".join(chain.from_iterable((head, body[i * width : (i + 1) * width]) for i, head in enumerate(heads)))
     return data, np.array([len(head) + width for head in heads], dtype=np.int64)
 
@@ -882,17 +1122,21 @@ def _header_text(contig_name: str, length: int, samples: list[str]) -> bytes:
 
 def _read_header(path: Path) -> _Header:
     contigs: dict[str, tuple[str, int | None]] = {}
+    phase_sets: set[str] = set()
     for line in chain.from_iterable(_line_batches(path, 1)):
         if line.startswith(b"##contig=<"):
             name = re.search(rb"[<,]ID=([^,>]+)", line)
             length = re.search(rb"[<,]length=(\d+)", line)
             if name:
                 contigs[canonical_chrom(name[1].decode())] = (name[1].decode(), int(length[1]) if length else None)
+        elif line.startswith(b"##FORMAT=<"):
+            key = re.search(rb"[<,]ID=([^,>]+)", line)
+            phase_sets |= PHASE_SET_KEYS & ({key[1].decode()} if key else set())
         elif line.startswith(b"#CHROM\t"):
             samples = line.decode().split("\t")[9:]
             if not samples:
                 raise ValueError(f"{path.name} holds no people")
-            return _Header(samples, contigs)
+            return _Header(samples, contigs, sorted(phase_sets))
         elif not line.startswith(b"##"):
             break
     raise ValueError(f"{path.name} is not a VCF with a header (a BCF is not read here: write it as VCF first)")

@@ -9,24 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** building; built on branch rm325-consumer-layouts (8fe9cb5), merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
-e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
-`snps-2026-12-23/REPORT.md`
-
-Refused though the file holds everything a facet needs: 23andMe with two allele columns; FTDNA Family Finder
-(`# name,chromosome,position,allele1,allele2`); tellmeGen, two forms; Mapmygenome, current and older; ADNTRO;
-Diagnomics; Sano direct-to-consumer; a "PLINK" text table; CircleDNA (an exome, `A/A` genotypes). One rule may cover
-several, not tried: a 4-column rsid table whose column row is not a `#` comment. Loads but loses something: WeGene's
-stated build 37 is not read, and WeGene, 23Mofang, DNA.Land and MyHeritage get vendor null. Doubled tabs: `snps` repairs
-them, we drop the rows with a counted warning (3 of 8 in its AncestryDNA sample).
-
-Limit: `snps`'s samples are invented and their headers shortened, so they show layouts, not full real headers. Each
-format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
-one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
-
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
 **State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
 

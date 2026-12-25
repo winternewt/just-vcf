@@ -98,7 +98,7 @@ reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC),
 refused.
 
 ## RM382 — `write_vcf(blocks=False)` drops a whole genome's no-call spans, which reload as weak reference
-**State:** building; on branch rm382-nocall-spans-on-write · **Owner:** lead
+**State:** building; built on branch rm382-nocall-spans-on-write (3f8983a), merging on merge-rm382 · **Owner:** lead
 
 Severity: medium (a reload says more than the caller did) · Status: not started; found by RM377's builder, 2026-12-25
 

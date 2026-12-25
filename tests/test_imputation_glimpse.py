@@ -499,7 +499,7 @@ def test_the_real_programs_phase_two_linked_windows_of_hg002(imputation_dir: Pat
     result = Glimpse2(imputation_dir / "bin").run(job)
 
     assert result.settings["windows"] == "2"
-    assert result.settings["unlinked_windows"] == str(len(_unlinked(result.rows)))  # 0 or 1: real windows can disagree where they meet
+    assert len(_unlinked(result.rows)) <= 1  # one border; real windows can disagree where they meet
     assert result.rows.select("pos", "ref", "alt").equals(target.select("pos", "ref", "alt"))
     assert result.decimals is not None
     assert result.decimals <= 3

@@ -202,7 +202,7 @@ checks on `aadr_ho`. Tests with a control that must fail (people of a held group
 Size: a builder's day plus the download.
 
 ## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm345-364-header-sources · **Owner:** lead
 
 Severity: medium · Status: not started; RM357's residuals
 

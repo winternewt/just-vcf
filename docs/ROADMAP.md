@@ -89,7 +89,7 @@ target REF, 53edd08) and the older swap case (a `0/0` whose target base is its A
 fail on main first; SCHEMA "Lifting", the CHANGELOG and `tests/test_liftover_derived_hg002.py` say it. Before 0.3.0.
 
 ## RM379 — Check what just-vcf keeps on /data against stored digests (the 2026-12-24 copy from the old NTFS disk)
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm379-data-digests · **Owner:** lead
 
 Severity: medium · Status: not started; october-mx/sysadmin, 2026-12-25: /data's Btrfs scrub is clean (desk #1313), so the
 rm327 chr7 damage came in with the 2026-12-24 copy from the old NTFS disk, and anything else copied that day is suspect

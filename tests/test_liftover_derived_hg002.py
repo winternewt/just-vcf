@@ -76,7 +76,8 @@ def test_a_real_hg002_gvcfs_derived_rows_agree_with_grch38_where_its_reference_c
     lifted = liftover(resolved, inputs.chain, inputs.store, target=inputs.target)
     calls = lifted.loaded.calls.filter(pl.col("chrom").is_in(inputs.contigs) & (pl.col("evidence_basis") == "ref_block")).collect()
     derived = {(r["chrom"], r["pos"]): r for r in calls.iter_rows(named=True)}
-    parents = lifted.report.filter(pl.col("lift_derived").fill_null(False)).collect()
+    # The parents on the same target contigs as the derived rows: a record on chr21 or chr22 can lift elsewhere.
+    parents = lifted.report.filter(pl.col("lift_derived").fill_null(False) & pl.col("lift_chrom").is_in(inputs.contigs)).collect()
     b37, b38 = read_bed(inputs.bed37, inputs.contigs), read_bed(inputs.bed38, inputs.contigs)
 
     def judged(row: dict, source_chrom: str, source_pos: int) -> tuple[str, str]:

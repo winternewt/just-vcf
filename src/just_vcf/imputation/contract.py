@@ -366,7 +366,7 @@ class ProgramRun(BaseModel):
     peak_memory_mb: float | None
     offline: bool
     stderr_tail: str
-    """The last lines, with anything that looks like a genotype record taken out."""
+    """What the program's own words are known to mean, as fixed phrases and counts of lines: never its words, which can quote a genotype."""
 
 
 class EngineJob(BaseModel):

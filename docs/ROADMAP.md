@@ -62,21 +62,6 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
 
-## RM376 — PLINK residuals after RM368
-**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
-
-Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
-
-(1) `resolve_ref` refuses a PLINK 1.9 VCF (`length_mismatch` on the autosomes) because PLINK writes a contig's length as
-its last position plus one: read such a header's lengths as a lower bound where `schema.plink_numbered_vcf` holds, and check
-the contigs by name and bases instead. (2) `contig_names=source` on a `--output-chr chr26` file writes `X` beside `chr1`:
-write the source's own spelling for the coded contigs too. (3) Read `chrXY` (from `--output-chr chrM`) and PLINK 2's
-`PAR1`/`PAR2` names in a `.pvar`. (4) A VCF PLINK wrote with no coded row still reads `23` as contig 23 in `query`, since
-its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code reads `23` as X (pinned): both need a facet
-field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
-(5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
-coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
-
 ## RM377 — Store and masked-edition residuals after RM375 and RM370
 **State:** unattended · **Owner:** lead
 

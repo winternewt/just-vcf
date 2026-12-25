@@ -2637,3 +2637,20 @@ pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's 
 covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
+
+## RM376 — PLINK residuals after RM368
+**Ended:** 2026-12-25 · done in e7a1dcf, residuals: RM380
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
+
+Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
+
+(1) `resolve_ref` refuses a PLINK 1.9 VCF (`length_mismatch` on the autosomes) because PLINK writes a contig's length as
+its last position plus one: read such a header's lengths as a lower bound where `schema.plink_numbered_vcf` holds, and check
+the contigs by name and bases instead. (2) `contig_names=source` on a `--output-chr chr26` file writes `X` beside `chr1`:
+write the source's own spelling for the coded contigs too. (3) Read `chrXY` (from `--output-chr chrM`) and PLINK 2's
+`PAR1`/`PAR2` names in a `.pvar`. (4) A VCF PLINK wrote with no coded row still reads `23` as contig 23 in `query`, since
+its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code reads `23` as X (pinned): both need a facet
+field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
+(5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
+coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
+

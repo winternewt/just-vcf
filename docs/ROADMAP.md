@@ -186,7 +186,7 @@ POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code
 (0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
 
 ## RM374 — Reference store integrity: returned bases checked against their recorded md5s
-**State:** building; on branch rm374-store-integrity · **Owner:** lead
+**State:** building; built on branch rm374-store-integrity (4e5fc5a), merges in the next batch · **Owner:** lead
 
 Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
 2026-12-25

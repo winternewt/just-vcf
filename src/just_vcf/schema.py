@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.28"
+SCHEMA_VERSION = "0.0.29"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -100,9 +100,26 @@ class EvidenceBasis(str, Enum):
     ASSAY = "assay"
     """The source wrote a record at this position."""
     REF_BLOCK = "ref_block"
-    """Materialised from a reference block."""
+    """Materialised from a reference call: a reference block, or, on a `calls` row, a row `liftover` derived
+    from a reference call (a `ref` block's base, or a single-base `0/0` record with no ALT) where the target
+    assembly writes another base than the source (RM355, D9). Such a row states the source's base as an ALT
+    on the target, which no caller called a variant."""
     ABSENCE = "absence"
     """Materialised from a whole-genome callset's silence (charter 11)."""
+
+
+DERIVED_EVIDENCE: frozenset[str] = frozenset({EvidenceBasis.REF_BLOCK.value})
+"""The `evidence_basis` values of a `calls` row `liftover` derived rather than a caller recorded (RM355): today
+`ref_block`, a variant restating a reference call where the target writes another base. Every reader that must
+tell such a row from a caller's call tests membership here, never one value, so a further kind (D13's variant
+inferred from a plain VCF's silence, RM367) is one more `EvidenceBasis` member added here: `write_vcf` writes it
+as `JUST_VCF_EVIDENCE=<value>` and `load` reads back any value listed here. Not `absence`, which marks a row
+`genotype_evidence_at` materialises, never a stored one."""
+
+
+def derived_evidence() -> pl.Expr:
+    """True on a `calls` row whose `evidence_basis` is one of `DERIVED_EVIDENCE` (RM355), False elsewhere."""
+    return pl.col("evidence_basis").cast(pl.String).is_in(sorted(DERIVED_EVIDENCE)).fill_null(False)
 
 
 class BlockKind(str, Enum):
@@ -625,9 +642,12 @@ BLOCKS = pl.Schema(
         "gq": pl.UInt16,
         "dp_min": pl.UInt32,
         "gl": pl.List(pl.Float32),
+        "ploidy": pl.UInt8,
     }
 )
-"""Reference and no-call intervals, for formats that have them (SCHEMA.md Decision 4)."""
+"""Reference and no-call intervals, for formats that have them (SCHEMA.md Decision 4). `ploidy` is the number of
+haplotypes the block's own GT was written with (`0/0` two, `0` one, `./.` two), null where the source wrote no GT
+or a GT that shows none (schema 0.0.29, RM355)."""
 
 _DERIVATION_INPUTS = pl.List(pl.Struct({"role": pl.String, "name": pl.String, "sha256": pl.String}))
 

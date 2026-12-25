@@ -343,8 +343,17 @@ def test_synthetic_blocks_on_grch37_lift_alike_through_hg19_to_hg38(test_referen
     assert shipped.loaded.blocks.collect().height > 0
     # Alike but at one-base gaps' bases, which `liftover` alone reads as aligned (RM351).
     gap.assert_gap_bases_are_the_cores_alone(resolved, shipped, new, chain)
-    # The chain's gaps cut some block, and some base the assemblies differ at left a `ref` block.
-    assert {"no_chain_block", "ref_mismatch_after_lift"} <= set(new.block_reasons)
+    # The chain's gaps cut some block, and some base the assemblies differ at left a `ref` block as the variant the
+    # block implies there (RM355): the same rows from both lifts, but at one-base gaps' bases, `liftover`'s alone.
+    assert "no_chain_block" in new.block_reasons
+    derived = [
+        lifted.loaded.calls.filter(pl.col("evidence_basis") == "ref_block").select("chrom", "pos", "ref", "alts", "gt").collect().sort("chrom", "pos")
+        for lifted in (shipped, new)
+    ]
+    assert derived[1].height > 0 and derived[1].join(derived[0], on=["chrom", "pos", "ref", "alts", "gt"], how="anti").is_empty()
+    pieces = shipped.loaded.blocks.collect().height
+    print(f"\nRM355 oracle blocks: {resolved.blocks.collect().height} blocks cut into {pieces} pieces, {derived[0].height} derived rows "
+          f"({derived[1].height} by pyliftover's placement), left behind {dict(shipped.block_reasons)}")  # fmt: skip
 
 
 # RM335: two faults the pm found in the core's liftover, which the new lift shared (or, for blocks, did not

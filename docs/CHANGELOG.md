@@ -4,6 +4,62 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Schema 0.0.29: a block keeps its own GT's ploidy, `blocks.ploidy`** (RM355). The VCF loader read a block's GT only
+  for whether it called anything; it now keeps the haplotypes it was written with (`0/0` two, `0` one, `./.` two; null
+  where the GT shows none, and on every other loader's blocks). `liftover` takes a `ref` block's ploidy from it before
+  its likelihoods, so a gVCF whose blocks carry no PL (Illumina's gvcftools) derives its rows; `write_vcf(...,
+  blocks=True)` writes GT at it and `load` reads it back. A store of 0.0.28 migrates with the column null, named on its
+  VCF facets holding `ref` blocks: load the source again to keep it. Minor: an added column.
+- **The method-error atlas leaves out alleles read from a row derived from a reference call** (RM355). Such a row
+  restates its facet's reference block or `0/0` record, so `method_atlas` (`pair_counts`) measures no error of the
+  method there: the allele is left out of every count and counted apart, `derived_left_out` (in `COUNTS` and `ATLAS`,
+  null where pooled with counts made before it). `COUNTING_RULES` is 2, so counts made under 1 never pool with these.
+  `method_error_rates` reads the atlas's counts and so leaves them out too. Minor: an added column.
+- **`liftover` writes the variant a reference call implies where the target writes another base, marked derived**
+  (RM355, D9). A `ref` block's base, or a single-base `0/0` record with no ALT, where the target assembly has another
+  base was left behind as `ref_mismatch_after_lift` (RM335, 0.2.1), and the lift lost true variants. It is now a
+  `calls` row: REF the target's base, ALT the source's (complemented on a minus strand), every haplotype that ALT at
+  the call's ploidy, `evidence_basis = ref_block`. A block's row takes the block's `gq` and its MIN_DP as `dp` (a floor
+  at that base), no likelihoods, and the block is still cut around the base; its ploidy is its own GT's
+  (`blocks.ploidy`, below), else its likelihoods', else the base stays behind as before, counted. A `0/0` record keeps
+  its own fields and the report says `lift_derived`. A `no_call` block, a base nothing covers, a half-called `0/.`, a
+  `0/0` naming an ALT, an array's letters and an `N` REF give nothing new. The cost D9 names: the output holds rows no
+  caller wrote, and a tool that ignores the mark (`JUST_VCF_EVIDENCE` in a written VCF) takes them for calls. On
+  public GIAB HG002 v4.2.1, chr21 and chr22, through hg19ToHg38, the 342 reference sites where the references differ
+  (284 inside chain blocks, 58 in one-base gaps), written as one-base blocks, lift as 342 derived rows, all GIAB's
+  GRCh38 genotype. On Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks without PL) 821 rows derive, 790
+  from block bases and 31 from `0/0` records. Of the block rows, 344 lie at GIAB sites where the references differ and
+  both benchmarks are confident: 341 agree with GIAB's GRCh38 benchmark, and the 3 that do not are where GIAB called a
+  variant the block missed; of the other 446, GRCh38's benchmark judges 14 and agrees at 9. Of the `0/0` rows, 12 PASS
+  (GRCh38's benchmark judges 5, agrees at 1) and 19 filtered (judges 7, agrees at none); GRCh37's benchmark says the
+  caller's `0/0` was itself wrong at 9 of the 10 it judges. Opt-in `tests/test_liftover_derived_hg002.py`.
+  **Values change**: `LIFT_VERSION` is 24, so every lifted facet's `facet_id` changes. Minor.
+- **`concordance` flags a row derived from a reference call, and `consensus` weighs it as its block** (RM355, D9).
+  `Concordance.sites` gains `a_derived` and `b_derived`: True where the row a side was read from is one `liftover`
+  derived from a reference call (`evidence_basis = ref_block` on a `calls` row), False for the side's own record,
+  null where it has no row; the agreement is computed as before, and the warnings count such alleles. In `consensus`
+  such a row speaks with its method's silence error, as the block it restates would, never its genotype error or a
+  confidence band, and `Consensus.support` gains `derived`, the speaking facets read through one. `CONSENSUS_VERSION`
+  is 13, so every consensus facet's `facet_id` changes; values change only where a parent holds such rows. Minor:
+  added columns.
+- **`write_vcf` marks a row derived from a reference call, and `load` reads the mark back** (RM355, D9). A `calls` row
+  whose `evidence_basis` is `ref_block` (a variant `liftover` derives where a reference call covers a base the target
+  writes otherwise) is written with INFO `JUST_VCF_EVIDENCE=ref_block`, declared in the header only where such a row
+  is, and counted in a warning; a reader that ignores the key still reads a valid record. `load` reads the key into
+  `evidence_basis` (`ref_block`, else `assay`; any other value is counted in a warning and read as `assay`), and
+  `keep_fields` refuses it as carried. Readers test `DERIVED_EVIDENCE` (exported), the set of values a derived row
+  takes, so D13's inferred-from-silence kind (RM367) slots in as one more member. The loader's stats cache moves to `STATS_VERSION` 6. `write_vcf_zarr` writes
+  the mark as `variant_JUST_VCF_EVIDENCE`. Minor: an INFO key written and read.
+- **Karyotype evidence leaves out rows derived from reference calls** (RM355, D9). `sex_chromosome_evidence` already
+  read `assay` rows only; a test now pins that a lifted gVCF's derived rows (`evidence_basis = ref_block`, hom-ALT at
+  the block's ploidy, the block's MIN_DP as depth) change no line, and that the same rows marked `assay` would. No
+  value changes.
+- **`reference_support` tells a block by its frame, not by `evidence_basis`** (RM355, D9). A `calls` row marked
+  `ref_block`, which `liftover` now writes where it derives a variant from a reference call, was taken for a block,
+  and with no block kind it answered `no_call_block`. It now answers `call`, stating the source's base, an ALT on the
+  target. `genotype_evidence` and `genotype_evidence_at` keep calls before blocks at one position the same way.
+  `EvidenceBasis.REF_BLOCK` now reads "materialised from a reference call". No facet held such a row before, so no
+  answer changes on an existing facet. Patch.
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

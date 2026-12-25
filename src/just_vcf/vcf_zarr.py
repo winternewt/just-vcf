@@ -39,7 +39,9 @@ What is written:
   dimension of their own, `CIPOS_dim` and `CIEND_dim`), `variant_CN` (`alt_copy_numbers`, on
   `alt_alleles`), `variant_SVLEN` (`svlen`, the source's own lengths, unsigned as VCF 4.5 writes them,
   on `alt_alleles`; unlike `write_vcf`, no END-restated fallback, since `variant_length` holds the
-  extent), `variant_JUST_VCF_SPLIT`. An interval holding an offset of -1 or -2, which an integer
+  extent), `variant_JUST_VCF_SPLIT`, and `variant_JUST_VCF_EVIDENCE` where a row `liftover` derived from a
+  reference call is written (its `evidence_basis`, `ref_block`, as `write_vcf`'s INFO key; missing on a caller's
+  own record, RM355). An interval holding an offset of -1 or -2, which an integer
   array can only read as missing or fill, is written missing on that row and counted. `call_AD`,
   `call_GL` and `call_GP` are written only where they are indexed over the written REF and ALTs, as
   in `write_vcf`. A fractional copy number is written as it is: `write_vcf`'s VCF 4.3 leaves it out
@@ -77,9 +79,9 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict
 
 from just_vcf.breakends import mate_renamed
-from just_vcf.loaders.vcf import SPLIT_INFO_KEY
+from just_vcf.loaders.vcf import EVIDENCE_INFO_KEY, SPLIT_INFO_KEY
 from just_vcf.loading import Loaded
-from just_vcf.schema import EXTRA, SCHEMA_VERSION, ExtraDeclaration
+from just_vcf.schema import EXTRA, SCHEMA_VERSION, ExtraDeclaration, derived_evidence
 from just_vcf.writing import (
     ContigNames,
     UnsortedRowsError,
@@ -315,6 +317,7 @@ def _columns() -> list[pl.Expr]:
         pl.col("alt_copy_numbers"),
         pl.col("svlen"),
         pl.col("split_signal").is_not_null().alias("_split"),
+        pl.when(derived_evidence()).then(pl.col("evidence_basis").cast(pl.String)).alias("_derived"),
     ]
 
 
@@ -499,6 +502,13 @@ def _write_store(
         )
     if rows["_split"].any():
         array_of(f"variant_{SPLIT_INFO_KEY}", ["variants"], "|b1", (), lambda part: part["_split"].to_list(), None)
+    if rows["_derived"].is_not_null().any():
+        # A row `liftover` derived rather than a caller recorded (RM355): its `evidence_basis`, as `write_vcf`'s INFO.
+        array_of(
+            f"variant_{EVIDENCE_INFO_KEY}", ["variants"], "|O", (), lambda part: part["_derived"].to_list(), None,
+            "Where the row's evidence came from when not the caller's own record (just-vcf RM355): ref_block, a variant liftover "
+            "derived from a reference block or 0/0 record where the target assembly has another base; no caller called it a variant",
+        )
 
     gt_dtype = "|i1" if (gt_max or 0) < 2**7 else "<i2"
     array_of("call_genotype", ["variants", "samples", "ploidy"], gt_dtype, (1, ploidy), lambda part: _padded(part["gt"], ploidy), _INT_FILL)

@@ -60,7 +60,11 @@ What is written, and the rules it follows:
   `normalize`'s split rows, and rows RM270 flagged). Those rows are written as the frame holds them,
   with a warning and the tag, so a reader is told that a `0` there may mean another ALT. `load` reads
   the tag back as a marker (`split_signal = marker`), so a written normalized facet keeps its flag.
-  `rejoin_split` joins them first, if that is what the caller wants.
+  `rejoin_split` joins them first, if that is what the caller wants. And `JUST_VCF_EVIDENCE=ref_block` on a
+  row `liftover` derived from a reference call (`evidence_basis = ref_block`, RM355): a variant no caller
+  called, written where a reference block or a `0/0` record covered a base the target writes otherwise. The
+  key is declared in the header, written only where such a row is, and counted in a warning; a reader that
+  ignores it still reads a valid record, and `load` reads it back into `evidence_basis`.
 - **Kept fields** (`calls.extra`, `load`'s `keep_fields`, RM312) are written back under their own
   header lines, the source's Number, Type and Description (`Loaded.extra_declarations`), after the
   writer's own INFO and FORMAT keys: an INFO value as `KEY=value` (a Flag as its bare key where set), a
@@ -75,9 +79,8 @@ What is written, and the rules it follows:
   hold: it is read from the collection `resolve_ref` read the facet's REF from, never made up, and a
   facet whose REF was not read is refused. Each block is `REF <*>` (or `<NON_REF>`), INFO `END`,
   FORMAT GT, GQ, MIN_DP and GL where the frame holds them (it holds no block DP). GT is `0/0` for a
-  `ref` block and `./.` for a `no_call` one, at the ploidy the block's own GL implies, else the
-  ploidy of the contig's calls (the frame keeps no block GT; `load` reads only whether it called
-  anything). Blocks and calls are merged one contig at a time, by position, calls first.
+  `ref` block and `./.` for a `no_call` one, at the block's own `ploidy` (its GT's, schema 0.0.29), else
+  the ploidy its GL implies, else the ploidy of the contig's calls; `load` reads the ploidy back. Blocks and calls are merged one contig at a time, by position, calls first.
 - **Contig names** are written as stored (the canonical `chrom`), with the `chr` prefix (`MT` becomes
   `chrM`), or as the source spelled them (`contig_map`). The header's `##contig` lines follow the same
   names and the rows' order. A breakend ALT's mate (`t[p[` and the other three forms, `p` being
@@ -122,7 +125,7 @@ from pydantic import BaseModel, ConfigDict
 
 from just_vcf.bgzf import BgzfWriter
 from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_renamed
-from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
+from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, EVIDENCE_INFO_KEY, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
 from just_vcf.loading import Loaded
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _store_for
 from just_vcf.schema import (
@@ -136,6 +139,7 @@ from just_vcf.schema import (
     PhaseSetKind,
     RefCheck,
     canonical_chrom,
+    derived_evidence,
     extra_declared,
     unstated_sequence_alt,
 )
@@ -286,7 +290,7 @@ def _svlen_text(v45: bool) -> pl.Expr:
     return pl.when(_svlen_stated().is_not_null()).then(text(stated)).when(_svlen_writable()).then(text(restated))
 
 
-_WRITTEN_KEYS = {"INFO": frozenset({"END", *_SV_INFO, SPLIT_INFO_KEY}), "FORMAT": frozenset(_FORMAT_DESCRIPTIONS)}
+_WRITTEN_KEYS = {"INFO": frozenset({"END", *_SV_INFO, SPLIT_INFO_KEY, EVIDENCE_INFO_KEY}), "FORMAT": frozenset(_FORMAT_DESCRIPTIONS)}
 """Every key `write_vcf` can write from the frames' own columns, per namespace, whether or not a given
 facet uses it: a kept key named so is left out (`extra_written`). `write_vcf_zarr`'s own arrays are
 named from the same keys (`call_DP`, `variant_CN`)."""
@@ -521,6 +525,12 @@ def write_vcf(
         warnings.append(
             f"{stats['n_split']} row(s) look split one row per ALT (RM270) and were written as held, tagged "
             f"INFO/{SPLIT_INFO_KEY}: a `0` there may mean another ALT, not REF; rejoin_split joins them first"
+        )
+    if stats["n_derived"]:
+        warnings.append(
+            f"{stats['n_derived']} row(s) derived from a reference call (evidence_basis ref_block: liftover wrote them where the "
+            f"target writes another base than the source's block or 0/0 record, RM355), tagged INFO/{EVIDENCE_INFO_KEY}: "
+            "no caller called them variants, and a reader that ignores the key takes them for calls"
         )
     if block_count and plan is None:
         warnings.append(
@@ -837,6 +847,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             (_svlen_partial() & pl.col("_unwritable").is_null()).sum().alias("n_svlen_partial"),
             (pl.lit(not v45) & _has_claim() & pl.col("_unwritable").is_null()).sum().alias("n_sv_claim_unwritten"),
             pl.col("split_signal").is_not_null().sum().alias("n_split"),
+            _derived().sum().alias("n_derived"),
             (pl.col("end_pos").cast(pl.Int64) != ref_span_end).fill_null(False).any().alias("has_END"),
             pl.concat_list(pl.col("filters").fill_null(_NO_STRINGS), pl.col("sample_filters").fill_null(_NO_STRINGS))
             .explode(empty_as_null=False)
@@ -854,6 +865,12 @@ def _scan(calls: pl.LazyFrame) -> dict:
     row["v45"] = v45
     row["mate_chroms"] = _mate_chroms(calls) if first["brackets"] else []
     return row
+
+
+def _derived() -> pl.Expr:
+    """A row `liftover` derived rather than a caller recorded (`evidence_basis` in `DERIVED_EVIDENCE`, RM355): the
+    values `load` reads back from `EVIDENCE_INFO_KEY`."""
+    return derived_evidence()
 
 
 def _bracketed(alt: pl.Expr) -> pl.Expr:
@@ -980,6 +997,12 @@ def _header(
             f'##INFO=<ID={SPLIT_INFO_KEY},Number=1,Type=String,Description="This row looks like one record of a '
             'multi-allelic site written one row per ALT (just-vcf RM270): a 0 in GT may mean another ALT, not REF">'
         )
+    if stats["n_derived"]:
+        lines.append(
+            f'##INFO=<ID={EVIDENCE_INFO_KEY},Number=1,Type=String,Description="Where the row\'s evidence came from when not the '
+            'caller\'s own record (just-vcf RM355): ref_block, a variant liftover derived from a reference block or 0/0 record '
+            'where the target assembly has another base; no caller called it a variant">'
+        )
     lines += [_extra_line(declaration) for declaration in extra if declaration.namespace == "INFO"]
     for key in declared:
         number, kind = FORMAT_KEYS[key]
@@ -1009,8 +1032,9 @@ def _line(mapping: dict[str, str], ploidy: int, v45: bool = False, mates: bool =
     split = pl.when(pl.col("split_signal").is_not_null()).then(
         pl.concat_str(pl.lit(f"{SPLIT_INFO_KEY}="), pl.col("split_signal").cast(pl.String))
     )
+    derived = pl.when(_derived()).then(pl.concat_str(pl.lit(f"{EVIDENCE_INFO_KEY}="), pl.col("evidence_basis").cast(pl.String)))
     kept_info = [_extra_info(declaration) for declaration in extra if declaration.namespace == "INFO"]
-    info = pl.concat_str([end, *_sv_info_values(v45).values(), split, *kept_info], separator=";", ignore_nulls=True)
+    info = pl.concat_str([end, *_sv_info_values(v45).values(), split, derived, *kept_info], separator=";", ignore_nulls=True)
     kept_format = {declaration.key: extra_text(declaration) for declaration in extra if declaration.namespace == "FORMAT"}
     values = {**_format_values(ploidy, v45), **kept_format}
     keys = pl.concat_str([pl.when(text.is_not_null()).then(pl.lit(key)) for key, text in values.items()], separator=":", ignore_nulls=True)
@@ -1269,10 +1293,12 @@ def _block_lines(plan: _BlockPlan, chrom: str, mapping: dict[str, str]) -> pl.Da
     bases = plan.store.fetch(plan.contigs[chrom], [(pos - 1, pos) for pos in starts.to_list()])
     table = pl.DataFrame({"pos": starts, "_ref": [base.upper() for base in bases]})
     rows = rows.join(table, on="pos", how="left", maintain_order="left")
-    # GT is not in the frame: a `ref` block asserts reference, a `no_call` block nothing. Its ploidy is
-    # the block's own GL's (k + 1 genotypes over [REF, <*>] for ploidy k), else the contig's calls'.
+    # A `ref` block asserts reference, a `no_call` block nothing. Its ploidy is the one its GT was written with
+    # (`ploidy`, 0.0.29), else its own GL's (k + 1 genotypes over [REF, <*>] for ploidy k), else the contig's calls'.
     ploidy = (
-        pl.when(pl.col("gl").list.len() > 1)
+        pl.when(pl.col("ploidy").is_not_null())
+        .then(pl.col("ploidy").cast(pl.Int64))
+        .when(pl.col("gl").list.len() > 1)
         .then(pl.col("gl").list.len().cast(pl.Int64) - 1)
         .otherwise(pl.lit(plan.ploidy.get(chrom, plan.fallback_ploidy), dtype=pl.Int64))
     )

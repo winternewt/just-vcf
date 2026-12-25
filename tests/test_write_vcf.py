@@ -7,7 +7,9 @@ import polars as pl
 import pytest
 
 from just_vcf import (
+    DERIVED_EVIDENCE,
     ContigNames,
+    EvidenceBasis,
     Loaded,
     UnsortedRowsError,
     UnwritableRowsError,
@@ -568,3 +570,52 @@ def test_real_vcf_upload_round_trips(pgp_participants: Path, tmp_path: Path) -> 
         assert as_set(back, KEY) <= as_set(original, KEY)
     else:
         assert as_set(back, KEY) == as_set(original, KEY)
+
+
+def test_a_row_derived_from_a_reference_call_keeps_its_mark_through_a_write(tmp_path: Path) -> None:
+    """RM355: a row `liftover` derived from a reference call (`evidence_basis = ref_block` on a `calls` row) is
+    written with INFO `JUST_VCF_EVIDENCE=ref_block`, declared in the header, so a reader that ignores the key
+    still reads a valid record, and `load` reads the mark back. A caller's own rows are written without it and
+    read back `assay`; a file with no derived row declares no key."""
+    records = [
+        "1\t100\t.\tA\tG\t50\tPASS\t.\tGT:GQ:DP\t0/1:30:12",
+        "1\t150\t.\tC\tT\t.\t.\t.\tGT:GQ:DP\t1/1:60:20",
+        "1\t160\t.\tG\tA\t.\t.\t.\tGT:GQ\t1:40",
+        "2\t100\t.\tT\t.\t.\t.\t.\tGT:GQ:DP\t0/0:50:30",
+    ]
+    loaded = loaded_from(tmp_path, records, fmt=("GT", "GQ", "DP"))
+    derived_at = {("1", 150), ("1", 160)}
+    marked = pl.any_horizontal([(pl.col("chrom") == c) & (pl.col("pos") == p) for c, p in sorted(derived_at)])
+    basis = loaded.calls.collect_schema()["evidence_basis"]
+    loaded = Loaded(
+        facets=loaded.facets,
+        calls=loaded.calls.with_columns(pl.when(marked).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis).alias("evidence_basis")),
+        blocks=loaded.blocks,
+    )
+    written = write_vcf(loaded, tmp_path / "out.vcf.gz")
+    text = plain_text(written.path)
+    declared = [line for line in text.splitlines() if line.startswith("##INFO=<ID=JUST_VCF_EVIDENCE,")]
+    assert len(declared) == 1 and "Number=1" in declared[0] and "Type=String" in declared[0]
+    body = [line.split("\t") for line in text.splitlines() if not line.startswith("#")]
+    tagged = {(row[0], int(row[1])) for row in body if "JUST_VCF_EVIDENCE=ref_block" in row[7].split(";")}
+    assert tagged == derived_at
+    back = load(written.path).calls.collect()
+    got = {(row["chrom"], row["pos"]): row["evidence_basis"] for row in back.iter_rows(named=True)}
+    assert got == {("1", 100): "assay", ("1", 150): "ref_block", ("1", 160): "ref_block", ("2", 100): "assay"}
+    assert any("JUST_VCF_EVIDENCE" in w and "2 row(s)" in w for w in written.warnings)
+    # Written again from the reload, the same bytes: the mark is part of the round trip.
+    again = write_vcf(load(written.path), tmp_path / "again.vcf.gz")
+    assert [l for l in plain_text(again.path).splitlines() if not l.startswith("##just_vcf_") and not l.startswith("##source=")] == [
+        l for l in text.splitlines() if not l.startswith("##just_vcf_") and not l.startswith("##source=")
+    ]
+    plain = write_vcf(loaded_from(tmp_path, records, name="plain.vcf", fmt=("GT", "GQ", "DP")), tmp_path / "plain.vcf.gz")
+    assert "JUST_VCF_EVIDENCE" not in plain_text(plain.path)
+
+
+def test_every_derived_evidence_value_is_one_the_writer_tags_and_the_loader_reads() -> None:
+    """RM355: the readers that tell a derived row from a caller's call test `DERIVED_EVIDENCE` as a set, so a further
+    kind (D13's variant inferred from silence, RM367) is one more member there. Each member is an `EvidenceBasis`
+    value; `assay` and `absence` (a materialised row, never stored) are not members."""
+    assert DERIVED_EVIDENCE <= {member.value for member in EvidenceBasis}
+    assert not DERIVED_EVIDENCE & {EvidenceBasis.ASSAY.value, EvidenceBasis.ABSENCE.value}
+    assert EvidenceBasis.REF_BLOCK.value in DERIVED_EVIDENCE

@@ -727,3 +727,41 @@ def test_real_upload_against_its_own_normalized_facet(pgp_participants: Path, te
     )
     assert set(sites.filter(pl.col("agreement") == "uncalled")["a_pos"].to_list()) <= set(multi.to_list())
     assert int(result.summary["alleles"].sum()) == sites.height
+
+
+def _marked_derived(loaded: Loaded, positions: list[tuple[str, int]]) -> Loaded:
+    """`loaded` with the rows at `positions` marked as `liftover` marks a row it derived from a reference call (RM355)."""
+    hit = pl.any_horizontal([(pl.col("chrom") == c) & (pl.col("pos") == p) for c, p in positions])
+    basis = loaded.calls.collect_schema()["evidence_basis"]
+    return Loaded(
+        facets=loaded.facets,
+        calls=loaded.calls.with_columns(pl.when(hit).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis).alias("evidence_basis")),
+        blocks=loaded.blocks,
+        links=loaded.links,
+    )
+
+
+def test_a_row_derived_from_a_reference_call_is_flagged_where_it_is_read(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM355: a lifted facet's row derived from a reference call states the source caller's reference call, not a
+    variant call. Where it meets the other facet's allele (a match, a mismatch, or the one row read for a one-sided
+    allele) the site says which side's row it was, and the warnings count them; the agreement itself is unchanged.
+    The facet's own rows are False, and a side with no row there null."""
+    at = {"match": 100, "mismatch": 120, "own": 140, "site": 160, "alone": 180}
+    a_rows = [snv("1", at["match"], "1/1"), snv("1", at["mismatch"], "1/1"), snv("1", at["own"], "0/1"), snv("1", at["site"], "0/0", alt=None)]
+    b_rows = [snv("1", at["match"], "1/1"), snv("1", at["mismatch"], "0/1"), snv("1", at["own"], "0/1"),
+              snv("1", at["site"], "0/1", alt=other(base("1", at["site"]), skip=a_rows[3][3])), snv("1", at["alone"], "0/1")]  # fmt: skip
+    a = facet(tmp_path, "a", a_rows, store)
+    b = facet(tmp_path, "b", b_rows, store)
+    plain = concordance(a, b).sites.collect()
+    found = concordance(_marked_derived(a, [("1", at["match"]), ("1", at["mismatch"]), ("1", at["site"])]), b)
+    sites = found.sites.collect()
+    assert plain.drop("a_derived", "b_derived").equals(sites.drop("a_derived", "b_derived")), "the agreement does not change"
+    assert not plain["a_derived"].fill_null(False).any()
+    flags = {(row["pos"], row["alt"]): (row["a_derived"], row["b_derived"]) for row in sites.iter_rows(named=True)}
+    for pos in (at["match"], at["mismatch"]):
+        assert [v for (p, _), v in flags.items() if p == pos] == [(True, False)], pos
+    assert [v for (p, _), v in flags.items() if p == at["own"]] == [(False, False)]
+    site = [(row["key"], row["a_derived"]) for row in sites.iter_rows(named=True) if row["pos"] == at["site"]]
+    assert ("site", True) in site, "a's one row read for b's allele there is the derived row"
+    assert [v for (p, _), v in flags.items() if p == at["alone"]] == [(None, False)]
+    assert any("derived from a reference call" in w and "facet a" in w for w in found.warnings)

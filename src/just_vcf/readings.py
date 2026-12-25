@@ -148,6 +148,7 @@ READINGS = pl.Schema(
         "confidence": pl.Float64,
         "copy_probabilities": pl.List(pl.Float64),
         "block_gq": pl.UInt16,
+        "derived": pl.Boolean,
     }
 )
 """`Readings.rows`: one row per allele and facet, in canonical order (contig, `pos`, `ref`, `alt`), the
@@ -163,7 +164,10 @@ no number. `copy_probabilities` is the distribution over 0..ploidy copies of the
 reading states one (a row's likelihoods or posterior, a block's likelihoods, or its GQ spread evenly
 over the other copies where its ploidy is known), else null. `block_gq` is the GQ of the `ref` block
 read; over a longer REF span, the least GQ of the `ref` blocks over its bases, which need not be the block
-`confidence` grades by (the weakest by the block rule: under the default, its likelihoods)."""
+`confidence` grades by (the weakest by the block rule: under the default, its likelihoods). `derived` is True where
+the row read (`stated` or `site`) is one `liftover` derived from a reference call (`evidence_basis` in
+`DERIVED_EVIDENCE`, RM355): the facet's reference block or `0/0` record re-spelled against the target, read with
+its method's silence error by `consensus`; False for the facet's own record; null for a block, an absence or no row."""
 
 READING_FACETS = pl.Schema(
     {
@@ -469,7 +473,7 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
     c, n, u, p = (pl.col(name) for name in (held, null, unread, ploidy))
     kind = (
         pl.when(pl.col("_part") == "stated").then(pl.lit(ReadingKind.STATED.value))
-        .when((pl.col("_part") == "site") & pl.col("_reading").is_in(["site", "filtered", "no_call"])).then(pl.lit(ReadingKind.SITE.value))
+        .when((pl.col("_part") == "site") & pl.col("_reading").is_in(["site", "derived", "filtered", "no_call"])).then(pl.lit(ReadingKind.SITE.value))
         .otherwise(pl.col("_reading"))
     )  # fmt: skip
     genotype_state = (
@@ -502,6 +506,8 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
             pl.when(genotyped & (n == 0) & (u == 0) & (p > 0)).then(c).alias("copies"),
             pl.when(genotyped & (p > 0)).then(p).otherwise(pl.when(~genotyped).then(pl.col("_ploidy"))).alias("ploidy"),
             probabilities.alias("copy_probabilities"),
+            # `consensus` reads a derived row as `derived` (RM355), whichever part answered; a filtered one as filtered.
+            pl.when(k.is_in(list(_GENOTYPED))).then(pl.col("_derived_row").fill_null(False)).alias("derived"),
         )
         .sort("_site", "_slot")
     )
@@ -512,7 +518,7 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
         "chrom", pl.col("pos"), pl.col("_ref_key").alias("ref"), "alt", "variant_class", pl.col("_vid").alias("vrs_allele_id"),
         "facet_id", "state", "reading", pl.col("_fpos").alias("facet_pos"), pl.col("_fref").alias("facet_ref"), pl.col("_falt").alias("facet_alt"),
         pl.col("_gt").alias("gt_alleles"), "copies", "ploidy", pl.col("_filters").alias("filters"), pl.col("_basis").alias("grade_basis"),
-        pl.col("_conf").alias("confidence"), "copy_probabilities", pl.col("_bgq").alias("block_gq"),
+        pl.col("_conf").alias("confidence"), "copy_probabilities", pl.col("_bgq").alias("block_gq"), "derived",
     ).cast(dict(READINGS))  # fmt: skip
 
 

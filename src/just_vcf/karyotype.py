@@ -11,7 +11,9 @@ liftovers of one callset are one piece of evidence, a merge or a consensus is se
 independent callsets that answer differently withhold the answer (`facets_disagree`).
 
 What is measured, over the rows a caller did not filter out (`filters` is `["PASS"]` or null, which
-is VCF's "filters not applied"; FORMAT `FT` likewise; `evidence_basis = assay`):
+is VCF's "filters not applied"; FORMAT `FT` likewise; `evidence_basis = assay`, so a row `liftover` derived from
+a reference call, `ref_block`, is not read: its ploidy is the block's, it is a hom-ALT no caller looked for
+heterozygosity at, and its depth is the block's MIN_DP, RM355):
 
 1. **GT ploidy as written** per group (autosomes, non-PAR X, non-PAR Y, PAR, MT): rows whose genotype
    holds one, two or more haplotypes. A one-allele genotype on X is the caller's (or vendor's) decision

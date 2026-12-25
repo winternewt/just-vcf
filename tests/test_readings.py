@@ -462,3 +462,23 @@ def test_facets_made_from_one_another_are_read_with_a_warning(tmp_path: Path, st
     assert set(frame["state"].to_list()) == {"carries"}
     with pytest.raises(ValueError, match="two facets or more"):
         readings([x])
+
+
+def test_a_row_derived_from_a_reference_call_is_marked_where_it_is_read(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM355: a lifted facet's row derived from a reference call is read as `consensus` reads it, stating the
+    allele (`stated`) or as the one row at the position (`site`), and `derived` says so; a facet's own record is
+    False, a block or no row null. The control is the same facets unmarked, all False."""
+    alt100 = other(base("1", 100))
+    a_rows = [snv("1", 100, "1/1", alt=alt100), snv("1", 200, "0/1"), snv("1", 300, "0/0", alt=other(base("1", 300)))]
+    b_rows = [snv("1", 100, "1/1", alt=alt100), snv("1", 200, "0/1"), snv("1", 300, "0/1", alt=other(base("1", 300), skip=other(base("1", 300))))]
+    a, b = facet(tmp_path, "a", a_rows, store, mint=False), facet(tmp_path, "b", b_rows, store, mint=False)
+    basis = a.calls.collect_schema()["evidence_basis"]
+    marked = pl.when(pl.col("pos").is_in([100, 300])).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis)
+    lifted = Loaded(facets=a.facets, calls=a.calls.with_columns(marked.alias("evidence_basis")), blocks=a.blocks, links=a.links)
+    plain = readings([a, b]).rows.collect()
+    assert plain["derived"].drop_nulls().to_list() and not plain["derived"].drop_nulls().any()
+    rows = by_allele(readings([lifted, b]), {"a": lifted, "b": b})
+    assert (at(rows, "1", 100, "a")["reading"], at(rows, "1", 100, "a")["derived"]) == ("stated", True)
+    assert (at(rows, "1", 100, "b")["derived"], at(rows, "1", 200, "a")["derived"]) == (False, False)
+    site = at(rows, "1", 300, "a", alt=b_rows[2][3])
+    assert (site["reading"], site["derived"]) == ("site", True)

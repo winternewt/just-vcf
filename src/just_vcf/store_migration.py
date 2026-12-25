@@ -460,6 +460,25 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
         frames={"facets": _add_after("aligner_version", {"stated_library": pl.String, "stated_aligner": pl.String, "stated_route": pl.String})},
         added=("facets.stated_library", "facets.stated_aligner", "facets.stated_route"),
     ),
+    MigrationStep(
+        "0.0.28",
+        "0.0.29",
+        "the haplotypes each block's own GT was written with: blocks.ploidy",
+        frames={"blocks": _add_after("gl", {"ploidy": pl.UInt8})},
+        added=("blocks.ploidy",),
+        caveats=(
+            Caveat(
+                "blocks",
+                ("ploidy",),
+                # Only the VCF loader reads a block's GT; CGI's and the masked spans' blocks hold none today either.
+                _VCF_LOADER,
+                "a block's GT was read only for whether it called anything before 0.0.29: ploidy null on these blocks means "
+                "not kept, not 'the source wrote no GT', so liftover takes a ref block's ploidy from its likelihoods alone and "
+                f"derives no variant from a block without them (RM355); {_RELOAD}",
+                rows=pl.col("kind").cast(pl.String) == "ref",
+            ),
+        ),
+    ),
 )
 """One step per schema version bump since the store shipped, in order."""
 

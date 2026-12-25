@@ -246,9 +246,11 @@ BLOCK_TARGET_PLUS = "".join(random_bases(1, avoid=b) if i in (DIFF, BETWEEN_DIFF
 @pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
 def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Path, minus: bool) -> None:
     """A `ref` block over source 101..140 holds the base at 121, which the target writes otherwise: the
-    block is cut there, the base left behind and counted; on either side it lifts as before. A `ref`
-    block over 151..158 lifts whole: the base at 146 between the two differs, but no block covers it. A
-    no-call block over 161..180, whose base 171 differs too, claims no base, and lifts whole."""
+    block is cut there; on either side it lifts as before. Since RM355 the base is the variant the block
+    implies there, a `calls` row at the block's GT ploidy, never left behind (`tests/test_liftover_derived.py`
+    has the cases). A `ref` block over 151..158 lifts whole: the base at 146 between the two differs, but no
+    block covers it, and it gives no row. A no-call block over 161..180, whose base 171 differs too, claims no
+    base, lifts whole, and gives no row."""
     target = oriented(BLOCK_TARGET_PLUS, minus)
     strand = "-" if minus else "+"
     chain = f"chain 100 1 200 + 0 200 1 200 {strand} 0 200 1\n200\n\n"
@@ -267,8 +269,11 @@ def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Pa
     got = sorted((r["pos"], r["end_pos"], r["kind"]) for r in blocks.iter_rows(named=True))
     expected = sorted([(*image(101, DIFF), "ref"), (*image(DIFF + 2, 140), "ref"), (*image(151, 158), "ref"), (*image(161, 180), "no_call")])
     assert got == expected
-    assert lifted.block_reasons == {"ref_mismatch_after_lift": 1}
-    assert any("[ref_mismatch_after_lift]" in w and "block base(s)" in w for w in lifted.loaded.warnings)
-    # Every source base is in a lifted block or counted behind.
-    assert sum(e - p + 1 for p, e, _ in got) + sum(lifted.block_reasons.values()) == 40 + 8 + 20
+    assert lifted.block_reasons == {}
+    (derived,) = lifted.loaded.calls.collect().iter_rows(named=True)
+    at = image(DIFF + 1, DIFF + 1)[0]
+    target_base, source_base = (revcomp(BLOCK_TARGET_PLUS[DIFF]), revcomp(BLOCK_SOURCE[DIFF])) if minus else (BLOCK_TARGET_PLUS[DIFF], BLOCK_SOURCE[DIFF])
+    assert (derived["pos"], derived["ref"], derived["alts"], derived["gt"], derived["evidence_basis"]) == (at, target_base, [source_base], [1, 1], "ref_block")
+    # Every source base is in a lifted block or the derived row.
+    assert sum(e - p + 1 for p, e, _ in got) + 1 == 40 + 8 + 20
     assert Counter(kind for *_, kind in got) == {"ref": 3, "no_call": 1}

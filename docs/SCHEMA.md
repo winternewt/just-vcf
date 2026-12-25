@@ -468,7 +468,9 @@ Rejected:
 
 What it still cannot see: a file that decays in place after a run read it and before `verify` reads it serves
 the same wrong bases to every reader that trusts its kept match, cached or not, as RM374 says below; the first
-`verify` after it ends that, and the repair retires every result read from it.
+`verify` after it ends that, and the repair retires every result read from it. Nor a file that reads wrong for a
+while and then right again with its metadata unchanged (a flaky read, not a changed byte): results cached while it
+read wrong keep its identity, so they stay reachable after it reads right, until a rebuild or a copy changes it.
 
 **When it checks.** A full read of each contig on every run would cost a genome's read per facet, so a match
 is kept, once per sequence file, under the cache dir's `reference_checks/`, keyed by the file's identity

@@ -18,15 +18,19 @@ The names this change adds are read inside the tests, so the module runs against
 """
 
 import gzip
+import os
 import shutil
 from pathlib import Path
 
 import polars as pl
 import pytest
+from gtars.refget import StorageMode
 
 from just_vcf import ReferenceStore, liftover, load, mint_vrs_ids, normalize, resolve_ref, write_vcf
 from just_vcf.reference import Contig, DamagedReferenceError, _ungated_code_rows
-from test_liftover import CASES, HEADER as LIFT_HEADER, SOURCE, TARGET, chain_text
+from test_id_orientation import export as id_export
+from test_id_orientation import manifests, store as id_store  # noqa: F401 (fixtures)
+from test_liftover import CASES, HEADER as LIFT_HEADER, S1, SOURCE, TARGET, chain_text
 from test_liftover import write_fasta as write_lift_fasta
 from test_reference import OTHER_SEQ, PREAMBLE_23, SEQ, array_text, bare_array, base, contig_lines, drawn_rows, frames, labelled_store, other, vcf, write_fasta
 from test_reference_integrity import alter, raw_store, seq_file
@@ -57,11 +61,21 @@ def raw_base(store: ReferenceStore, name: str, pos: int, letter: str) -> None:
     alter(path, path.stat().st_size - len(SEQ[name]) + pos - 1, letter.encode())
 
 
-def decay_in_place(store_dir: Path, name: str, intact) -> None:
+def decay_in_place(store_dir: Path, name: str, intact, digest: str | None = None) -> None:
     """The state a disk that decays under an unchanged file leaves: the match kept for the intact bytes still
     names the file. Written under the damaged file's current identity, through the store's own keeper."""
     opened = ReferenceStore.open(store_dir)
-    opened._keep_verdict(contig(opened, name), intact)
+    opened._keep_verdict(contig(opened, name, digest), intact)
+
+
+def in_cache(monkeypatch: pytest.MonkeyPatch, cache: Path, run):
+    """`run()` with the loader cache at `cache`, the test's own cache restored after."""
+    before = os.environ["JUST_VCF_CACHE_DIR"]
+    monkeypatch.setenv("JUST_VCF_CACHE_DIR", str(cache))
+    try:
+        return run()
+    finally:
+        monkeypatch.setenv("JUST_VCF_CACHE_DIR", before)
 
 
 def rebuild(store_dir: Path, fasta: Path) -> str:
@@ -150,6 +164,67 @@ def test_verify_drops_the_kept_match_of_a_sequence_it_finds_damaged(tmp_path: Pa
         resolve_ref(snv_facet(tmp_path, ("1",)), ReferenceStore.open(store.path))
 
 
+def rolling_insertion(pos: int = 20) -> tuple[int, str, str]:
+    """A 1-based anchor `pos` on contig 1, the inserted text and the letter that, written over the base before the
+    anchor, lets the insertion roll one base further left: the text ends in the anchor's base, so it rolls once
+    on the intact sequence, and starts with a letter the base before differs from, so it stops there."""
+    letter = other_than(base("1", pos - 1), base("1", pos))
+    return pos, letter + base("1", pos), letter
+
+
+def test_a_normalize_result_cached_from_a_damaged_store_is_not_served_after_the_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pos, inserted, letter = rolling_insertion()
+    records = [("1", pos, base("1", pos), base("1", pos) + inserted, "0/1")]
+    store = raw_store(tmp_path)
+    (digest,) = store.collections()
+    resolved = resolve_ref(load(vcf(tmp_path, records, contig_lines({"1": 3000, "2": 2000}))), store)
+
+    def normalized() -> list:
+        return normalize(resolved, ReferenceStore.open(store.path)).calls.collect().select("pos", "ref", "alts").rows()
+
+    expected = in_cache(monkeypatch, tmp_path / "cache-intact", normalized)
+    intact = store.check_intact([contig(store, "1")]).sequences[0]
+    raw_base(store, "1", pos - 1, letter)
+    decay_in_place(store.path, "1", intact)
+    assert normalized() != expected  # the damaged base let the insertion roll further left
+
+    assert rebuild(store.path, tmp_path / "ref.fa") == digest
+    assert normalized() == expected
+
+
+def test_a_lift_cached_from_a_damaged_target_is_not_served_after_the_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The plus-strand SNV at source 201 lands on target 1:151 (test_liftover's construction). Its target base
+    decayed to the row's ALT swaps the lifted row; after the repair the lift reads the target's own base again."""
+    def built() -> tuple[ReferenceStore, str, str]:
+        store = ReferenceStore.open(tmp_path / "lift-store")
+        store.store.set_encoding_mode(StorageMode.Raw)
+        source = store.add_fasta(write_lift_fasta(tmp_path / "source.fa", SOURCE), assembly_label="GRCh37")
+        return store, source, store.add_fasta(write_lift_fasta(tmp_path / "target.fa", TARGET), assembly_label="GRCh38")
+
+    store, _, target = built()
+    chain = tmp_path / "source_to_target.chain.gz"
+    chain.write_bytes(gzip.compress(chain_text().encode()))
+    path = tmp_path / "source.vcf"
+    path.write_text("\n".join([*LIFT_HEADER, CASES["plus_snv"]]) + "\n")
+    resolved = resolve_ref(load(path), store)
+
+    def lifted() -> list:
+        return liftover(resolved, chain, ReferenceStore.open(store.path)).loaded.calls.collect().select("chrom", "pos", "ref", "alts", "gt").rows()
+
+    expected = in_cache(monkeypatch, tmp_path / "cache-intact", lifted)
+    alt = CASES["plus_snv"].split("\t")[4]
+    assert alt != S1[200]
+    intact = store.check_intact([contig(store, "1", target)]).sequences[0]
+    (file,) = (store.path / "sequences").glob(f"*/{contig(store, '1', target).digest}.seq")
+    alter(file, file.stat().st_size - len(TARGET["1"]) + 150, alt.encode())
+    decay_in_place(store.path, "1", intact, target)
+    assert lifted() != expected  # the decayed target base swapped the row
+
+    shutil.rmtree(store.path)
+    assert built()[2] == target
+    assert lifted() == expected
+
+
 # (2) Every reader that takes bases from the store checks them first.
 
 
@@ -178,14 +253,14 @@ def lift_setup(tmp_path: Path):
 def test_liftover_refuses_a_damaged_target_contig(lift_setup) -> None:
     store, _, target, chain, resolved = lift_setup
     flip(store, "1", target)
-    with pytest.raises(DamagedReferenceError, match=r"contig 1\b.*damaged"):
+    with pytest.raises(DamagedReferenceError, match=r"target collection .*contig 1\b.*damaged"):
         liftover(resolved, chain, store)
 
 
 def test_liftover_refuses_a_source_contig_damaged_after_resolve_ref(lift_setup) -> None:
     store, source, _, chain, resolved = lift_setup
     flip(store, "1", source)
-    with pytest.raises(DamagedReferenceError, match=r"contig 1\b.*damaged"):
+    with pytest.raises(DamagedReferenceError, match=r"source collection .*contig 1\b.*damaged"):
         liftover(resolved, chain, store)
 
 
@@ -229,11 +304,13 @@ def test_build_inference_refuses_a_damaged_candidate_collection(tmp_path: Path) 
         resolve_ref(bare_array(tmp_path, drawn_rows(SEQ)), store)
 
 
-def test_the_id_orientation_reading_refuses_a_damaged_contig(tmp_path: Path) -> None:
-    store = ReferenceStore.open(tmp_path / "store")
-    store.add_fasta(write_fasta(tmp_path / "ref.fa", SEQ), assembly_label="GRCh37")
-    path = tmp_path / "genome.txt"
-    path.write_text(array_text([("rs1", "1", 10, base("1", 10) * 2), ("i6", "1", 60, "DI")], preamble=PREAMBLE_23))
+def test_the_id_orientation_reading_refuses_a_damaged_contig(tmp_path: Path, id_store: Path, manifests: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the manifests at hand, the code rows are read from the contig; a damaged one refuses first."""
+    monkeypatch.setenv("JUST_VCF_MANIFESTS_DIR", str(manifests))
+    loaded = load(id_export(tmp_path, "one", {"rs100": "II", "rs200": "II"}))
+    store = ReferenceStore.open(id_store)
+    rows, counts = _ungated_code_rows(loaded, store)
+    assert counts["code_resolved"] == 2  # intact, both rows are read from contig 1
     flip(store, "1")
     with pytest.raises(DamagedReferenceError, match=r"contig 1\b.*damaged"):
-        _ungated_code_rows(load(path), store)
+        _ungated_code_rows(loaded, store)

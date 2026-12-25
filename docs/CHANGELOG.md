@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **RM327's dispersion counts recounted on the rebuilt store** (RM375). The same two CGI / freeBayes pairs on RM374's
+  rebuilt GRCh37 and an empty cache give October's published totals back: indels called both 405,102 and 338,839
+  (RM327's damaged store gave 11 and 13 fewer), SNVs 3,278,624 called both and 17,760 discordant on hu1B2689's pair;
+  every count that moved is on chromosome 7, and REF mismatches fall from 47, 78, 50 and 72 per facet to 0, 3 (IUPAC
+  codes), 0 and 0. φ moves in the second decimal at most (METHOD_ATLAS, "The dispersion recount on the rebuilt
+  store"). Data only.
 - **The masked GRCh38 round trip runs on a real collection, and Ensembl's chrY is read on every release** (RM370).
   `tests/test_masked_reference.py -k real_grch38` completed its first run, on RM374's rebuilt store: it had placed
   one row every 1,800 bases, capped at 52,000 a contig, which gave 988,522 rows on real bases, under

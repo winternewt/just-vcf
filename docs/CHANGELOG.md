@@ -11,7 +11,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   more rows than that floor across the autosomes and asserts the count first; it passes (9 minutes). Ensembl's chrY
   for releases 95 to 98 and 101 to 108, matched before by the releases' gzip checksums alone, read as NCBI's masked
   chrY (`ce3e3110…`), each file the one 99, 100 and 109 share; release 78's (`a74384b1…`), read against 110's,
-  holds `N` over the PARs and over 203,744 bases of the centromere's modelled sequence, and still masks nothing here
+  holds `N` over the PARs and over 203,744 bases inside chrY's centromere model, and still masks nothing here
   (PROVENANCE). GIAB's two 2021 `maskedGRC_exclusions` sets, read whole: the first masks chr21's five GRC false
   duplications and one unplaced scaffold, `_v2` those and chr9, chr13, chr16, chrX and two scaffolds; in both chr5, chr14,
   chr19, chr22 and chrY are NCBI's masked sequences and chr21 is not, as `masking` already reads them. Tests and data only.

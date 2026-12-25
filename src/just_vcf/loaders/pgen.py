@@ -67,7 +67,8 @@ GENOTYPE_FIELDS = ("GT", "PHASED", "DS_STORED")
 stores none; polars-bio's `DS` fills those from the hardcall, which is not the file's)."""
 
 PVAR_FIXED = ("CHROM", "POS", "ID", "REF", "ALT")
-"""The `.pvar` columns polars-bio reads; any other (QUAL, FILTER, INFO, CM) is listed in `dropped_fields`."""
+"""The `.pvar` columns polars-bio reads; of the others, INFO is read here in part (`INFO_READ`), and QUAL, FILTER
+and CM are listed in `dropped_fields`."""
 
 _BIM_ORDER = {5: ["CHROM", "ID", "POS", "ALT", "REF"], 6: ["CHROM", "ID", "CM", "POS", "ALT", "REF"]}
 """A headerless `.pvar`'s columns by width (PLINK 2's BIM order, as polars-bio reads it)."""
@@ -372,17 +373,22 @@ def info_columns(pvar_path: Path, pvar: PvarHeader) -> pl.LazyFrame | None:
     polars-bio splits a `.pvar` line."""
     if not pvar.read or pvar.bim_order or "INFO" not in pvar.columns:
         return None
-    at = pvar.columns.index("INFO")
     line = pl.col("line")
-    info = line.str.extract_all(r"\S+").list.get(at, null_on_oob=True)
+    fields = line.str.extract_all(r"\S+")
+    info = fields.list.get(pvar.columns.index("INFO"), null_on_oob=True)
+    missing = pl.when(pl.element() == ".").then(None).otherwise(pl.element())
     return (
         scan_text_lines(pvar_path, "line")
         .filter(~line.str.starts_with("#") & (line.str.strip_chars() != ""))
         .with_row_index("_variant")
         .select(
             "_variant",
+            # The row's own CHROM and POS, which `calls_rows` checks against polars-bio's before it reads the INFO.
+            fields.list.get(pvar.columns.index("CHROM"), null_on_oob=True).alias("_info_chrom"),
+            fields.list.get(pvar.columns.index("POS"), null_on_oob=True).cast(pl.Int64, strict=False).alias("_info_pos"),
             info.str.extract(_INFO_KEY.format(key="END")).cast(pl.Int64, strict=False).alias("info_END"),
-            *[info.str.extract(_INFO_KEY.format(key=key)).str.split(",").alias(f"info_{key}") for key in IMPUTATION_QUALITY],
+            # `.` is a missing value, as the VCF reader reads it.
+            *[info.str.extract(_INFO_KEY.format(key=key)).str.split(",").list.eval(missing).alias(f"info_{key}") for key in IMPUTATION_QUALITY],
         )
     )
 
@@ -419,10 +425,13 @@ def calls_rows(
     one_base_site = alleles.list.eval(pl.element().str.contains(r"^[ACGT]$")).list.all()
     indexed = variants.with_row_index("_variant")
     if info is None:
+        met = pl.lit(None, dtype=pl.Boolean)
         info_values = [pl.lit(None, dtype=pl.Int64).alias("info_END"), *[pl.lit(None, dtype=pl.List(pl.String)).alias(f"info_{key}") for key in IMPUTATION_QUALITY]]
     else:
         indexed = indexed.join(info, on="_variant", how="left", maintain_order="left")
-        info_values = [pl.col(f"info_{key}") for key in INFO_READ]
+        # Two readers met by position: a row whose CHROM and POS differ from polars-bio's reads no INFO, counted.
+        met = ((pl.col("_info_chrom") == pl.col("chrom")) & (pl.col("_info_pos") == pl.col("start").cast(pl.Int64))).fill_null(False)
+        info_values = [pl.when(met).then(pl.col(f"info_{key}")).alias(f"info_{key}") for key in INFO_READ]
     rows = (
         indexed
         .select(
@@ -435,6 +444,7 @@ def calls_rows(
             genotypes.struct.field("PHASED").list.first().alias("_phased"),
             genotypes.struct.field("DS_STORED").list.first().alias("_ds_stored"),
             provisional.alias("_provisional"),
+            met.alias("_info_met"),
             *info_values,
         )
         .filter(~pl.col("source_chrom").is_in(sorted(UNPLACED_CHROMS)))
@@ -519,6 +529,7 @@ def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:
         (stored & ~provisional & (pl.col("_alt").list.len() > 1)).sum().alias("dosage_multiallelic"),
         (stored & pl.col("_gt16").is_null()).sum().alias("dosage_only"),
         *_imputation_quality_stats(),
+        (pl.col("_info_met") == False).sum().alias("info_unmet"),  # noqa: E712 (null: no INFO read, not counted)
         pl.col("_haploid").sum().alias("haploid"),
         pl.col("_het_haploid").sum().alias("het_haploid"),
         pl.col("_dosage_haploid").sum().alias("dosage_haploid"),
@@ -532,6 +543,11 @@ def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:
 def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader, haploid: HaploidRule | None = None) -> list[str]:
     found = []
     found += imputation_quality_warnings(counts)
+    if counts["info_unmet"]:
+        found.append(
+            f"{counts['info_unmet']} row(s) whose .pvar line, read for its INFO, names another CHROM or POS than polars-bio's "
+            "row at that index: their INFO is not read"
+        )
     if counts["haploid"]:
         found.append(
             f"{counts['haploid']} row(s) on X and Y outside the pseudo-autosomal regions written haploid, as the .psam's SEX "

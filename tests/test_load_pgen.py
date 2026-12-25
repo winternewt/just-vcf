@@ -32,6 +32,7 @@ from just_vcf import (
     sex_chromosome_evidence,
     sniff,
 )
+from just_vcf.loaders import pgen as pgen_loader
 from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, scan, sex_of
 from just_vcf.schema import CALLS, FACETS
 
@@ -602,9 +603,11 @@ PVAR_INFO_ROWS = [
     Variant("0", 1, "unplaced", "A", "G", [HET], info="R2=0.1"),
     Variant("2", 400, "rs4", "T", "C,G", [HET], info="R2=0.5,0.6"),
     Variant("2", 500, "rs5", "T", "C", [HET], info="AF=0.2;R2=0.7"),
+    Variant("2", 600, "rs6", "T", "C", [HET], info="R2=."),
 ]
 """An SNV with imputation qualities, a symbolic deletion with END, an empty INFO, a row on chromosome 0 (dropped:
-the rows after it must still meet their own INFO), a multi-allelic row writing one R2 per ALT, and R2 not first."""
+the rows after it must still meet their own INFO), a multi-allelic row writing one R2 per ALT, R2 not first, and an R2
+of `.` (missing, as a VCF reads it)."""
 
 
 def test_pvar_info_gives_an_svs_end_and_the_imputation_qualities(tmp_path: Path) -> None:
@@ -615,12 +618,13 @@ def test_pvar_info_gives_an_svs_end_and_the_imputation_qualities(tmp_path: Path)
     path = write_fileset(tmp_path, "info", PVAR_INFO_ROWS, ["S"], meta=PVAR_INFO_META, pvar_columns=columns, variable=True)
     loaded = load(path)
     calls = loaded.calls.collect().sort("chrom", "pos")
-    assert calls.select("pos", "end_pos").rows() == [(100, 100), (200, 5000), (300, 300), (400, 400), (500, 500)]
+    assert calls.select("pos", "end_pos").rows() == [(100, 100), (200, 5000), (300, 300), (400, 400), (500, 500), (600, 600)]
     r2 = calls["imputation_r2"].to_list()
-    assert r2[0] == pytest.approx(0.9) and r2[1:4] == [None, None, None] and r2[4] == pytest.approx(0.7)
+    assert r2[0] == pytest.approx(0.9) and r2[1:4] == [None, None, None] and r2[4] == pytest.approx(0.7) and r2[5] is None
     assert calls["imputation_empirical_r2"].to_list()[0] == pytest.approx(0.8)
-    assert calls["imputation_empirical_r2"].null_count() == 4
+    assert calls["imputation_empirical_r2"].null_count() == 5
     assert any("1 INFO R2 value(s) withheld" in w for w in loaded.warnings)
+    assert not any("not a number" in w or "names another CHROM or POS" in w for w in loaded.warnings)
     facet = loaded.facets.collect().row(0, named=True)
     assert facet["dropped_fields"] == ["pvar.QUAL", "pvar.FILTER", "pvar.INFO/AF"]
     assert facet["callset_type"] == "imputed"
@@ -630,3 +634,26 @@ def test_pvar_info_is_not_read_where_the_pvar_has_none(tmp_path: Path) -> None:
     """No INFO column (or a headerless `.pvar`): every row keeps REF's own extent and no imputation quality."""
     plain = load(write_fileset(tmp_path, "plain", PVAR_INFO_ROWS, ["S"], meta=GRCH37_CONTIGS, variable=True)).calls.collect()
     assert plain["imputation_r2"].null_count() == plain.height and (plain["end_pos"] == plain["pos"]).all()
+
+
+def test_pvar_info_that_does_not_meet_its_row_is_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control for the INFO read: its lines are met with polars-bio's rows by index, and checked by CHROM and POS.
+    Shifted by one line, no row meets its own, so no INFO is read and the rows are counted."""
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+    path = write_fileset(tmp_path, "shifted", PVAR_INFO_ROWS, ["S"], meta=PVAR_INFO_META, pvar_columns=columns, variable=True)
+    read = pgen_loader.info_columns
+    monkeypatch.setattr(pgen_loader, "info_columns", lambda *args: read(*args).with_columns(pl.col("_variant") + 1))
+    loaded = load(path)
+    calls = loaded.calls.collect()
+    assert calls["imputation_r2"].null_count() == calls.height and (calls["end_pos"] == calls["pos"]).all()
+    assert any(f"{calls.height} row(s) whose .pvar line, read for its INFO, names another CHROM or POS" in w for w in loaded.warnings)
+
+
+def test_pvar_info_meets_its_rows_past_one_batch(tmp_path: Path) -> None:
+    """Past polars-bio's 100,000-row batches each row keeps its own INFO: an R2 that is the row's position."""
+    count = 150_001
+    variants = [Variant("1", index + 1, ".", "A", "G", [HET], info=f"R2={(index + 1) / 1_000_000}") for index in range(count)]
+    meta = (*GRCH37_CONTIGS, '##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated imputation accuracy">')
+    calls = calls_of(write_fileset(tmp_path, "long", variants, ["S"], meta=meta, pvar_columns=("CHROM", "POS", "ID", "REF", "ALT", "INFO")))
+    assert calls.height == count
+    assert ((calls["imputation_r2"] * 1_000_000).round().cast(pl.Int64) == calls["pos"].cast(pl.Int64)).all()

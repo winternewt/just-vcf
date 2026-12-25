@@ -5,7 +5,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 ## Unreleased
 
 - **A PLINK 2 fileset's `.pvar` INFO gives an SV's END and the imputation qualities** (RM360 item 3). polars-bio reads
-  no `.pvar` INFO; the loader now reads the column itself, met with polars-bio's rows by index: INFO END is a symbolic
+  no `.pvar` INFO; the loader now reads the column itself, met with polars-bio's rows by index and checked by CHROM
+  and POS: INFO END is a symbolic
   allele's `end_pos` by the VCF loader's rule, and R2/DR2 and ER2 fill `imputation_r2` and
   `imputation_empirical_r2`, several values on a row withheld and counted. `dropped_fields` lists each declared INFO
   key not read (`pvar.INFO/AF`) instead of `pvar.INFO` whole. **Values change** on filesets with INFO. Patch.

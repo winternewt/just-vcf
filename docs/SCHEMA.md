@@ -2768,7 +2768,8 @@ null. `callset_type` is `imputed` where the `.pvar` header names an imputation (
 `.pvar` written from an imputed VCF), else null: with no read evidence RM4 types nothing else, so `absence_means`
 is `unknown`. `vendor` is the format's, `PLINK 2`, as `plink_23`'s is `PLINK`. `sample` is the IID.
 **`.pvar` INFO** (RM360): polars-bio reads none, so the loader reads the column itself, a row per variant met by
-its index, fields split at whitespace as polars-bio splits them: INFO END is a symbolic allele's extent where REF is
+its index and checked by its CHROM and POS (a line that names another is not read, counted), fields split at
+whitespace as polars-bio splits them, a value of `.` missing: INFO END is a symbolic allele's extent where REF is
 stated, by the VCF loader's rule (`end_pos`), and R2 or DR2 and ER2 fill `imputation_r2` and
 `imputation_empirical_r2` on every row (an r² does not depend on which allele is REF), several values on one row
 withheld and counted, as for a VCF. SVLEN is not read, so a symbolic allele without END keeps REF's extent. A

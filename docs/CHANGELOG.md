@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`query.carries` reads a span several blocks tile as fast as one block's** (RM344 item 1). It ran
+  `intervals.span_blocks`' polars pipeline per facet for a span blocks tile or reach in part, about five times
+  the common case; it now reads the span off the blocks it holds, by a reading `tests/test_query.py` checks
+  against `span_blocks` on 400 seeded layouts. On 298 synthetic deletions straddling two blocks: 189 to 208 ms a
+  call before, 37 to 40 ms after. Answers unchanged. `span_blocks` loses its `no_call_reaching` and `alone`
+  arguments and `intervals.NO_CALL_REACHES`, which only `query` asked for (internal). Patch.
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

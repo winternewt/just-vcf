@@ -4154,22 +4154,23 @@ anchor base reference looked for an insertion there. An insertion written with a
 trimmed) has its whole REF read like any other span. Measured by the pm on made-up gVCFs (facet `a`
 `ACGTA>A`, facet `b` a `ref` block over the first two bases and `./.` or nothing over the rest):
 before, `b`'s silence read `ref_block`, which the atlas counts as a one-sided reference, while `query`
-already answered unknown. `query`'s `carries` reads the span through `span_blocks` too (RM339), and
-its answers are what they were: it labels a span that blocks reach only in part `ref_block` with
-carried unknown, and answers carried unknown for every allele but an SNV anyway. Two of its readings
-are its own, asked of `span_blocks` as facts beside the span's reading and mapped onto answers in
-`query._presence`: a `no_call` block reaching any base of the span answers `no_call_block` even where
-the position rule picks a `ref` block over that base (blocks that overlap, a lifted facet's), where
-`concordance` and `consensus` read that base `ref`; and its `gq` is a block's only where one `ref`
-block covers the whole span by itself, null over a span several blocks tile, where `consensus` grades
-by the weakest of them. Where no block reaches the span, or every block reaching it covers all of it
-(always so over one base, and over a span one block covers alone), every base has the same blocks
-over it, so `carries` reads the three facts off the blocks it already holds and asks `span_blocks`
-only of a span blocks reach in part or tile: its polars pipeline made each call about five times
-dearer. On 298 synthetic deletions each inside one block, run back to back with the code before the
-rewire on a loaded machine (2026-12-24), a call took 45 and 49 ms against 53 and 52 ms before; the
-same deletions moved to straddle two blocks, which still take `span_blocks`, took 232 and 238 ms
-against 49 and 42 ms.
+already answered unknown. `query`'s `carries` reads the span by the same rule (RM339), and its
+answers are what they were: it labels a span that blocks reach only in part `ref_block` with carried
+unknown, and answers carried unknown for every allele but an SNV anyway. Two of its readings are its
+own, facts over every block reaching the span mapped onto answers in `query._presence`: a `no_call`
+block reaching any base of the span answers `no_call_block` even where the position rule picks a `ref`
+block over that base (blocks that overlap, a lifted facet's), where `concordance` and `consensus` read
+that base `ref`; and its `gq` is a block's only where one `ref` block covers the whole span by itself,
+null over a span several blocks tile, where `consensus` grades by the weakest of them. `carries` reads
+all three off the few blocks it already holds, with no polars pipeline (RM344): since a reaching
+`no_call` block answers first, the span is read only where every block left is `ref`, and there the
+block `span_blocks` picks over a base is a `ref` block wherever any block covers the base, so the
+span's reading is the union of the blocks' intervals: `ref` over every base, `none` with no block
+left, else `gap`. `tests/test_query.py` checks it against `span_blocks` on 400 seeded layouts. Asking
+`span_blocks` of a span blocks reach in part or tile (RM339) made such a call about five times dearer:
+on 298 synthetic deletions straddling two blocks of a gVCF, 189 and 208 ms a call (22 and 23 CPU ms)
+against 37 and 40 ms (5.5 and 5.7 CPU ms) read off the list, the same as for deletions inside one block
+(28 to 42 ms, 5.5 CPU ms), back to back on a machine at a load average near 180 (2026-12-25).
 
 What the span reading costs (RM339, measured 2026-12-24): `concordance` of two public HG002 whole-genome
 DeepVariant gVCFs on GRCh38 (pangenome-aware DeepVariant 1.11 with HPRC v2.1, 8.0M calls and 37.7M blocks,

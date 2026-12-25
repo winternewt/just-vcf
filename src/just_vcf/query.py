@@ -36,7 +36,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from just_vcf.callset import CLASS_UNSAID, absence_is_reference, blocks_per_probe, class_gate, reads_per_probe, row_class_expr, variant_class_expr
-from just_vcf.intervals import NO_CALL_REACHES, SPAN, SpanReading, span_blocks
+from just_vcf.intervals import SPAN, SpanReading
 from just_vcf.loading import Loaded, load
 from just_vcf.schema import (
     CONTIG_RANK,
@@ -664,11 +664,10 @@ class Query:
         collected = pl.collect_all(frames)
         calls = collected[0].to_dicts()
         blocks = collected[1].to_dicts() if by_position else []
-        blocks_schema = collected[1].schema if by_position else None
         asked = _Asked(vrs_id, chrom, pos, ref, alt, span_end) if by_position else _Asked(vrs_id, None, None, None, None, None)
         return tuple(
             _presence(
-                facet, [r for r in calls if r["facet_id"] == facet["facet_id"]], [b for b in blocks if b["facet_id"] == facet["facet_id"]], asked, blocks_schema
+                facet, [r for r in calls if r["facet_id"] == facet["facet_id"]], [b for b in blocks if b["facet_id"] == facet["facet_id"]], asked
             )
             for facet in self._facets
         )
@@ -746,43 +745,45 @@ def _filters_passed(filters: list[str] | None) -> bool | None:
     return filters == ["PASS"]
 
 
-def _span_read(facet: Mapping, blocks: list[dict], asked: _Asked, schema: pl.Schema) -> dict:
-    """How the facet's blocks read over the asked REF span, by the rule `concordance` and `consensus` read
-    a span by, `intervals.span_blocks` (RM339): `SPAN`, `NO_CALL_REACHES` and the GQ of the one `ref`
-    block covering the whole span by itself (`_alone_gq`). `blocks` are the facet's blocks reaching the
-    span, already read. A one-base `ref` block of a facet whose blocks are probe-shaped speaks for an SNV
-    only (RM303): for any other allele it is left out.
-
-    Where no block reaches the span, or every block reaching it covers all of it (always so over one
-    base: an SNV, an insertion's anchor; and over a span one block covers alone), every base of the span
-    has the same blocks over it, so it reads as one base does and the three facts are read off the list
-    here, at a list's cost: `span_blocks` runs a polars pipeline, which made a `carries` call about five
-    times dearer (240 ms against 45 ms on 298 synthetic deletions, 2026-12-24, a loaded machine). There `SPAN` is None where `NO_CALL_REACHES`, which `_presence`
-    answers on first; else `ref` where a block speaks, `none` where none does. Only a span blocks reach in
-    part, or tile, goes to `span_blocks`."""
-    if all(block["pos"] <= asked.pos and block["end_pos"] >= asked.span_end for block in blocks):  # type: ignore[operator]
-        if any(block["kind"] == BlockKind.NO_CALL.value for block in blocks):
-            return {SPAN: None, NO_CALL_REACHES: True, "_alone_gq": None}
-        silent = not asked.snv and blocks_per_probe(facet)
-        speaking = [block for block in blocks if not (silent and block["pos"] == block["end_pos"])]
-        return {
-            SPAN: SpanReading.REF.value if speaking else SpanReading.NONE.value,
-            NO_CALL_REACHES: False,
-            "_alone_gq": speaking[0]["gq"] if len(speaking) == 1 else None,
-        }
-    frame = pl.DataFrame(blocks, schema=schema, orient="row")
-    probes = pl.DataFrame(
-        {"_key": [0], "chrom": [asked.chrom], "_at": [asked.pos], "_last": [asked.span_end]},
-        schema={"_key": pl.Int64, "chrom": schema["chrom"], "_at": pl.Int64, "_last": pl.Int64},
-    )
-    read = span_blocks(
-        probes, frame.lazy(), key="_key", at="_at", last="_last", start="pos", end="end_pos", kind="kind",
-        one_base_ref_silent=not asked.snv and blocks_per_probe(facet), no_call_reaching=True, alone={"gq": "_alone_gq"},
-    )  # fmt: skip
-    return read.row(0, named=True)
+_NO_CALL_REACHES = "_no_call_reaches"
+_ALONE_GQ = "_alone_gq"
 
 
-def _presence(facet: Mapping, calls: list[dict], blocks: list[dict], asked: _Asked, blocks_schema: pl.Schema | None) -> Presence:
+def _span_read(facet: Mapping, blocks: list[dict], asked: _Asked) -> dict:
+    """How the facet's blocks read over the asked REF span: `SPAN` as `intervals.span_blocks` reads it, the
+    rule `concordance` and `consensus` read a span by, `_NO_CALL_REACHES` (a `no_call` block over any base
+    of it) and `_ALONE_GQ` (the GQ of the one `ref` block covering the whole span by itself, null where none
+    or several do). `blocks` are the facet's blocks reaching the span, already read. A one-base `ref` block
+    of a facet whose blocks are probe-shaped speaks for an SNV only (RM303): for any other allele it is left
+    out.
+
+    Read off the list, with no polars pipeline (RM344): `_presence` answers `no_call_block` wherever a
+    `no_call` block reaches the span, so `SPAN` is asked only where every block left is `ref`. There the
+    block `span_blocks` picks over a base (`intervals.nearest_block`) is a `ref` block wherever any block
+    covers the base, whichever it picks, so the span reads `ref` where the blocks cover every base, `none`
+    where none is left, and `gap` otherwise: the union of their intervals decides it. `SPAN` is None where
+    a `no_call` block reaches. Running `span_blocks` per facet for a span blocks tile made a `carries`
+    call about five times dearer; `tests/test_query.py` checks this reading against it on seeded layouts."""
+    if any(block["kind"] == BlockKind.NO_CALL.value for block in blocks):
+        return {SPAN: None, _NO_CALL_REACHES: True, _ALONE_GQ: None}
+    silent = not asked.snv and blocks_per_probe(facet)
+    speaking = sorted((block["pos"], block["end_pos"]) for block in blocks if not (silent and block["pos"] == block["end_pos"]))
+    whole = [block for block in blocks if not (silent and block["pos"] == block["end_pos"]) and block["pos"] <= asked.pos and block["end_pos"] >= asked.span_end]  # type: ignore[operator]
+    if not speaking:
+        span = SpanReading.NONE
+    else:
+        # Walk the intervals in start order: the span is covered where no base from `asked.pos` to
+        # `asked.span_end` falls between them.
+        reached = asked.pos - 1  # type: ignore[operator]
+        for start, end in speaking:
+            if start > reached + 1:
+                break
+            reached = max(reached, end)
+        span = SpanReading.REF if reached >= asked.span_end else SpanReading.GAP  # type: ignore[operator]
+    return {SPAN: span.value, _NO_CALL_REACHES: False, _ALONE_GQ: whole[0]["gq"] if len(whole) == 1 else None}
+
+
+def _presence(facet: Mapping, calls: list[dict], blocks: list[dict], asked: _Asked) -> Presence:
     facet_id = facet["facet_id"]
     absence_means = facet["absence_means"]
     stating = [(row, index) for row in calls if (index := _allele_index(row, asked)) is not None]
@@ -858,12 +859,12 @@ def _presence(facet: Mapping, calls: list[dict], blocks: list[dict], asked: _Ask
         )
     if calls:
         return Presence(facet_id=facet_id, carried=None, basis=PresenceBasis.OVERLAPPING_CALL, rows=len(calls), absence_means=absence_means)
-    # The blocks over the span, read by `span_blocks` as `concordance` and `consensus` read them (RM339),
+    # The blocks over the span, read as `span_blocks` reads them for `concordance` and `consensus` (RM339),
     # mapped here onto the answers `carries` gave before it read the span there. A `no_call` block that
     # reaches the span answers `no_call_block`, even where the position rule picks a `ref` block over
-    # that base (overlapping blocks, a lifted facet's): `NO_CALL_REACHES`, not `SPAN`.
-    span = _span_read(facet, blocks, asked, blocks_schema)  # type: ignore[arg-type]
-    if span[NO_CALL_REACHES]:
+    # that base (overlapping blocks, a lifted facet's): `_NO_CALL_REACHES`, not `SPAN`.
+    span = _span_read(facet, blocks, asked)
+    if span[_NO_CALL_REACHES]:
         return Presence(facet_id=facet_id, carried=None, basis=PresenceBasis.NO_CALL_BLOCK, absence_means=absence_means)
     if span[SPAN] == SpanReading.NONE.value and blocks:
         # Blocks reach the span and none speaks for it: each is a one-base `ref` block of a facet whose
@@ -881,7 +882,7 @@ def _presence(facet: Mapping, calls: list[dict], blocks: list[dict], asked: _Ask
             carried=False if (asked.snv and span[SPAN] == SpanReading.REF.value) else None,
             basis=PresenceBasis.REF_BLOCK,
             evidence_basis=EvidenceBasis.REF_BLOCK,
-            gq=span["_alone_gq"],
+            gq=span[_ALONE_GQ],
             absence_means=absence_means,
         )
     reference = absence_is_reference(facet, VariantClass.SNV) if asked.snv else None

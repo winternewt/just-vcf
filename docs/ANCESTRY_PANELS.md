@@ -184,9 +184,52 @@ compared with. The drawn Middle Easterners' ratios (median 2.05) bracket these; 
 nearer. Five people is five people, and none of them is a person `1000g` *does* hold, so this bounds the misses and
 not the false flags.
 
-**The default is provisional**, and says so: the one panel with real held-out people of groups it holds cannot
-separate 1.1 from 1.5, since none of its 60 reaches 0.85, and the false-flag side on `1000g` is still drawn people.
-RM348's HGDP+1kGP curve, once F44 allows it, is what would settle it.
+**RM348's held-out curve on `1000g`** (2026-12-25, RM380; `scripts/ancestry_held_out.py curve` and `range`, seed
+20261225, defaults otherwise). 35 HGDP people, none of them a `1000g` reference sample: 19 of five populations
+`1000g` holds under its own labels (Yoruba as YRI, Han as CHB or CHS, Japanese as JPT, Tuscan as TSI, Dai as CDX;
+4, 3, 4, 4 and 4 people) and 16 Middle Easterners of four (Bedouin, Druze, Mozabite, Palestinian, 4 each), a broad
+group it lacks. 31 were read by RM363's whole-fileset load and 4 more Dai by the restricted load, each at 47,623 to
+48,404 of the panel's 53,526 sites; the other 10 of RM363's 45 were not read (about 70 minutes each beside other
+agents' runs). Fine population and broad group are scored on the 19, "as with every site" on all 35:
+
+| Sites removed | 0 | 20 % | 40 % | 60 % | 70 % | 80 % | 90 % | 95 % |
+|---|---|---|---|---|---|---|---|---|
+| fine population, sites read alone | 0.84 | 0.79 | 0.79 | 0.84 | 0.74 | 0.74 | 0.74 | 0.63 |
+| fine population, mean at unread sites | 0.63 | 0.32 | 0.32 | 0.16 | 0 | 0 | 0 | 0 |
+| broad group, sites read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| broad group, mean at unread sites | 1.00 | 0.79 | 0.79 | 0.79 | 0.21 | 0.21 | 0 | 0 |
+| same fine population as with every site (35), read alone | 1.00 | 0.97 | 0.97 | 0.89 | 0.89 | 0.89 | 0.83 | 0.74 |
+| same broad group as with every site (35), read alone | 1.00 | 1.00 | 0.97 | 0.94 | 0.94 | 0.94 | 0.94 | 0.94 |
+
+So on real held-out genotypes the projection on the sites read keeps every broad group to 95 % removed and the fine
+population near its baseline to 60 %, slipping by a tenth from 70 % (0.84 to 0.74), which is where the coverage
+floor (`DEFAULT_COVERAGE_FLOOR`, 80 % removed) sits; the curve supports keeping it there. The baseline (0.84) is the
+drawn people's 0.62 corrected: real people carry more than the stored factors. It agrees with just-dna-lite's
+five-fold held-out run (0.80 at 0 %, 0.77 to 0.79 to 60 %). Nineteen people of five populations is a small sample,
+and the three misplaced with every site read are voted a neighbouring population (two Yoruba as ESN, one Han as
+KHV).
+
+The distance ratio on the same people (`range`; `neighbour_distance_ratio`, the cut's quantity), per person:
+
+| Sites removed | 0 | 40 % | 60 % | 80 % | 90 % |
+|---|---|---|---|---|---|
+| held in (19): highest ratio | 1.04 | 1.08 | 0.99 | 1.16 | 1.05 |
+| held in: median | 0.55 | 0.61 | 0.55 | 0.65 | 0.77 |
+| Middle East (16): lowest ratio | 1.67 | 1.42 | 1.49 | 1.26 | 1.15 |
+| Middle East: share above 1.5 | 1.00 | 0.94 | 0.94 | 0.81 | 0.62 |
+| Middle East: share above 1.3 | 1.00 | 1.00 | 1.00 | 0.94 | 0.81 |
+
+No held-in person reaches 1.2 at any coverage, and every one is voted its own broad group. The Middle Easterners are
+all placed in a group `1000g` holds (EUR for 11, AMR for 5) and all flagged at 1.5 with every site read; with sites
+removed some drift toward the nearest group, Druze the soonest (HGDP00557 at 1.26 with 80 % removed).
+
+**The cut these support.** `DEFAULT_DISTANCE_CUT` = 1.5 false-flags none of the 19 at any coverage, so its
+false-flag side on real held-out genotypes is now measured on two panels (0 of 60 on the AADR fold, 0 of 19 here).
+It misses more as coverage falls (1 of 16 at 40 %, 3 at 80 %, 6 at 90 %). A cut of 1.3 would also flag none of the
+19 (their highest, 1.16, is 0.14 below it) and miss none of the 16 to 60 % removed (1 at 80 %, 3 at 90 %): the
+held-out data support 1.3 as well as 1.5, and 1.3 catches more of the people whose group the panel lacks. The margin
+under 1.3 rests on 19 people of five populations, against 60 on the AADR fold (highest 0.84), so 1.3 is the lower
+bound these numbers support, not a measured optimum. The default stays 1.5 here; moving it is the lead's call.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut

@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **docs/ANCESTRY_PANELS.md has RM348's held-out curve on `1000g`** (RM348 item 1, read with RM380's load). 35 HGDP
+  people outside the panel's reference samples, 19 of populations it holds: the fine population 0.84 with every site
+  and 0.74 from 70 to 90 % removed on the sites read, the broad group 1.00 to 95 %, which keeps the coverage floor at
+  80 %. Their distance ratio never reaches 1.2, and the 16 Middle Easterners' never falls below 1.15 (1.42 to 60 %
+  removed): the default cut, 1.5, false-flags none of them, and 1.3 is supported too (a choice left to the lead). No
+  library change.
+
 - **A VCF Zarr store's kept key of a fixed Number above 1 comes back declared as written** (RM380, RM369 item 8). Such
   a key gets a dimension of its own in the store, as a key of `Number=.` does, so `load(store, keep_fields=...)`
   declared it `.`. `write_vcf_zarr` now records the count in the array's `.zattrs` (`just_vcf_number`), and the loader

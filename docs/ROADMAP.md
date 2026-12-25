@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** after RM372: item 1 re-reads the held-out people with the restricted load, one person at a time (RM363's six parallel shards were stopped 2026-12-25 for driving the machine into swap) · **Owner:** lead
+**State:** building; item 1 on branch rm380-348-pgen-curve, reads paced one person at a time · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -52,7 +52,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
-**State:** unattended · **Owner:** lead
+**State:** after RM379: it reads RM322's HG002 store on /data, which RM379 checks first · **Owner:** lead
 
 Severity: low · Status: not started; RM344's and RM361's residuals (their runs stalled on /data, 2026-12-25)
 
@@ -63,7 +63,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM377 — Store and masked-edition residuals after RM375 and RM370
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm377-store-residuals · **Owner:** lead
 
 Severity: low · Status: not started; RM375's and RM370's residuals
 
@@ -78,7 +78,7 @@ beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a 
 file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
 
 ## RM378 — D17: a lifted single `0/0` record is no longer written as a derived variant
-**State:** urgent; building on branch rm378-drop-single-refcall · **Owner:** lead
+**State:** urgent; built on branch rm378-drop-single-refcall (aae8eba), merging on merge-rm378 · **Owner:** lead
 
 Severity: high (false variants in a release) · Status: not started; D17, the person, 2026-12-25: "drop it"
 
@@ -89,7 +89,7 @@ target REF, 53edd08) and the older swap case (a `0/0` whose target base is its A
 fail on main first; SCHEMA "Lifting", the CHANGELOG and `tests/test_liftover_derived_hg002.py` say it. Before 0.3.0.
 
 ## RM379 — Check what just-vcf keeps on /data against stored digests (the 2026-12-24 copy from the old NTFS disk)
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm379-data-digests · **Owner:** lead
 
 Severity: medium · Status: not started; october-mx/sysadmin, 2026-12-25: /data's Btrfs scrub is clean (desk #1313), so the
 rm327 chr7 damage came in with the 2026-12-24 copy from the old NTFS disk, and anything else copied that day is suspect
@@ -103,7 +103,7 @@ fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where
 that as its own item.
 
 ## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm380-348-pgen-curve · **Owner:** lead
 
 Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
 

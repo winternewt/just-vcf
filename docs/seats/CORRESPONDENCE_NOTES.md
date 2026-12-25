@@ -69,5 +69,7 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   main (89c169b), so those reports need no hand read at start any more.
 - P34 (2026-12-25, the lead's ask 655018825, RM372): PGEN scan holds the `.pvar` twice; pushed IN linear; no (contig, start)
   selection. Real public file (HGDP+1kGP), polars-bio + dbf. Lead told (655019774): when it is on main (branch
-  rm372-369-376-plink), run both gates, then a desk question, default not filed; the issue number goes to the lead.
+  rm372-369-376-plink), run both gates, then a desk question, default not filed; the issue number goes to the lead. Drafts
+  `docs/upstream_drafts/PGEN_P34.md` (4ce6274): (a) and (c) for polars-bio, re-run on 0.38.0; (b) held by desk #848. Gates
+  launched 2026-12-25 ~15:45Z.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

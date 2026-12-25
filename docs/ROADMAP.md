@@ -142,7 +142,7 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
 ## RM360 — PLINK 2 filesets after RM358: real files, haploid calls, what is not read
-**State:** building; on branch rm360-362-loader-residuals · **Owner:** lead
+**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; RM358's residuals
 

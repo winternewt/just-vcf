@@ -205,7 +205,7 @@ def test_a_store_of_0027_migrates_with_the_statements_null_and_nothing_named_unk
     assert not set(STATED_COLUMNS) & set(pl.read_parquet(next(root.glob("facets/*/facets.parquet"))).columns), "written as 0.0.27 wrote it"
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.28", "0.0.29"]
+    assert [step.to_version for step in report.steps] == ["0.0.28", "0.0.29", "0.0.30"]
     assert report.steps[0].added == tuple(f"facets.{name}" for name in STATED_COLUMNS)
     assert report.filled_unknown == (), "no load before 0.0.28 could take a statement: null reads as none stated"
     store = Store.open(root)

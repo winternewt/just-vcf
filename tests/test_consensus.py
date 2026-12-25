@@ -1155,15 +1155,17 @@ def test_the_weakest_block_over_a_ref_span_grades_it(tmp_path: Path, store: Refe
         assert at[100]["gp"] != pytest.approx(first, rel=1e-3) and at[400]["gp"] != pytest.approx(first, rel=1e-3), rule
 
 
-def test_a_row_derived_from_a_reference_call_speaks_as_the_block_it_came_from(tmp_path: Path, store: ReferenceStore) -> None:
+@pytest.mark.parametrize("basis", ["ref_block", "inferred_from_silence"])
+def test_a_row_derived_from_a_reference_call_speaks_as_the_block_it_came_from(tmp_path: Path, store: ReferenceStore, basis: str) -> None:
     """RM355: a lifted facet's row derived from a reference call (`evidence_basis = ref_block` on a `calls` row) is
     the source caller's reference block, re-spelled against the target: hom-ALT here, never a variant call. It
     speaks with its method's silence error, as the block it came from would, never its genotype error or a
     confidence band, and the support row counts it in `derived`. The facet's own variant call speaks as before."""
     x = facet(tmp_path, "x", "X", "1", [snv("1", 100, "0/1"), snv("1", 120, "1/1")], store)
     y = facet(tmp_path, "y", "Y", "1", [snv("1", 100, "1/1"), snv("1", 120, "1/1")], store)
-    basis = y.calls.collect_schema()["evidence_basis"]
-    derived = pl.when(pl.col("pos") == 100).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis)
+    # A row inferred from the facet's silence (RM367) restates that silence: the silence error too, never a witness.
+    dtype = y.calls.collect_schema()["evidence_basis"]
+    derived = pl.when(pl.col("pos") == 100).then(pl.lit(basis)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(dtype)
     y = Loaded(facets=y.facets, calls=y.calls.with_columns(derived.alias("evidence_basis")), blocks=y.blocks, links=y.links)
     at = {row["pos"]: row for row in rows_of(consensus([x, y], atlas=TRIANGLE))}
     rates = {r["caller"]: r for r in method_error_rates(TRIANGLE).filter(pl.col("variant_class") == "snv").iter_rows(named=True)}

@@ -243,11 +243,12 @@ each stating side's extent (a breakend's is its own position). A breakend row is
 a facet wrote it as two mate records, the row shows the record of the pair that met (both on
 `chrom`), else the one at the adjacency's first end in canonical order.
 
-`a_derived` and `b_derived` say whether the row each side was read from is one `liftover` derived from a
-reference call (`evidence_basis = ref_block` on a `calls` row, RM355): True for such a row, whose genotype is a
-reference block's or a `0/0` record's re-spelled against the target, not a caller's variant call; False for the
-side's own record; null where the side has no row there. A match with a derived row is the source caller's
-reference call agreeing, not a second variant call (counted in the warnings)."""
+`a_derived` and `b_derived` say whether the row each side was read from is one `liftover` derived (`evidence_basis`
+in `DERIVED_EVIDENCE` on a `calls` row): from a reference call (`ref_block`, RM355), or inferred from a whole-genome
+VCF's silence (`inferred_from_silence`, RM367). True for such a row, whose genotype is a reference block's, a `0/0`
+record's or the source's silence re-spelled against the target, not a caller's variant call; False for the side's
+own record; null where the side has no row there. A match with a derived row is the source's reference call (or
+silence) agreeing, not a second variant call (counted in the warnings)."""
 
 SUMMARY = pl.Schema(
     {
@@ -434,9 +435,9 @@ def _with_derived(sites: pl.DataFrame, a: pl.LazyFrame, b: pl.LazyFrame, warning
         n = int(sites[f"{side}_derived"].fill_null(False).sum())
         if n:
             warnings.append(
-                f"{n} allele(s) read against a row of facet {side} that liftover derived from a reference call (evidence_basis "
-                f"ref_block, RM355): its genotype is a reference block's or 0/0 record's on the source, not a variant call; "
-                f"sites.{side}_derived marks them"
+                f"{n} allele(s) read against a row of facet {side} that liftover derived from a reference call or inferred from "
+                f"silence (evidence_basis ref_block or inferred_from_silence, RM355, RM367): its genotype is a reference block's, "
+                f"0/0 record's or the source's silence on the source, not a variant call; sites.{side}_derived marks them"
             )
     return sites
 

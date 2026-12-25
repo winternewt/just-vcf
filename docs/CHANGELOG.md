@@ -4,6 +4,30 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **RM356 counted: no indel, MNV or SV end on a one-base chain gap is worth a rule yet** (RM351's residuals). Over UCSC
+  hg19ToHg38's 10,667 one-base gaps and HG002's public GRCh37 files, every GIAB benchmark record reaching such a base is
+  a single-base row (1,736), which RM351 lifts; Illumina's 2014 plain VCF has no indel anchored on one, 4 whose REF span
+  ends on or covers one, and no MNV; its SV VCF has no SV end or breakend mate on one and 25 sequence deletions over one.
+  None has a benchmark record to check a lift against, so none was built. At none of the 10,215 whose target is the same
+  contig do the two references write the same base, so that branch has no real site; the opt-in `tests/test_liftover_gap_base_hg002.py` counts the cases
+  and fails the day a chain writes one (docs/SCHEMA.md, "Lifting" step 2a). No behaviour change.
+- **`liftover(..., from_silence=True)` infers a variant from a whole-genome VCF's silence where the target writes
+  another base** (RM367, D13; schema 0.0.30, `LIFT_VERSION` 26). Where a plain whole-genome VCF writes nothing at a
+  base the two assemblies differ at, its silence (weak reference) says the person has the source's base, a variant on
+  the target: written as the row a reference block gives there (RM355), homozygous at the ploidy of the calls either
+  side, marked `evidence_basis = inferred_from_silence` (a new member, in `DERIVED_EVIDENCE`), with no `gq` or `dp`.
+  Never on a target base the chain reaches from two source regions: refused, counted as `SilenceRead.two_images`.
+  Off by default: the lift counts those bases in `Lifted.silence` and one warning. Refused for an array, an exome, a
+  panel, imputed content, a gVCF, a filtered file and unknown silence (`SilenceNotReferenceError`, the reason
+  `absence_support`'s; `force` does not open it). Graded `inferred_from_silence` (a label: no number orders it under a
+  block); written as INFO `JUST_VCF_EVIDENCE=inferred_from_silence` and read back; flagged by `concordance`, weighed by
+  `consensus` with the silence error. Measured first on Illumina's public 2014 plain HG002 VCF (chr21 and chr22, GRCh37
+  to GRCh38) against GIAB's benchmarks, before the two-region refusal: 11 of 353 rows false inside both confident
+  regions (3.1%); 566 of 919 rows unjudged, 160 of those on a no-call or filtered block of the run's own gVCF against 7
+  of the 353 judged. The false rate outside the confident regions is likely higher and not measured. The refusal takes
+  out 96 rows, all unjudged; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
+  `tests/test_liftover_silence_hg002.py` repeats it. A store migrates by a cast. **Values change**: every lifted
+  facet's `facet_id`. Minor.
 - **docs/METHOD_ATLAS.md: the atlas's missing indels were a damaged reference store, not gtars** (RM347 items 1 and
   3). Rebuilt on gtars 0.10.0 and 0.12.1 from the same files, hu1B2689's CGI pair mints every indel id alike and counts
   alike (405,091 called both), so RM319 changed nothing there. Both read RM327's GRCh37 store, whose chromosome 7 no

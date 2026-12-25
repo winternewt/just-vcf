@@ -43,9 +43,9 @@ What is written:
   dimension of their own, `CIPOS_dim` and `CIEND_dim`), `variant_CN` (`alt_copy_numbers`, on
   `alt_alleles`), `variant_SVLEN` (`svlen`, the source's own lengths, unsigned as VCF 4.5 writes them,
   on `alt_alleles`; unlike `write_vcf`, no END-restated fallback, since `variant_length` holds the
-  extent), `variant_JUST_VCF_SPLIT`, and `variant_JUST_VCF_EVIDENCE` where a row `liftover` derived from a
-  reference call is written (its `evidence_basis`, `ref_block`, as `write_vcf`'s INFO key; missing on a caller's
-  own record, RM355). An interval holding an offset of -1 or -2, which an integer
+  extent), `variant_JUST_VCF_SPLIT`, and `variant_JUST_VCF_EVIDENCE` where a row `liftover` derived is written
+  (its `evidence_basis`, `ref_block` from a reference call or `inferred_from_silence` from a whole-genome VCF's
+  silence, as `write_vcf`'s INFO key; missing on a caller's own record, RM355, RM367). An interval holding an offset of -1 or -2, which an integer
   array can only read as missing or fill, is written missing on that row and counted. `call_AD`,
   `call_GL` and `call_GP` are written only where they are indexed over the written REF and ALTs, as
   in `write_vcf`. A fractional copy number is written as it is: `write_vcf`'s VCF 4.3 leaves it out
@@ -532,8 +532,9 @@ def _write_store(
         # A row `liftover` derived rather than a caller recorded (RM355): its `evidence_basis`, as `write_vcf`'s INFO.
         array_of(
             f"variant_{EVIDENCE_INFO_KEY}", ["variants"], "|O", (), lambda part: part["_derived"].to_list(), None,
-            "Where the row's evidence came from when not the caller's own record (just-vcf RM355): ref_block, a variant liftover "
-            "derived from a reference block or 0/0 record where the target assembly has another base; no caller called it a variant",
+            "Where the row's evidence came from when not the caller's own record (just-vcf RM355, RM367): ref_block, a variant liftover "
+            "derived from a reference block or 0/0 record where the target assembly has another base; inferred_from_silence, the same "
+            "from a whole-genome VCF's silence there; no caller called it a variant",
         )
 
     gt_dtype = "|i1" if (gt_max or 0) < 2**7 else "<i2"

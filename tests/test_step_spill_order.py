@@ -301,7 +301,8 @@ def test_each_step_writes_a_few_parts_its_frames_read_in_one_scan(inputs: tuple[
     assert {group: len(paths) for group, paths in _parts(cache.RESOLVE_SPILL).items()} == {"calls": 1}
     assert {group: len(paths) for group, paths in _parts(cache.NORMALIZE_SPILL).items()} == {"calls": 1}
     lift = {group: len(paths) for group, paths in _parts(cache.LIFT_SPILL).items()}
-    assert lift == {"calls": 1, "report": 1, "blocks": 1, "block_report": 1, "mate_contigs": 1}
+    # `silence` holds the one row of what the facet's silence gave (RM367), none where its silence is not read.
+    assert lift == {"calls": 1, "report": 1, "blocks": 1, "block_report": 1, "mate_contigs": 1, "silence": 0}
 
 
 def counted_passes(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:

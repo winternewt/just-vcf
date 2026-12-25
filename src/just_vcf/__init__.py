@@ -44,7 +44,7 @@ from just_vcf.karyotype import (
     sex_chromosome_evidence,
 )
 from just_vcf.imputation import state_imputed_from
-from just_vcf.liftover import Chain, Lifted, liftover, read_chain
+from just_vcf.liftover import Chain, Lifted, SilenceNotReferenceError, SilenceRead, liftover, read_chain
 from just_vcf.links import link_disagreements
 from just_vcf.loaders.vcf_zarr import VcfZarrStoreError
 from just_vcf.loading import (
@@ -207,6 +207,8 @@ __all__ = [
     "SameSubjectCheck",
     "Resolution",
     "SexChromosomeEvidence",
+    "SilenceNotReferenceError",
+    "SilenceRead",
     "SitePanel",
     "SvMatching",
     "Sniffed",

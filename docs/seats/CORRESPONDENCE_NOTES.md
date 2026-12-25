@@ -30,7 +30,7 @@ Open: S12 (just-dna-lite: labels for non-human assemblies), on the person's desk
 the secretaries (zulip 654694030). When #995 is answered: reply under S12, archive it, relay the answer the same way.
 S11 (mean-filled panel sites) went to the lead as RM346, on main since 25d09b4; 0.2.2 is v0.2.1 plus RM346 alone (D15, desk #1005, being cut 2026-12-25, upload the person's): 0.2.2 on PyPI 2026-12-25 08:24 CET, just-dna-lite told S11 shipped (655019759); the scripts are no longer
 needed (told 654774824). S13 (non-human contigs 23-26 read as X/Y/XY/MT) is RM357; S14 (PLINK 2 loader) is RM358, S15 (test files, VCF Zarr loader) is RM359,
-PLINK 1 not planned. When a release carries RM357, RM358 or RM359, tell just-dna-lite through the secretaries. #995 got an
+PLINK 1 not planned. When a release carries RM357, RM358 or RM359, tell just-dna-lite through the secretaries. When one carries RM373, tell just-prs/lead-winternewt (warned 655080199, 2026-12-25: 0.2.2 on polars 1.44.2 freezes at 1–2 threads). #995 got an
 **Update:** (option 2's "nothing guesses" was false until RM357). Reports from just-dna-lite reach this seat relayed by
 genie's secretary through ours, as another organisation's information, filed whole on their asking.
 

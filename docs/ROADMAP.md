@@ -173,7 +173,7 @@ Severity: low · Status: not started; RM323's residuals
    whole process's.
 
 ## RM362 — VCF Zarr stores after RM359
-**State:** building; on branch rm360-362-loader-residuals · **Owner:** lead
+**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM359's residuals
 

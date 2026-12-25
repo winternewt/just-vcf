@@ -3,7 +3,7 @@
 from importlib.metadata import version
 
 from just_vcf.atlas import RegionSet, giab_stratifications, method_atlas, pair_counts, pool_counts
-from just_vcf.cache import CacheClearReport, CacheEntryInfo, clear_cache
+from just_vcf.cache import CacheClearReport, CacheEntryInfo, FileDigest, clear_cache
 from just_vcf.callset import AbsenceReason, AbsenceSupport, absence_is_reference, absence_support
 from just_vcf.coverage import (
     Callability,
@@ -249,6 +249,7 @@ __all__ = [
     "StoreVersionError",
     "StoreVerification",
     "StoredFacet",
+    "FileDigest",
     "StoreMigration",
     "MigrationApplied",
     "FilledUnknown",

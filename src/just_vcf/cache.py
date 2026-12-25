@@ -483,7 +483,8 @@ SPILL_LAYOUT = 3
 """How a spill is laid out, a key in its manifest's versions: 3 records each file's size and sha256 in
 the generation's `result.json` and checks them before a reuse (F45); 2 is one directory per generation
 (`Spill`) with no digests; 1 wrote the files into the entry itself. The key covers the versions, so a run
-never finds an older layout's generation, and the sweep retires those entries. `load`'s spill and
+never finds an older layout's generation, and the sweep retires the entries no run has written into since
+(one a run wrote into keeps its older generations beside the new one until `clear_cache`). `load`'s spill and
 `liftover`'s took generations after the other derived steps, at layout 2: their manifests before then
 carried no `SPILL_LAYOUT` key at all."""
 

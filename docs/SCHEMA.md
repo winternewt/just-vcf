@@ -4005,7 +4005,9 @@ frame stops working when its files go.
   hand a filtered `Loaded` the full facet's rows; reading a missing group as empty, which would hand
   back a `contig_map` silently missing the mates' contigs; and replacing the files in place, which broke the
   earlier frame (`Invalid thrift` on its next `collect`). The manifest's `SPILL_LAYOUT` key (3) retires,
-  through the sweep, entries written before generations (1) and generations without digests (2). A frame's files are parts of whole contigs in
+  through the sweep, entries written before generations (1) and entries of generations without digests (2) that
+  no run has used since; an entry a run writes into keeps its older generations beside the new one until
+  `clear_cache`. A frame's files are parts of whole contigs in
   canonical order, consecutive contigs grouped up to `loading.SPILL_PART_ROWS` rows
   (`loading.canonical_batches`), so the frame is one scan with no sort however many contigs it has:
   `load`'s and `rejoin_split`'s (F27), `resolve_ref`'s, `normalize`'s and `liftover`'s (F24; a lift's

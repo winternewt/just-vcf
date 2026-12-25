@@ -6,8 +6,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 - **The opt-in suites read UCSC's hg19ToHg38 chain of 2026-12-15, and the data gone from `/data` is back on `/cache`**
   (RM381). The new edition maps every base as the old one did and joins 121 chains into 29 on hg19 chr10, 8, 2, X, 4,
-  17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,421, which RM351's rule reads as
-  aligned. chr21 and chr22 are the same in both. HG002's benchmark, gVCF and plain VCF on those two contigs lift to the
+  17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,422, which RM351's rule reads as
+  aligned: a single-base row there lifts through the new edition (to GRCh38 chr2:19,012,647) and stays behind as
+  `no_chain_block` through the old. chr21 and chr22 are the same in both. HG002's benchmark, gVCF and plain VCF on those two contigs lift to the
   same rows through either edition, and the five opt-in HG002 tests print the same figures, so their runs moved to
   `JUST_VCF_TEST_CHAIN_DIR=/cache/just-dna-cache/rm381/liftover`. A lift through the new edition gets another
   `facet_id`, since the id covers the chain's sha256. Fetched again and checked against each publisher's digest:
@@ -21,7 +22,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   and a run checks them before it reuses the generation: one whose file differs is removed and written again, with a
   warning naming the file. That covers `load`, `rejoin_split`, `resolve_ref`, `normalize`, `mint_vrs_ids`,
   `liftover`, `readings` and `alignment_coverage`. `cache.SPILL_LAYOUT` is 3, so each cached result is computed once
-  more, and the sweep retires the old entries. A store's manifest records each facet's four files
+  more. The sweep removes an entry no run has used since, once unused past the grace period; an entry a run writes
+  into keeps its layout-2 generations beside the new one until `clear_cache`, as RM377's layouts did. A store's manifest records each facet's four files
   (`StoredFacet.files`), and `Store.loaded()` refuses a facet whose files differ with `StoreDamagedError` (new,
   exported). `loaded(verify=False)` and `person(verify=False)` check the sizes only. A re-add and `migrate_store`
   check the held facets first. `Store.verify()` (new, returning `StoreCheck`, exported) reads every file again and

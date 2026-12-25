@@ -6,14 +6,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 - **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
   a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
-  held kept rows until a row group of 200,000 filled, held every batch they came from: on the HGDP+1kGP fileset the
-  peak rose by some 5.8 GB through the decode. The restricted load's working parquet now flushes every 4,096 rows
+  held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked
+  at 15,759 MB before it, against 9,381 MB for the scan alone; the fixed load is not yet measured there. The restricted load's working parquet now flushes every 4,096 rows
   (`pgen.RESTRICTED_ROW_GROUP`). On 5M synthetic variants at 50,000 sites the load peaks at 917 MB, where it peaked at
   1,255 MB (the whole load: 1,593 MB). No value changes.
 
 - **`scripts/ancestry_held_out.py read` loads each person at the panels' sites only** (RM372, F44 resolved here, P34
   upstream). It passes the union of the panels' 81,090 positions as `sites`, so the 84M variants elsewhere are never
-  written or sorted. HGDP00557: 1,811 s CPU, peak 15.8 GB (the floor polars-bio's parsed `.pvar` sets), dosages equal
+  written or sorted. HGDP00557: 1,811 s CPU and a peak of 15.8 GB (before the next entry's fix); the first PLINK 2-written fileset read
+  here (PLINK v2.00a4, storage mode 0x10); dosages equal
   to the whole-fileset load's for both panels. F44 moves to docs/PREVIOUS_ISSUES.md with the measurements by stage.
   No library change.
 

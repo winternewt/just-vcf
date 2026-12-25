@@ -111,8 +111,9 @@ held-out genotypes are read here, both consented-public:
   loader restricted to the panels' 81,090 positions (`load(pgen, sample=IID, sites=...)`, RM372), by
   `scripts/ancestry_held_out.py read`. The load still decodes all 84,325,213 variants (polars-bio cannot be handed
   the sites, P34), but keeps, writes and sorts only the 112,166 rows at them. One person (HGDP00557, 2026-12-25):
-  1,811 s of CPU and a peak of 15.8 GB, nearly all of it polars-bio's parsed `.pvar` (P34's floor, 9.4 GB for the scan
-  alone); on a machine at load 80 to 90 that was 2 h 26 min of wall time. Its dosages at both panels' sites equal
+  1,811 s of CPU and a peak of 15.8 GB on a machine at load 80 to 90 (2 h 26 min of wall time), above P34's floor (the
+  scan alone: 9.4 GB), the excess a synthetic run puts on the working sink's held batches, which it no longer holds
+  (`pgen.RESTRICTED_ROW_GROUP`; not yet measured on this fileset). Its dosages at both panels' sites equal
   those RM363's whole-fileset load wrote for the same person, bit for bit. Each run still pays the `.pgen` and
   `.pvar.zst` hashes. The release's `.pvar.zst` header (which has `##contig` lines) is not read, so the
   facet's `assembly_label` is null and `infer_ancestry` itself would answer `assembly_unknown` there; the script

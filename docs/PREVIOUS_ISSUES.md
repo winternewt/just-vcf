@@ -57,10 +57,16 @@ plus swap, synthetic filesets with `chrom:pos:ref:alt` ids (the trace script sam
   one (`pgen.scan_counts`).
 - **The capability ancestry lacked**: `load(pgen, sample=..., sites=...)` keeps the rows at a list of sites, met by a
   join after the scan (polars-bio's pushed-down `is_in` costs 7 to 12 ns per variant per listed value, P34). One
-  HGDP+1kGP person at the panels' 81,090 sites, through `scripts/ancestry_held_out.py read`: 112,166 rows kept (1,468 sites with no row), peak RSS plus swap **15,759 MB**, 1,811 s CPU, 8,773 s wall (about 15 minutes of it waiting for uv's cache lock before Python started, the rest on a machine at load 80 to 90 with 80 GB of swap in use and RM363's six shards running). The peak is the floor's, not the rows': three parses' worth of `.pvar` table, the scan-time registration, the sink's own and the freed lease of the scan-side pass the allocator had not returned. Before, the same
-  script over the whole fileset (RM363's six shards, unfixed code, the same machine, six at once): 3,467 to 11,730 s
-  a person (11,506 s for HGDP00557), each holding the floor and then the sort of chromosome 1; their peak was not
-  measured, and a whole load was not run again here (hours on that machine, above the memory it had free). The dosages match what those whole loads wrote for the same person
+  HGDP+1kGP person at the panels' 81,090 sites, through `scripts/ancestry_held_out.py read`: 112,166 rows kept (1,468 sites with no row), first run peak RSS plus swap **15,759 MB** (the process tree, sampled every 0.5 s), 1,811 s CPU, 8,773 s wall, at
+  four threads on a machine at load 80 to 90 with 70 to 80 GB of swap in use; the same person after the working sink's row-group fix (`pgen.RESTRICTED_ROW_GROUP`) was not finished here: the machine was swapping it at some 0.13 GB read per 3 minutes. A synthetic run showed the
+  first run's excess: kept rows are slices of the scan's batches, and the working sink held them, and so their
+  batches, until a 200,000-row group filled (5M variants at 50,000 sites: 1,255 MB, 917 MB with 4,096-row groups).
+  **Before**, not measured on comparable terms: no whole-fileset load was run here (hours on that machine, above
+  the memory it had free). RM363's six shards, unfixed code, one polars thread each, six at once, took 3,467 to
+  11,730 s of wall time a person (11,506 s for HGDP00557); sampled once after 10 h 24 min, each held 9.6 to 9.8 GB
+  RSS plus swap, with a peak resident of 8.6 to 9.8 GB. F44 had reported 9.5 GB committed, so the restricted
+  load's first peak was above the whole load's (the synthetic run puts that on the sink's held batches); its CPU is
+  the comparable figure. The dosages match what those whole loads wrote for the same person
   (HGDP00557, both panels: `numpy.array_equal` true, 48,288 and 45,693 sites used).
 
 What stays: every variant is still decoded, and a load still holds the parsed `.pvar` twice (P34). Code:

@@ -4,6 +4,21 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Every reader of the reference store checks it, and no result read from a damaged store outlives the repair**
+  (RM375). A repaired store keeps its collection digest, so a resolve or VRS spill read from damaged bases (by a
+  version before RM374, or under a kept match for a file that decayed in place) was a cache hit after the repair.
+  Each spill read from the store (`resolve_ref`, `mint_vrs_ids`, `normalize`, `liftover`) is now keyed as well by
+  where the bytes it read are now, the sequence files' identity (`ReferenceStore.read_key`), which a rebuild or a
+  copy back changes; keying on the verified md5s would not have (they equal the recorded ones before, during and
+  after), nor would dropping entries in `verify` (only where it ran, on that cache dir, before the repair) (SCHEMA,
+  "A repaired store does not serve what its damaged state computed"). `verify` forgets the kept match of a sequence
+  it finds damaged. The check `resolve_ref` made alone now stands before every read
+  (`ReferenceStore.require_intact`): an array's build inference and strand check over every collection they sample,
+  `normalize`, `mint_vrs_ids`, `write_vcf(blocks=True)` before a line is written, `liftover`'s source and target
+  collections, the I/D orientation reading and `build_aadr_panel`, each raising `DamagedReferenceError` (CLI exit
+  15); `ReferenceStore.fetch` checks a sequence the first time an object reads it. New:
+  `ReferenceStore.require_intact`, `ReferenceStore.read_key`. Every resolve, VRS, normalize and lift result is
+  computed once more under the new key; no version is bumped, since an intact store's rows do not change.
 - **The GRCh37 and GRCh38 test store is rebuilt at `/cache/just-dna-cache/rm374/reference`** (RM374). `verify` over
   `/data/just-dna-cache/rm327/reference` found 264 of its 265 sequences intact and GRCh37 chr7 damaged (3,626 R,
   3,696 Y, 4,133 U and substitutions); `resolve_ref` now refuses a facet with chr7 rows there. GRCh37 is rebuilt

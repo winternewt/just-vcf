@@ -4,6 +4,43 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover` adds the target's REF where it matches none of a row's alleles** (RM352, D8). `G>C` 0/1 on a target
+  `A` was left behind as `ref_mismatch_after_lift`; it now lifts as `A>G,C` 1/2, the same two bases: the target's
+  REF is REF, the row's own REF and ALTs follow as ALTs, every genotype index one higher, and the report's new
+  `lift_ref_added` column says so. It applies inside a block, in a one-base gap, across a gap (a flank base the
+  target writes otherwise) and to an indel in a repeat the assemblies differ in whose haplotypes none is the target's
+  (the pm's survey counted 27 of 378 on HG002), which stayed behind as `gap_in_change`; there it never overrides a
+  reason step 2 finds in the REF span itself. A minus-strand re-anchored indel and a `*` beside the ALT are handled
+  as on any row; an array row's ALTs are derived again against the new REF. `gl`, `gp` and `ad` stay over
+  `source_alleles`, so nothing is invented for the added allele; `write_vcf` writes them with its slots missing
+  (AD `.,7,5`; GL and GP re-placed over one more allele), where it would have left them out. Per-ALT INFO lists gain a
+  missing first slot, a kept `extra` list is shifted alike, and the dosage is withheld. Still left behind: a target
+  REF holding an `N`, and a row with no ALT, a reference call (D9's). bcftools +liftover's `SWAP=-1` is the idea
+  (docs/PROVENANCE.md). Measured on public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38: 18 of 104,967
+  rows gain the target's REF (17 indels of the 358 judged by their haplotypes, which were `gap_in_change`, and 1 other
+  indel, which was `ref_mismatch_after_lift`; no SNV), so 104,840 lift where 104,822 did. The code before this change
+  counts the same 358 repeat indels (341 swapped, 17 left behind) on these inputs, so the survey's 27 of 378 comes
+  from its own run, not from this change. Compared with GIAB's GRCh38 benchmark inside the confident regions of
+  both builds, 9 of the 10 added rows that can be compared agree and 1 differs; without the lifted row all 10 differ
+  (opt-in `tests/test_liftover_added_ref_hg002.py`). The 1 non-repeat row lies outside a confident region, so the reach
+  beyond repeat indels (a flank base in 2b, a row inside one block) has no confident case here. `write_vcf_zarr`
+  still leaves an added row's vectors out, counted. **Values change**: such rows lift,
+  `LIFT_VERSION` 25. Minor: rows lifted that were not, a report column added.
+- **`liftover` carries a `*` allele beside a sequence ALT** (RM354, D8). A row such as `G>C,*` (the `*` an allele a
+  deletion upstream spans) was left behind as `allele_not_sequence`. The `*` is now carried in its slot as it is,
+  the genotype indexing it as before: never complemented, re-anchored or compared with the target, and the row's
+  indel shape, padding base, change across a gap and room in a repeat are read from its sequence alleles alone, so
+  `A>AT,*` on a minus strand is re-anchored as `A>AT` is. A `*` with no sequence ALT beside it, and `<*>`, still stay
+  behind. bcftools +liftover carries `*` too (docs/PROVENANCE.md). **Values change**: such rows lift where they were
+  left behind; `LIFT_VERSION` 25. Minor.
+- **`liftover` carries a swapped row's dosage as ploidy minus dosage** (RM353, D8). A row whose REF and ALT swap had
+  its `dosage` (FORMAT DS, the count of ALT copies) withheld, since it counted the allele that is now REF. Where the
+  row has one ALT and its genotype shows the ploidy (`gt`'s length: `0/1` is 2, haploid `1` is 1), the dosage is now
+  that ploidy less the source's: `0/1` DS 0.3 lifts as 1.7, `1` DS 0.9 as 0.1. It stays withheld, counted, on a row
+  with more than one ALT, with no genotype (GT `.`), with a dosage past its ploidy, or an array row. bcftools
+  +liftover does the same but assumes a ploidy of 2 where none is stated; we assume none (docs/PROVENANCE.md).
+  **Values change**: such rows have a dosage where they had none, and `LIFT_VERSION` is 25, so every lifted facet's
+  `facet_id` changes. Minor.
 - **Schema 0.0.29: a block keeps its own GT's ploidy, `blocks.ploidy`** (RM355). The VCF loader read a block's GT only
   for whether it called anything; it now keeps the haplotypes it was written with (`0/0` two, `0` one, `./.` two; null
   where the GT shows none, and on every other loader's blocks). `liftover` takes a `ref` block's ploidy from it before

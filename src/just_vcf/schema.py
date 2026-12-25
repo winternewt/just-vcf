@@ -12,6 +12,7 @@ additively (`format_id`, `relation`, `vrs_errors`) stay `pl.String`, because add
 
 import re
 from collections.abc import Iterable, Sequence
+from itertools import combinations_with_replacement
 from enum import Enum
 
 import polars as pl
@@ -545,6 +546,25 @@ def extra_per_allele(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclar
     step that splits, joins or swaps alleles carries value by value."""
     declared = extra_declared(frame_schema, declarations)
     return {name: declaration.number for name, declaration in declared.items() if declaration.number in EXTRA_PER_ALLELE}
+
+
+def genotype_order(alleles: int, ploidy: int) -> list[tuple[int, ...]]:
+    """VCF's genotype order over `alleles` alleles at `ploidy` (VCF 4.3 §1.6.2, Number=G): each genotype
+    as its allele indices ascending, ordered by the last index first, then the one before it, and so on.
+    Diploid `j/k` (j <= k) is at `k(k+1)/2 + j`; haploid `a` at `a`."""
+    return sorted(combinations_with_replacement(range(alleles), ploidy), key=lambda genotype: genotype[::-1])
+
+
+def genotypes_shifted(values: list, alleles: int, ploidy: int) -> list:
+    """A per-genotype list over `alleles` alleles at `ploidy`, re-placed for one allele added before them all
+    (every index one higher, RM352): each value moves to its genotype's new place, and every genotype holding the
+    added allele is missing (None), since no value was given for it."""
+    order = genotype_order(alleles + 1, ploidy)
+    index = {genotype: position for position, genotype in enumerate(order)}
+    out: list = [None] * len(order)
+    for position, genotype in enumerate(genotype_order(alleles, ploidy)):
+        out[index[tuple(a + 1 for a in genotype)]] = values[position]
+    return out
 
 
 def extra_per_genotype(frame_schema: pl.Schema, declarations: Sequence[ExtraDeclaration]) -> list[str]:

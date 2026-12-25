@@ -308,7 +308,7 @@ EXPECTED_REASON = {
     "plus_snv": None,
     "swap": None,
     "multi_swap": None,
-    "mismatch": "ref_mismatch_after_lift",
+    "mismatch": None,  # the target's base added as REF (RM352)
     "plus_deletion": None,
     "plus_insertion": None,
     "across_edge": "split_across_blocks",
@@ -323,7 +323,7 @@ EXPECTED_REASON = {
     "minus_edge": None,
     "source_mismatch": "source_ref_mismatch",
     "breakend": "breakend_mate_not_lifted",  # its mate, 2:20, is on a contig the chain does not cover
-    "star": "allele_not_sequence",
+    "star": None,  # carried beside its sequence ALT (RM354)
     "unknown_target": "target_contig_unmatched",
     "contig_2": "contig_not_in_chain",
 }
@@ -398,9 +398,10 @@ def test_strand_and_swaps(tmp_path: Path, setup) -> None:
     assert swap["ref"] == SWAP_BASE and swap["alts"] == [s1(SWAP_POS)]
     assert swap["gt"] == [1, 0] and swap["gt_alleles"] == [s1(SWAP_POS), SWAP_BASE]
     assert report["swap"]["lift_swapped"] is True
-    # Vectors stay indexed over source_alleles, never reordered; the dosage counted the other allele.
+    # Vectors stay indexed over source_alleles, never reordered; the dosage counted the other allele, so on
+    # this diploid one-ALT row it is the ploidy less it (RM353).
     assert swap["gl"] == report["swap"]["gl"] and swap["source_alleles"] == report["swap"]["source_alleles"]
-    assert report["swap"]["dosage"] is not None and swap["dosage"] is None
+    assert swap["dosage"] == pytest.approx(2 - report["swap"]["dosage"], abs=1e-6)
 
     multi = calls["multi_swap"]
     assert multi["ref"] == MULTI_BASE and multi["alts"] == [MULTI_ALT_1, s1(MULTI_SWAP_POS)]
@@ -507,12 +508,18 @@ GAP_CASES = {
     # Anchor before the gap, deleted bases after it: the gap is on the anchor base only.
     "anchor": (gap_row("anchor", E["anchor"] - 1, 4, s3(E["anchor"] - 1)), None),
     "swap": (gap_row("swap", E["swap"] - 1, 3, s3(E["swap"] - 1, 2) + SWAP3_ALT).replace("\tGT\t0/1", "\tGT:PL\t0/1:10,0,40"), None),
-    "mismatch": (gap_row("mismatch", E["mismatch"] - 1, 3, s3(E["mismatch"] - 1, 2) + MISMATCH3_ALT), "ref_mismatch_after_lift"),
-    # The gap where the insertion goes, and inside the stretch a repeat's deletion could sit on.
-    "insert": (gap_row("insert", E["insert"] - 1, 2, "TGA", "1/1"), "gap_in_change"),
-    "roll": (gap_row("roll", E["roll"] - 3, 5, "GCA"), "gap_in_change"),
-    # The deleted bases include the gap's source-only ones; a span ending on one runs off its block.
-    "dt_change": (gap_row("dt_change", E["dt_change"] - 1, 4, s3(E["dt_change"] - 1)), "gap_in_change"),
+    # The target writes the flank base before the gap otherwise: its sequence is added as REF (RM352).
+    "mismatch": (gap_row("mismatch", E["mismatch"] - 1, 3, s3(E["mismatch"] - 1, 2) + MISMATCH3_ALT), None),
+    # The gap where the insertion goes, and inside the stretch a repeat's deletion could sit on: step 2b leaves
+    # them, and they are judged by their haplotypes (2c), none of which is the target's, so the target's sequence
+    # is added as REF (RM352; `ADDED_GAP_CASES`).
+    "insert": (gap_row("insert", E["insert"] - 1, 2, "TGA", "1/1"), None),
+    "roll": (gap_row("roll", E["roll"] - 3, 5, "GCA"), None),
+    # An MNV whose changed bases lie either side of the gap: no indel, so no haplotypes, and its change has no one place.
+    "mnv_change": (gap_row("mnv_change", E["insert"] - 2, 3, s3(E["insert"] - 2) + other(s3(E["insert"] - 1)) + other(s3(E["insert"]))), "gap_in_change"),
+    # The deleted bases include the gap's source-only ones (judged by haplotypes as `insert` is); a span ending on
+    # one runs off its block.
+    "dt_change": (gap_row("dt_change", E["dt_change"] - 1, 4, s3(E["dt_change"] - 1)), None),
     "dt_end": (gap_row("dt_end", E["dt_change"] - 1, 2, s3(E["dt_change"] - 1)), "split_across_blocks"),
     # Source-only bases in the flank of an SNV written in context, and a two-sided gap in a deletion's.
     "dt_flank": (gap_row("dt_flank", E["dt_flank"] - 2, 6, s3(E["dt_flank"] - 2, 5) + other(s3(E["dt_flank"] + 3))), None),
@@ -525,6 +532,10 @@ GAP_CASES = {
     "minus_anchor": (gap_row("minus_anchor", E["minus_anchor"] - 1, 3, s3(E["minus_anchor"] - 1)), None),
     "minus_mnv": (gap_row("minus_mnv", E["minus_mnv"] - 1, 3, s3(E["minus_mnv"] - 1, 2) + other(s3(E["minus_mnv"] + 1))), None),
 }
+
+
+ADDED_GAP_CASES = {"insert", "roll", "dt_change"}
+"""Gap cases lifted with the target's sequence added as REF (RM352): checked by the copies they spell, not by strings."""
 
 
 def expected_gap_lift() -> dict[str, tuple[int, str, list[str], str]]:
@@ -540,6 +551,10 @@ def expected_gap_lift() -> dict[str, tuple[int, str, list[str], str]]:
     e, gap = E["swap"], GAP_TARGET["swap"]
     # The target reads the ALT's base: REF and that ALT swap, the old REF carried across into its slot.
     out["swap"] = (at(e - 1), s3(e - 1) + gap + s3(e) + SWAP3_ALT, [s3(e - 1) + gap + s3(e, 2)], "+")
+    e, gap = E["mismatch"], GAP_TARGET["mismatch"]
+    # The target reads none of the alleles there (its flank base differs): its own bases are REF, the old REF and
+    # the ALT, each carried across, are both ALTs after it (RM352).
+    out["mismatch"] = (at(e - 1), T3[at(e - 1) - 1] + gap + s3(e, 2), [s3(e - 1) + gap + s3(e, 2), s3(e - 1) + gap + s3(e) + MISMATCH3_ALT], "+")
     e = E["dt_flank"]
     out["dt_flank"] = (at(e - 2), s3(e - 2, 2) + s3(e + 2, 2), [s3(e - 2, 2) + s3(e + 2) + other(s3(e + 3))], "+")
     e, gap = E["both"], GAP_TARGET["both"]
@@ -577,7 +592,7 @@ def test_rows_across_a_gap_state_the_same_change_on_the_targets_sequence(tmp_pat
     calls = by_case(lifted.loaded.calls.collect())
     report = by_case(lifted.report.collect())
     expected = expected_gap_lift()
-    assert set(calls) == {case for case, (_, reason) in GAP_CASES.items() if reason is None} == set(expected)
+    assert set(calls) == {case for case, (_, reason) in GAP_CASES.items() if reason is None} == set(expected) | ADDED_GAP_CASES
     for case, (pos, ref, alts, strand) in expected.items():
         r = calls[case]
         assert (r["chrom"], r["pos"], r["ref"], r["alts"]) == ("3", pos, ref, alts), case
@@ -598,6 +613,32 @@ def test_rows_across_a_gap_state_the_same_change_on_the_targets_sequence(tmp_pat
         assert (calls[case]["pos"], calls[case]["end_pos"]) == (IMAGE3[first][0] + 1, IMAGE3[last][0] + 1), case
     assert calls["swap"]["gt"] == [1, 0] and report["swap"]["lift_swapped"] is True
     assert all(report[case]["lift_swapped"] is False for case in expected if case != "swap")
+
+
+def test_rows_across_a_gap_with_the_targets_sequence_added_spell_the_persons_copies(tmp_path: Path, setup) -> None:
+    """RM352: an indel whose room meets a gap of the chain (2c) and whose haplotypes none is the target's: the
+    target's sequence is REF and the row's own alleles are ALTs after it, so over a window the chain maps base for
+    base at both ends, the copies the lifted row spells on the target are the copies the source row spells on the
+    source. Until RM352 these rows stayed behind as `gap_in_change`."""
+    store, _, _, chain = setup
+    _, lifted = gap_lifted(tmp_path, store, chain)
+    calls = by_case(lifted.loaded.calls.collect())
+    report = by_case(lifted.report.collect())
+
+    def copies(seq: str, w0: int, w1: int, at: int, alleles: list[str], gt: list[int]) -> list[str]:
+        assert seq[at : at + len(alleles[0])] == alleles[0] and w0 <= at and at + len(alleles[0]) <= w1
+        return sorted(seq[w0:at] + alleles[g] + seq[at + len(alleles[0]) : w1] for g in gt)
+
+    for case in ADDED_GAP_CASES:
+        source, row = report[case], calls[case]
+        assert (source["lift_swapped"], source["lift_ref_added"]) == (False, True), case
+        s0 = source["pos"] - 1
+        w0, w1 = s0 - 8, s0 + len(source["ref"]) + 8
+        t0, t1 = IMAGE3[w0][0], IMAGE3[w1 - 1][0] + 1
+        assert copies(T3, t0, t1, row["pos"] - 1, [row["ref"], *row["alts"]], row["gt"]) == copies(
+            S3, w0, w1, s0, [source["ref"], *source["alts"]], source["gt"]
+        ), case
+        assert row["gt"] == [g + 1 for g in source["gt"]], case
 
 
 def test_the_gap_limit_is_a_strict_bound(tmp_path: Path, setup) -> None:
@@ -800,9 +841,12 @@ def test_lifted_rows_mint_on_the_target(tmp_path: Path, setup) -> None:
     store, _, _, chain = setup
     _, lifted = lifted_from_cases(tmp_path, store, chain)
     reasons = vrs_withheld(lifted.loaded.calls).collect()["vrs_withheld"].explode(empty_as_null=False).drop_nulls().unique().to_list()
-    assert reasons == ["not_run"]
+    # The star row's `*` (carried since RM354) is withheld as VRS withholds it on any facet.
+    assert set(reasons) == {"not_run", "spanning_deletion"}
     minted = mint_vrs_ids(lifted.loaded, store).calls.collect()
-    assert minted["vrs_allele_ids"].list.drop_nulls().list.len().to_list() == (minted["alts"].list.len() + 1).to_list()
+    # Every allele but a `*` (the star row, carried since RM354), which has no sequence to mint.
+    sequences = minted["alts"].list.eval((pl.element() != "*").cast(pl.UInt32)).list.sum()
+    assert minted["vrs_allele_ids"].list.drop_nulls().list.len().to_list() == (sequences + 1).to_list()
 
 
 @pytest.mark.parametrize("compressed", [False, True], ids=["plain", "gzip"])

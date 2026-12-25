@@ -6,8 +6,8 @@ offset), and the target writes there what the case needs. Contig 2's chain is on
 gap. Expected positions and bases are read off the construction, never off the code's own strings.
 
 Before RM351 every row and block base below sat in a gap and was left behind as `no_chain_block`. Now a single-base
-row there is placed at the blocks' offset and compared with the target's base as on any row (kept, swapped, or
-`ref_mismatch_after_lift`), and a block is cut so that base is a piece of its own, compared too. An indel meeting
+row there is placed at the blocks' offset and compared with the target's base as on any row (kept, swapped, or, since
+RM352, the target's base added as REF), and a block is cut so that base is a piece of its own, compared too. An indel meeting
 the gap, and a base in a longer equal gap, stay as they were: they are the pins and the control.
 """
 
@@ -297,11 +297,14 @@ def test_a_multiallelic_snv_on_a_one_base_gap_swaps_the_targets_base_into_ref(li
     assert [alleles[i] for i in call["gt"]] == [MULTI_ALT, GAP_TARGET["multi"]]
 
 
-def test_a_snv_whose_bases_the_target_has_neither_of_stays_behind(lifted: Lifted) -> None:
-    fate = fates(lifted)["mismatch"]
-    assert fate["lift_reason"] == "ref_mismatch_after_lift"
-    assert "mismatch" not in calls(lifted)
-    assert lifted.reasons["ref_mismatch_after_lift"] >= 1
+def test_a_snv_whose_bases_the_target_has_neither_of_takes_the_targets_base_as_ref(lifted: Lifted) -> None:
+    """Until RM352 such a row stayed behind as `ref_mismatch_after_lift`; the target's base is now added as REF,
+    the row's own REF and ALT kept after it, and `0/1` becomes `1/2`: the same two bases."""
+    at = GAP0["mismatch"]
+    fate, call = fates(lifted)["mismatch"], calls(lifted)["mismatch"]
+    assert (fate["lift_reason"], fate["lift_pos"], fate["lift_swapped"], fate["lift_ref_added"]) == (None, image1(at) + 1, False, True)
+    assert call["ref"] == T1[image1(at)] == GAP_TARGET["mismatch"]
+    assert (call["alts"], call["gt"]) == ([s1(at), MISMATCH_ALT], [1, 2])
 
 
 def test_a_snv_on_the_minus_strand_gap_lifts_complemented_and_swapped(lifted: Lifted) -> None:

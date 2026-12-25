@@ -28,8 +28,11 @@ What is written, and the rules it follows:
   VCF 4.4+ files). A haplotype phased by a CGI hapLink is written `/`: VCF has no field for the
   hapLink, and `|` without its set would read back as the implicit one. `gl` is written as GL: the
   frame holds log10 likelihoods and does not remember
-  whether the source wrote PL. `gl`, `gp` and `ad` are written only when `source_alleles`, the order
-  they are indexed over, is the written `[REF] + ALTs`; otherwise they are left out and counted.
+  whether the source wrote PL. `gl`, `gp` and `ad` are written as they are when `source_alleles`, the order
+  they are indexed over, is the written `[REF] + ALTs`. Where `source_alleles` is the written ALTs and REF none of
+  them (a lift added the target's REF, RM352), AD is written with a missing first value and GL and GP re-placed in
+  VCF's genotype order over the one more allele at the GT's ploidy, every genotype holding the added REF missing.
+  Otherwise, or where a vector's length does not fit, they are left out and counted.
   `hq` is written as HQ, declared `Number=2` as VCF reserves it: `.` per unscored allele, and a
   haploid row's second value missing (`51,.`, as CGI's vcfBeta writes it), which the loader reads back
   as the one value. A row with more than two GT alleles cannot be written under `Number=2`, and its
@@ -112,6 +115,7 @@ carry a real name; the sample column is the facet's `sample`, as given.
 import hashlib
 import io
 import logging
+import math
 import os
 from dataclasses import dataclass
 from enum import Enum
@@ -141,6 +145,7 @@ from just_vcf.schema import (
     canonical_chrom,
     derived_evidence,
     extra_declared,
+    genotypes_shifted,
     unstated_sequence_alt,
 )
 from just_vcf.tabix import TabixIndexer
@@ -678,8 +683,53 @@ def _vectors_indexable() -> pl.Expr:
     return (pl.col("source_alleles") == pl.concat_list(_written_ref(), pl.col("alts"))).fill_null(False)
 
 
-def _has_vector() -> pl.Expr:
-    return pl.any_horizontal(pl.col(name).list.len().fill_null(0) > 0 for name in ("gl", "gp", "ad"))
+def _vectors_added() -> pl.Expr:
+    """True where `source_alleles` are the written ALTs and REF is none of them: a lift added the target's REF
+    before the row's alleles (RM352), so each vector's values are those of ALT 1 onwards, and the added REF has
+    none."""
+    source = pl.col("source_alleles")
+    return ((source == pl.col("alts")) & ~source.list.contains(_written_ref())).fill_null(False)
+
+
+def _added_genotype_batch(batch: pl.Series) -> pl.Series:
+    """Per-genotype values (`gl`, `gp`) of rows whose REF a lift added (`_vectors_added`), re-placed in VCF's
+    genotype order over one more allele, every genotype holding the added REF missing (`schema.genotypes_shifted`);
+    null on every other row, and where the vector does not hold one value per genotype at the GT's ploidy. Mapped a
+    batch at a time, so the plan streams; only the few such rows are worked in Python."""
+    present = batch.is_not_null().arg_true()
+    if present.len() == 0:
+        return pl.Series(batch.name, [], dtype=pl.List(pl.Float32)).extend_constant(None, len(batch))
+    values = []
+    for row in batch.gather(present).to_list():
+        alleles, ploidy, vector = row["alleles"], row["ploidy"], row["values"]
+        fits = vector is not None and ploidy and len(vector) == math.comb(alleles + ploidy - 1, ploidy)
+        values.append(genotypes_shifted(vector, alleles, ploidy) if fits else None)
+    moved = pl.DataFrame({"_i": present, "_v": pl.Series(values, dtype=pl.List(pl.Float32))})
+    every = pl.DataFrame({"_i": pl.int_range(0, len(batch), eager=True, dtype=present.dtype)})
+    return every.join(moved, on="_i", how="left", maintain_order="left")["_v"].alias(batch.name)
+
+
+def _vector_texts() -> dict[str, pl.Expr]:
+    """AD, GL and GP as written: as they are where `source_alleles` is the written `[REF] + ALTs`; on a row whose
+    REF a lift added (`_vectors_added`), AD with a missing first value and GL and GP re-placed over the one more
+    allele (`_added_genotype_batch`), where they hold one value per source allele or genotype; null otherwise."""
+    exact, added = _vectors_indexable(), _vectors_added()
+    alleles = pl.col("source_alleles").list.len()
+    texts = {"AD": pl.when(exact).then(_list_text("ad")).when(added & (pl.col("ad").list.len() == alleles)).then(pl.concat_str(pl.lit(".,"), _list_text("ad")))}
+    for key, name in (("GL", "gl"), ("GP", "gp")):
+        moved = (
+            pl.when(added & (pl.col(name).list.len() > 0))
+            .then(pl.struct(pl.col(name).alias("values"), alleles.alias("alleles"), pl.col("gt").list.len().alias("ploidy")))
+            .map_batches(_added_genotype_batch, return_dtype=pl.List(pl.Float32), is_elementwise=True)
+        )
+        text = moved.list.eval(_number_text(pl.element()).fill_null(".")).list.join(",")
+        texts[key] = pl.when(exact).then(_list_text(name)).otherwise(text)
+    return texts
+
+
+def _vectors_dropped() -> pl.Expr:
+    """True on a row with a GL, GP or AD value that `_vector_texts` does not write."""
+    return pl.any_horizontal((pl.col(name).list.len().fill_null(0) > 0) & text.is_null() for name, text in zip(("ad", "gl", "gp"), _vector_texts().values()))
 
 
 def _has_haplink() -> pl.Expr:
@@ -780,16 +830,16 @@ def _hq_text() -> pl.Expr:
 
 def _format_values(ploidy: int, v45: bool = False) -> dict[str, pl.Expr]:
     """Each FORMAT key's text per row, null where the row has no value for it."""
-    vectors = _vectors_indexable()
+    vectors = _vector_texts()
     return {
         "GT": _gt_text(ploidy, v45),
         "GQ": pl.col("gq").cast(pl.String),
         "HQ": _hq_text(),
         "DP": pl.col("dp").cast(pl.String),
         "MIN_DP": pl.lit(None, dtype=pl.String),
-        "AD": pl.when(vectors).then(_list_text("ad")),
-        "GL": pl.when(vectors).then(_list_text("gl")),
-        "GP": pl.when(vectors).then(_list_text("gp")),
+        "AD": vectors["AD"],
+        "GL": vectors["GL"],
+        "GP": vectors["GP"],
         "DS": _number_text(pl.col("dosage")),
         "FT": pl.when(pl.col("sample_filters").list.len() > 0).then(pl.col("sample_filters").list.join(";")),
         "PS": _ps_text(),
@@ -817,7 +867,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             *[(pl.col("_unwritable") == reason).sum().alias(f"n_{reason}") for reason in _UNWRITABLE_REASONS],
             *[text.is_not_null().any().alias(f"has_{key}") for key, text in values.items()],
             *[text.is_not_null().any().alias(f"has_info_{key}") for key, text in _sv_info_values(v45).items()],
-            (_has_vector() & ~_vectors_indexable() & pl.col("_unwritable").is_null()).sum().alias("n_vectors_dropped"),
+            (_vectors_dropped() & pl.col("_unwritable").is_null()).sum().alias("n_vectors_dropped"),
             *[
                 (pl.col("hq").list.drop_nulls().list.len().fill_null(0).gt(0) & ~_hq_writable() & pl.col("_unwritable").is_null() & fits)
                 .sum()

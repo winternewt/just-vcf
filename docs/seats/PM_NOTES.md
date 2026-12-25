@@ -31,8 +31,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
   charter's wording is D14's, not the proposal's.
 - **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
 - **D11, ancestry "fits no group":** accepted, RM363, the lead is building it. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
-- **On the desk since 2026-12-25:** #1005, a 0.2.2 with RM346's fix alone or wait for 0.3.0 (default: wait). #1006 is answered: the charter's sentence
-  changes now, D14; the lead makes the edit. just-prs is on 0.2.1, pinned `<0.3`: it takes a 0.2.2 by its lock, not 0.3.0. Only the changelog conflicts when the fix goes on v0.2.1.
+- **0.2.2 is decided, D15 (desk #1005):** 0.2.1 plus RM346 alone; the lead cuts it, the person uploads it. just-prs takes it by its lock (pinned `<0.3`): tell its lead once it is on PyPI.
+- **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **0.1.1** needs no upload any more: 0.2.0 carries its fix (S9).

@@ -25,6 +25,7 @@ from just_vcf import (
     Loaded,
     ReferenceStore,
     SilenceNotReferenceError,
+    consensus,
     genotype_evidence,
     liftover,
     load,
@@ -261,3 +262,13 @@ def test_an_inferred_row_is_graded_below_a_block(tmp_path: Path) -> None:
     assert set(again["grade_basis"].to_list()) == {"inferred_from_silence"}
     assert set(graded.filter(pl.col("evidence_basis") == "assay")["grade_basis"].to_list()) == {"gq"}
 
+
+
+def test_consensus_refuses_an_inferred_facet_beside_its_parent(tmp_path: Path) -> None:
+    """The inferred rows restate the parent's silence: never a second witness beside it. A lifted facet and its
+    parent share a lineage, which consensus refuses before it reads a row (tests/test_consensus.py shows an inferred
+    row read with its method's silence error, as a row derived from a reference call)."""
+    store, loaded, chain, target = setup(tmp_path, False)
+    lifted = liftover(loaded, chain, store, target=target, from_silence=True)
+    with pytest.raises(ValueError, match="was made from facet"):
+        consensus([loaded, lifted.loaded], atlas=None, default_rate=0.01)

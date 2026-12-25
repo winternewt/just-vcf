@@ -1688,9 +1688,12 @@ holding that collection and the target.
    plain VCF cannot show. 566 of the 919 rows lie outside a confident region (or beside an indel), where nothing checks
    them; 160 of those sit on a gVCF no-call or filtered reference block, against 7 of the 353 judged. The control, the
    same facet less its rows on chr21:33,000,000-43,000,000, invents 161 rows inside the stretch, where HG002 carries a
-   variant the cut silenced, and none of them real (GIAB's reference sites on chr21 lie past 40 Mb). A row inferred from
+   variant the cut silenced, and none of them real (GIAB's 71 reference sites on chr21 lie within 20 kb of 46 Mb). A row inferred from
    silence is as right as the caller's silence: about 3 in 100 are false where they can be checked, and the share is
-   likely higher where the caller's coverage was poor. Decisions, each with what was rejected:
+   likely higher where the caller's coverage was poor. 12 of the 919 share their target position with a caller's row the
+   lift put there from another source base (none lies under another row's span, and no base is inferred twice); both
+   are kept, and which kind each is (a minus-strand indel re-anchored one base left, a doubly aligned stretch) was not
+   looked into. Decisions, each with what was rejected:
    - Off by default, written only when asked, and marked (D13). Rejected: recovering by default, where most people's
      file would gain rows no caller wrote and some of them false; and leaving plain VCFs out, where they lose these
      variants.
@@ -1701,7 +1704,8 @@ holding that collection and the target.
    - Graded below a block: `genotype_evidence` grades it `inferred_from_silence` (asserted, no vector, no number)
      before any quantity a step may have put on the row; a caller's unquantified call is `gt_only`, a bare block
      `block`. `consensus` reads it as a derived row, with its method's silence error, as it reads the facet's silence
-     itself, never as a call, and refuses the lifted facet beside its parent (one lineage). `concordance` flags it
+     itself, never as a call, and refuses the lifted facet beside its parent (one lineage, refused before a row is
+     read). `concordance` flags it
      (`a_derived`, `b_derived`), `reference_support` answers `call` with that grade, `karyotype` reads `assay` rows
      only, `write_vcf` writes INFO `JUST_VCF_EVIDENCE=inferred_from_silence` and `load` reads it back.
    - The ploidy from the calls either side, never the contig's majority and never 2 by default. Rejected: the contig's

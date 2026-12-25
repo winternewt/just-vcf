@@ -327,6 +327,13 @@ def test_on_x_a_man_with_two_alleles_and_a_woman_with_one_are_left_out(tmp_path:
     made = build_panel({"X": source}, people, tmp_path / "panel", name="n", release="1")
     assert made.contigs["X"].records == 1
     assert made.contigs["X"].dropped == {"two_alleles_on_one_copy": 1, "one_copy_unexpected": 1}
+    # Counted under the woman's reason, and the man is in the way as well.
+    both = write_source(tmp_path / "both.vcf", people, [records[0], record(NON_PAR + 1, "A", "C", ["0|1", "1", *good[2:]], chrom="X")], chrom="X")
+    whole = build_panel({"X": both}, people, tmp_path / "whole", name="n", release="1", min_ac=0)
+    assert whole.contigs["X"].dropped == {"one_copy_unexpected": 1}
+    assert panel_manifest(subset_panel(whole, tmp_path / "man", exclude=["Q01"]).folder).contigs["X"].lost == 0
+    with pytest.raises(ValueError, match="1 records"):
+        subset_panel(whole, tmp_path / "neither", exclude=["Q00", "Q01"])
     with pytest.raises(ValueError, match="no stated sex"):
         build_panel({"X": source}, people.with_columns(pl.lit(None, dtype=pl.UInt8).alias("sex")), tmp_path / "other", name="n", release="1")
 
@@ -497,7 +504,8 @@ def test_a_subset_that_would_need_a_record_the_build_left_out_is_refused_or_says
     made = build(tmp_path, people, records)
     lost = lambda panel: panel_manifest(panel.folder).contigs["22"].lost  # noqa: E731
     assert lost(made) == 0
-    assert lost(subset_panel(made, tmp_path / "other", exclude=["Q01"])) == 0
+    for i, person in enumerate(("Q01", "Q02")):  # without Q02, Q00 still stands in the way at 400
+        assert lost(subset_panel(made, tmp_path / f"other{i}", exclude=[person])) == 0
     with pytest.raises(ValueError, match="2 records"):
         subset_panel(made, tmp_path / "refused", exclude=["Q00"])
     assert not (tmp_path / "refused").exists()

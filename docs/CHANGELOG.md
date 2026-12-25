@@ -4,6 +4,31 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The GRCh37 and GRCh38 test store is rebuilt at `/cache/just-dna-cache/rm374/reference`** (RM374). `verify` over
+  `/data/just-dna-cache/rm327/reference` found 264 of its 265 sequences intact and GRCh37 chr7 damaged (3,626 R,
+  3,696 Y, 4,133 U and substitutions); `resolve_ref` now refuses a facet with chr7 rows there. GRCh37 is rebuilt
+  from Ensembl's FASTA, its md5s checked against NCBI's GRCh37.p13 analysis-set sequences, GRCh38 copied through
+  its bases after `verify` passed on it; both collections keep their digests, and `verify` reads all 265 sequences
+  as matches (PROVENANCE). The opt-in suites' `JUST_VCF_TEST_REFERENCE_DIR` points there. RM351's four-contig store
+  verifies intact; the default cache dir holds no reference store, so the sibling apps share none there. Data only.
+- **Reference store integrity: `ReferenceStore.verify`, `just-vcf verify-reference`, and `resolve_ref` refuses a
+  damaged contig** (RM374). A store on the failing /data disk returned GRCh37 chr7 with md5 `9c02691b…` where it
+  had recorded `618366e9…` (11,455 letters that are no base, and substitutions); the file's modification time is
+  its write in October and its status-change time the day /data was copied back. `resolve_ref` trusted the
+  records and the damage showed only as REF mismatches.
+  `ReferenceStore.verify(collection=None)` reads every sequence back through `fetch` in 8 Mb windows and returns a
+  `StoreVerification` of one `SequenceCheck` per sequence (`match`, `mismatch` or `unreadable`, with the recorded
+  and computed md5, the sha512t24u check, and the letters outside ACGTN and outside the IUPAC codes); true only
+  when every sequence matched, `intact` None for an empty store. `just-vcf verify-reference [STORE]` prints the
+  counts per outcome and per collection, never a name or path, and exits 15 (`ExitCode.REFERENCE_DAMAGED`) on any
+  sequence that is not a match; `check` and `convert` exit 15 too when refused so. `resolve_ref` reads back each
+  contig its rows are read from before reading a base or reusing a spill, and refuses the facet with
+  `DamagedReferenceError` (a `ReferenceMismatchError`) when one fails (SCHEMA, "A damaged store refuses the
+  facet"). A match is kept per sequence file under the cache's `reference_checks/`, keyed by the file's identity,
+  so the first run on a store reads each contig it needs once; a verdict file that is not one is read again. A
+  byte that is not UTF-8 in a store that keeps bases as bytes, on which gtars 0.12.1 panics, is `unreadable`, and
+  `resolve_ref` refuses before a read reaches the panic. New: `DamagedReferenceError`, `SequenceCheck`,
+  `SequenceOutcome`, `StoreVerification`. Minor.
 - **RM356 counted: no indel, MNV or SV end on a one-base chain gap is worth a rule yet** (RM351's residuals). Over UCSC
   hg19ToHg38's 10,667 one-base gaps and HG002's public GRCh37 files, every GIAB benchmark record reaching such a base is
   a single-base row (1,736), which RM351 lifts; Illumina's 2014 plain VCF has no indel anchored on one, 4 whose REF span

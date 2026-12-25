@@ -80,7 +80,16 @@ from just_vcf.query import Dimension, GenotypeClass, Presence, PresenceBasis, Qu
 from just_vcf.readings import READINGS, ReadingKind, Readings, ReadingState, reading_groups, readings, summarize_readings
 from just_vcf.phasing import cis_phased_blocks
 from just_vcf.positions import LiftedPositions, lift_positions
-from just_vcf.reference import ReferenceMismatchError, ReferenceStore, reference_dir, resolve_ref
+from just_vcf.reference import (
+    DamagedReferenceError,
+    ReferenceMismatchError,
+    ReferenceStore,
+    SequenceCheck,
+    SequenceOutcome,
+    StoreVerification,
+    reference_dir,
+    resolve_ref,
+)
 from just_vcf.rejoin import rejoin_split
 from just_vcf.relatedness import Relatedness, RelationBand, SitePanel, pairwise_relatedness, relatedness, same_person
 from just_vcf.rows import load_rows
@@ -269,6 +278,7 @@ __all__ = [
     "normalize",
     "people",
     "check_pedigree",
+    "DamagedReferenceError",
     "expected_kinship",
     "query",
     "open_payload",
@@ -290,8 +300,11 @@ __all__ = [
     "person_karyotype",
     "pgen_samples",
     "person_sex_chromosome_evidence",
+    "SequenceCheck",
+    "SequenceOutcome",
     "sex_chromosome_evidence",
     "sniff",
+    "StoreVerification",
     "table_samples",
     "vcf_samples",
     "vrs_withheld",

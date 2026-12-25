@@ -30,22 +30,31 @@ An autosome of another length or md5 means another assembly, and the whole facet
 its rows counted in the warnings: X, Y and MT among them, where assemblies of one build legitimately
 differ (F20). Nothing falls back to an unchecked read.
 
+Nor to an unchecked sequence (RM374): before a base is read, each contig the facet's rows are read from is
+read back whole and must hash to the sha512t24u and md5 the store recorded when it wrote it
+(`ReferenceStore.check_intact`). A store on a failing disk once returned GRCh37 chr7 with 11,455 letters
+that are no base while its records still read correct; a contig that fails refuses the facet
+(`DamagedReferenceError`). `ReferenceStore.verify` reads a whole store back the same way.
+
 Coordinates: `pos` is 1-based; the store takes 0-based half-open ranges. `_span` is the one place
 that converts between them (charter 13).
 """
 
+import base64
 import hashlib
 import json
 import logging
 import os
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
 import polars as pl
 from gtars.refget import RefgetStore
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from just_vcf.assembly import RowsInference, infer_assembly_from_rows, sample_snv_rows
 from just_vcf import cache, callset, masked
@@ -190,6 +199,111 @@ class ReferenceMismatchError(ValueError):
     """The reference cannot serve this facet: another assembly, or nothing could be shown to match."""
 
 
+class DamagedReferenceError(ReferenceMismatchError):
+    """A contig the facet's rows are read from returns bases that do not hash to the digests the store
+    recorded when it wrote them, or cannot be read at all (RM374): the store is damaged, not another
+    assembly. `verification` holds every contig checked. A subclass of `ReferenceMismatchError`, so a
+    caller that catches that one still refuses."""
+
+    def __init__(self, message: str, verification: "StoreVerification") -> None:
+        super().__init__(message)
+        self.verification = verification
+
+
+class SequenceOutcome(str, Enum):
+    """What reading one sequence back from the store found (`ReferenceStore.verify`)."""
+
+    MATCH = "match"
+    """Every base read, as many as recorded, hashing to the recorded sha512t24u digest and, where the store
+    recorded one, md5."""
+    MISMATCH = "mismatch"
+    """Read whole, but another length or another digest than the store recorded: the bytes changed."""
+    UNREADABLE = "unreadable"
+    """The store could not return the bases (a file missing or cut short)."""
+
+
+class SequenceCheck(BaseModel):
+    """One sequence read back from the store and checked against what the store recorded at write."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    digest: str
+    """The refget sequence digest the store keeps the sequence under (`SQ.` stripped)."""
+    length: int
+    """The length the store recorded."""
+    outcome: SequenceOutcome
+    bases_read: int
+    recorded_md5: str
+    """The md5 the store recorded, `""` where it recorded none."""
+    computed_md5: str | None
+    """The md5 of the bases read; None where they could not all be read."""
+    md5_matches: bool | None
+    """None where the store recorded no md5 or the bases could not all be read."""
+    digest_matches: bool | None
+    """Whether the bases read hash to `digest`; None where they could not all be read."""
+    letters: dict[str, int] = {}
+    """Each letter read that is not A, C, G, T or N, with its count (uppercase, as `fetch` returns bases)."""
+    non_acgtn: int = 0
+    """Letters read outside A, C, G, T and N: IUPAC ambiguity codes, which an assembly may legitimately
+    hold (GRCh37's chr3 has an M and two R), and anything else."""
+    non_iupac: int = 0
+    """Letters read outside A, C, G, T, N and the IUPAC ambiguity codes: no base at all (a `U`, a digit)."""
+    error: str | None = None
+    """Why an unreadable sequence could not be read: gtars' message, which can name the store's path."""
+    collections: tuple[str, ...] = ()
+    """The checked collections that hold the sequence."""
+    from_verdict: bool = False
+    """True where `check_intact` took a match recorded for this same file instead of reading it again."""
+
+
+class StoreVerification(BaseModel):
+    """The outcome of reading a store's sequences back (`ReferenceStore.verify`, `check_intact`).
+
+    True only when every sequence checked matched. `intact` is None when there was nothing to check
+    (an empty store): unknown, not intact."""
+
+    model_config = ConfigDict(frozen=True)
+
+    sequences: tuple[SequenceCheck, ...]
+
+    @property
+    def intact(self) -> bool | None:
+        if not self.sequences:
+            return None
+        return all(check.outcome is SequenceOutcome.MATCH for check in self.sequences)
+
+    def __bool__(self) -> bool:
+        return self.intact is True
+
+    @property
+    def mismatches(self) -> tuple[SequenceCheck, ...]:
+        return tuple(check for check in self.sequences if check.outcome is SequenceOutcome.MISMATCH)
+
+    @property
+    def unreadable(self) -> tuple[SequenceCheck, ...]:
+        return tuple(check for check in self.sequences if check.outcome is SequenceOutcome.UNREADABLE)
+
+    def counts(self, collection: str | None = None) -> dict[str, int]:
+        """Sequences per outcome, every outcome named; of one collection's sequences when given."""
+        found = Counter(check.outcome.value for check in self.sequences if collection is None or collection in check.collections)
+        return {outcome.value: found.get(outcome.value, 0) for outcome in SequenceOutcome}
+
+
+VERIFY_VERSION = 1
+"""Part of a kept verdict's key (`check_intact`): bumped whenever what makes a sequence `match` changes, so
+no verdict an older rule wrote is taken."""
+
+_VERIFY_WINDOW = 1 << 23
+"""Bases read at once when a sequence is read back: a bounded window, so a chromosome is never held whole."""
+
+_IUPAC_LETTERS = frozenset(_IUPAC)
+"""The ambiguity codes, N among them: a letter outside these and A, C, G, T is no base at all."""
+
+_CHECKS_DIR = "reference_checks"
+"""Where under `cache_dir()` `check_intact` keeps its verdicts, one small JSON file per sequence file."""
+
+
 class ContigCheck(str, Enum):
     """How a facet's contig was matched against a reference contig. The first two allow reading."""
 
@@ -239,6 +353,8 @@ class ReferenceStore:
         self.store = store
         self.path = path
         self._uppercase: set[str] | None = None
+        self._intact: dict[str, SequenceCheck] = {}
+        """Matches `check_intact` found on sequences it could not key a kept verdict by (no file of their own)."""
 
     @classmethod
     def open(cls, path: Path | str | None = None) -> "ReferenceStore":
@@ -409,6 +525,167 @@ class ReferenceStore:
             self._uppercase = found
         return self._uppercase
 
+    def verify(self, collection: str | None = None) -> StoreVerification:
+        """Read every sequence back and check it against what the store recorded when it wrote it (RM374).
+
+        Each sequence of the store, or of `collection` only, is read through `fetch`, the path every reader
+        takes, in windows of `_VERIFY_WINDOW` bases, so no chromosome is held whole. Its md5 and sha512t24u
+        are computed from the bases returned and compared with the md5 the store recorded and the digest it
+        keeps the sequence under, and every letter other than A, C, G, T and N is counted. A sequence read
+        whole whose length or digests differ is a `mismatch`; one the store could not return is
+        `unreadable` (gtars raises `KeyError` for a file missing or cut short, and panics on a byte that is not
+        UTF-8 in a store that keeps bases as bytes). A sequence the store recorded
+        no md5 for is judged by its sha512t24u alone, with `md5_matches` None.
+
+        Always reads: a verdict `check_intact` kept is never taken, so this is the check to run on a store
+        that may have changed under its files' unchanged metadata. Writes nothing.
+        """
+        if collection is not None:
+            contigs = self.contigs(collection)
+            holders = {contig.digest: (collection,) for contig in contigs}
+        else:
+            contigs = sorted(
+                (
+                    Contig(name=meta.name, length=int(meta.length), md5=meta.md5 or "", digest=meta.sha512t24u.removeprefix("SQ."))
+                    for meta in self.store.list_sequences()
+                ),
+                key=lambda contig: (contig.name, contig.digest),
+            )
+            holders = self._holders()
+        return StoreVerification(sequences=tuple(self._read_back(contig, holders.get(contig.digest, ())) for contig in _unique(contigs)))
+
+    def check_intact(self, contigs: Iterable[Contig]) -> StoreVerification:
+        """`verify` over `contigs` only, taking a match kept from an earlier read of the same file.
+
+        The verdict is kept under `cache_dir()/reference_checks/`, keyed by the sequence's file identity
+        (its resolved path, device, inode, size, modification and status-change times) together with the
+        digest, md5 and length the store recorded and `VERIFY_VERSION`. A file rewritten, replaced or copied
+        back, even with its size and modification time kept, changes its inode or status-change time, and is
+        read again. A change of the bytes that leaves all of that alone (a disk that decays in place) is not
+        seen until `verify` reads them. Only matches are kept: a mismatch or an unreadable sequence is read
+        again on every call, so a repaired store is believed as soon as it is repaired. A sequence with no file
+        of its own (an in-memory store, a packed layout) is read once per `ReferenceStore` object.
+        """
+        holders = self._holders()
+        found = []
+        for contig in _unique(list(contigs)):
+            kept = self._kept_verdict(contig, holders.get(contig.digest, ()))
+            if kept is not None:
+                found.append(kept)
+                continue
+            check = self._read_back(contig, holders.get(contig.digest, ()))
+            if check.outcome is SequenceOutcome.MATCH:
+                self._keep_verdict(contig, check)
+            found.append(check)
+        return StoreVerification(sequences=tuple(found))
+
+    def _read_back(self, contig: Contig, collections: tuple[str, ...]) -> SequenceCheck:
+        """One sequence read through `fetch` in bounded windows and checked (`verify`)."""
+        md5, sha, letters, read = hashlib.md5(), hashlib.sha512(), Counter(), 0
+        common = {"name": contig.name, "digest": contig.digest, "length": contig.length, "recorded_md5": contig.md5, "collections": collections}
+        try:
+            for start in range(0, contig.length, _VERIFY_WINDOW):
+                (text,) = self.fetch(contig, [(start, min(start + _VERIFY_WINDOW, contig.length))])
+                data = text.encode()
+                md5.update(data)
+                sha.update(data)
+                read += len(data)
+                foreign = data.translate(None, b"ACGTN")
+                if foreign:
+                    letters.update(foreign.decode())
+        except BaseException as err:
+            # gtars raises KeyError for a file missing or cut short, and for a byte that is not UTF-8 in a store
+            # that keeps bases as bytes it panics (pyo3's PanicException, a BaseException; gtars 0.12.1). Both
+            # mean the store cannot return these bases. Anything else is no answer about the store.
+            if not isinstance(err, (KeyError, OSError, UnicodeDecodeError)) and not _gtars_panic(err):
+                raise
+            return SequenceCheck(
+                **common, outcome=SequenceOutcome.UNREADABLE, bases_read=read, computed_md5=None, md5_matches=None,
+                digest_matches=None, letters=dict(letters), non_acgtn=sum(letters.values()),
+                non_iupac=sum(n for letter, n in letters.items() if letter not in _IUPAC_LETTERS), error=f"{type(err).__name__}: {err}",
+            )  # fmt: skip
+        computed = md5.hexdigest()
+        md5_matches = computed == contig.md5.lower() if contig.md5 else None
+        digest_matches = base64.urlsafe_b64encode(sha.digest()[:24]).decode() == contig.digest
+        whole = read == contig.length and digest_matches and md5_matches is not False
+        return SequenceCheck(
+            **common, outcome=SequenceOutcome.MATCH if whole else SequenceOutcome.MISMATCH, bases_read=read,
+            computed_md5=computed, md5_matches=md5_matches, digest_matches=digest_matches, letters=dict(sorted(letters.items())),
+            non_acgtn=sum(letters.values()), non_iupac=sum(n for letter, n in letters.items() if letter not in _IUPAC_LETTERS),
+        )  # fmt: skip
+
+    def _holders(self) -> dict[str, tuple[str, ...]]:
+        """Each sequence digest with the collections that hold it, from the collections' metadata."""
+        found: dict[str, list[str]] = {}
+        for digest in self.collections():
+            for sequence in self.store.get_collection_level2(digest)["sequences"]:
+                found.setdefault(sequence.removeprefix("SQ."), []).append(digest)
+        return {sequence: tuple(holders) for sequence, holders in found.items()}
+
+    def _sequence_file(self, digest: str) -> Path | None:
+        """The file a standalone on-disk store keeps the sequence's bytes in, by the path template its
+        `rgstore.json` names; None for an in-memory store, another layout, or no such file."""
+        if self.path is None:
+            return None
+        manifest = self.path / "rgstore.json"
+        if not manifest.is_file():
+            return None
+        meta = json.loads(manifest.read_text())
+        template = meta.get("seqdata_path_template")
+        # A store gtars wrote before it recorded a layout is standalone: one file per sequence.
+        if meta.get("layout", "standalone") != "standalone" or not isinstance(template, str):
+            return None
+        path = self.path / template.replace("%s2", digest[:2]).replace("%s", digest)
+        return path if path.is_file() else None
+
+    def _verdict_path(self, contig: Contig) -> tuple[Path, dict[str, object]] | None:
+        """Where a kept verdict for the contig's current file lives, and the identity it is keyed by."""
+        file = self._sequence_file(contig.digest)
+        if file is None:
+            return None
+        stat = file.stat()
+        identity: dict[str, object] = {
+            "verify_version": VERIFY_VERSION, "file": str(file.resolve()), "device": stat.st_dev, "inode": stat.st_ino,
+            "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "ctime_ns": stat.st_ctime_ns,
+            "digest": contig.digest, "md5": contig.md5, "length": contig.length,
+        }  # fmt: skip
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:32]
+        return cache_dir() / _CHECKS_DIR / f"{key}.json", identity
+
+    def _kept_verdict(self, contig: Contig, collections: tuple[str, ...]) -> SequenceCheck | None:
+        """The match kept for this very file, or for a fileless sequence the one this object found, under
+        the name and collections the caller reads it by."""
+        where = self._verdict_path(contig)
+        if where is None:
+            return self._intact.get(contig.digest)
+        path, identity = where
+        if not path.is_file():
+            return None
+        kept = _read_verdict(path)
+        if kept is None or kept.get("identity") != identity:
+            return None
+        found = kept.get("check")
+        if not isinstance(found, dict) or found.get("outcome") != SequenceOutcome.MATCH.value:
+            return None
+        try:
+            return SequenceCheck.model_validate({**found, "name": contig.name, "collections": collections, "from_verdict": True})
+        except ValidationError:
+            # A verdict cut short or rewritten is no verdict: the contig is read again.
+            return None
+
+    def _keep_verdict(self, contig: Contig, check: SequenceCheck) -> None:
+        """Keep a match for `check_intact`, atomically: a reader sees the whole file or none."""
+        where = self._verdict_path(contig)
+        if where is None:
+            self._intact[contig.digest] = check
+            return
+        path, identity = where
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staged = path.with_suffix(f".{os.getpid()}.tmp")
+        checked = datetime.now(timezone.utc).isoformat()
+        staged.write_text(json.dumps({"identity": identity, "checked": checked, "check": check.model_dump(mode="json")}, sort_keys=True))
+        os.replace(staged, path)
+
     def _label_from_lengths(self, digest: str) -> str | None:
         """The assembly contig 1's length names (`CHR1_LENGTHS`); None where the collection has no
         contig 1, or more than one sequence whose canonical name is `1` (`chr1` and `1`), since which
@@ -429,6 +706,28 @@ class ReferenceStore:
         if ASSEMBLY_NAMESPACE not in self._namespaces() or assembly_label not in self.store.list_collection_aliases(ASSEMBLY_NAMESPACE):
             return None
         return self.store.get_collection_metadata_by_alias(ASSEMBLY_NAMESPACE, assembly_label).digest
+
+
+def _gtars_panic(err: BaseException) -> bool:
+    """Whether `err` is a Rust panic gtars surfaced through pyo3 (`pyo3_runtime.PanicException`), which
+    pyo3 makes a `BaseException` and does not export under a stable import path."""
+    return type(err).__module__ == "pyo3_runtime" and type(err).__name__ == "PanicException"
+
+
+def _read_verdict(path: Path) -> dict | None:
+    """A kept verdict file as a mapping; None where it is not one (cut short, rewritten, unreadable)."""
+    try:
+        found = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _unique(contigs: list[Contig]) -> list[Contig]:
+    """The contigs with each sequence once, by digest, in their order: `XY` is read from X's sequence, and a
+    sequence two collections share is one file."""
+    seen: set[str] = set()
+    return [contig for contig in contigs if not (contig.digest in seen or seen.add(contig.digest))]
 
 
 @dataclass(frozen=True)
@@ -474,7 +773,11 @@ def resolve_ref(
     Raises `ReferenceMismatchError` when no collection can be shown to be the facet's assembly, when
     an autosome's stated length or md5 disagrees with the reference, or when more than one collection
     fits equally and `collection` does not choose. A stated X, Y or MT that disagrees leaves its rows
-    unread, counted per contig in the warnings (F20).
+    unread, counted per contig in the warnings (F20). Raises `DamagedReferenceError`, a
+    `ReferenceMismatchError`, when a contig the rows are read from returns bases that no longer hash to
+    the digests the store recorded, or cannot be read (RM374, `_refuse_damaged`): checked before any base
+    is read and before a spill an earlier run wrote is reused. The first run on a store reads each such
+    contig whole once; `ReferenceStore.check_intact` keeps the match for that file.
     """
     versions = {"SCHEMA_VERSION": SCHEMA_VERSION, "RESOLVE_VERSION": RESOLVE_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT, "RESOLVE_LAYOUT": RESOLVE_LAYOUT}
     cache.sweep_stale(cache.RESOLVE_SPILL, versions)
@@ -485,6 +788,10 @@ def resolve_ref(
     if facet["ref_seqcol_digest"] is not None:
         raise ValueError(f"facet {facet['facet_id']}: REF was already read (from {facet['ref_seqcol_digest']}); resolve the facet as loaded")
     store, facet, inferred, plan, rows_per_chrom = _fit(loaded, facet, reference, collection)
+    # The contigs REF is read from, each one sequence (F24). Their bases are checked against the digests the
+    # store recorded before any is read, and before a spill an earlier run wrote is reused (RM374).
+    readable = sorted(chrom for chrom in rows_per_chrom if chrom is not None and plan.checks.get(chrom) in _READABLE and chrom in plan.contigs)
+    _refuse_damaged(store, plan, readable, facet["facet_id"])
 
     warnings = [f"assembly inferred from the rows as {inferred.label}: {inferred.summary()}"] if inferred is not None else []
     warnings += _contig_warnings(plan, rows_per_chrom)
@@ -512,7 +819,6 @@ def resolve_ref(
             # A part per group of whole contigs (`canonical_batches`), read in one scan and written as
             # one file. Rows on a contig that cannot be read pass through as they are, all of a group's
             # at once; each readable contig is read on its own, as REF comes from its one sequence (F24).
-            readable = sorted(chrom for chrom in rows_per_chrom if chrom is not None and plan.checks.get(chrom) in _READABLE and chrom in plan.contigs)
             for index, batch in enumerate(canonical_batches({chrom: n for chrom, n in rows_per_chrom.items() if chrom is not None})):
                 rows = source.filter(pl.col("chrom").is_in(batch)).collect()
                 pieces = [rows.filter(~pl.col("chrom").is_in(readable))]
@@ -564,6 +870,37 @@ def resolve_ref(
         extra_declarations=loaded.extra_declarations,
     )
 
+
+
+def _refuse_damaged(store: ReferenceStore, plan: _Plan, readable: list[str], facet_id: str) -> None:
+    """Refuse the facet when a contig its rows are read from is damaged (RM374, `DamagedReferenceError`).
+
+    Each contig's sequence is read back by `ReferenceStore.check_intact` (a match kept for the same file is
+    taken) and must hash to the digests the store recorded when it wrote it. The whole facet is refused,
+    rather than the damaged contig's rows left unread: the store is the primary data, and a store returning
+    bases it never recorded is to be repaired, not read around. Rows left unread would also be kept in a
+    spill under the collection's digest, which a repaired store keeps, and be reused after the repair."""
+    checked = store.check_intact([plan.contigs[chrom] for chrom in readable])
+    if checked.intact is not False:
+        return
+    chroms: dict[str, list[str]] = {}
+    for chrom in readable:
+        chroms.setdefault(plan.contigs[chrom].digest, []).append(chrom)
+    parts = []
+    for check in (*checked.mismatches, *checked.unreadable):
+        what = (
+            f"could not be read after {check.bases_read} of {check.length} bases"
+            if check.outcome is SequenceOutcome.UNREADABLE
+            else f"{check.bases_read} of {check.length} bases read, md5 recorded {check.recorded_md5 or 'none'} and read {check.computed_md5}, "
+            f"{check.non_acgtn} letter(s) outside ACGTN, {check.non_iupac} of them no IUPAC code"
+        )
+        parts.append(f"contig {' and '.join(chroms[check.digest])} (the reference's {check.name}: {what})")
+    raise DamagedReferenceError(
+        f"facet {facet_id}: the reference's bases for {'; '.join(parts)} are damaged: they no longer hash to the digests the store "
+        "recorded when it wrote them, so no REF is read from it. ReferenceStore.verify reports every sequence; rebuild the store "
+        "from its FASTA",
+        checked,
+    )
 
 def _read_classes(calls: pl.LazyFrame) -> list[dict[str, object]] | None:
     """`facets.variant_classes` of a facet load left uncounted, from its rows as `resolve_ref` read them

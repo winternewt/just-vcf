@@ -74,7 +74,7 @@ Severity: low · Status: not started; RM339's residuals
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
 ## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM327's and RM334's residuals
 
@@ -88,7 +88,7 @@ Severity: low · Status: not started; RM327's and RM334's residuals
    /data's reformat): rerun the documented plan once the region files are back.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** unattended · **Owner:** lead
+**State:** after RM372 · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -104,7 +104,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
 
 Severity: low · Status: not started; RM351's residuals
 
@@ -160,7 +160,7 @@ Severity: low · Status: not started; RM359's residuals
    returns them (the correspondence seat's ledger names the upstream gaps).
 
 ## RM363 — An ancestry estimate says when the person fits none of the panel's groups
-**State:** building; with RM348 item 1, on branch rm363-ancestry-no-group · **Owner:** lead
+**State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
 the idea only, no code)
@@ -202,7 +202,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
-**State:** after RM355 · **Owner:** lead
+**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
 
 Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
 its last section
@@ -219,7 +219,7 @@ VCF missing a stretch, which must show invented rows. The figures go into the op
 hundred and the question returns to the person.
 
 ## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM364's residuals
 
@@ -264,6 +264,51 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 (synthetic: about half on top, not the quarter RM339 measured); (3) how many alleles a repeat shift still moves under RM361's
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
+
+## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
+
+A `pgen` load holds about 0.7 KB per variant above a 250 MB base and takes about 70 µs a variant (synthetic filesets of
+100k, 400k and 1.2M variants: 320, 561 and 1,066 MB peak, 10.7, 41.3 and 84.1 s), so one person of the 84.3M-variant HGDP+1kGP
+panel takes about 9.5 GB and 3.2 hours. Our plan shows no in-memory fallback, so the growth is behind the scan (polars-bio
+`scan_pgen`, its DataFusion registration) or in `sink_parquet`: find which, fix what is ours, and give the correspondence
+seat what is upstream's. Beside it, the capability ancestry lacks: a load restricted to a list of sites (ancestry reads
+51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
+before and after. RM348's first item (the held-out curve) waits on this.
+
+## RM373 — `load` deadlocks on polars 1.x with a small thread pool
+**State:** building; on branch rm373-sink-deadlock · **Owner:** lead
+
+Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
+polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
+
+`loading._spill_files` sinks calls and blocks at once through one `pl.collect_all([... sink_parquet(lazy=True), ...])`
+with both staging parquets open. On polars 1.44.2 with POLARS_MAX_THREADS at 1 or 2 every process sits in a futex wait
+there for good (`tests/test_callset.py::test_load_types_a_genome_vcf_...` and `::test_load_keeps_blocks_deciding_absence_
+on_a_typed_gvcf` hang; 3 and 4 threads pass, polars 2.1 runs at 1). Gate it on the major as CLAUDE.md §5 does: on 1.x, sink
+one after the other (or whatever ends the wait without reading the source twice where that can be avoided), and check
+every other joint `collect_all` of sinks in src for the same. A test that runs a load in a subprocess with
+POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code and pass on the new. Ships as a patch
+(0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
+
+## RM374 — Reference store integrity: returned bases checked against their recorded md5s
+**State:** building; on branch rm374-store-integrity · **Owner:** lead
+
+Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
+2026-12-25
+
+The refget store at /data/just-dna-cache/rm327/reference returns GRCh37 chr7 with md5 9c02691b… where the store recorded
+618366e9… at write time: 11,455 non-DNA letters (R, Y, U) between 111,848,154 and 143,840,544 and plain substitutions, read
+back from the failing /data disk. `resolve_ref` trusts the md5 recorded at write, so the damage showed only as 47 REF
+mismatches and 48 indels without a VRS id (RM347: the atlas's indel shortfall against October came from this, not gtars).
+(1) A `ReferenceStore.verify()` (and a CLI command) that recomputes each sequence's md5 from the bases the store returns and
+reports every mismatch by name, length and count of non-ACGTN letters; `resolve_ref` refuses, or marks unresolved, a contig
+whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and how often to check: every open costs a full
+read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
+named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
+which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

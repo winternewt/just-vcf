@@ -32,6 +32,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
 - **D11, ancestry "fits no group":** accepted, RM363, the lead is building it. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
 - **0.2.2 is decided, D15 (desk #1005):** 0.2.1 plus RM346 alone; the lead cuts it (branch release-0.2.2, about 07:15 CET), **this seat uploads it** with `PYPI_TOKEN` from `.env` (D16, this release only; never print it): check the tag, the suite's word, the files' sha256 and contents, then `uv publish`, then PyPI's own hashes and a fresh install. just-prs takes it by its lock (pinned `<0.3`): tell its lead once it is on PyPI.
+- **0.2.2's tests:** polars 2 passed (3365); the polars 1.x run froze at 35% on RM373 (2 polars threads), told the lead 07:58 CET to rerun with 4 (654928444). No upload before it passes.
+- **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). D16's token grant covers 0.2.2 only.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).

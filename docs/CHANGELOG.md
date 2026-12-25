@@ -4,6 +4,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`scripts/ancestry_held_out.py read` resumes across shard counts** (RM348). It skipped only the people its own
+  shard's log named, so a run with another shard count read again everyone the other shards had read; it now skips
+  anyone any `read.*.tsv` in the output names. No library change.
+
 - **A `.pvar.zst`'s header is read** (RM380 item 3). A zstd-compressed `.pvar` (told by its magic bytes) had its
   header skipped, so a fileset like the PGS Catalog's HGDP+1kGP release, whose header carries GRCh38's `##contig`
   lengths, loaded with no build. Its head alone is now decompressed through polars (`scan_lines`, on both majors) and

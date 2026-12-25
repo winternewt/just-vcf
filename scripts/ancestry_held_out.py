@@ -7,8 +7,8 @@ Three steps, each re-runnable from the one before:
   time and restricted to the panels' sites (`load(pgen, sample=IID, sites=...)`, RM372: the union of the panels'
   positions, so the rows of the 84M variants elsewhere are never written or sorted), and their effect-allele dosage
   at each panel's sites (`site_dosages`, the reading `infer_ancestry` makes) is kept in OUT/<panel>/<IID>.npy, with OUT/read.<shard>.tsv (IID, population,
-  broad group, the facet's assembly label, its sites read per panel, the seconds the load took). People already
-  read are skipped. The PGS Catalog's `.pvar.zst` header gives the facet GRCh38 by its `##contig` lengths (RM380;
+  broad group, the facet's assembly label, its sites read per panel, the seconds the load took). People any
+  OUT/read.*.tsv names are skipped, whichever shard read them. The PGS Catalog's `.pvar.zst` header gives the facet GRCh38 by its `##contig` lengths (RM380;
   before, its header was not read and the label was null); the dosages are read the way `infer_ancestry` reads them,
   and the steps below project them with the functions it calls (`project_dosage`, `knn_vote`, `pca.panel_fit`).
 - `curve`: RM346's missing-sites curve on them: at each share of the sites removed at random, the projection on the
@@ -118,7 +118,8 @@ def read(
         (out / name).mkdir(parents=True, exist_ok=True)
     chosen = pl.read_csv(people, separator="\t").sort("iid")
     log = out / f"read.{shard}.tsv"
-    seen = set(pl.read_csv(log, separator="\t")["iid"].to_list()) if log.exists() else set()
+    # Anyone any log names is read already, whichever shard read them, so a run with another shard count resumes.
+    seen = {iid for done in sorted(out.glob("read.*.tsv")) for iid in pl.read_csv(done, separator="\t", infer_schema=False)["iid"].to_list()}
     for n, (iid, population, superpop) in enumerate(chosen.select("iid", "population", "superpop").iter_rows()):
         if n % shards != shard or iid in seen:
             continue

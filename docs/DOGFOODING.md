@@ -315,13 +315,17 @@ Severity: medium · Found 2026-12-25 checking `/data` after the NTFS copy (RM379
 A person store's `manifest.json` (`store.StoredFacet`) keeps each facet's id, the time it was added and its
 warnings. A cache entry's manifest (`cache.CacheEntry`) keeps its input's sha256 (`source_sha256`), the version
 keys and `size_bytes`. Neither records a digest of the parquet files it holds. A generation's key
-(`cache.content_key`) digests the bytes the step staged. For `load`, `resolve_ref`, `normalize` and `liftover`
-those bytes are the step's input (for `load`, the unsorted sink), which is deleted once the parts are written.
-Only `readings` keys the parts it keeps. So for most entries the key cannot be checked against the files at rest. When
+(`cache.content_key`) digests the bytes the step staged. For `load`, `rejoin`, `resolve_ref`, `normalize` and
+`liftover` those bytes are deleted once the sorted parts are written (the step's input, or for `load` and `rejoin`
+the unsorted sink). `readings` keys the parts it keeps; `mint_vrs_ids` keys its staged calls, which it keeps, but
+not the id parts; `alignment_coverage` keys no file at all. So for most entries the key cannot be checked
+against the files at rest. When
 `/data` was checked after the copy, RM322's store (48 parquet files) and the two caches (109 entries) could be
 compared only by total size. All sizes were equal, but equal sizes do not show that the bytes are intact. A
-damaged refget store at least reads back as damaged through `verify` (RM374). A damaged facet in a store reads
-as rows, with nothing to say they changed. A cache entry can be rebuilt with `clear_cache`. A store cannot,
+damaged refget store at least reads back as damaged through `verify` (RM374). A damaged parquet file mostly
+reads back as other rows: in a synthetic 605 KB file polars 2.1 wrote (200,000 rows, three columns, 4 row
+groups), 200 single-bit flips outside the footer, each in a fresh copy, gave 176 reads that returned changed
+rows without an error and 24 that raised. A cache entry can be rebuilt with `clear_cache`. A store cannot,
 once its sources are gone.
 
 Why each repair that comes to mind is wrong as it stands:
@@ -335,5 +339,6 @@ Why each repair that comes to mind is wrong as it stands:
 - *Store the order-free row digest `Store` already computes (`store._digest`):* `store.py` keeps it out of the
   manifest on purpose, because polars' row hash is not stable across releases. A store read after a polars
   upgrade would read as damaged.
-- *Rely on parquet's own checksums:* whether polars writes page CRCs, and whether any reader here checks them,
-  was not examined.
+- *Rely on parquet's own checksums:* the flip test above shows that polars, as just-vcf writes and reads
+  parquet, catches about one flip in eight. Whether polars can write page CRCs and check them on read was not
+  examined.

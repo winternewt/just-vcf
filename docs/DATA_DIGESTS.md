@@ -4,7 +4,9 @@ On 2026-12-24 data was copied onto `/data` from the old NTFS disk, and one file 
 in the refget store at `/data/just-dna-cache/rm327/reference` (RM374). `/data`'s own Btrfs scrub is clean
 (desk #1313), so the copy is the suspect. This is the check of everything under `/data/just-dna-cache` that
 just-vcf or its tests read. Each file was compared with a digest kept apart from it: the publisher's, or
-one recorded when the file was written. Nothing on `/data` was written. Files were hashed one at a time at
+one recorded when the file was written. This check wrote nothing on `/data`. The default cache is live, though:
+another session created `just-vcf/reference_checks/` at 17:08 CET while the check ran, so its entry counts
+below are a snapshot. Files were hashed one at a time at
 `nice -n 18`. Refget stores were read by `just-vcf verify-reference` with `JUST_VCF_CACHE_DIR` pointed
 elsewhere, and a `find -newer` afterwards showed nothing written under the stores.
 
@@ -25,6 +27,10 @@ the 107 entries of the default cache and RM322's cache was born between its mani
 So both were written in place on `/data`, not copied there (the two empty `pgen/` entries hold no file to date).
 
 ## The table
+
+GIAB publishes no md5 beside the v4.2.1 benchmark files: the release's `md5.in` lists only the README and the
+`phasetransfer` files. Its S3 mirror's ETags stand in. A one-part ETag is the file's md5, and a multipart one
+is checked by hashing the file in the same parts.
 
 | File (under `/data/just-dna-cache/`) | Source of truth | Result |
 |---|---|---|
@@ -65,8 +71,10 @@ The finding that the store's and the cache's manifests keep no digest of their o
 ## Not checked, and why
 
 - **Read by neither just-vcf nor its tests:**
-  - `test_data/antonkulaga.vcf` is just-dna-lite's test cache. It is 7,226,152 bytes, and Zenodo 18370498's file
-    of that name is 482,783,972, so no published digest applies to it.
+  - `test_data/antonkulaga.vcf` is just-dna-lite's test cache, written on 2026-12-25 over about 100 seconds,
+    after the copy. It is 7,226,152 bytes of Zenodo 18370498's 482,783,972-byte file of that name, which looks
+    like a download cut short. Its md5 (`1a8a71a7…`) equals that of the same byte range fetched from Zenodo, so
+    the head is intact and the rest is missing. just-vcf's `JUST_VCF_PUBLIC_GENOMES_DIR` needs the whole file.
   - `ensembl_variations/` and `module_cache.version` are just-dna-lite's.
   - `imputation-extra/` and `pm-trials/` are the PM's imputation trials. Their binaries carry their own `SHA256SUMS`.
   - The working files: `rm322/{scripts,results,logs,uvcache}`, `rm322/sizes.tsv`, `rm337/scripts`.

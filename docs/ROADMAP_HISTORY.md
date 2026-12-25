@@ -2528,3 +2528,17 @@ confident regions; written outside them counted apart; the same run's gVCF says 
 VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
 hundred and the question returns to the person.
 
+
+## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
+**Ended:** 2026-12-25 · done in fcca315, residuals: none
+**State:** building; counted on branch rm367-356-lift-silence-gaps, nothing worth building (no benchmark record reaches a case); goes out with the merge · **Owner:** lead
+
+Severity: low · Status: not started; RM351's residuals
+
+RM351 reads a one-base chain gap's base as aligned for single-base rows and block bases only. Still left behind: (1) an
+indel anchored on the gap base (`A>AT`), which could lift with the anchor read as aligned and its other side judged as in
+step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_blocks`, `gap_in_change`), where a
+one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
+(`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
+branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
+

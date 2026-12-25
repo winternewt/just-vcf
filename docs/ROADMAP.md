@@ -40,7 +40,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
-**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
+**State:** building; counted on branch rm367-356-lift-silence-gaps, nothing worth building (no benchmark record reaches a case); goes out with the merge · **Owner:** lead
 
 Severity: low · Status: not started; RM351's residuals
 
@@ -94,7 +94,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
-**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
+**State:** building; built on branch rm367-356-lift-silence-gaps, one follow-up running; ships under desk #1291 default (keep, off by default) · **Owner:** lead
 
 Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
 its last section
@@ -140,7 +140,7 @@ bio2zarr store with samples loaded; the loader's own reader of contigs and filte
 Severity: low · Status: not started; RM342's and RM343's residuals
 
 (1) The opt-in round trip on a real GRCh38 collection
-(`tests/test_masked_reference.py -k real_grch38`, the rm327 store) has not completed a run: it was stopped when /data was
+(`tests/test_masked_reference.py -k real_grch38`, on RM374's rebuilt store at /cache/just-dna-cache/rm374/reference; the rm327 store's GRCh37 chr7 is damaged) has not completed a run: it was stopped when /data was
 saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
 gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
 (4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
@@ -186,7 +186,7 @@ POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code
 (0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
 
 ## RM374 — Reference store integrity: returned bases checked against their recorded md5s
-**State:** building; on branch rm374-store-integrity · **Owner:** lead
+**State:** building; built on branch rm374-store-integrity (4e5fc5a), merges in the next batch · **Owner:** lead
 
 Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
 2026-12-25
@@ -201,6 +201,20 @@ whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and h
 read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
 named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
 which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
+
+## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM374's residuals
+
+(1) A repaired store keeps its collection digest, so resolve and VRS results cached while a sequence was damaged are still
+cache hits: key a cached result on the sequences' verified md5s as well, or have `verify()` name and drop the entries made
+from a sequence it finds damaged (known: 6 resolve and 6 VRS entries in each of /cache/just-dna-cache/rm347/cache-new and
+cache-old; the default cache's `frames/` was not counted). (2) Only `resolve_ref` checks: `liftover` reads its target
+collection unchecked, `normalize`, `mint_vrs_ids` and `write_vcf` do not check again, and an array's build inference samples
+bases before the check. (3) gtars 0.12.1 panics on a byte that is not UTF-8 in a raw-mode store (worked round in RM374): the
+correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dispersion counts (`data/output/atlas_dispersion/`)
+on the rebuilt store with a fresh cache, about four hours.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

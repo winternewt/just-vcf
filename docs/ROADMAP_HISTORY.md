@@ -2594,3 +2594,17 @@ bases before the check. (3) gtars 0.12.1 panics on a byte that is not UTF-8 in a
 correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dispersion counts (`data/output/atlas_dispersion/`)
 on the rebuilt store with a fresh cache, about four hours.
 
+
+## RM370 — Masked editions after RM342 and RM343
+**Ended:** 2026-12-25 · done in c58524d, residuals: RM377
+**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
+
+Severity: low · Status: not started; RM342's and RM343's residuals
+
+(1) The opt-in round trip on a real GRCh38 collection
+(`tests/test_masked_reference.py -k real_grch38`, on RM374's rebuilt store at /cache/just-dna-cache/rm374/reference; the rm327 store's GRCh37 chr7 is damaged) has not completed a run: it was stopped when /data was
+saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
+gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
+(4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
+collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
+

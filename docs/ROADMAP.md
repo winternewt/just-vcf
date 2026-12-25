@@ -63,18 +63,6 @@ pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's 
 covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
-## RM370 — Masked editions after RM342 and RM343
-**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
-
-Severity: low · Status: not started; RM342's and RM343's residuals
-
-(1) The opt-in round trip on a real GRCh38 collection
-(`tests/test_masked_reference.py -k real_grch38`, on RM374's rebuilt store at /cache/just-dna-cache/rm374/reference; the rm327 store's GRCh37 chr7 is damaged) has not completed a run: it was stopped when /data was
-saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
-gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
-(4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
-collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
-
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
 **State:** unattended · **Owner:** lead
 

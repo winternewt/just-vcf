@@ -64,7 +64,7 @@ covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
 ## RM370 — Masked editions after RM342 and RM343
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm375-370-store-followups · **Owner:** lead
 
 Severity: low · Status: not started; RM342's and RM343's residuals
 
@@ -100,7 +100,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM373 — `load` deadlocks on polars 1.x with a small thread pool
-**State:** building; built on branch rm373-sink-deadlock (df32df7), merges after the RM367+RM374 batch · **Owner:** lead
+**State:** building; merging on merge-rm373 · **Owner:** lead
 
 Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
 polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
@@ -115,7 +115,7 @@ POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code
 (0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
 
 ## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm375-370-store-followups · **Owner:** lead
 
 Severity: medium · Status: not started; RM374's residuals
 

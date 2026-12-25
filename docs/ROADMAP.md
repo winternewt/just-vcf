@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** after RM372: item 1 re-reads the held-out people with the restricted load, one person at a time (RM363's six parallel shards were stopped 2026-12-25 for driving the machine into swap) · **Owner:** lead
+**State:** building; item 1 on branch rm380-348-pgen-curve, reads paced one person at a time · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 

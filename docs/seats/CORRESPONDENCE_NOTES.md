@@ -67,9 +67,8 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   behind dbf #298 #300 #303 with P29 (desk #848's rule). The fifth (same-name stores) is P6(a)'s race, a note in P6.
   Repro and output: `docs/upstream_drafts/VCF_ZARR_REPRO.md`. Watchers on dbf, dbfn and gtars issues and #557 are on
   main (89c169b), so those reports need no hand read at start any more.
-- P34 (2026-12-25, the lead's ask 655018825, RM372): PGEN scan holds the `.pvar` twice; pushed IN linear; no (contig, start)
-  selection. Real public file (HGDP+1kGP), polars-bio + dbf. Lead told (655019774): when it is on main (branch
-  rm372-369-376-plink), run both gates, then a desk question, default not filed; the issue number goes to the lead. Drafts
-  `docs/upstream_drafts/PGEN_P34.md` (4ce6274): (a) and (c) for polars-bio, re-run on 0.38.0; (b) held by desk #848. Gates
-  launched 2026-12-25 ~15:45Z.
+- P34 (2026-12-25, the lead's ask 655018825, RM372): gated, nothing to file (`docs/upstream_drafts/PGEN_P34.md`,
+  1c0c2e8). (a) intended (scan table kept for pb.sql); register_pgen + pb.sql avoids the copy, told the lead (655023977).
+  (c) premise false (chrom AND start IN pushes per contig). (b) linear IN held behind dbf #298 #300 #303 (desk #848).
+  Owed: once branch rm372-369-376-plink is on main, write Gates/Filed lines into P34's ledger entry from that file.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

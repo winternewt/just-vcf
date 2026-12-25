@@ -2623,3 +2623,17 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
 before and after. RM348's first item (the held-out curve) waits on this.
 
+
+## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
+**Ended:** 2026-12-25 · done in e7a1dcf, residuals: RM380
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
+
+Severity: low · Status: not started; RM360's and RM362's residuals
+
+(1) No plink2-written fileset has been read (just-dna-lite was asked to host theirs; plink2 has no TRUST.md row). (2) A
+`.pvar` ALT of `.` refuses the whole fileset (P29). (3) For a `pgen` facet of unknown SEX, `evidence` and `writing` still
+read ploidy from `gt` length; `karyotype` withholds. (4) A male under `##chrSet` keeps pairs beside `SEX=1`. (5) MT pairs stay
+pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's extent. (7) The multi-allelic patch fixture
+covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
+bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
+

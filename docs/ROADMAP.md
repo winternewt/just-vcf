@@ -51,18 +51,6 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
-## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
-
-Severity: low · Status: not started; RM360's and RM362's residuals
-
-(1) No plink2-written fileset has been read (just-dna-lite was asked to host theirs; plink2 has no TRUST.md row). (2) A
-`.pvar` ALT of `.` refuses the whole fileset (P29). (3) For a `pgen` facet of unknown SEX, `evidence` and `writing` still
-read ploidy from `gt` length; `karyotype` withholds. (4) A male under `##chrSet` keeps pairs beside `SEX=1`. (5) MT pairs stay
-pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's extent. (7) The multi-allelic patch fixture
-covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
-bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
-
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
 **State:** unattended · **Owner:** lead
 

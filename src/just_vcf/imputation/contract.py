@@ -170,6 +170,7 @@ ENGINE_ROWS = pl.Schema(
         "hap1": pl.UInt8,
         "hap2": pl.UInt8,
         "phased": pl.Boolean,
+        "starts_set": pl.Boolean,
         "gp0": pl.Float32,
         "gp1": pl.Float32,
         "gp2": pl.Float32,
@@ -179,9 +180,10 @@ ENGINE_ROWS = pl.Schema(
         "engine_r2": pl.Float32,
     }
 )
-"""One row per record the engine returned, in its order. `phased` false on a heterozygote means that it is not joined to the
-heterozygote before it: **a new phase set starts there** (`phase_block`). It never means "skip this place", which would join its
-neighbours on a guess. `sent`: it was in `TARGET`. `imputed`: the engine marked
+"""One row per record the engine returned, in its order. `phased` says the genotype was written in order (`|`): false, the order
+of its two alleles says nothing and is never read. `starts_set` true on a heterozygote means that it is not joined to the
+heterozygote before it: **a new phase set starts there** (`phase_block`), whether or not the place itself is kept. The two are
+never one: a place whose order is unknown is left out, and a break stays a break. `sent`: it was in `TARGET`. `imputed`: the engine marked
 it so. Probabilities as printed, null where the engine printed none (an adapter that requires them has failed by then)."""
 
 
@@ -193,7 +195,7 @@ def heterozygous() -> pl.Expr:
 def phase_block() -> pl.Expr:
     """Over one contig's `ENGINE_ROWS` in order: the number of the phase set each row is in. Two heterozygotes are joined by
     the engine only where their numbers are equal."""
-    return (heterozygous() & ~pl.col("phased")).cum_sum().alias("phase_block")
+    return (heterozygous() & pl.col("starts_set")).cum_sum().alias("phase_block")
 
 
 MARKER_REPORT = pl.Schema(
@@ -212,8 +214,8 @@ MARKER_REPORT = pl.Schema(
         "copies": pl.UInt8,
     }
 )
-"""One row per row of the array facet's `calls`. `source_row` is that row's index in canonical order: a facet keeps
-no line number of its file. `reason` null exactly where `sent`; `ref`, `alt`, `copies` are the panel record sent, or
+"""One row per row of the array facet's `calls`. `source_row` is that row's index in canonical order, not a line
+of the file: a facet keeps no line number (A5's departure, docs/IMPUTATION_EXTRA.md). `ids`, `chrom` and `pos` find the marker in the file. `reason` null exactly where `sent`; `ref`, `alt`, `copies` are the panel record sent, or
 null. `detail` carries the loader's own reason for `unresolved_by_loader`. It holds genotypes: it stays with the person's files."""
 
 JOINED_VIEW = pl.Schema(
@@ -293,6 +295,9 @@ JOIN_CALIBRATION = pl.Schema(
     {
         "engine": pl.String,
         "engine_version": pl.String,
+        "engine_sha256": pl.String,
+        "panel": pl.String,
+        "silence_as_reference": pl.Boolean,
         "repeats": pl.UInt32,
         "min_agree_share": pl.Float32,
         "max_distance": pl.UInt32,
@@ -302,7 +307,9 @@ JOIN_CALIBRATION = pl.Schema(
         "quality": pl.UInt16,
     }
 )
-"""The measured table a join's quality is read from, one row per cell. A join belongs to the cell with the highest
+"""The measured table a join's quality is read from, one row per cell. It holds for the protocol it was measured under and no
+other: the engine by version and digest, the panel (`Panel.name` and `release`, a space between), whether silence was sent as
+reference, the number of repeats. A run that differs in any of them gets no quality from it. A join belongs to the cell with the highest
 `min_agree_share` and `min_maf` it reaches and the smallest `max_distance` that holds it. `quality` null: too few joins measured."""
 
 

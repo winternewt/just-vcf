@@ -135,7 +135,7 @@ class StubEngine:
             rows.append(
                 {
                     **{name: site[name] for name in ("chrom", "pos", "ref", "alt")}, "sent": was_sent, "imputed": not was_sent and not self.unmarked,
-                    "hap1": pair[0], "hap2": pair[1], "phased": True,
+                    "hap1": pair[0], "hap2": pair[1], "phased": True, "starts_set": False,
                     "gp0": gp[0] if keep else None, "gp1": gp[1] if keep else None, "gp2": gp[2] if keep else None,
                     "ap1": ap[0] if keep else None, "ap2": ap[1] if keep else None, "dosage": round(sum(ap), 2), "engine_r2": 0.5,
                 }

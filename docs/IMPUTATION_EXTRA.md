@@ -4,7 +4,7 @@
 `just_vcf.__all__`. It does two things with a reference panel of phased people, on the user's own machine and without network:
 
 - **phase** a sequenced person's heterozygous places, each join between neighbours with a measured confidence;
-- **impute** a chip file: every place comes back measured, imputed with the chance of each genotype, or not visible.
+- **impute** a chip file: what the chip read stays as read, the panel's other places get a probability for each genotype, and a place neither can answer says why.
 
 It calls no variants. An engine does the modelling and is a separate program the user installs: Beagle 5.5 (GPL, a jar) and GLIMPSE2 (MIT, static binaries).
 Neither is in this package. `docs/TRUST.md` allows both on public data only.
@@ -36,6 +36,8 @@ An engine sees the panel's own contig name and allele spelling. A frame of this 
 - No genotype in a log, an exception, a program argument, or a file outside the job folder. No network in any run.
 - The person's facet is never changed; a phased or imputed result is a facet of its own, linked to it.
 - What a file does not say is unknown: silence is sent to an engine as reference only where the caller asked.
+- A marker report names a marker by its row in the facet and its id and position, not by a line of the vendor's file: just-vcf's `calls` hold no line number, and a column in the core schema
+  for it is not added for this extra alone.
 - An engine's probabilities are kept as printed. A Q is computed from them, capped by the printed decimals.
 
 ## What the engines were seen to do

@@ -92,6 +92,18 @@ holds up (a smaller whole genome, if the classifier allows one). (3) `somalier_r
 `weak_reference` facets, and its writes pass `drop_no_calls=True`, so panel sites inside hard-masked spans may read
 hom-ref to somalier (read from the code, not run): run it on a masked facet and fix what it shows.
 
+## RM384 — PLINK leftovers judged not worth building yet (after RM380)
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM380's not-built items, each with the reason it gave (9ba490c)
+
+Build each only when a real file or consumer shows the case: RM369's (3) ploidy of an unknown-SEX facet in `evidence` and
+`writing` (touches the evidence-vector and writer contracts; `karyotype` already withholds), (4) a non-human set's PARs
+under `##chrSet` (no source of them exists), (7) a three-ALT record in the test writer (needs a new patch-track encoding;
+no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (changes `resolve_ref`'s contig check; no real
+PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
+facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

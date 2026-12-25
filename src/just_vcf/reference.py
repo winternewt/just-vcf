@@ -121,14 +121,19 @@ for a header contig named by a code with no row under that name while the contig
 (a `##contig=<ID=23>` beside rows on `X`), which no PLINK file writes; `tests/test_contig_codes.py` pins it. A load
 RM364 changed (a PLINK VCF's rows now on X) is another input, whose rows already key another spill."""
 
-RESOLVE_LAYOUT = 1
+RESOLVE_LAYOUT = 2
 """How a resolve spill's files hold the rows, a key in its manifest and in its generation's key: 1 is the
 rows in canonical order in parts of whole contigs, grouped up to `loading.SPILL_PART_ROWS` rows
 (`loading.canonical_batches`), so contigs with a few rows share a file (F24). A spill without the key
 held one file per contig with rows (943 for a decoy-heavy GRCh38 Manta file). Its generation key lacks
 the key, so no run of this version finds it, and the sweep retires such an entry once it is unused past
 the grace period. Not a `RESOLVE_VERSION` bump: the rows are the same, and that version is written into
-`facets.resolve_version`. Not `cache.SPILL_LAYOUT` either, which every other step's spill carries too."""
+`facets.resolve_version`. Not `cache.SPILL_LAYOUT` either, which every other step's spill carries too.
+
+2 since RM377: the same files, the generation keyed by the store's files too (`ReferenceStore.read_key`, RM375). A
+generation of layout 1 was keyed without them, so no run since RM375 finds it; the bump lets the sweep retire an
+entry no run has used since, once unused past the grace period. An entry a run of layout 2 wrote into keeps its
+layout-1 generations beside the new one until `clear_cache` (the sweep retires entries, not generations)."""
 
 CONCATENATED_ALLELES: frozenset[str] = frozenset({"living_dna"})
 """Formats whose multi-letter genotype text is the two allele sequences written back to back, as the
@@ -462,19 +467,20 @@ class ReferenceStore:
         return by_canonical
 
     def masked_contigs(self, digest: str) -> dict[str, Contig]:
-        """The collection's sequences that are a hard-masked GRCh38 analysis set's chromosome, by canonical
-        `chrom` (RM343): those whose md5 is NCBI's `M5:` for that chromosome (`masked.masked_contigs`), so
-        `N` covers its masked spans. Read-only, from the store's metadata, never its bases; empty for a
+        """The collection's sequences that are a hard-masked GRCh38 chromosome, by canonical `chrom` (RM343):
+        those whose md5 is a masked sequence's of that chromosome (`masked.masked_sequences`: NCBI's `M5:` for the
+        analysis sets' six, and Ensembl 76 to 78's chrY, RM377), so `N` covers its masked spans. Read-only, from the store's metadata, never its bases; empty for a
         collection that holds none (an unmasked edition, another assembly). A chromosome the collection
         serves twice is listed where one of its sequences is the masked one.
 
         It says which sequences are masked, never which edition or release a collection is: the store
         records neither, and `masked.masking` does not read it (a facet's mask is what its header states)."""
-        table = masked.masked_contigs()
+        known = masked.masked_sequences()
         found: dict[str, Contig] = {}
         for contig in self.contigs(digest):
             chrom = canonical_chrom(contig.name)
-            if chrom in table and contig.md5.lower() == table[chrom].md5:
+            sequence = known.get(contig.md5.lower())
+            if sequence is not None and sequence.chrom == chrom:
                 found.setdefault(chrom, contig)
         return found
 

@@ -17,7 +17,24 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   (SCHEMA, "Writing blocks back out"). **Breaks** a `write_vcf(loaded, path)` of a whole-genome gVCF or CGA vcfBeta
   facet, which wrote before: pass `blocks=True` or `drop_no_calls=True`. Facets of any other callset type write as
   before. `tests/test_write_no_call_spans.py` writes two synthetic whole genomes (a gVCF, a CGA vcfBeta) and reloads them.
-
+- **Ensembl 76 to 78's chrY is a second masked chrY** (RM377). Those releases write chrY's two PARs and 78 runs inside
+  its centromere model (203,744 bases) as `N`, md5 `a74384b1…`, where 79 to 109 write NCBI's masked chrY; a header
+  stating that md5 masked nothing before. Now it masks chrY with those 80 spans (3,304,736 bases), packaged as
+  `just_vcf/grch38_ensembl_76_78_chrY_masks.txt` (docs/PROVENANCE.md: measured against release 110; written `N` over
+  UCSC's unmasked chrY the spans give that md5). A stated md5 that is a masked sequence's takes that sequence's spans
+  whatever the name says, so the analysis sets named beside that chrY md5 mask Ensembl's chrY, not the sets' (it was
+  left unmasked, with a warning). Load warnings name the edition whose spans they read. Written out, a contig is
+  restated only where the reload masks the same sequence: `write_vcf` restates the 80 spans by the `##contig` md5,
+  `write_vcf_zarr`, which keeps no md5, counts them among the blocks it lacks. `ReferenceStore.masked_contigs` lists
+  that chrY too. Internal: `masked.masked_sequences`, `Masking.masks`, and `masked_blocks`, `rows_inside` and
+  `span_blocks` take or give the masked sequence per contig.
+- **The stale-version sweep removes resolve, normalize, VRS and lift results cached before RM375** (RM377). RM375 keyed
+  those spills' generations by the store's files too, so no run finds one written before it, yet the entries' manifests
+  carried the same versions and the sweep kept them. `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and
+  `LIFT_LAYOUT` go from 1 to 2: an entry no run has used since RM375 is removed by its step's sweep once unused past the
+  grace period. An entry a run has written into since keeps its old generations beside the new one until
+  `clear_cache` (SCHEMA, "A repaired store does not serve what its damaged state computed"). A cache that ran RM375's
+  code computes each such result once more; one from 0.2.2 or before computes it once, as RM375 already made it.
 - **A lifted single `0/0` record no longer becomes a derived variant** (RM378, D17, amending D9; `LIFT_VERSION` 27).
   A single-base `0/0` record with no ALT over a base the target writes otherwise stays behind as
   `ref_call_mismatch_after_lift`, a new reason in `UNLIFTED_REASONS`, counted in `Lifted.reasons` and the warning per

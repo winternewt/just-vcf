@@ -487,7 +487,14 @@ once per `ReferenceStore` object. A spill an older version wrote from a store th
 reused once the store is repaired: since RM375 the key names the sequence files' identity, which the repair
 changes, and no generation written before RM375 is found at all. `RESOLVE_VERSION` and `MINT_VERSION` are not
 bumped for it, since an intact store's rows do not change and a bump would move every facet's REF state in the
-durable store.
+durable store. The four steps' layouts are (RM377): `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and
+`LIFT_LAYOUT` went from 1 to 2, so the stale-version sweep retires an entry written before RM375 that no run has
+used since, once unused past the grace period, as it does any older layout's. That is all the bump retires. The
+sweep goes by entry, and a run writing into an entry stamps it with its own versions, so an entry a run of layout 2
+wrote into keeps its layout-1 generations beside the new one until `clear_cache`; so do the generations a store
+moved, copied back or rebuilt leaves under its old file identity. They cost disk, never a wrong read: no key
+reaches them. Rejected: leaving it all to `clear_cache`, which nobody runs unprompted, so a cache unused since
+RM375 would hold its results forever.
 
 | Option | Cost |
 |---|---|
@@ -900,7 +907,12 @@ masked chromosomes NCBI's, all read, RM370). Never assumed: a
 reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
 nothing (Ensembl's releases 79 to 109 write chrY's PARs as `N`, and that chrY's md5 is NCBI's masked chrY's,
 measured on every release, RM370; a stated md5 is the only way such a file is told. Releases 76 to 78 write the PARs
-and 203,744 bases inside chrY's centromere model as `N`, another md5, which masks nothing here). Where
+and 78 runs, 203,744 bases, inside chrY's centromere model as `N`, another md5: since RM377 that md5 masks chrY with
+those 80 spans, `just_vcf/grch38_ensembl_76_78_chrY_masks.txt`, measured against release 110 and checked by writing
+them `N` over UCSC's unmasked chrY, which gives that md5, docs/PROVENANCE.md). A stated md5 is the sequence's identity,
+so a contig whose md5 is a masked sequence's (`masked.masked_sequences`: the sets' six and Ensembl 76 to 78's chrY)
+takes that sequence's spans whatever the name says: the analysis sets named beside Ensembl 76 to 78's chrY md5 mask
+the sets' five and that chrY's 80 spans. The load warning names each edition whose spans it reads. Where
 the header declares contigs, only the declared masked ones are read. A contig whose `##contig` line states
 another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
 warning, where the header records a liftover (the rows were moved from another reference), where
@@ -912,8 +924,10 @@ already did. A gVCF's silence outside its blocks is unknown already, and its own
 are. The store's collection
 is not a source for this: `ref_seqcol_digest` is matched to the facet by length unless the header states
 md5s, and where it does those md5s answer. `ReferenceStore.masked_contigs(digest)` lists a collection's
-sequences whose md5 is a masked chromosome's (RM343): it says which sequences are masked, never which edition
-or release a collection is, and `load` does not read it.
+sequences whose md5 is a masked chromosome's (RM343; Ensembl 76 to 78's chrY too, RM377): it says which sequences
+are masked, never which edition or release a collection is, and `load` does not read it. Nor does anything else, so
+the store records no edition or release of its own: `add_fasta` keeps no stated edition alias until a reader needs
+one (RM377).
 
 **Written out, the edition is restated, not the spans (RM342).** `write_vcf` writes the facet's `reference` as
 `##reference=` (as held: a base name, `<file>`, names joined by `/`) beside the `##contig` md5s the facet
@@ -927,7 +941,10 @@ load did not mask (a recorded liftover, two references named; the written header
 `##reference` line, with a warning, so the reload reads the spans as the facet does. `write_vcf_zarr` writes the
 same `reference` into `vcf_meta_information` and names the spans apart from the blocks a store lacks
 (`blocks_restated`), since a store lacking any block reads its absence as unknown; it keeps no md5, so spans
-stated by md5 alone are among the blocks it lacks.
+stated by md5 alone are among the blocks it lacks. A contig is restated only where the reload masks the same
+sequence the facet holds (`masked.span_blocks` names it by the spans held, `masked.restate` compares the two;
+RM377): Ensembl 76 to 78's chrY written to a store beside the analysis sets' name would reload as the sets' chrY,
+two spans of its 80, so its 80 blocks count among those the store lacks, not as restated.
 
 **Absence is per variant class.** `weak_reference` and `reference` hold only for the classes in the facet's
 `variant_classes`; for any other class, absence is unknown. A small-variant caller that wrote no
@@ -4014,7 +4031,9 @@ frame stops working when its files go.
   report in parts of whole source contigs, in the parent's order within each). Each of these steps
   names its layout in its versions (`FRAMES_LAYOUT`, `REJOIN_LAYOUT`, `RESOLVE_LAYOUT`,
   `NORMALIZE_LAYOUT`, `LIFT_LAYOUT`), so a generation an older version wrote with a file per contig is
-  never read, and the sweep retires its entry. `mint_vrs_ids`'s generation holds its staged input
+  never read, and the sweep retires its entry. `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and
+  `LIFT_LAYOUT` are 2 since RM377: the same files, the generation keyed by the store's files too (RM375,
+  above), so the sweep retires the entries written before RM375 too. `mint_vrs_ids`'s generation holds its staged input
   (`calls`) as it came and the `ids` beside it by position, one part per group of consecutive runs of
   one contig in row order, by the same bound (`loading.bounded_groups`); `VRS_LAYOUT` names that layout,
   so a generation written a pass per run, its id parts cut every million rows, is not read (it would

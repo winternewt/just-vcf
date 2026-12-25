@@ -929,7 +929,7 @@ def _lift(
     return Lifted(loaded=derived, report=report, reasons=reasons, block_reasons=block_reasons, silence=silence_read)
 
 
-LIFT_LAYOUT = 1
+LIFT_LAYOUT = 2
 """How a lift spill's files hold the rows, a key in its manifest and in its generation's key: 1 is the
 lifted `calls` and `blocks` in canonical order in parts of whole target contigs (`loading.canonical_parts`)
 and the report in parts of whole source contigs, both grouped up to `loading.SPILL_PART_ROWS` rows, so
@@ -937,7 +937,12 @@ contigs with a few rows share a file (F24). A spill without the key held one fil
 report files for a decoy-heavy GRCh38 Manta file). Its generation key lacks the key, so no run of this
 version finds it, and the sweep retires such an entry once it is unused past the grace period. Not a
 `LIFT_VERSION` bump: the rows are the same, and that version is part of the derived `facet_id`. Not
-`cache.SPILL_LAYOUT` either, which every other step's spill carries too."""
+`cache.SPILL_LAYOUT` either, which every other step's spill carries too.
+
+2 since RM377: the same files, the generation keyed by the store's files too (`ReferenceStore.read_key`, RM375). A
+generation of layout 1 was keyed without them, so no run since RM375 finds it; the bump lets the sweep retire an
+entry no run has used since, once unused past the grace period. An entry a run of layout 2 wrote into keeps its
+layout-1 generations beside the new one until `clear_cache` (the sweep retires entries, not generations)."""
 
 _VERSIONS = {"SCHEMA_VERSION": SCHEMA_VERSION, "LIFT_VERSION": LIFT_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT, "LIFT_LAYOUT": LIFT_LAYOUT}
 """The version keys of a lift spill, in its cache manifest."""

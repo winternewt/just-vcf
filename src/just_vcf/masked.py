@@ -25,6 +25,11 @@ assumption:
   A stated md5 is the sequence's identity: one that differs leaves that contig unmasked, and a stated
   length that differs does too, each with a warning.
 
+One more masked chrY is known by its md5 alone (RM377): Ensembl's releases 76 to 78 write chrY's two PARs and 78
+runs inside its centromere model as `N` (`grch38_ensembl_76_78_chrY_masks.txt`, measured, docs/PROVENANCE.md), where
+releases 79 to 109 write NCBI's masked chrY. A `##contig` md5 names the sequence, so a stated md5 that is Ensembl 76 to
+78's masks chrY with its spans, whatever the name says; a name never states it (Ensembl's file names carry no release).
+
 A reference the header does not name, or names as `<file>`, `hg38.fa` or Ensembl's release-less
 `Homo_sapiens.GRCh38.dna.primary_assembly.fa`, says nothing here and nothing changes. The store's
 collection is not a third source: `ref_seqcol_digest` is the collection REF was read from, matched to
@@ -32,6 +37,7 @@ the facet by length unless the header states md5s, and where it does those md5s 
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from importlib import resources
@@ -49,6 +55,12 @@ DEFLINES_FILE = "grch38_analysis_set_deflines.txt"
 EDITION = "GRCh38 analysis set (GCA_000001405.15)"
 """How warnings name the masked edition."""
 
+ENSEMBL_Y_FILE = "grch38_ensembl_76_78_chrY_masks.txt"
+"""Ensembl 76 to 78's chrY: its length, md5 and hard-masked spans, 1-based, measured (docs/PROVENANCE.md, RM377)."""
+
+ENSEMBL_Y_EDITION = "Ensembl GRCh38 releases 76 to 78"
+"""How warnings name the edition of `ENSEMBL_Y_FILE`'s chrY."""
+
 
 @dataclass(frozen=True)
 class MaskedContig:
@@ -63,6 +75,8 @@ class MaskedContig:
     """NCBI's `M5:`: the md5 of the masked sequence, uppercase, as samtools and refget compute it."""
     spans: tuple[tuple[int, int], ...]
     """The masked spans, 1-based and inclusive, in order."""
+    edition: str = EDITION
+    """The edition whose sequence this is, as warnings name it."""
 
 
 def _deflines() -> dict[str, dict[str, str]]:
@@ -100,6 +114,39 @@ def masked_contigs() -> dict[str, MaskedContig]:
         chrom = canonical_chrom(name)
         found[chrom] = MaskedContig(chrom=chrom, name=name, length=int(meta["LN"]), md5=meta["M5"].lower(), spans=listed)
     return found
+
+
+@cache
+def masked_sequences() -> dict[str, MaskedContig]:
+    """Every masked sequence known, by its md5: the analysis sets' six chromosomes (`masked_contigs`) and Ensembl 76 to
+    78's chrY (`ENSEMBL_Y_FILE`, RM377). A `##contig` md5 found here masks that contig with this sequence's spans.
+
+    `ENSEMBL_Y_FILE` must state one sequence, at the analysis sets' chrY length, holding both PARs as the sets mask
+    them; anything else raises, since the file would then not be the one PROVENANCE records."""
+    found = {contig.md5: contig for contig in masked_contigs().values()}
+    rows = [
+        line.split("\t")
+        for line in resources.files("just_vcf").joinpath(ENSEMBL_Y_FILE).read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+    if len({(name, length, md5) for name, length, md5, _, _ in rows}) != 1:
+        raise ValueError(f"{ENSEMBL_Y_FILE} states more than one sequence")
+    name, length, md5 = rows[0][:3]
+    ncbi = masked_contigs()["Y"]
+    contig = MaskedContig(
+        chrom=canonical_chrom(name), name=name, length=int(length), md5=md5.lower(),
+        spans=tuple(sorted((int(start), int(end)) for *_, start, end in rows)), edition=ENSEMBL_Y_EDITION,
+    )  # fmt: skip
+    if contig.chrom != "Y" or contig.length != ncbi.length or not set(ncbi.spans) <= set(contig.spans) or contig.md5 in found:
+        raise ValueError(f"{ENSEMBL_Y_FILE}: not a masked chrY of the analysis sets' length holding both PARs")
+    found[contig.md5] = contig
+    return found
+
+
+def editions(masks: Mapping[str, MaskedContig]) -> str:
+    """The editions of `masks`, as warnings name them: the analysis sets first, then any other, joined by `and`."""
+    named = sorted({mask.edition for mask in masks.values()}, key=lambda edition: (edition != EDITION, edition))
+    return " and ".join(named)
 
 
 _WORD = re.compile(r"[._+\-]+")
@@ -146,6 +193,8 @@ class Masking:
 
     contigs: tuple[str, ...] = ()
     """Canonical `chrom`s, in canonical order; empty where nothing is masked or nothing is known."""
+    masks: dict[str, MaskedContig] = field(default_factory=dict)
+    """The masked sequence of each of `contigs`: the one a stated md5 names, else the analysis sets' (RM377)."""
     basis: str | None = None
     """`name` (the facet's reference names a masked edition), `md5` (a `##contig` md5 is a masked
     chromosome's) or `name and md5`; None where `contigs` is empty."""
@@ -153,13 +202,16 @@ class Masking:
 
     @property
     def spans(self) -> int:
-        table = masked_contigs()
-        return sum(len(table[chrom].spans) for chrom in self.contigs)
+        return sum(len(self.masks[chrom].spans) for chrom in self.contigs)
 
     @property
     def bases(self) -> int:
-        table = masked_contigs()
-        return sum(end - start + 1 for chrom in self.contigs for start, end in table[chrom].spans)
+        return sum(end - start + 1 for chrom in self.contigs for start, end in self.masks[chrom].spans)
+
+    @property
+    def edition(self) -> str:
+        """The editions whose spans are masked, as warnings name them (`editions`)."""
+        return editions(self.masks)
 
 
 def masking(
@@ -173,7 +225,9 @@ def masking(
     """The masked contigs of a facet whose header states a masked edition (module docstring).
 
     `header_contigs` are the `##contig` lines (`name`, `length`, `md5`). Where the header declares
-    contigs, only the declared masked ones are read; where it declares none, all six. Nothing is masked,
+    contigs, only the declared masked ones are read; where it declares none, all six. A contig whose stated
+    md5 is a masked sequence's (`masked_sequences`) takes that sequence's spans, whatever the name says: the md5
+    is the sequence's identity (RM377, Ensembl 76 to 78's chrY). Nothing is masked,
     with a warning, where the header records a liftover (`lifted`: the rows were moved from another
     reference, so the mask's coordinates are not where the caller saw `N`), where `##reference=` and the
     caller name two references (`disputed`), or where the facet's assembly is known and is not GRCh38."""
@@ -182,14 +236,18 @@ def masking(
     for contig in header_contigs:
         stated.setdefault(canonical_chrom(contig["name"]), []).append(contig)
     named = names_masked_edition(reference)
-    by_md5 = sorted(
-        chrom for chrom, masked in table.items() if any((c.get("md5") or "").lower() == masked.md5 for c in stated.get(chrom, []))
-    )
+    known = masked_sequences()
+    by_md5: dict[str, MaskedContig] = {}
+    for chrom, lines in stated.items():
+        for line in lines:
+            sequence = known.get((line.get("md5") or "").lower())
+            if sequence is not None and sequence.chrom == chrom:
+                by_md5.setdefault(chrom, sequence)
     if not named and not by_md5:
         return Masking()
     basis = "name and md5" if named and by_md5 else "name" if named else "md5"
     found = Masking(basis=basis)
-    why = f"the header states the hard-masked {EDITION} (by {basis})"
+    why = f"the header states the hard-masked {editions({**(table if named else {}), **by_md5})} (by {basis})"
     if lifted:
         found.warnings.append(f"{why}, but records a liftover: the rows were moved from another reference, so its masked spans are not applied")
         return Masking(warnings=found.warnings)
@@ -199,18 +257,19 @@ def masking(
     if assembly_label is not None and assembly_label != "GRCh38":
         found.warnings.append(f"{why}, but the facet's assembly is {assembly_label}: its masked spans are not applied")
         return Masking(warnings=found.warnings)
-    chosen = set(table) if named else set(by_md5)
+    chosen = set(table) | set(by_md5) if named else set(by_md5)
     if header_contigs:
         chosen &= set(stated)
+    masks = {chrom: by_md5.get(chrom, table[chrom]) for chrom in chosen}
     contradicted: dict[str, list[str]] = {"length": [], "md5": []}
     for chrom in sorted(chosen, key=lambda chrom: CONTIG_RANK[chrom]):
         lines = stated.get(chrom, [])
         if len(lines) > 1:
             # Two ##contig lines for one chromosome (`chr5` and `5`): which one the rows are on is open.
             contradicted.setdefault("declared twice", []).append(chrom)
-        elif lines and lines[0].get("length") is not None and lines[0]["length"] != table[chrom].length:
+        elif lines and lines[0].get("length") is not None and lines[0]["length"] != masks[chrom].length:
             contradicted["length"].append(chrom)
-        elif lines and lines[0].get("md5") and lines[0]["md5"].lower() != table[chrom].md5:
+        elif lines and lines[0].get("md5") and lines[0]["md5"].lower() != masks[chrom].md5:
             contradicted["md5"].append(chrom)
     for what, chroms in contradicted.items():
         if chroms:
@@ -218,6 +277,7 @@ def masking(
             states = "declares it twice" if what == "declared twice" else f"states another {what}"
             found.warnings.append(f"{why}, but the ##contig line of {', '.join(chroms)} {states}: those contigs are not masked here")
     found.contigs = tuple(sorted(chosen, key=lambda chrom: CONTIG_RANK[chrom]))
+    found.masks = {chrom: masks[chrom] for chrom in found.contigs}
     if not found.contigs:
         found.basis = None
     elif named and names_masked_further(reference):
@@ -240,24 +300,43 @@ def names_masked_further(reference: str | None) -> bool:
     return bool(_MASKED_FURTHER & words)
 
 
-def span_block() -> pl.Expr:
+def span_block(masks: Mapping[str, MaskedContig] | None = None) -> pl.Expr:
     """True on a block as `masked_blocks` makes it: `no_call`, no GQ, depth or likelihoods, and exactly one
-    masked span of its contig. Used where the frames are written out (`span_blocks`), never to read evidence."""
-    table = masked_contigs()
+    masked span of its contig, in `masks` (every masked sequence's spans where None). Used where the frames are
+    written out (`span_blocks`), never to read evidence."""
+    pairs = {(contig.chrom, span) for contig in (masks.values() if masks is not None else masked_sequences().values()) for span in contig.spans}
     on_span = pl.any_horizontal(
-        [(pl.col("chrom") == chrom) & (pl.col("pos") == first) & (pl.col("end_pos") == last) for chrom, contig in table.items() for first, last in contig.spans]
+        [pl.lit(False)] + [(pl.col("chrom") == chrom) & (pl.col("pos") == first) & (pl.col("end_pos") == last) for chrom, (first, last) in sorted(pairs)]
     )
     bare = pl.col("gq").is_null() & pl.col("dp_min").is_null() & (pl.col("gl").is_null() | (pl.col("gl").list.len() == 0))
     return (pl.col("kind") == BlockKind.NO_CALL.value) & bare & on_span
 
 
-def span_blocks(blocks: pl.LazyFrame) -> dict[str, int]:
-    """The masked contigs whose every span `blocks` holds as a `span_block`, each with how many blocks
-    those are (one per span, more where a span's block is repeated). Where one span of a contig is
-    missing, the contig is not a mask the facet holds, and its blocks are left as any other block."""
-    table = masked_contigs()
-    found = blocks.filter(span_block()).group_by("chrom").agg(pl.col("pos").n_unique().alias("spans"), pl.len().alias("blocks")).collect()
-    return {row["chrom"]: row["blocks"] for row in found.iter_rows(named=True) if row["spans"] == len(table[row["chrom"]].spans)}
+@dataclass(frozen=True)
+class Held:
+    """A masked sequence whose every span a facet's blocks hold as span blocks (`span_blocks`)."""
+
+    mask: MaskedContig
+    blocks: int
+    """How many span blocks lie on its spans: one per span, more where a span's block is repeated."""
+
+
+def span_blocks(blocks: pl.LazyFrame) -> dict[str, Held]:
+    """The masked contigs whose every span of one masked sequence `blocks` holds as a `span_block`, each with that
+    sequence and how many of its span blocks there are. Where one span is missing, the sequence is not a mask the facet
+    holds. Where two sequences of a contig are held whole (Ensembl 76 to 78's chrY holds the analysis sets' two PARs
+    among its 80 spans, RM377), the one with more spans is, so the blocks a load made from it are all named; the
+    blocks of a sequence not held are left as any other block."""
+    counted = blocks.filter(span_block()).group_by("chrom", "pos", "end_pos").agg(pl.len().alias("n")).collect()
+    seen: dict[str, dict[tuple[int, int], int]] = {}
+    for row in counted.iter_rows(named=True):
+        seen.setdefault(row["chrom"], {})[(row["pos"], row["end_pos"])] = row["n"]
+    found: dict[str, Held] = {}
+    for contig in sorted(masked_sequences().values(), key=lambda contig: len(contig.spans), reverse=True):
+        held = seen.get(contig.chrom, {})
+        if contig.chrom not in found and all(span in held for span in contig.spans):
+            found[contig.chrom] = Held(mask=contig, blocks=sum(held[span] for span in contig.spans))
+    return {chrom: found[chrom] for chrom in sorted(found, key=lambda chrom: CONTIG_RANK[chrom])}
 
 
 @dataclass
@@ -274,8 +353,12 @@ class Restated:
     warnings: list[str] = field(default_factory=list)
 
 
-def restate(facet: dict, held: dict[str, int], contigs: list[dict], *, other_blocks: bool) -> Restated:
+def restate(facet: dict, held: Mapping[str, Held], contigs: list[dict], *, other_blocks: bool) -> Restated:
     """What to write so that a load of the written file reads the facet's masked spans as the facet does.
+
+    A contig is restated only where the load of the written header masks the same sequence the facet holds: a
+    store that keeps no md5 masks Ensembl 76 to 78's chrY by no name, or as the analysis sets' chrY beside their
+    name, so its spans are not restated (RM377).
 
     `held` is `span_blocks` of the facet's blocks, `contigs` the `##contig` lines the writer declares
     (`name`, `length`, `md5`, as written), `other_blocks` whether the file holds blocks of any other kind,
@@ -293,7 +376,15 @@ def restate(facet: dict, held: dict[str, int], contigs: list[dict], *, other_blo
         return Restated(reference=reference)
     found = Restated(reference=reference)
     reload = masking(reference, contigs, label)
-    extra = sorted(set(reload.contigs) - set(held), key=lambda chrom: CONTIG_RANK[chrom])
+
+    def beyond(reloaded: Masking) -> list[str]:
+        # Contigs where the reload masks a span the facet reads as its silence.
+        return [
+            chrom for chrom in reloaded.contigs
+            if chrom not in held or not set(reloaded.masks[chrom].spans) <= set(held[chrom].mask.spans)
+        ]  # fmt: skip
+
+    extra = beyond(reload)
     if extra and reads_reference:
         if not held and set(extra) - set(masking(None, contigs, label).contigs):
             found.reference = None
@@ -302,22 +393,22 @@ def restate(facet: dict, held: dict[str, int], contigs: list[dict], *, other_blo
                 "reads as its silence (they were not masked at load); a load of the written file would read them as no-call"
             )
             reload = masking(None, contigs, label)
-            extra = sorted(set(reload.contigs) - set(held), key=lambda chrom: CONTIG_RANK[chrom])
+            extra = beyond(reload)
         if extra:
             found.warnings.append(
-                f"the written header states the hard-masked {EDITION} on {', '.join(extra)}, whose spans this facet reads as "
-                "its silence (they were not masked at load); a load of the written file reads them as no-call"
+                f"the written header states the hard-masked {editions({chrom: reload.masks[chrom] for chrom in extra})} on "
+                f"{', '.join(extra)}, whose spans this facet reads as its silence (they were not masked at load); a load of "
+                "the written file reads them as no-call"
             )
-    found.restated = tuple(chrom for chrom in reload.contigs if chrom in held)
-    found.blocks = sum(held[chrom] for chrom in found.restated)
+    found.restated = tuple(chrom for chrom in reload.contigs if chrom in held and reload.masks[chrom] == held[chrom].mask)
+    found.blocks = sum(held[chrom].blocks for chrom in found.restated)
     return found
 
 
-def masked_blocks(contigs: tuple[str, ...], facet_id: str) -> pl.LazyFrame:
-    """`no_call` blocks over the masked spans of `contigs`, for `facet_id`, in the `blocks` schema: no
-    GQ, depth or likelihoods, since the caller wrote none (SCHEMA.md Decision 4)."""
-    table = masked_contigs()
-    rows = [(chrom, start, end) for chrom in contigs for start, end in table[chrom].spans]
+def masked_blocks(masks: Mapping[str, MaskedContig], facet_id: str) -> pl.LazyFrame:
+    """`no_call` blocks over the spans of each contig's masked sequence (`Masking.masks`), for `facet_id`, in the
+    `blocks` schema: no GQ, depth or likelihoods, since the caller wrote none (SCHEMA.md Decision 4)."""
+    rows = [(chrom, start, end) for chrom, mask in masks.items() for start, end in mask.spans]
     frame = pl.LazyFrame(
         {
             "facet_id": [facet_id] * len(rows),
@@ -331,13 +422,12 @@ def masked_blocks(contigs: tuple[str, ...], facet_id: str) -> pl.LazyFrame:
     return conform(frame, BLOCKS)
 
 
-def rows_inside(calls: pl.LazyFrame, contigs: tuple[str, ...]) -> int:
-    """How many `calls` rows reach into a masked span of `contigs` (a row's span is `pos` to `end_pos`,
-    or `pos` alone where `end_pos` is null). Such a row is the caller's own statement, and every reader
+def rows_inside(calls: pl.LazyFrame, masks: Mapping[str, MaskedContig]) -> int:
+    """How many `calls` rows reach into a span of a contig's masked sequence in `masks` (a row's span is `pos` to
+    `end_pos`, or `pos` alone where `end_pos` is null). Such a row is the caller's own statement, and every reader
     answers from a row before a block, so it stands; it is only counted."""
-    table = masked_contigs()
     end = pl.coalesce(pl.col("end_pos"), pl.col("pos"))
     inside = pl.any_horizontal(
-        [(pl.col("chrom") == chrom) & (pl.col("pos") <= last) & (end >= first) for chrom in contigs for first, last in table[chrom].spans]
+        [(pl.col("chrom") == chrom) & (pl.col("pos") <= last) & (end >= first) for chrom, mask in masks.items() for first, last in mask.spans]
     )
-    return calls.filter(pl.col("chrom").is_in(list(contigs))).filter(inside).select(pl.len()).collect().item()
+    return calls.filter(pl.col("chrom").is_in(list(masks))).filter(inside).select(pl.len()).collect().item()

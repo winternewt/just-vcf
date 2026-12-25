@@ -233,7 +233,7 @@ def write_vcf_zarr(
         )
     if restated.blocks:
         warnings.append(
-            f"{restated.blocks} no-call block(s) over the hard-masked spans of the {masked.EDITION} on {', '.join(restated.restated)} "
+            f"{restated.blocks} no-call block(s) over the hard-masked spans of the {masked.editions({chrom: held[chrom].mask for chrom in restated.restated})} on {', '.join(restated.restated)} "
             "not written as blocks: the store's reference restates the edition, and a load derives them again"
         )
     vectors_dropped = rows.filter(pl.col("_has_vector") & ~pl.col("_indexable")).height

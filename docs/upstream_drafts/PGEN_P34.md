@@ -148,6 +148,27 @@ print(f"pb {version('polars-bio')} {mode} wall {time.time()-t:.1f}s peak+{(peak-
 `dereg.py` is `measure.py`'s `count` with `from polars_bio.context import ctx` and `ctx.deregister_table("syn")` after
 the scan is built.
 
-## Gates
+## Gates (2026-12-25): neither draft is filed
 
-Not run yet.
+**Draft 1: KILL, intended and documented.** The scan's stem-named table is kept on purpose so `pb.sql` can query it after
+a scan: polars-bio `docs/features/reading.md:1406-1419` at 0.38.0 ("Using metadata for debugging", `pb.sql` on
+`_datafusion_table_name`), PR #494 ("The table registered by `scan_*()` itself is untouched, so `pb.sql(...)` keeps
+working"), and #541 (from our #535) kept it under a lock for that reason. A fresh provider per collect is documented
+(`docs/developers.md:288`, "Concurrent collects"). The per-open parse is known and planned:
+`openspec/changes/add-pgen-companion-sidecar-cache/` in both repositories (tasks unchecked), and
+`refactor-pgen-companion-memory-model/design.md` names repeated opens as that change's work. The documented path avoids
+the second copy: `pb.register_pgen(path, "t")` then `pb.sql(...)` peaked at +134 MB against +196 MB for the scan's
+count (re-run by the seat, 0.38.0, one thread; gate 1 measured +135/+145 against +214/+213). That is a change on our
+side, handed to the lead.
+
+**Draft 2: KILL as written.** Its premise is false: an AND of `chrom = c` and `start IN (...)` is exact pushdown
+(datafusion-bio-formats `bio-format-pgen/README.md:69-71` at v1.17.0, `filter.rs:8-9`), so one branch per contig selects
+a site list exactly (gate 1, 1,000 sites, `UNION ALL` of per-contig branches). OR is documented as filtered client-side
+(`reading.md:244`). What remains is the linear IN (`filter.rs:127-153`, per variant at plan time): the per-contig form
+costs the same, so a 50,000-site list over 84M variants is still hours. That is P34(b), held under desk #848's rule.
+When it is filed it cites: `add-pgen-matrix-variant-selection` (both repositories, unbuilt), whose datafusion-bio-formats
+`design.md:28-30` rejects predicates on the matrix path because "the scan path already covers it"; dbf #291 (IN lists of
+three or fewer arrive as OR chains) and #292 (shared filter pushdown, open).
+
+Gate 2 found no duplicate of either in either tracker (556 of 557 polars-bio numbers dumped; #473 returns 404; closed
+pull requests' file lists and review bodies not dumped). Neither gate checked that DataFusion's `InListExpr` hashes.

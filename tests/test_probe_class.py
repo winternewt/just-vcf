@@ -10,6 +10,8 @@ expected allele is spelled from that contig here; the whole-genome facets are VC
 sequence, written to spell each indel as the probe's row spells it.
 """
 
+import re
+import sys
 from pathlib import Path
 
 import polars as pl
@@ -20,7 +22,7 @@ from just_vcf.callset import row_class_expr
 from just_vcf.concordance import concordance
 from just_vcf.consensus import consensus
 from just_vcf.imputation.markers import fit_markers
-from just_vcf.liftover import INDEL_CODES
+from just_vcf.liftover import INDEL_CODES, KEEPS_INDEL_CODES_SINCE, LIFT_VERSION
 from just_vcf.loading import Loaded
 from just_vcf.schema import EvidenceBasis
 from just_vcf.query import PresenceBasis, query
@@ -494,11 +496,44 @@ def test_a_lifted_chip_s_rows_are_still_told_apart_by_what_they_probe(
     aligned = normalize(lifted, grch37_store).calls.filter(pl.col("alts").list.len() == 0).collect()
     assert {row["ids"][0]: row["source_gt"] for row in aligned.iter_rows(named=True)} == {"rs100": "II", "rs200": "DD", "rs1": None}
 
-    # The panel's base change where the insertion probe stands: the probe says nothing about it.
-    row = lifted.calls.filter(pl.col("source_gt") == "DD").collect().row(0, named=True)
-    fit = fit_markers(lifted, panel_table((row["pos"], row["ref"], other(row["ref"]), 10, "1")))
-    calls = {row["call"]: row for row in fit.report.filter(pl.col("pos") == row["pos"], pl.col("ids").list.contains("rs200")).iter_rows(named=True)}
-    assert calls and not any(row["sent"] for row in calls.values())
+
+def fitted(lifted: Loaded) -> tuple[dict, int]:
+    """The homozygous insertion probe's marker against a panel holding a base change where it stands, and how many
+    markers had an unknown kind."""
+    probe = pl.col("ids").list.contains("rs200") & (pl.col("alts").list.len() == 0)
+    stands = lifted.calls.filter(probe).collect().row(0, named=True)
+    fit = fit_markers(lifted, panel_table((stands["pos"], stands["ref"], other(stands["ref"]), 10, "1")))
+    frame = lifted.calls.select(probe.alias("probe")).collect().with_row_index("source_row")
+    row = fit.report.join(fit.places.select("source_row", "kind"), on="source_row").join(frame, on="source_row").filter("probe").row(0, named=True)
+    return row, fit.counts["kind_unknown"].sum()
+
+
+@pytest.mark.parametrize("minus", [False, True])
+def test_the_markers_trust_a_lift_s_codes_exactly_where_this_lift_keeps_them(
+    tmp_path: Path, grch37_store: ReferenceStore, manifests: Path, minus: bool
+) -> None:
+    """The real `liftover` into the real `fit_markers`: `KEEPS_INDEL_CODES_SINCE` is the one number the two share. A
+    lift that stopped keeping the codes, or a number above this lift's version, fails here."""
+    _, lifted = lifted_chip(tmp_path, grch37_store, minus)
+    (version,) = lifted.links.select(pl.col("provenance").struct.field("step_version")).collect().to_series()
+    assert int(version) == LIFT_VERSION >= KEEPS_INDEL_CODES_SINCE
+    row, unknown = fitted(lifted)
+    assert (row["kind"], row["sent"], unknown) == ("indel", False, 0)
+
+    # The control: the same chip as a lift before that version left it, its texts cleared, is not trusted.
+    provenance = pl.col("provenance").struct.with_fields(pl.lit(str(KEEPS_INDEL_CODES_SINCE - 1)).alias("step_version"))
+    cleared = lifted.calls.with_columns(pl.lit(None, dtype=pl.String).alias("source_gt"))
+    row, unknown = fitted(lifted.model_copy(update={"calls": cleared, "links": lifted.links.with_columns(provenance)}))
+    assert not row["sent"] and row["kind"] is None and unknown > 0
+    # And why the number matters: cleared texts under a version that promises them would be read as a base probe.
+    row, unknown = fitted(lifted.model_copy(update={"calls": cleared}))
+    assert (row["kind"], unknown) == ("snv", 0)
+
+
+def test_the_version_that_keeps_the_codes_is_the_one_whose_entry_says_so() -> None:
+    """Two branches can take one `LIFT_VERSION`: when this rule's entry in its history is renumbered, so is the constant."""
+    source = " ".join(Path(sys.modules["just_vcf.liftover"].__file__).read_text().split())
+    assert re.findall(r"(\d+): an array row's insertion/deletion code kept", source) == [str(KEEPS_INDEL_CODES_SINCE)]
 
 
 def test_a_code_kept_through_a_lift_names_no_base() -> None:

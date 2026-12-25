@@ -15,6 +15,7 @@ from just_vcf import ReferenceStore, load, resolve_ref
 from just_vcf.imputation.contract import MARKER_REPORT, PANEL_SITES, TARGET, MarkerReason
 from just_vcf.imputation import markers as marker_module
 from just_vcf.imputation.markers import ALLELE_KEYS, KIND_UNKNOWN, MARKER_COUNTS, MARKER_PLACES, TESTED, MarkerFit, allele_keys, fit_markers
+from just_vcf.liftover import KEEPS_INDEL_CODES_SINCE
 from just_vcf.links import derived_links
 from just_vcf.loading import Loaded
 from just_vcf.schema import BLOCKS, CALLS, FACETS, LINKS, canonical_order, conform, empty
@@ -491,6 +492,9 @@ def lifted(loaded: Loaded, version: str | None) -> Loaded:
     return loaded.model_copy(update={"facets": facets, "links": links})
 
 
+KEEPS = str(KEEPS_INDEL_CODES_SINCE)
+"""The `step_version` of the first lift that keeps the codes."""
+
 NO_INSERT = marker(P, ["A", "A"], text="DD")
 """The audit's row: resolved, an insertion probe without the insertion has a one-base REF."""
 
@@ -500,19 +504,19 @@ def test_a_coded_marker_is_never_a_base_change(known: str | None) -> None:
     """Whatever alternate is said to be tested, and whether its code was read or not."""
     unread = marker(P, ["D", "D"], None, source_gt=None)
     for row in (NO_INSERT, unread):
-        fit = fit_markers(lifted(chip(row), "25"), sites(G, INSERTED), tested=alternates(r0=known))
+        fit = fit_markers(lifted(chip(row), KEEPS), sites(G, INSERTED), tested=alternates(r0=known))
         assert fit.target.is_empty() and fit.places["kind"].to_list() == ["indel"] and fit.counts["kind_unknown"].to_list() == [0]
 
 
 def test_a_lift_that_keeps_the_codes_leaves_the_kinds_known() -> None:
     """A lifted base marker has no text, a lifted insertion marker keeps its codes."""
     base_marker = marker(P + 9, ["A", "A"], source_gt=None)
-    fit = fit_markers(lifted(chip(NO_INSERT, base_marker), "25"), sites(G, (P + 9, "A", "C")))
+    fit = fit_markers(lifted(chip(NO_INSERT, base_marker), KEEPS), sites(G, (P + 9, "A", "C")))
     assert fit.report["reason"].to_list() == ["tested_allele_unknown", None]
     assert fit.target.select("pos", "alt", "copies").rows() == [(P + 9, "C", 0)]
 
 
-@pytest.mark.parametrize("version", ["24", None])
+@pytest.mark.parametrize("version", [str(KEEPS_INDEL_CODES_SINCE - 1), None])
 def test_a_reference_only_marker_whose_codes_a_lift_dropped_is_withheld_and_counted(version: str | None) -> None:
     """It may be an insertion probe, so it is neither sent as a base change nor a valid call. A marker that shows a base
     change, or whose tested alternate is one, needs no code."""

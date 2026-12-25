@@ -10,7 +10,7 @@ ALT, exactly what a homozygous base change looks like. A no-call written without
 markers it shares its position with, and is a base change where they are of both kinds or there are none. That guess moves
 no call: an uncalled marker never displaces or contradicts a called one.
 
-**A lift that dropped the codes.** `liftover` before version 25 cleared `source_gt` on every row. On such a facet a marker that
+**A lift that dropped the codes.** `liftover` before `KEEPS_INDEL_CODES_SINCE` cleared `source_gt` on every row. On such a facet a marker that
 shows only a one-base REF may be either kind, so it is left unresolved (`KIND_UNKNOWN` in `detail`, counted in
 `kind_unknown`) unless `tested` names a one-base alternate for it. Lifting the chip again brings such markers back.
 
@@ -32,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from just_vcf.formats.spec import Family
 from just_vcf.imputation.contract import MARKER_REPORT, TARGET, AlleleKind, MarkerReason
 from just_vcf.intervals import contig_join
+from just_vcf.liftover import KEEPS_INDEL_CODES_SINCE
 from just_vcf.links import LIFTOVER_TO
 from just_vcf.loading import Loaded
 from just_vcf.normalize import _left_align, _windows
@@ -81,9 +82,6 @@ ALLELE_KEYS = pl.Schema({"key_pos": pl.UInt32, "key_ref": pl.String, "key_alt": 
 
 KIND_UNKNOWN = "marker_kind_unknown"
 """The `detail` of a marker that a lift left without the text telling an insertion probe from a base probe."""
-
-_CODES_KEPT_SINCE = 25
-"""The first `liftover.LIFT_VERSION` that keeps an array's `I`/`D` codes in `source_gt`."""
 
 _BASES = r"^[ACGT]+$"
 _CODES = r"^[ACGTID0./|, -]*[ID][ACGTID0./|, -]*$"
@@ -290,7 +288,7 @@ def _codes_dropped(loaded: Loaded, facet: dict) -> bool:
     lifts = loaded.links.filter(pl.col("relation") == LIFTOVER_TO).select("to_facet_id", pl.col("provenance").struct.field("step_version").alias("version")).collect()
     version = pl.col("version").str.extract(r"^(\d+)").cast(pl.Int64).fill_null(0)
     unlinked = facet["relation"] == LIFTOVER_TO and facet["facet_id"] not in lifts["to_facet_id"].to_list()
-    return unlinked or bool(lifts.select((version < _CODES_KEPT_SINCE).any()).item())
+    return unlinked or bool(lifts.select((version < KEEPS_INDEL_CODES_SINCE).any()).item())
 
 
 def _markers(loaded: Loaded, facet: dict, one_copy: pl.Expr, tested: pl.DataFrame | None) -> pl.DataFrame:

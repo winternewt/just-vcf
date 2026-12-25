@@ -89,10 +89,10 @@ _INT_SENTINELS = (-1, -2)
 
 
 class VcfZarrStoreError(ValueError):
-    """A directory recognised as a VCF Zarr store that polars-bio cannot read: another Zarr format than
-    2, another `vcf_zarr_version` than 0.4, or a root whose metadata does not parse.
+    """A VCF Zarr store polars-bio cannot read: another Zarr format than 2, another `vcf_zarr_version`
+    than 0.4, a root whose metadata does not parse, or a store zipped (polars-bio reads a directory only).
 
-    `reason` says which (`no_attributes`, `zarr_format_3`, `version`) and `version` is the store's
+    `reason` says which (`no_attributes`, `zarr_format_3`, `version`, `zipped`) and `version` is the store's
     `vcf_zarr_version` as written, so a caller can say why without printing the message, which names the
     directory."""
 

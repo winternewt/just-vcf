@@ -35,7 +35,11 @@ and members.
 **A directory** is checked for one format only, before any of the above: a VCF Zarr store (`vcf_zarr`,
 RM359) is a directory whose root attributes (`.zattrs` in Zarr format 2, `zarr.json`'s `attributes` in
 format 3) hold a string `vcf_zarr_version`, whatever the directory is called; a `.vcz` name is not
-evidence. Any other directory is `unreadable` (`not a file`), as before. A store has no payload for
+evidence. Any other directory is `unreadable` (`not a file`), as before. A zipped store (RM362) is recognised the
+same way inside the zip, its root at the zip's root (Zarr's ZipStore) or in the one folder every member sits in, and
+detected as `vcf_zarr` with the `zip` layer; its loader refuses it (`VcfZarrStoreError`, reason `zipped`), since
+polars-bio 0.37.0 reads a store only as a directory ("VCF Zarr path is not a directory store"). It is not extracted
+for it. A store deeper in a zip, or beside another top-level member, leaves the zip an archive of members. A store has no payload for
 `open_payload`; its loader reads the directory. Its spec has no text `example`: the example is
 `assets/vcf_zarr/example.vcz`, the `vcf` example written by `write_vcf_zarr`
 (`scripts/vcf_zarr_example.py`), which the facet guard loads.

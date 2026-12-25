@@ -17,6 +17,7 @@ import gzip
 import json
 import shutil
 import struct
+import zipfile
 from pathlib import Path
 
 import polars as pl
@@ -644,3 +645,34 @@ def test_filter_flags_are_counted_row_by_row(tmp_path: Path, case: str) -> None:
     assert counts is not None
     assert counts.rows_without_flag == sum(1 for row in read if not any(row))
     assert counts.rows_with_pass == (sum(1 for row in read if row[ids.index("PASS")]) if "PASS" in ids else 0)
+
+
+def _zipped(store: Path, path: Path, prefix: str) -> Path:
+    """`store`'s files in a zip at `path`, each under `prefix` (`""`: the store's root at the zip's root, as Zarr's
+    ZipStore writes it; `"name.vcz/"`: the store's folder zipped whole)."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as archive:
+        for file in sorted(p for p in store.rglob("*") if p.is_file()):
+            archive.write(file, prefix + file.relative_to(store).as_posix())
+    return path
+
+
+@pytest.mark.parametrize("prefix", ["", "example.vcz/"], ids=["root", "folder"])
+def test_a_zipped_store_is_recognised_and_refused_by_name(tmp_path: Path, prefix: str) -> None:
+    """RM362 (2): polars-bio 0.37.0 reads a store only as a directory ("VCF Zarr path is not a directory store"),
+    so a zipped one is recognised by its root attributes and refused with its own reason, not read as an archive
+    of unknown members and not extracted."""
+    path = _zipped(EXAMPLE, tmp_path / "example.vcz.zip", prefix)
+    found = sniff(path)
+    assert found and found.format == "vcf_zarr" and found.layers == ("zip",)
+    assert found.evidence == ("vcf_zarr_version 0.4",)
+    for read in (load, vcf_samples):
+        with pytest.raises(VcfZarrStoreError) as refused:
+            read(path)
+        assert (refused.value.reason, refused.value.version) == ("zipped", "0.4")
+    # Only the zip's root, or the one folder every member sits in, is read as a store's root: a store two folders
+    # down, or beside another top-level member, leaves the zip an archive of members, as before.
+    assert sniff(_zipped(EXAMPLE, tmp_path / "deep.zip", "deep/er/")).format != "vcf_zarr"
+    beside = _zipped(EXAMPLE, tmp_path / "beside.zip", "example.vcz/")
+    with zipfile.ZipFile(beside, "a") as archive:
+        archive.writestr("notes.txt", "a note\n")
+    assert sniff(beside).format != "vcf_zarr"

@@ -3862,7 +3862,8 @@ beside it and renamed into place.
 `load(store)` reads a VCF Zarr 0.4 store in Zarr format 2 (format id `vcf_zarr`), the one polars-bio reads,
 whoever wrote it. polars-bio returns its records; `loaders.vcf_zarr` turns them into the records the VCF
 loader reads, so `calls` and `blocks` come out by the VCF rules, and the facet is a VCF's. A store of
-another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`. A
+another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`, and so
+is a zipped store (reason `zipped`, RM362): polars-bio 0.37.0 reads a store only as a directory. A
 sites-only store is refused with `NoSampleError`, and several samples need `sample=`, as a VCF does
 (`vcf_samples` lists a store's). `keep_fields` reads the store's own INFO and FORMAT arrays into
 `extra` as a VCF's keys are read (RM362): `info.DB` is `variant_DB`, `format.JDP` is `call_JDP`, each with

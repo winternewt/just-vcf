@@ -916,7 +916,7 @@ def vcf_samples(source: Path | str | Sniffed) -> list[str]:
     as identifying."""
     sniffed = source if isinstance(source, Sniffed) else sniff(Path(source))
     if sniffed and sniffed.format in vcf_zarr.FORMATS:
-        return vcf_zarr.samples(vcf_zarr.open_store(sniffed.path))
+        return vcf_zarr.samples(_zarr_store(sniffed))
     if not sniffed or sniffed.format not in vcf.FORMATS:
         raise UnsupportedFormatError(sniffed)
     if sniffed.format == vcf.BCF:
@@ -1263,12 +1263,25 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
     )
 
 
+def _zarr_store(sniffed: Sniffed) -> "vcf_zarr.Store":
+    """The VCF Zarr store `sniff` found, opened; refused with `VcfZarrStoreError` (reason `zipped`) where it is
+    zipped, since polars-bio 0.37.0 reads a store only as a directory (RM362)."""
+    if sniffed.layers:
+        version = sniffed.evidence[0].removeprefix("vcf_zarr_version ") if sniffed.evidence else None
+        raise vcf_zarr.VcfZarrStoreError(
+            f"{sniffed.path.name}: a zipped VCF Zarr store; polars-bio reads a store only as a directory (extract it and load the directory)",
+            "zipped",
+            version,
+        )
+    return vcf_zarr.open_store(sniffed.path)
+
+
 def _load_vcf_zarr(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:
     """A VCF Zarr store (RM359), read by polars-bio and turned into `calls` and `blocks` by the VCF
     loader's rules (`loaders.vcf_zarr`). The facet is a VCF's, from what the store says; what a store
     cannot say (the header lines it does not hold, the blocks `write_vcf_zarr` leaves out, the GT text)
     is unknown, never filled from the store's `just_vcf` attributes, which describe another facet."""
-    store = vcf_zarr.open_store(sniffed.path)
+    store = _zarr_store(sniffed)
     sample_ids = vcf_zarr.samples(store)
     if len(sample_ids) > 1 and sample is None:
         raise vcf.MultiSampleError(f"{sniffed.path}: {len(sample_ids)} samples; pass sample= to load one (just_vcf.vcf_samples lists them)")

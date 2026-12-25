@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A zipped VCF Zarr store is recognised and refused by name** (RM362 item 2). polars-bio 0.37.0 reads a store only
+  as a directory ("VCF Zarr path is not a directory store", probed on a zip of the committed example), so a zip
+  whose root, or whose one top folder, holds a store's root attributes now sniffs as `vcf_zarr` with the `zip`
+  layer, and `load` and `vcf_samples` refuse it with `VcfZarrStoreError` (reason `zipped`); the CLI exits with the
+  store's code (14) in its own words. Before, it sniffed as an archive of unknown members. It is not extracted.
+  Patch.
 - **`keep_fields` reads a VCF Zarr store's own INFO and FORMAT arrays** (RM362 item 1). It was refused for a store; it
   now reads `variant_<KEY>` and `call_<KEY>` into `calls.extra` as a VCF's kept keys are read, with their declarations
   in `Loaded.extra_declarations`, sentinels as nulls and lists cut to the row's count, and those keys leave

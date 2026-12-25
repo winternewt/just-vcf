@@ -4,6 +4,17 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A lifted single `0/0` record no longer becomes a derived variant** (RM378, D17, amending D9; `LIFT_VERSION` 27).
+  A single-base `0/0` record with no ALT over a base the target writes otherwise stays behind as
+  `ref_call_mismatch_after_lift`, a new reason in `UNLIFTED_REASONS`, counted in `Lifted.reasons` and the warning per
+  reason, where RM355 wrote the variant it implies, marked `ref_block`. On GIAB HG002 (Illumina's 2014 gVCF, chr21
+  and chr22, to GRCh38) GIAB judges 12 of the 31 such rows and 1 agrees; `ref` blocks' bases, 341 of 341 judged
+  agreeing, still derive, and the derived-row warning now counts them alone. The two neighbouring cases that rest on
+  a single `0/0` record stay as they were: a `0/0` naming an ALT that gains the target's REF (marked `ref_block`)
+  and one whose target base is its ALT (swapped to `1/1`, `assay`). HG002's public files hold no `0/0` record
+  naming an ALT, so neither could be measured (SCHEMA, "Lifting" step 3a). **Values change** on RM355's unreleased
+  output: those rows leave the lifted facet, and every lifted facet's `facet_id` moves with the version.
+  `tests/test_liftover_derived_hg002.py` asserts the records stay behind and counts the caller's call there by FILTER.
 - **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
   a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
   held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked

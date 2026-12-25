@@ -495,14 +495,14 @@ def write_vcf(
     # The blocks `load` made over a masked edition's spans are not the facet's own and are never written
     # as records (RM342): the header restates the edition instead.
     held = masked.span_blocks(loaded.blocks)
-    own_blocks = loaded.blocks.filter(~(pl.col("chrom").is_in(list(held)) & masked.span_block())) if held else loaded.blocks
+    own_blocks = loaded.blocks.filter(~masked.span_block({chrom: h.mask for chrom, h in held.items()})) if held else loaded.blocks
     plan = _block_plan(own_blocks, facet, calls, reference, block_allele) if blocks else None
     if plan is not None and plan.unreadable:
         skipped["block_ref_unread"] = plan.unreadable
     if skipped and not resolved_only:
         raise UnwritableRowsError(facet_id, skipped)
     block_count = loaded.blocks.select(pl.len()).collect().item()
-    own_count = block_count - sum(held.values())
+    own_count = block_count - sum(h.blocks for h in held.values())
     blocks_written = own_count - plan.unreadable if plan is not None else 0
 
     # A breakend's mate is a contig of the file too (VCF 4.3 §1.4.7): it gets a `##contig` line and the
@@ -516,7 +516,7 @@ def write_vcf(
     warnings += named_codes_warning(names)
     restated = masked.restate(facet, held, names.contigs, other_blocks=bool(blocks_written))
     warnings += restated.warnings
-    unrestated = sum(held.values()) - restated.blocks
+    unrestated = sum(h.blocks for h in held.values()) - restated.blocks
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:

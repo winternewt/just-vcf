@@ -1326,7 +1326,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             # with the rest. A gVCF's silence outside its blocks is unknown already: nothing is added.
             masked_here = bool(masks.contigs) and (not stats["any_block"] or omitted_called_reference) and source.callset_type in (None, CallsetType.WGS)
             if masked_here:
-                blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
+                blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.masks, facet_id)])
             # Spilled in canonical order a part at a time, never with a global sort (`_spill_files`).
             calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
         if stats.get("unsourced"):
@@ -1337,9 +1337,9 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             )
         spilled = pl.scan_parquet(calls_paths)
         if masked_here:
-            inside = masked.rows_inside(spilled, masks.contigs)
+            inside = masked.rows_inside(spilled, masks.masks)
             part_warnings.append(
-                f"{masks.spans} hard-masked span(s) of the {masked.EDITION} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
+                f"{masks.spans} hard-masked span(s) of the {masks.edition} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
                 "where the caller saw N, read as no_call blocks"
                 + (f"; {inside} call row(s) reach into them and stand, since a row answers before a block" if inside else "")
             )
@@ -1525,12 +1525,12 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] =
     calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
     masked_here = bool(masks.contigs) and not stats["any_block"] and source.callset_type in (None, CallsetType.WGS)
     if masked_here:
-        blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.contigs, facet_id)])
+        blocks_frame = pl.concat([blocks_frame, masked.masked_blocks(masks.masks, facet_id)])
     calls_paths, blocks_paths = _spill_files(facet_id, calls_frame, blocks_frame, origin)
     spilled = pl.scan_parquet(calls_paths)
     if masked_here:
         warnings.append(
-            f"{masks.spans} hard-masked span(s) of the {masked.EDITION} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
+            f"{masks.spans} hard-masked span(s) of the {masks.edition} on {', '.join(masks.contigs)} ({masks.bases:,} bases), "
             "where the caller saw N, read as no_call blocks"
         )
     flagged, marker_rows = vcf.split_groups(spilled, stats["ploidy_max"] or 1)

@@ -96,14 +96,19 @@ How `normalize` carries `calls.extra` (keep_fields) is no bump: `keep_fields` do
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (`_keyed`)."""
 
-NORMALIZE_LAYOUT = 1
+NORMALIZE_LAYOUT = 2
 """How a normalize spill's files hold the rows, a key in its manifest and in its generation's key: 1 is
 the rows in canonical order in parts of whole contigs, grouped up to `loading.SPILL_PART_ROWS` rows
 (`loading.canonical_batches`), so contigs with a few rows share a file (F24). A spill without the key
 held one file per contig with rows. Its generation key lacks the key, so no run of this version finds
 it, and the sweep retires such an entry once it is unused past the grace period. Not a
 `NORMALIZE_VERSION` bump: the rows are the same, and that version is part of the derived `facet_id`.
-Not `cache.SPILL_LAYOUT` either, which every other step's spill carries too."""
+Not `cache.SPILL_LAYOUT` either, which every other step's spill carries too.
+
+2 since RM377: the same files, the generation keyed by the store's files too (`ReferenceStore.read_key`, RM375). A
+generation of layout 1 was keyed without them, so no run since RM375 finds it; the bump lets the sweep retire an
+entry no run has used since, once unused past the grace period. An entry a run of layout 2 wrote into keeps its
+layout-1 generations beside the new one until `clear_cache` (the sweep retires entries, not generations)."""
 
 RELATION = NORMALIZED
 """The derived facet's `relation`."""

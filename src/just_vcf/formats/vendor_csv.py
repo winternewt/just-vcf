@@ -5,9 +5,12 @@ exports), the RSID/RESULT table, Color, deCODEme and Genos. Geno 2.0 names marke
 so its rows cannot become `calls` rows until a chip manifest places them; the deCODEme info member
 holds no calls.
 
-AncestryDNA, FamilyTreeDNA Family Finder, deCODEme, National Geographic Geno 2.0, Genos and Color.
-Each was specified from real PGP-HMS exports (heads only); notes record what those files showed.
-Every table here covers predefined sites, so an absent site is unknown, never hom-ref.
+AncestryDNA, FamilyTreeDNA Family Finder, deCODEme, National Geographic Geno 2.0, Genos and Color
+were specified from real PGP-HMS exports (heads only); notes record what those files showed. MyHeritage,
+23andMe's allele-per-column export, Family Finder's commented CSV, CircleDNA, Mapmygenome, Diagnomics and
+the table found by its column line alone (`named_genotype_table`) were specified from the synthetic samples
+of the `snps` package (RM325), and their notes say no real file was checked. In no table here is an absent
+site reference: an array covers predefined sites, and CircleDNA's sequencing table states no reference.
 
 Detection leans on the vendor's own header line. Where the files do not name the vendor (the
 `RSID,CHROMOSOME,POSITION,RESULT` layout), `ftdna` claims only the shapes FamilyTreeDNA exports were
@@ -416,7 +419,7 @@ MYHERITAGE = FormatSpec(
         "Without a comment naming MyHeritage the same table is `rsid_result_csv`, vendor unclaimed.",
     ),
     example=(
-        "# MyHeritage DNA raw data.\n"
+        "# MyHeritage, https://www.myheritage.com\n"
         "RSID,CHROMOSOME,POSITION,RESULT\n"
         '"rs4477212","1","82154","AA"\n'
         '"rs3094315","1","752566","AG"\n'
@@ -591,11 +594,12 @@ CIRCLEDNA = FormatSpec(
 )
 
 _NAMED_LINE = (
-    r"(?i:rsid|snp|name)[\t, ]+(?i:chromosome|chrom|chr)[\t, ]+(?i:position|pos)[\t, ]+"
-    r"(?i:genotype|gt|allele_?1[\t, ]+allele_?2)[ \t]*"
+    r"(?i:rsid)[\t, ]+(?i:chromosome|chrom)[\t, ]+(?i:position|pos)[\t, ]+"
+    r"(?i:genotype|allele_?1[\t, ]+allele_?2)[ \t]*"
 )
 """A column line naming an id, a chromosome, a position, and a genotype or two allele columns, in that order, in any
-case, separated by tabs, commas or blanks."""
+case, separated by tabs, commas or blanks. Only the spellings seen in the samples are matched (`rsid`, `rsID`;
+`chromosome`, `Chromosome`, `CHROM`; `position`, `POS`; `genotype`, `GENOTYPE`; `allele1`, `allele_1`)."""
 
 _FIRST_LINE_NAMES = rf"\A(?:[ \t]*\n|#[^\n]*\n)*{_NAMED_LINE}$"
 """`_NAMED_LINE` as the first line that is neither blank nor a `#` comment: the column line is not commented."""
@@ -607,13 +611,11 @@ _NAMED_SHAPE = (
 """A data line under such a column line: any id, a chromosome, a position, one genotype field or two allele fields."""
 
 _NAMED_COLUMNS: tuple[ColumnSpec, ...] = (
-    {"name": "rsid", "dtype": pl.String, "description": "rsid, a probe name such as `1:752566`, or `.` for none",
-     "aliases": ("snp", "name")},
+    {"name": "rsid", "dtype": pl.String, "description": "rsid, a probe name such as `1:752566`, or `.` for none"},
     {"name": "chromosome", "dtype": pl.String, "description": "1-22, X, Y, XY, MT, PLINK's 23-26; a `chr` prefix is read too",
-     "aliases": ("chrom", "chr")},
+     "aliases": ("chrom",)},
     {"name": "position", "dtype": pl.Int64, "description": "1-based position on an unstated build", "aliases": ("pos",)},
-    {"name": "genotype", "dtype": pl.String, "description": "allele letters in one field, where the file names it",
-     "aliases": ("gt",)},
+    {"name": "genotype", "dtype": pl.String, "description": "allele letters in one field, where the file names it"},
     {"name": "allele1", "dtype": pl.String, "description": "first allele, where the file writes one per column",
      "aliases": ("allele_1",)},
     {"name": "allele2", "dtype": pl.String, "description": "second allele, where the file writes one per column",
@@ -648,6 +650,9 @@ NAMED_GENOTYPE_TABLE = FormatSpec(
         "blanks.",
         "A no-call is `--` or `.` in the genotype field (two missing alleles), and `-`, `0` or `.` in an allele "
         "column. A single `-` in the genotype field is one missing allele, as in 23andMe's layout.",
+        "A letter beside a `-` in the allele columns (`A -`) is read as a half-call, `[A, null]`, as the file wrote "
+        "it. `snps` reads Sano's `-` in `allele_2` as no second allele (a haploid call); no real file was available "
+        "to tell which Sano means.",
         "No build is stated (the spec has no build hint) and the callset type is unknown: Sano's line says its "
         "rows come from a VCF, and the other sources say nothing.",
         "A commented column line (`# rsid\\tchromosome…`) is the 23andMe layout (`rsid_table`), not this one.",

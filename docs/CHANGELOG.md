@@ -38,8 +38,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   and tellmeGen's commented form (GSA probe names as ids, `.` for none) were refused and now load. A DNA.Land file's
   `callset_type` is null: the file does not say whether it holds imputed calls. **Values change** on such files:
   WeGene, 23Mofang and DNA.Land exports loaded as `rsid_table` and MyHeritage's as `rsid_result_csv`, with vendor
-  null; their `format_id`, `vendor` and therefore `facet_id` change. The signatures come from `snps`' synthetic
-  samples, whose headers are shortened; no real export of these vendors was available to check them.
+  null; their `format_id`, `vendor` and therefore `facet_id` change. A DNA.Land facet is no longer read as an array
+  downstream: `karyotype` gives it no letter-count lines (`not_wgs`, type unknown) and its rows are not read per probe
+  (`callset.reads_per_probe`). A named vendor also appears in `karyotype`'s `vendor_asserted` detail, where "the vendor
+  is unknown" stood; none of these vendors is in `ARRAY_Y_VENDORS`, so whether Y is read does not change. The
+  signatures come from `snps`' synthetic samples, whose headers are shortened; no real export of these vendors was
+  available to check them.
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

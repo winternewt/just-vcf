@@ -1,8 +1,10 @@
 """Load the vendor genotype tables that are not 23andMe-shaped into `calls` rows.
 
-Covers AncestryDNA, FamilyTreeDNA (both comma and space-separated exports), MyHeritage, the vendor-neutral
-`RSID,CHROMOSOME,POSITION,RESULT` table (Vitagene exports, and MyHeritage's without its preamble), Color
-`discovery_genotypes.csv`, deCODEme, Genos, and Illumina GenomeStudio Final Reports. Every format is read
+Covers AncestryDNA, FamilyTreeDNA (both comma and space-separated exports, and Family Finder's commented CSV),
+MyHeritage, the vendor-neutral `RSID,CHROMOSOME,POSITION,RESULT` table (Vitagene exports, and MyHeritage's without
+its preamble), Color `discovery_genotypes.csv`, deCODEme, Genos, Illumina GenomeStudio Final Reports and GenomeStudio
+tables with R's column names, 23andMe's allele-per-column export, CircleDNA's sequencing table, Mapmygenome,
+Diagnomics, and any table found by its column line alone (RM325). Every format is read
 through its `FormatSpec`: where the column names are, their alias spellings, the delimiter, the
 coordinate convention and the no-call spellings. Columns are found by name, never by position, except
 where the format names none (Genos without a `##Columns=` line).

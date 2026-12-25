@@ -5,8 +5,10 @@ hom-ref: array exports drop no-calls and cover only the chip's sites.
 
 Order inside `SPECS`: Genes for Good before PLINK, because every Genes for Good export is written by
 PLINK and carries PLINK's own preamble line under its vendor line; imputed before unphased Genes for
-Good, though their headers are disjoint. `FALLBACKS` hold the tables without a vendor preamble: a bare
-commented column line first, then the fully headerless table recognised by data shape alone.
+Good, though their headers are disjoint. WeGene, 23Mofang, DNA.Land, ADNTRO and tellmeGen (RM325) are
+recognised by their vendor line, anchored to line 1, from the synthetic samples of the `snps` package. `FALLBACKS`
+hold the tables without a vendor preamble: a bare commented column line first, then the fully headerless table
+recognised by data shape alone.
 """
 
 import polars as pl

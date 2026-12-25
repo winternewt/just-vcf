@@ -2495,3 +2495,17 @@ Severity: low · Status: not started; RM327's and RM334's residuals
 3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
    /data's reformat): rerun the documented plan once the region files are back.
 
+
+## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
+**Ended:** 2026-12-25 · done in 42c6e13, residuals: RM376
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM364's residuals
+
+(1) `--output-chr chr26` names (`chr23` to `chr26`) stay as written in VCFs and `.pvar` files; map them under the same rule
+as the bare codes. (2) A non-human PLINK 1.9 VCF cut to contigs 1 to 26 (no `##chrSet`, which PLINK 1.9 never writes) cannot
+be told from a human one; the same holds for a headerless `.pvar`/`.bim` the PLINK 2 loader reads: state it in SCHEMA, or
+use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-read facet with no rows on a coded contig.
+(4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
+why not.
+

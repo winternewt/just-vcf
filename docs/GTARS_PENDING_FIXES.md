@@ -20,6 +20,7 @@ Read mark: gtars-python 0.12.1 (read 2026-12-16: G2 reproduces there); the lock 
 |---|---|---|
 | G2 a one-base sequence or a two-residue protein reads back wrong (2026-10-26, widened 2026-12-16) | a record does not say whether its bytes are raw or packed, and the length decides; wrong in `SequenceRecord.decode()`, and stored wrong by Python's `add_sequence` and `add_sequence_collection`; longer sequences fixed in 0.11.1 | filed: https://github.com/databio/gtars/issues/285 (2026-12-16); the maintainer says fixed in 0.13.0 |
 | G3 `enable_encoding()` on an on-disk Raw store misreads every sequence until it is reopened (2026-12-16) | not located; not gated | not filed: synthetic, met nowhere in use |
+| G4 a byte that is not UTF-8 in a Raw store's `.seq` file panics the reader instead of raising (2026-12-25) | located: Raw bytes read from disk reach `String::from_utf8_unchecked` unvalidated, and pyo3 panics on the string Python cannot decode | not filed: the correspondence seat's, with the person's go |
 
 ## G2 — `add_sequence` into an Encoded store reads back wrong bases
 
@@ -98,3 +99,56 @@ Mitigation: none needed; just-vcf never calls `enable_encoding`.
 
 Not located in the source, not searched on the tracker, not gated. Synthetic and met nowhere in use, so last in rank:
 located and gated once #285 is dealt with, or if we meet it.
+
+## G4 — a byte that is not UTF-8 in a Raw store's `.seq` file panics the reader
+
+Found by just-vcf's RM374 (a store on a failing disk) and pinned by RM375, on gtars 0.12.1 with made-up sequences. A
+store in `StorageMode.Raw` keeps each base as one byte. When a byte of a `.seq` file on disk is not valid UTF-8 (a
+damaged disk, or any file not written by gtars), `get_substrings` does not raise: Python first sees a
+`UnicodeDecodeError` that gtars itself never raised, pyo3 reports it as unraisable, and the call then panics with
+`pyo3_runtime.PanicException: PyObject pointer is null`. The panic is a `BaseException`, so `except Exception` does
+not catch it. The minimal repro (stdlib and gtars only):
+
+```python
+import tempfile
+from pathlib import Path
+from gtars.refget import RefgetStore, StorageMode
+
+root = Path(tempfile.mkdtemp())
+(root / "one.fa").write_text(">s\nACGTACGTAC\n")
+store = RefgetStore.on_disk(str(root / "store"))
+store.set_encoding_mode(StorageMode.Raw)
+meta, _ = store.add_sequence_collection_from_fasta(str(root / "one.fa"))
+digest = store.get_collection_level2(meta.digest)["sequences"][0].removeprefix("SQ.")
+(seq,) = (root / "store" / "sequences").glob(f"*/{digest}.seq")
+data = bytearray(seq.read_bytes())
+data[-5] = 0xFF  # one base overwritten with a byte that is not UTF-8
+seq.write_bytes(bytes(data))
+RefgetStore.open_local(str(root / "store")).get_substrings(digest, [(0, 10)])
+```
+
+Its output, verbatim:
+
+```
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 5: invalid start byte
+
+thread '<unnamed>' (3227224) panicked at /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-0.29.3/src/instance.rs:347:60:
+PyObject pointer is null
+```
+
+Where (the mirror, gtars-refget 0.12.1): `get_substrings` in `gtars-refget/src/store/readonly.rs` maps every range
+through `decoded_sequence_to_string`, which is `unsafe { String::from_utf8_unchecked(bytes) }` behind a `debug_assert!`
+that the bytes are ASCII. Its comment says Raw mode "stores one ASCII base per byte per the refget data model" and that
+"remote data is validated in `get_substring_from_remote` before it reaches this conversion"; bytes read from a local
+`.seq` file in Raw mode (`get_substring_from_disk`, or a loaded sequence's `seq[start..end].to_vec()`) are not
+validated, so a release build hands pyo3 a `String` that is not UTF-8, and the conversion to a Python `str` fails into
+the panic. In the Encoded mode a damaged byte decodes to other letters of the alphabet and reads back as wrong bases,
+which a digest check catches; only the Raw mode reaches the unchecked conversion. What to ask for: validate local Raw
+bytes as the remote ones are (or return them as `bytes`), and raise an error the caller can catch.
+
+Mitigation in place: `ReferenceStore._read_back` catches the panic (`_gtars_panic`) and reports the sequence
+`unreadable`, and every reader checks a sequence intact before it reads it (RM374, RM375), so no read of a damaged Raw
+sequence reaches gtars outside that check. `tests/test_reference_integrity.py`'s
+`test_a_byte_that_is_no_text_is_unreadable_and_refuses_not_a_crash` pins it.
+
+Not filed: the correspondence seat files it (search the tracker for a duplicate first), with the person's go per batch.

@@ -36,7 +36,7 @@ used), and `<name>.lock`, an OS file lock its writer holds for as long as it wri
 under the cache dir is ever touched here: the reference store under `reference/` is not a cache of
 a genome, nor are the verdicts `ReferenceStore.check_intact` keeps under `reference_checks/` (one small
 JSON file per sequence file read back intact, RM374; removing them costs only a read of each sequence
-again), and only a directory whose name has an entry's shape is an entry.
+again, and `ReferenceStore.verify` removes the one of a sequence it finds damaged, RM375), and only a directory whose name has an entry's shape is an entry.
 
 An entry without a manifest was written before the index. Its origin is unknown, so `clear_cache`
 never removes it; only the stale-version sweep does, and only where its name shows the version: a

@@ -34,7 +34,10 @@ Nor to an unchecked sequence (RM374): before a base is read, each contig the fac
 read back whole and must hash to the sha512t24u and md5 the store recorded when it wrote it
 (`ReferenceStore.check_intact`). A store on a failing disk once returned GRCh37 chr7 with 11,455 letters
 that are no base while its records still read correct; a contig that fails refuses the facet
-(`DamagedReferenceError`). `ReferenceStore.verify` reads a whole store back the same way.
+(`DamagedReferenceError`). `ReferenceStore.verify` reads a whole store back the same way. Every other reader of the
+store checks the same way before it reads (RM375, `ReferenceStore.require_intact`, and `fetch` itself), and a result a
+step keeps is keyed by where the bytes it read are now (`ReferenceStore.read_key`), so a store repaired under the same
+collection digest never finds what its damaged state computed.
 
 Coordinates: `pos` is 1-based; the store takes 0-based half-open ranges. `_span` is the one place
 that converts between them (charter 13).
@@ -355,6 +358,10 @@ class ReferenceStore:
         self._uppercase: set[str] | None = None
         self._intact: dict[str, SequenceCheck] = {}
         """Matches `check_intact` found on sequences it could not key a kept verdict by (no file of their own)."""
+        self._checked: set[str] = set()
+        """Digests this object found intact (`check_intact`), so `fetch` reads them without asking again."""
+        self._token = os.urandom(8).hex()
+        """Names this object in `read_key` for a sequence on disk with no file of its own."""
 
     @classmethod
     def open(cls, path: Path | str | None = None) -> "ReferenceStore":
@@ -494,6 +501,12 @@ class ReferenceStore:
     def fetch(self, contig: Contig, ranges: list[tuple[int, int]]) -> list[str]:
         """The bases over 0-based half-open `ranges` of `contig`, in order. Uppercase.
 
+        Only from a sequence shown intact (RM375): the first read of a sequence through this object checks it
+        (`require_intact`, a match kept for the same file taken), and a damaged one raises
+        `DamagedReferenceError`, whichever reader asked. A reader that knows which contigs it reads checks them
+        all before it starts, so the refusal names every damaged one and comes before any work; this is the
+        backstop for the reads it did not foresee.
+
         The case is settled where a sequence enters the store, not here. A collection `add_fasta`
         added came in through gtars' FASTA import, which uppercases every sequence line as it reads it
         (gtars 0.10.0, `gtars_refget::fasta::FastaReader::next_record`, reached from
@@ -507,6 +520,12 @@ class ReferenceStore:
         are not already."""
         if not ranges:
             return []
+        if contig.digest not in self._checked:
+            self.require_intact({contig.name: contig}, "a read from the reference store")
+        return self._bases(contig, ranges)
+
+    def _bases(self, contig: Contig, ranges: list[tuple[int, int]]) -> list[str]:
+        """`fetch` without the check: what `verify` reads a sequence back through."""
         texts = self.store.get_substrings(contig.digest, ranges)
         if contig.digest in self._uppercase_sequences():
             return texts
@@ -528,8 +547,8 @@ class ReferenceStore:
     def verify(self, collection: str | None = None) -> StoreVerification:
         """Read every sequence back and check it against what the store recorded when it wrote it (RM374).
 
-        Each sequence of the store, or of `collection` only, is read through `fetch`, the path every reader
-        takes, in windows of `_VERIFY_WINDOW` bases, so no chromosome is held whole. Its md5 and sha512t24u
+        Each sequence of the store, or of `collection` only, is read through `fetch`'s path to the bases (without
+        its check, which is this), in windows of `_VERIFY_WINDOW` bases, so no chromosome is held whole. Its md5 and sha512t24u
         are computed from the bases returned and compared with the md5 the store recorded and the digest it
         keeps the sequence under, and every letter other than A, C, G, T and N is counted. A sequence read
         whole whose length or digests differ is a `mismatch`; one the store could not return is
@@ -538,7 +557,10 @@ class ReferenceStore:
         no md5 for is judged by its sha512t24u alone, with `md5_matches` None.
 
         Always reads: a verdict `check_intact` kept is never taken, so this is the check to run on a store
-        that may have changed under its files' unchanged metadata. Writes nothing.
+        that may have changed under its files' unchanged metadata. Writes nothing, and removes one thing: the
+        match `check_intact` kept for a sequence this finds damaged (RM375), which would otherwise go on vouching
+        for a file whose bytes decayed in place, its metadata unchanged. The next check of it then reads it again
+        and refuses, until the store is repaired.
         """
         if collection is not None:
             contigs = self.contigs(collection)
@@ -552,7 +574,13 @@ class ReferenceStore:
                 key=lambda contig: (contig.name, contig.digest),
             )
             holders = self._holders()
-        return StoreVerification(sequences=tuple(self._read_back(contig, holders.get(contig.digest, ())) for contig in _unique(contigs)))
+        found = []
+        for contig in _unique(contigs):
+            check = self._read_back(contig, holders.get(contig.digest, ()))
+            if check.outcome is not SequenceOutcome.MATCH:
+                self._drop_verdict(contig)
+            found.append(check)
+        return StoreVerification(sequences=tuple(found))
 
     def check_intact(self, contigs: Iterable[Contig]) -> StoreVerification:
         """`verify` over `contigs` only, taking a match kept from an earlier read of the same file.
@@ -577,7 +605,62 @@ class ReferenceStore:
             if check.outcome is SequenceOutcome.MATCH:
                 self._keep_verdict(contig, check)
             found.append(check)
+        self._checked.update(check.digest for check in found if check.outcome is SequenceOutcome.MATCH)
         return StoreVerification(sequences=tuple(found))
+
+    def require_intact(self, contigs: Mapping[str, Contig], subject: str) -> StoreVerification:
+        """`check_intact` over `contigs`, refusing with `DamagedReferenceError` when one is damaged (RM374, RM375).
+
+        `contigs` maps the names a reader reads them under (a facet's canonical `chrom`) to the store's sequences;
+        the refusal names each damaged one by them, with its length, both md5s and its letters outside ACGTN and
+        outside the IUPAC codes, after `subject` (`facet <id>`, say). Every reader that takes bases from the store
+        calls it before it reads, and before it reuses a result it kept: a store that returns bases it never
+        recorded is to be repaired, not read around."""
+        checked = self.check_intact(contigs.values())
+        if checked.intact is not False:
+            return checked
+        names: dict[str, list[str]] = {}
+        for name, contig in contigs.items():
+            names.setdefault(contig.digest, []).append(name)
+        parts = []
+        for check in (*checked.mismatches, *checked.unreadable):
+            what = (
+                f"could not be read after {check.bases_read} of {check.length} bases"
+                if check.outcome is SequenceOutcome.UNREADABLE
+                else f"{check.bases_read} of {check.length} bases read, md5 recorded {check.recorded_md5 or 'none'} and read {check.computed_md5}, "
+                f"{check.non_acgtn} letter(s) outside ACGTN, {check.non_iupac} of them no IUPAC code"
+            )
+            parts.append(f"contig {' and '.join(names[check.digest])} (the reference's {check.name}: {what})")
+        raise DamagedReferenceError(
+            f"{subject}: the reference's bases for {'; '.join(parts)} are damaged: they no longer hash to the digests the store "
+            "recorded when it wrote them, so nothing is read from it. ReferenceStore.verify reports every sequence; rebuild the store "
+            "from its FASTA",
+            checked,
+        )
+
+    def read_key(self, contigs: Iterable[Contig]) -> str:
+        """What a result read from `contigs` is kept under beside its input (RM375): one digest of where each
+        sequence's bytes are now, so a store repaired under the same collection digest never finds a result its
+        damaged state wrote.
+
+        A sequence with a file of its own is named by that file's identity, the one `check_intact` keys a kept
+        match by (resolved path, device, inode, size, modification and status-change times, with the digest, md5
+        and length recorded): a rebuild, a copy back or a move changes it. An in-memory store's sequence by its
+        recorded digest, md5 and length: its bytes are this process's, read in from a FASTA whose own content
+        gave the digest, and every new store object reads them back before its first read. A sequence on disk
+        with no file of its own (another layout) by this object, so no other object finds the result.
+        Reads no bases."""
+        named = []
+        for contig in _unique(list(contigs)):
+            where = self._verdict_path(contig)
+            if where is not None:
+                named.append(where[1])
+            elif self.path is None:
+                named.append({"digest": contig.digest, "md5": contig.md5, "length": contig.length, "in_memory": True})
+            else:
+                named.append({"digest": contig.digest, "object": self._token})
+        named.sort(key=lambda item: str(item["digest"]))
+        return hashlib.sha256(json.dumps(named, sort_keys=True).encode()).hexdigest()[:32]
 
     def _read_back(self, contig: Contig, collections: tuple[str, ...]) -> SequenceCheck:
         """One sequence read through `fetch` in bounded windows and checked (`verify`)."""
@@ -585,7 +668,7 @@ class ReferenceStore:
         common = {"name": contig.name, "digest": contig.digest, "length": contig.length, "recorded_md5": contig.md5, "collections": collections}
         try:
             for start in range(0, contig.length, _VERIFY_WINDOW):
-                (text,) = self.fetch(contig, [(start, min(start + _VERIFY_WINDOW, contig.length))])
+                (text,) = self._bases(contig, [(start, min(start + _VERIFY_WINDOW, contig.length))])
                 data = text.encode()
                 md5.update(data)
                 sha.update(data)
@@ -672,6 +755,15 @@ class ReferenceStore:
         except ValidationError:
             # A verdict cut short or rewritten is no verdict: the contig is read again.
             return None
+
+    def _drop_verdict(self, contig: Contig) -> None:
+        """Forget that the contig's current file was found intact (`verify`, RM375): its kept match, and this
+        object's own."""
+        self._intact.pop(contig.digest, None)
+        self._checked.discard(contig.digest)
+        where = self._verdict_path(contig)
+        if where is not None:
+            where[0].unlink(missing_ok=True)
 
     def _keep_verdict(self, contig: Contig, check: SequenceCheck) -> None:
         """Keep a match for `check_intact`, atomically: a reader sees the whole file or none."""
@@ -775,9 +867,12 @@ def resolve_ref(
     fits equally and `collection` does not choose. A stated X, Y or MT that disagrees leaves its rows
     unread, counted per contig in the warnings (F20). Raises `DamagedReferenceError`, a
     `ReferenceMismatchError`, when a contig the rows are read from returns bases that no longer hash to
-    the digests the store recorded, or cannot be read (RM374, `_refuse_damaged`): checked before any base
-    is read and before a spill an earlier run wrote is reused. The first run on a store reads each such
-    contig whole once; `ReferenceStore.check_intact` keeps the match for that file.
+    the digests the store recorded, or cannot be read (RM374, `ReferenceStore.require_intact`): checked before
+    any base is read and before a spill an earlier run wrote is reused, and every collection an array's build
+    inference scores is checked over the contigs it samples (RM375). The first run on a store reads each such
+    contig whole once; `ReferenceStore.check_intact` keeps the match for that file. The spill is kept under
+    where those contigs' bytes are now (`ReferenceStore.read_key`) as well as the collection, so a store
+    repaired under the same digest never finds a result its damaged state wrote (RM375).
     """
     versions = {"SCHEMA_VERSION": SCHEMA_VERSION, "RESOLVE_VERSION": RESOLVE_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT, "RESOLVE_LAYOUT": RESOLVE_LAYOUT}
     cache.sweep_stale(cache.RESOLVE_SPILL, versions)
@@ -787,11 +882,9 @@ def resolve_ref(
     facet = facets.row(0, named=True)
     if facet["ref_seqcol_digest"] is not None:
         raise ValueError(f"facet {facet['facet_id']}: REF was already read (from {facet['ref_seqcol_digest']}); resolve the facet as loaded")
-    store, facet, inferred, plan, rows_per_chrom = _fit(loaded, facet, reference, collection)
-    # The contigs REF is read from, each one sequence (F24). Their bases are checked against the digests the
-    # store recorded before any is read, and before a spill an earlier run wrote is reused (RM374).
-    readable = sorted(chrom for chrom in rows_per_chrom if chrom is not None and plan.checks.get(chrom) in _READABLE and chrom in plan.contigs)
-    _refuse_damaged(store, plan, readable, facet["facet_id"])
+    # The contigs REF is read from were checked intact in `_fit`, before any base is read and before a spill an
+    # earlier run wrote is reused (RM374); `files` names where their bytes are now, which keys the spill (RM375).
+    store, facet, inferred, plan, rows_per_chrom, readable, files = _fit(loaded, facet, reference, collection)
 
     warnings = [f"assembly inferred from the rows as {inferred.label}: {inferred.summary()}"] if inferred is not None else []
     warnings += _contig_warnings(plan, rows_per_chrom)
@@ -810,7 +903,7 @@ def resolve_ref(
         # input. Its bytes also key the result: a run on the same input reuses what an earlier one wrote.
         staged = spill.stage / "input.parquet"
         loaded.calls.sink_parquet(staged, row_group_size=SPILL_ROW_GROUP)
-        key = spill.key([staged], {**facet, "probe_catalog": codes.digest, "pair_catalog": pairs.digest if pairs else None})
+        key = spill.key([staged], {**facet, "probe_catalog": codes.digest, "pair_catalog": pairs.digest if pairs else None, "_reference_files": files})
         done = spill.find(key)
         if done is None:
             counts: Counter[str] = Counter()
@@ -872,36 +965,6 @@ def resolve_ref(
 
 
 
-def _refuse_damaged(store: ReferenceStore, plan: _Plan, readable: list[str], facet_id: str) -> None:
-    """Refuse the facet when a contig its rows are read from is damaged (RM374, `DamagedReferenceError`).
-
-    Each contig's sequence is read back by `ReferenceStore.check_intact` (a match kept for the same file is
-    taken) and must hash to the digests the store recorded when it wrote it. The whole facet is refused,
-    rather than the damaged contig's rows left unread: the store is the primary data, and a store returning
-    bases it never recorded is to be repaired, not read around. Rows left unread would also be kept in a
-    spill under the collection's digest, which a repaired store keeps, and be reused after the repair."""
-    checked = store.check_intact([plan.contigs[chrom] for chrom in readable])
-    if checked.intact is not False:
-        return
-    chroms: dict[str, list[str]] = {}
-    for chrom in readable:
-        chroms.setdefault(plan.contigs[chrom].digest, []).append(chrom)
-    parts = []
-    for check in (*checked.mismatches, *checked.unreadable):
-        what = (
-            f"could not be read after {check.bases_read} of {check.length} bases"
-            if check.outcome is SequenceOutcome.UNREADABLE
-            else f"{check.bases_read} of {check.length} bases read, md5 recorded {check.recorded_md5 or 'none'} and read {check.computed_md5}, "
-            f"{check.non_acgtn} letter(s) outside ACGTN, {check.non_iupac} of them no IUPAC code"
-        )
-        parts.append(f"contig {' and '.join(chroms[check.digest])} (the reference's {check.name}: {what})")
-    raise DamagedReferenceError(
-        f"facet {facet_id}: the reference's bases for {'; '.join(parts)} are damaged: they no longer hash to the digests the store "
-        "recorded when it wrote them, so no REF is read from it. ReferenceStore.verify reports every sequence; rebuild the store "
-        "from its FASTA",
-        checked,
-    )
-
 def _read_classes(calls: pl.LazyFrame) -> list[dict[str, object]] | None:
     """`facets.variant_classes` of a facet load left uncounted, from its rows as `resolve_ref` read them
     (RM301): ALT alleles per class, as the VCF loader counts a VCF's (`callset.variant_class_counts`), each
@@ -917,9 +980,16 @@ def _read_classes(calls: pl.LazyFrame) -> list[dict[str, object]] | None:
 
 def _fit(
     loaded: Loaded, facet: dict, reference: "ReferenceStore | Path | str | None", collection: str | None
-) -> tuple["ReferenceStore", dict, RowsInference | None, "_Plan", dict[str, int]]:
+) -> tuple["ReferenceStore", dict, RowsInference | None, "_Plan", dict[str, int], list[str], str]:
     """The store, the facet (its label inferred from the rows where it stated none), the inference, the
-    collection chosen by the contig checks, and the facet's rows per contig. Raises as `resolve_ref` does."""
+    collection chosen by the contig checks, the facet's rows per contig, the contigs REF is read from (each one
+    sequence, F24) and the `ReferenceStore.read_key` of every contig of the collection the facet has rows on.
+
+    The contigs REF is read from are checked intact (`ReferenceStore.require_intact`) before this returns, so a
+    damaged one refuses before anything is read from it: the whole facet is refused, rather than the contig's
+    rows left unread, since rows left unread would be kept in a spill and reused after the repair. Contigs no
+    row is read from are not checked here; the strand check's and the build inference's reads check their own
+    (`_bases_at`). Raises as `resolve_ref` does."""
     store, given = _store_for(reference)
     collection = collection if collection is not None else given
     rows_per_chrom = dict(loaded.calls.group_by("chrom").agg(pl.len()).collect().iter_rows())
@@ -930,7 +1000,11 @@ def _fit(
     if inferred is not None:
         facet = {**facet, "assembly_label": inferred.label, "assembly_label_basis": AssemblyLabelBasis.INFERRED.value}
     plans = [_plan(store, digest, facet, rows_per_chrom) for digest in candidates]
-    return store, facet, inferred, _choose(plans, facet["facet_id"], explicit=collection is not None), rows_per_chrom
+    plan = _choose(plans, facet["facet_id"], explicit=collection is not None)
+    readable = sorted(chrom for chrom in rows_per_chrom if chrom is not None and plan.checks.get(chrom) in _READABLE and chrom in plan.contigs)
+    store.require_intact({chrom: plan.contigs[chrom] for chrom in readable}, f"facet {facet['facet_id']}")
+    files = store.read_key(plan.contigs[chrom] for chrom in sorted(chrom for chrom in rows_per_chrom if chrom in plan.contigs))
+    return store, facet, inferred, plan, rows_per_chrom, readable, files
 
 
 def resolve_inputs(probe_catalog: str | None, pair_catalog: str | None) -> str | None:
@@ -960,7 +1034,7 @@ def _infer_from_rows(store: ReferenceStore, loaded: Loaded, facet: dict, candida
     if facet["assembly_label"] is not None or stated_lengths or _states_ref(loaded, facet):
         return None
     sample = sample_snv_rows(loaded.calls)
-    bases = {digest: _bases_at(store, digest, sample) for digest in candidates}
+    bases = {digest: _bases_at(store, digest, sample, f"facet {facet['facet_id']}") for digest in candidates}
     inference = infer_assembly_from_rows(sample, bases, {digest: store.assembly_label(digest) for digest in candidates})
     if not inference:
         scores = f": {inference.summary()}" if inference.shares else ""
@@ -990,15 +1064,21 @@ def _check_strand(store: ReferenceStore, loaded: Loaded, facet: dict, digest: st
     sample = sample_snv_rows(loaded.calls)
     if sample.is_empty():
         return None
-    return check_strand(sample, _bases_at(store, digest, sample))
+    return check_strand(sample, _bases_at(store, digest, sample, f"facet {facet['facet_id']}"))
 
 
-def _bases_at(store: ReferenceStore, digest: str, sample: pl.DataFrame) -> pl.Series:
-    """The collection's base at each sampled row: null on a contig it lacks or names twice, `""` past its end."""
+def _bases_at(store: ReferenceStore, digest: str, sample: pl.DataFrame, subject: str) -> pl.Series:
+    """The collection's base at each sampled row: null on a contig it lacks or names twice, `""` past its end.
+
+    Every contig it reads is checked intact first (RM375): the build inference scores the sample against each
+    candidate collection, and a damaged one moves the scores whether or not it is chosen, so it refuses
+    (`DamagedReferenceError`, after `subject`) rather than being scored or left out."""
     by_canonical: dict[str, list[Contig]] = {}
     for contig in store.contigs(digest):
         by_canonical.setdefault(canonical_chrom(contig.name), []).append(contig)
     keyed = sample.select("chrom", "pos").with_row_index("_row")
+    sampled = sorted(chrom for chrom in keyed["chrom"].unique().to_list() if len(by_canonical.get(chrom, [])) == 1)
+    store.require_intact({chrom: by_canonical[chrom][0] for chrom in sampled}, f"{subject}: collection {digest}")
     parts = []
     for chrom in sorted(keyed["chrom"].unique().to_list()):
         matches = by_canonical.get(chrom, [])
@@ -1668,7 +1748,7 @@ def _ungated_code_rows(loaded: Loaded, reference: "ReferenceStore | Path | str |
     facets = loaded.facets.collect()
     if facets.height != 1:
         raise ValueError(f"_ungated_code_rows takes one facet; this Loaded has {facets.height}")
-    store, _, _, plan, rows_per_chrom = _fit(loaded, facets.row(0, named=True), reference, None)
+    store, _, _, plan, rows_per_chrom, _, _ = _fit(loaded, facets.row(0, named=True), reference, None)
     if plan.label is None:
         raise ValueError("the reference's assembly is unknown, so no manifest's build can be matched with it")
     catalog, manifests = indel_catalog(plan.label)

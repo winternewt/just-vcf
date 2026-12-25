@@ -15,6 +15,38 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   naming an ALT, so neither could be measured (SCHEMA, "Lifting" step 3a). **Values change** on RM355's unreleased
   output: those rows leave the lifted facet, and every lifted facet's `facet_id` moves with the version.
   `tests/test_liftover_derived_hg002.py` asserts the records stay behind and counts the caller's call there by FILTER.
+- **RM327's dispersion counts recounted on the rebuilt store** (RM375). The same two CGI / freeBayes pairs on RM374's
+  rebuilt GRCh37 and an empty cache give October's published totals back: indels called both 405,102 and 338,839
+  (RM327's damaged store gave 11 and 13 fewer), SNVs 3,278,624 called both and 17,760 discordant on hu1B2689's pair;
+  every count that moved is on chromosome 7, and REF mismatches fall from 47, 78, 50 and 72 per facet to 0, 3 (IUPAC
+  codes), 0 and 0. φ moves in the second decimal at most (METHOD_ATLAS, "The dispersion recount on the rebuilt
+  store"). Data only.
+- **The masked GRCh38 round trip runs on a real collection, and Ensembl's chrY is read on every release** (RM370).
+  `tests/test_masked_reference.py -k real_grch38` completed its first run, on RM374's rebuilt store: it had placed
+  one row every 1,800 bases, capped at 52,000 a contig, which gave 988,522 rows on real bases, under
+  `MIN_WGS_SITES`, so the facet earned no `wgs` and the test failed at its first assertion. It now places a fifth
+  more rows than that floor across the autosomes and asserts the count first; it passes (9 minutes). Ensembl's chrY
+  for releases 95 to 98 and 101 to 108, matched before by the releases' gzip checksums alone, read as NCBI's masked
+  chrY (`ce3e3110…`), each file the one 99, 100 and 109 share; release 78's (`a74384b1…`), read against 110's,
+  holds `N` over the PARs and over 203,744 bases inside chrY's centromere model, and still masks nothing here
+  (PROVENANCE). GIAB's two 2021 `maskedGRC_exclusions` sets, read whole: the first masks chr21's five GRC false
+  duplications and one unplaced scaffold, `_v2` those and chr9, chr13, chr16, chrX and two scaffolds; in both chr5, chr14,
+  chr19, chr22 and chrY are NCBI's masked sequences and chr21 is not, as `masking` already reads them. Tests and data only.
+- **Every reader of the reference store checks it, and no result read from a damaged store outlives the repair**
+  (RM375). A repaired store keeps its collection digest, so a resolve or VRS spill read from damaged bases (by a
+  version before RM374, or under a kept match for a file that decayed in place) was a cache hit after the repair.
+  Each spill read from the store (`resolve_ref`, `mint_vrs_ids`, `normalize`, `liftover`) is now keyed as well by
+  where the bytes it read are now, the sequence files' identity (`ReferenceStore.read_key`), which a rebuild or a
+  copy back changes; keying on the verified md5s would not have (they equal the recorded ones before, during and
+  after), nor would dropping entries in `verify` (only where it ran, on that cache dir, before the repair) (SCHEMA,
+  "A repaired store does not serve what its damaged state computed"). `verify` forgets the kept match of a sequence
+  it finds damaged. The check `resolve_ref` made alone now stands before every read
+  (`ReferenceStore.require_intact`): an array's build inference and strand check over every collection they sample,
+  `normalize`, `mint_vrs_ids`, `write_vcf(blocks=True)` before a line is written, `liftover`'s source and target
+  collections, the I/D orientation reading and `build_aadr_panel`, each raising `DamagedReferenceError` (CLI exit
+  15); `ReferenceStore.fetch` checks a sequence the first time an object reads it. New:
+  `ReferenceStore.require_intact`, `ReferenceStore.read_key`. Every resolve, VRS, normalize and lift result is
+  computed once more under the new key; no version is bumped, since an intact store's rows do not change.
 - **The GRCh37 and GRCh38 test store is rebuilt at `/cache/just-dna-cache/rm374/reference`** (RM374). `verify` over
   `/data/just-dna-cache/rm327/reference` found 264 of its 265 sequences intact and GRCh37 chr7 damaged (3,626 R,
   3,696 Y, 4,133 U and substitutions); `resolve_ref` now refuses a facet with chr7 rows there. GRCh37 is rebuilt

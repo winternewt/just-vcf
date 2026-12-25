@@ -91,7 +91,8 @@ class ExitCode(IntEnum):
     REFERENCE_DAMAGED = 15
     """The reference store returns bases that no longer hash to the digests it recorded when it wrote them,
     or cannot return them (RM374): `verify-reference` found a sequence that is not a match, or `check` or
-    `convert` was refused a contig the facet's rows are read from (`DamagedReferenceError`)."""
+    `convert` was refused a contig one of its steps reads from (`DamagedReferenceError`: REF, normalization, VRS ids, a
+    lift's source or target, a block's base; RM375)."""
 
 
 REDACTED = "<redacted>"
@@ -273,7 +274,8 @@ def verify_reference_command(
     as_json: _JSON = False,
 ) -> None:
     """Read every sequence of a reference store back and count those whose bases still hash to the digests the
-    store recorded when it wrote them. Reads every base once; writes nothing, and creates no store."""
+    store recorded when it wrote them. Reads every base once; writes nothing and creates no store, and forgets the match
+    an earlier check kept for a sequence it finds damaged, so the next run reads that one again (RM375)."""
     where = store if store is not None else reference_dir()
     redact = _Redactor()
     redact.add_path(where, stem=False)

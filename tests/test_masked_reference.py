@@ -533,13 +533,17 @@ def test_a_whole_genome_round_trip_on_a_real_grch38_collection(tmp_path: Path, t
         pytest.skip("the store holds no GRCh38 collection, or more than one")
     served = {chrom: found[0] for chrom, found in store.contigs_by_chrom(digest).items() if len(found) == 1}
     autosomes = [str(n) for n in range(1, 23)]
-    step, cap = 1800, 52_000
+    # One row every `step` bases, a fifth more rows than the whole-genome floor before the `N` bases are
+    # dropped: 1,800 bases capped at 52,000 rows a contig gave 988,522 rows on real bases, under the floor,
+    # and the facet earned no `wgs` (RM370, the first completed run).
+    step = sum(GRCH38[chrom] for chrom in autosomes) // (MIN_WGS_SITES * 6 // 5)
     parts = []
     for chrom in autosomes:
-        positions = [k * step + 1 for k in range(min(GRCH38[chrom] // step, cap))]
+        positions = list(range(1, GRCH38[chrom] + 1, step))
         bases = store.fetch(served[chrom], [(p - 1, p) for p in positions])
         parts.append(pl.DataFrame({"chrom": f"chr{chrom}", "pos": positions, "ref": bases}).filter(pl.col("ref").is_in(list("ACGT"))))
     rows = pl.concat(parts).with_row_index()
+    assert rows.height >= MIN_WGS_SITES, f"{rows.height} rows on real bases, under the {MIN_WGS_SITES:,} a whole genome needs"
     lines = [
         "##fileformat=VCFv4.2",
         *[f"##contig=<ID=chr{chrom},length={GRCH38[chrom]},assembly={NO_ALT}>" for chrom in [*autosomes, "X", "Y"]],

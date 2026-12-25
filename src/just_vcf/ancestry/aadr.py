@@ -410,6 +410,9 @@ def _sites(snp: pl.DataFrame, store: ReferenceStore, digest: str) -> tuple[pl.Da
     work = unique
 
     contigs = store.contigs_by_chrom(digest)
+    # Every contig a site's base is read from, checked intact before the first is read (RM375).
+    chroms = sorted(chrom for chrom in work["chrom"].unique().to_list() if len(contigs.get(chrom, [])) == 1)
+    store.require_intact({chrom: contigs[chrom][0] for chrom in chroms}, f"the AADR sites on collection {digest}")
     parts = []
     for chrom in sorted(work["chrom"].unique().to_list(), key=lambda c: CONTIG_RANK.get(c, len(CONTIG_RANK))):
         rows = work.filter(pl.col("chrom") == chrom)

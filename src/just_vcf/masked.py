@@ -112,7 +112,8 @@ DRAGEN-GATK's `Homo_sapiens_assembly38_masked` is that FASTA with its alt and HL
 dictionary states the same six md5s (RM343)."""
 _MASKED_FURTHER = frozenset({"masked", "maskedgrc", "grc", "exclusions"})
 """Words that say an edition is masked beyond the analysis sets: GIAB's `maskedGRC` sets (the GRC's exclusions
-on chr9, chr13, chr16, chr21 and chrX, RM343), DRAGEN-GATK's `_masked` (its alt and HLA contigs)."""
+on chr9, chr13, chr16, chr21 and chrX, RM343; the first 2021 set on chr21 alone, RM370), DRAGEN-GATK's `_masked` (its
+alt and HLA contigs)."""
 
 
 def names_masked_edition(reference: str | None) -> bool:
@@ -229,7 +230,8 @@ def masking(
 
 def names_masked_further(reference: str | None) -> bool:
     """Whether `reference` names an edition built from the analysis sets and masked beyond them (RM343):
-    GIAB's `maskedGRC` sets, which add the GRC's exclusions (on chr9, chr13, chr16, chr21 and chrX), and
+    GIAB's `maskedGRC` sets, which add the GRC's exclusions (on chr9, chr13, chr16, chr21 and chrX; the first 2021 set
+    on chr21 alone, RM370), and
     DRAGEN-GATK's `Homo_sapiens_assembly38_masked`, which masks its alt and HLA contigs. Such an edition
     holds the 49 spans, since masking further only adds `N`; what else it masks is not in the package."""
     if not names_masked_edition(reference) or reference is None:

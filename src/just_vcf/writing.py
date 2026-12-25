@@ -1389,6 +1389,8 @@ def _block_plan(frame: pl.LazyFrame, facet: dict, calls: pl.LazyFrame, reference
         .collect()
         .row(0, named=True)
     )
+    # The contigs a block's base is read from, checked intact before a line is written (RM375).
+    store.require_intact({chrom: contigs[chrom] for chrom in summary["chroms"] or [] if chrom in contigs}, f"facet {facet['facet_id']}")
     per_contig = calls.group_by("chrom").agg(pl.col("gt").list.len().max().alias("ploidy")).drop_nulls().collect()
     ploidy = dict(per_contig.iter_rows())
     return _BlockPlan(

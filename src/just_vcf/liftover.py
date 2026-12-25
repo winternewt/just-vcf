@@ -856,6 +856,7 @@ def _lift(
         carried = {"_extra_declarations": [d.model_dump() for d in declared], "_extra_rule": EXTRA_RULE} if declared else {}
         own = {**positions.keyed, **positions.spill_keyed}
         keyed = {**facet, "_lift": named, **carried, **({"_positions": own} if own else {}), **({"_silence": silence} if silence else {})}
+        keyed["_reference_files"] = _check_reads(store, chain, staged, staged_blocks, source_digest, target_digest, target_contigs, facet["facet_id"])
         key = spill.key([staged, staged_blocks], keyed)
         done = spill.find(key)
         if done is None:
@@ -1602,6 +1603,27 @@ def _derived_id(parent_id: str, chain_sha256: str, target: str, positions: dict[
         sort_keys=True,
     )
     return hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def _check_reads(
+    store: ReferenceStore, chain: Chain, staged: Path, staged_blocks: Path, source_digest: str, target_digest: str, targets: dict[str, Contig], facet_id: str
+) -> str:
+    """Check intact what a lift reads, before it reads or reuses a spill, and name where those bytes are (RM375).
+
+    The source contigs the rows and blocks stand on, and the target contigs the chain sends those contigs to, are
+    checked (`ReferenceStore.require_intact`): a damaged one raises `DamagedReferenceError`. The source was checked
+    by `resolve_ref` once, but not since. A read past these (a breakend's mate on a contig no row stands on) is
+    checked by `ReferenceStore.fetch` itself. The returned `ReferenceStore.read_key` covers every contig of both
+    collections the lift can read, so a store repaired under the same digests never finds a lift its damaged
+    state wrote."""
+    chroms = sorted(
+        set(pl.concat([pl.scan_parquet(staged).select("chrom"), pl.scan_parquet(staged_blocks).select("chrom")]).drop_nulls().unique().collect()["chrom"].to_list())
+    )
+    sources = _single(store, source_digest)
+    store.require_intact({chrom: sources[chrom] for chrom in chroms if chrom in sources}, f"facet {facet_id}: source collection {source_digest}")
+    reached = sorted({canonical_chrom(name) for name in chain.blocks.filter(pl.col("t_chrom").is_in(chroms))["q_chrom"].unique().to_list()})
+    store.require_intact({chrom: targets[chrom] for chrom in reached if chrom in targets}, f"facet {facet_id}: target collection {target_digest}")
+    return store.read_key([*sources.values(), *targets.values()])
 
 
 def _single(store: ReferenceStore, digest: str) -> dict[str, Contig]:

@@ -625,3 +625,35 @@ rather than leave a class out. RM327's BEDs at `/data/just-dna-cache/rm327/giab`
 plans' own directory, `/data/just-dna-cache/giab_stratifications/v3.6`, holds one GRCh38 file. Neither is the set, so
 the run was not made: a run on two classes would not be the documented one. It waits for the GIAB v3.6 set to be
 fetched again, and for the GRCh37 store to be rebuilt.
+
+## The dispersion recount on the rebuilt store (RM375, 2026-12-25)
+
+**RM327's counts, recounted on an intact store, give back October's totals, and every count that moves is on
+chromosome 7.** `scripts/atlas_dispersion.py count` ran again on the same two CGI vcfBeta / freeBayes pairs, the same
+GIAB GRCh37 `notinalldifficultregions` and `alldifficultregions` BEDs (copied from RM327's run, byte for byte), RM374's
+rebuilt store (`/cache/just-dna-cache/rm374/reference`, which `verify` reads as 265 matches) and an empty cache. It
+took 2 h 27 min on a loaded machine. The counts are at `/cache/just-dna-cache/rm375/out/` (`000.parquet`,
+`001.parquet`) and `spread`'s report beside them; aggregates only. Compared cell by cell with RM327's files
+(`variant_class` × `region_class` × `scope`, both bands `all`, per contig):
+
+- **hu1B2689's pair:** indels carried 987,570 and called both 405,102 (384,941 match, 20,161 discordant), October's
+  published counts, where RM327 had 987,583 and 405,091; SNVs called both 3,278,624 with 17,760 discordant, the
+  published row, where RM327 had one fewer of each. MNV counts are unchanged.
+- **huF06AD0's pair:** indels called both 338,839 (311,991 match, 26,848 discordant), the published count, where RM327
+  had 338,826; carried 819,248 against 819,262. SNV and MNV counts are unchanged.
+- **Every difference is on contig 7**, on both pairs: no other contig's count moved in any cell. RM347 found the
+  damage there and judged the 11 and 13 missing indels "consistent with the damage, not shown allele by allele"; the
+  recount shows it count by count: with chromosome 7 intact, both pairs regain exactly those 11 and 13.
+- **REF read:** on the damaged store `resolve_ref` reported 47, 78, 50 and 72 mismatches on the four facets (in run
+  order: hu1B2689's CGI and freeBayes, huF06AD0's CGI and VCF); on the rebuilt one 0, 3, 0 and 0. The freeBayes
+  facet's 3 are all against IUPAC ambiguity codes, which VCF writes as a concrete base (GRCh37's own: chr3 holds an M
+  and two R). October's build reported 3 such mismatches; which facet they were on is not recorded above, so that
+  these are the same 3 is likely by count and kind, not shown position by position.
+
+**What changes above.** In the step-1 table, chromosome 7 on hu1B2689's pair reads 184,648 called both and 948
+discordant (was 184,647 and 947), and the autosomes 3,206,202 and 16,867; every other entry stands. φ barely moves:
+SNV `all` on hu1B2689's pair stays 43.32 (95% 25.64 to 88.60), SNV `difficult` 15.41 (was 15.43), indel `all` 7.25
+(was 7.26) and on huF06AD0's pair 4.17 (was 4.16); the block intervals built on them stand, each bound within 0.001
+percentage points. The counts in `data/output/atlas_dispersion/`, read through the damaged store, are superseded by
+these. The real end-to-end run of `scripts/method_atlas.py` is still owed, for the reason above: the GIAB v3.6 set
+holds fifteen region classes, and only two are at hand.

@@ -63,18 +63,6 @@ pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's 
 covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
-## RM370 — Masked editions after RM342 and RM343
-**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
-
-Severity: low · Status: not started; RM342's and RM343's residuals
-
-(1) The opt-in round trip on a real GRCh38 collection
-(`tests/test_masked_reference.py -k real_grch38`, on RM374's rebuilt store at /cache/just-dna-cache/rm374/reference; the rm327 store's GRCh37 chr7 is damaged) has not completed a run: it was stopped when /data was
-saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
-gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
-(4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
-collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
-
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
 **State:** unattended · **Owner:** lead
 
@@ -98,20 +86,6 @@ panel takes about 9.5 GB and 3.2 hours. Our plan shows no in-memory fallback, so
 seat what is upstream's. Beside it, the capability ancestry lacks: a load restricted to a list of sites (ancestry reads
 51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
 before and after. RM348's first item (the held-out curve) waits on this.
-
-## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
-
-Severity: medium · Status: not started; RM374's residuals
-
-(1) A repaired store keeps its collection digest, so resolve and VRS results cached while a sequence was damaged are still
-cache hits: key a cached result on the sequences' verified md5s as well, or have `verify()` name and drop the entries made
-from a sequence it finds damaged (known: 6 resolve and 6 VRS entries in each of /cache/just-dna-cache/rm347/cache-new and
-cache-old; the default cache's `frames/` was not counted). (2) Only `resolve_ref` checks: `liftover` reads its target
-collection unchecked, `normalize`, `mint_vrs_ids` and `write_vcf` do not check again, and an array's build inference samples
-bases before the check. (3) gtars 0.12.1 panics on a byte that is not UTF-8 in a raw-mode store (worked round in RM374): the
-correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dispersion counts (`data/output/atlas_dispersion/`)
-on the rebuilt store with a fresh cache, about four hours.
 
 ## RM376 — PLINK residuals after RM368
 **State:** building; on branch rm372-369-376-plink · **Owner:** lead
@@ -144,7 +118,7 @@ beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a 
 file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
 
 ## RM378 — D17: a lifted single `0/0` record is no longer written as a derived variant
-**State:** urgent · **Owner:** lead
+**State:** urgent; building on branch rm378-drop-single-refcall · **Owner:** lead
 
 Severity: high (false variants in a release) · Status: not started; D17, the person, 2026-12-25: "drop it"
 

@@ -141,6 +141,10 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
     from (a `ReferenceStore` or its directory; default: the store at `reference_dir()`); it must hold
     the collection the facet names in `ref_seqcol_digest`. The input is not changed. What could not
     be normalized is left as written, each reason counted once in the warnings.
+
+    Every contig of the collection the facet has rows on is checked intact before anything is read or a spill
+    an earlier run wrote is reused, and the spill is kept under where their bytes are now (RM375,
+    `ReferenceStore.require_intact`, `ReferenceStore.read_key`): raises `DamagedReferenceError` on a damaged one.
     """
     versions = {"SCHEMA_VERSION": SCHEMA_VERSION, "NORMALIZE_VERSION": NORMALIZE_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT, "NORMALIZE_LAYOUT": NORMALIZE_LAYOUT}
     cache.sweep_stale(cache.NORMALIZE_SPILL, versions)
@@ -163,12 +167,15 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
         # input's plan; its bytes key the result, so a run on the same input reuses what an earlier one wrote.
         staged = spill.stage / "input.parquet"
         loaded.calls.sink_parquet(staged, row_group_size=SPILL_ROW_GROUP)
-        key = spill.key([staged], _keyed(facet, loaded))
+        source = pl.scan_parquet(staged)
+        sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
+        held = {chrom: contigs[chrom] for chrom in sorted(sizes) if chrom in contigs}
+        store.require_intact(held, f"facet {facet['facet_id']}")
+        key = spill.key([staged], {**_keyed(facet, loaded), "_reference_files": store.read_key(held.values())})
         done = spill.find(key)
         if done is None:
             counts: Counter[str] = Counter()
             parts: list[Path] = []
-            source = pl.scan_parquet(staged)
             rereads = facet["relation"] in REREADS_REF
             # An imputed facet stated as made from its chip was still read from its own file.
             from_file = facet["derived_from"] is None or facet["relation"] in STATED_RELATIONS
@@ -176,7 +183,6 @@ def normalize(loaded: Loaded, reference: "ReferenceStore | Path | str | None" = 
             # file (F24). A contig the collection holds is aligned on its own, against its one sequence;
             # the rows on every other contig of the group are split, deduplicated and sorted together,
             # since nothing is read for them.
-            sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
             for index, batch in enumerate(canonical_batches(sizes)):
                 rows = source.filter(pl.col("chrom").is_in(batch)).collect().with_columns(pl.lit(facet_id).alias("facet_id"))
                 held = [chrom for chrom in batch if chrom in contigs]

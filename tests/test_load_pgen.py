@@ -582,6 +582,25 @@ def test_a_coded_contig_too_long_to_be_human_takes_the_haploid_rule_away(tmp_pat
     assert control[("X", 3_000_000)] == [1] and ("MT", 1_000) in control
 
 
+def test_mt_calls_are_haploid_for_every_sample_of_a_human_set(tmp_path: Path) -> None:
+    """RM369 item 5: PLINK reads MT haploid whatever the sex, and plink2 writes such a call as a homozygous pair. In a
+    human set every sample's homozygous and missing MT calls load with one allele (on code 26 too); a het, a
+    heteroplasmy, keeps both, counted. Under a `##chrSet` 26 is a contig of its own and keeps its pairs."""
+    rows = [
+        Variant("1", 1000, "a", "A", "G", [HOM_ALT] * 3),
+        Variant("MT", 100, "m1", "A", "G", [HOM_ALT] * 3),
+        Variant("MT", 200, "m2", "C", "T", [HET] * 3),
+        Variant("26", 300, "m3", "G", "A", [MISSING] * 3),
+    ]
+    for sample in SEX_SAMPLES:
+        loaded = load(sex_fileset(tmp_path, "mt", rows=rows), sample=sample)
+        assert gts(loaded) == {("1", 1000): [1, 1], ("MT", 100): [1], ("MT", 200): [0, 1], ("MT", 300): [None]}, sample
+        assert any("2 row(s) on MT written haploid" in w for w in loaded.warnings), sample
+        assert any("1 heterozygous call(s) on MT kept as two alleles" in w for w in loaded.warnings), sample
+    other = load(sex_fileset(tmp_path, "set", meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",), rows=rows), sample="FEMALE")
+    assert all(len(gt) == 2 for gt in gts(other).values())
+
+
 def test_karyotype_reads_x_ploidy_only_where_the_psam_states_sex(tmp_path: Path) -> None:
     """A male's X reads haploid (the producer's statement from SEX, never evidence), a female's diploid, and one of
     unstated SEX has its X and Y ploidy withheld (`ploidy_unstated`), never read from pairs."""

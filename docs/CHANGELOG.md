@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A PLINK 2 fileset's MT calls load haploid** (RM369 item 5). PLINK reads MT haploid whatever the sex, and plink2
+  writes such a call as a homozygous pair, which loaded as a diploid `[1, 1]`. In a human set every sample's
+  homozygous and missing MT calls now load with one allele, counted; a het (a heteroplasmy) keeps both, counted, and a
+  stored dosage on MT is left out. Under a `##chrSet` 26 keeps its pairs. **Values change** for MT rows' `gt`,
+  `gt_alleles` and `dosage`. Patch.
+
 - **A `.pvar`'s INFO SVLEN is read** (RM369 item 6). A symbolic SV allele with no END kept REF's extent; it now ends
   at POS + |SVLEN| and `svlen` holds the length as stated, by the VCF loader's rules, where the row's REF is stated (a
   row of letters reads neither END nor SVLEN). An SVLEN that is not one value per ALT is read by neither, counted.

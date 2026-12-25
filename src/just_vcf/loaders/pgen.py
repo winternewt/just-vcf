@@ -23,7 +23,8 @@ pseudo-autosomal regions) as a homozygous pair, so the pair is not the file's st
 `.psam`'s SEX is (RM360): for a male (`1`, `M`, `m`) the homozygous and missing calls on X and Y outside the
 PARs are written haploid (`HaploidRule`), a het there keeps its two alleles, counted; a female's (`2`, `F`, `f`)
 pairs are diploid as written; any other value, or no SEX column, states nothing, and `karyotype` withholds the
-X and Y ploidy of such a facet (`ploidy_statements` carries the SEX the rows were read by). `phased` is read for a heterozygous call only (PGEN keeps phase for
+X and Y ploidy of such a facet. MT is haploid for every sample of a human set, as PLINK reads it (RM369): its
+homozygous and missing calls are written with one allele, a het (a heteroplasmy) keeps both, counted (`ploidy_statements` carries the SEX the rows were read by). `phased` is read for a heterozygous call only (PGEN keeps phase for
 those), `[true, true]` or `[false, false]`; a homozygous call says nothing about phase and has none.
 `dosage` is the ALT dosage the file stores (`DS_STORED`), on a biallelic row whose REF is known; polars-bio's
 `DS` derives one from the hardcall where none is stored, which is not the file's and is not read.
@@ -584,7 +585,7 @@ def calls_rows(
             _imputation_r2().alias("imputation_r2"),
             _one_value("ER2").alias("imputation_empirical_r2"),
         )
-        .with_columns(_haploid_columns(haploid))
+        .with_columns(_haploid_columns(haploid, human))
         .with_columns(pl.col("pos").alias("start"), pl.lit(None, dtype=pl.Int64).alias("fmt_LEN"))
         .with_columns(
             # The VCF loader's extent (`vcf._end_pos`): REF's own, or a symbolic SV allele's INFO END, else POS + |SVLEN|.
@@ -630,23 +631,33 @@ def site_list_warning(rows: pl.LazyFrame, sites: SiteList) -> str:
     )
 
 
-def _haploid_columns(haploid: HaploidRule | None) -> list[pl.Expr]:
-    """`gt`, `gt_alleles` and `dosage` cut to one allele where `haploid` says (homozygous or missing calls on X
-    and Y outside the PARs), with `_haploid` (written so), `_het_haploid` (a het there, kept as two alleles) and
-    `_dosage_haploid` (a stored dosage withheld there) for the counts; nothing changes without a rule."""
-    if haploid is None:
-        return [pl.lit(False).alias(name) for name in ("_haploid", "_het_haploid", "_dosage_haploid")]
-    region = haploid.outside_pars()
+def _haploid_columns(haploid: HaploidRule | None, mt: bool = False) -> list[pl.Expr]:
+    """`gt`, `gt_alleles` and `dosage` cut to one allele where a rule says: `haploid` (a male's homozygous or missing
+    calls on X and Y outside the PARs) and, with `mt` (a human set's), every sample's on MT, which PLINK reads haploid
+    whatever the sex (RM369 item 5). With `_haploid` and `_mt_haploid` (written so), `_het_haploid` and `_mt_het` (a
+    het there, kept as two alleles: on MT a heteroplasmy PLINK keeps) and `_dosage_haploid` and `_mt_dosage` (a stored
+    dosage withheld there) for the counts; nothing changes without a rule."""
+    names = ("_haploid", "_het_haploid", "_dosage_haploid", "_mt_haploid", "_mt_het", "_mt_dosage")
+    if haploid is None and not mt:
+        return [pl.lit(False).alias(name) for name in names]
+    sex_region = haploid.outside_pars() if haploid is not None else pl.lit(False)
+    mt_region = pl.col("chrom") == "MT" if mt else pl.lit(False)
+    region = sex_region | mt_region
     first, second = pl.col("_gt16").list.get(0, null_on_oob=True), pl.col("_gt16").list.get(1, null_on_oob=True)
     het = pl.col("_gt16").is_not_null() & (first != second)
     write = region & ~het
+    written = write & pl.col("gt_alleles").is_not_null()
+    stored = pl.col("dosage").is_not_null()
     return [
         pl.when(write).then(pl.col("gt").list.head(1)).otherwise(pl.col("gt")).alias("gt"),
         pl.when(write).then(pl.col("gt_alleles").list.head(1)).otherwise(pl.col("gt_alleles")).alias("gt_alleles"),
         pl.when(region).then(None).otherwise(pl.col("dosage")).alias("dosage"),
-        (write & pl.col("gt_alleles").is_not_null()).alias("_haploid"),
-        (region & het).alias("_het_haploid"),
-        (region & pl.col("dosage").is_not_null()).alias("_dosage_haploid"),
+        (written & sex_region).alias("_haploid"),
+        (sex_region & het).alias("_het_haploid"),
+        (sex_region & stored).alias("_dosage_haploid"),
+        (written & mt_region).alias("_mt_haploid"),
+        (mt_region & het).alias("_mt_het"),
+        (mt_region & stored).alias("_mt_dosage"),
     ]
 
 
@@ -693,6 +704,9 @@ def stats(rows: pl.LazyFrame) -> dict:
         pl.col("_haploid").sum().alias("haploid"),
         pl.col("_het_haploid").sum().alias("het_haploid"),
         pl.col("_dosage_haploid").sum().alias("dosage_haploid"),
+        pl.col("_mt_haploid").sum().alias("mt_haploid"),
+        pl.col("_mt_het").sum().alias("mt_het"),
+        pl.col("_mt_dosage").sum().alias("mt_dosage"),
         (pl.col("chrom") == "X").sum().alias("x_rows"),
         (pl.col("chrom") == "XY").sum().alias("xy_rows"),
     )
@@ -723,6 +737,12 @@ def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader, haploid: Ha
         )
     if counts["dosage_haploid"]:
         found.append(f"{counts['dosage_haploid']} stored dosage(s) on X and Y outside the pseudo-autosomal regions of a male left out: their scale on a haploid call is not stated")
+    if counts["mt_haploid"]:
+        found.append(f"{counts['mt_haploid']} row(s) on MT written haploid: PLINK reads MT haploid whatever the sex, and plink2 writes a haploid call as a homozygous pair")
+    if counts["mt_het"]:
+        found.append(f"{counts['mt_het']} heterozygous call(s) on MT kept as two alleles (a heteroplasmy): one allele cannot hold them")
+    if counts["mt_dosage"]:
+        found.append(f"{counts['mt_dosage']} stored dosage(s) on MT left out: their scale on a haploid call is not stated")
     if haploid is not None and haploid.bounds is None and counts["x_rows"] and not counts["xy_rows"]:
         found.append(
             "the build is unknown and the fileset's PARs are not split (no PAR1, PAR2 or XY rows): a male's X is read haploid "

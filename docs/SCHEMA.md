@@ -2952,6 +2952,9 @@ statement the rows were read by, and SEX leaves `dropped_fields`.
 - **Female:** the pairs are diploid, as written.
 - **Unknown:** the rows are as written, and `karyotype` withholds the X and Y ploidy and heterozygosity of the
   facet (`ploidy_unstated`), never reading ploidy from the pairs.
+- **MT, any sex** (RM369): PLINK reads MT haploid for every sample, so in a human set (`pgen_human`, code 26 too) the
+  homozygous and missing MT calls load with one allele, counted; a het, a heteroplasmy PLINK keeps, keeps both,
+  counted, and a stored dosage there is left out. Under a `##chrSet` 26 is a contig of its own and keeps its pairs.
 
 `phased` is read for a heterozygous call only, `[true, true]` or
 `[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a

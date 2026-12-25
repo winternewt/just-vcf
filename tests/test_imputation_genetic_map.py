@@ -37,7 +37,7 @@ def test_a_file_a_folder_and_a_zip_read_alike_with_the_chromosome_taken_from_the
     texts = {"a/plink.chrchr9.map": map_text("chr22"), "b/plink.chr9.map": map_text("22"), "b/x.map": map_text("23", separator="\t"), "a/ten.map": map_text("10")}
     folder, archive = tmp_path / "maps", tmp_path / "maps.zip"
     with zipfile.ZipFile(archive, "w") as out:
-        out.mkdir("a")
+        out.writestr("a/", "")
         out.writestr("a/README.txt", "not a map")
         for name, text in texts.items():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
@@ -89,7 +89,7 @@ def test_two_different_maps_of_one_chromosome_are_refused(tmp_path: Path) -> Non
     ],
 )
 def test_a_faulty_map_is_refused_with_its_line(tmp_path: Path, text: str, message: str) -> None:
-    """R5: distances never decrease. The file is not sorted into order first."""
+    """R5. Rows are checked as the file orders them: sorted first, a row out of place would pass."""
     with pytest.raises(ValueError, match=message):
         read(tmp_path, text)
 

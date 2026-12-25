@@ -136,7 +136,7 @@ def x_region(pos: pl.Expr) -> pl.Expr:
 
 
 def test_chromosomes(map: GeneticMap, *, seed: int, share: float = 0.25) -> tuple[str, ...]:
-    """Autosomes drawn by `seed` until they cover at least `share` of the map's autosomal length in centimorgans,
+    """A seeded random pick of autosomes whose lengths (`length_cm`) add up to `share` of all autosomes' or more, given
     in numeric order (test protocol, section 1). The same map, seed and share always give the same answer.
 
     A map lacking some autosomes is drawn from as it is, with a warning: the share is then of what it covers."""

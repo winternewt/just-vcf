@@ -78,7 +78,7 @@ beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a 
 file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
 
 ## RM378 — D17: a lifted single `0/0` record is no longer written as a derived variant
-**State:** urgent; building on branch rm378-drop-single-refcall · **Owner:** lead
+**State:** urgent; built on branch rm378-drop-single-refcall (aae8eba), merging on merge-rm378 · **Owner:** lead
 
 Severity: high (false variants in a release) · Status: not started; D17, the person, 2026-12-25: "drop it"
 

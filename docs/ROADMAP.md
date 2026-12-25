@@ -80,7 +80,7 @@ codes were read, each built only where its cost holds up. (5) RM372's after-figu
 a quiet machine, against a whole-fileset load measured the same way.
 
 ## RM381 — After RM379: the chain's edition, the locations gone from /data, and content digests in manifests (F45)
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm381-chain-digests · **Owner:** lead
 
 Severity: medium · Status: not started; RM379's residuals (docs/DATA_DIGESTS.md)
 

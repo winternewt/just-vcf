@@ -1303,8 +1303,9 @@ under a lease (`io.py:4953`, "Re-register file-backed sources on each execution"
 whole `.pvar` into a `PvarTable` (datafusion-bio-formats `bio-format-pgen/src/fileset.rs:300`, `parse_pvar`;
 `pvar.rs:204`). On a synthetic 5M-variant fileset the scan-time table is 290 MB (58 bytes a variant) and the count
 peaks at 812 MB; with that table deregistered before the collect (an experiment through polars-bio's private
-`ctx.deregister_table`, not used), 559 MB. So a lease for PGEN's scan-time registration would take about half the
-floor away, some 4.7 GB on HGDP+1kGP; each collect still parses the `.pvar` once, about four minutes of CPU there.
+`ctx.deregister_table`, not used), 559 MB. So a lease for PGEN's scan-time registration would take 22 to 31% off the peak
+(253 MB of 812 here; 44 MB on a 1.5M-variant fileset re-run on 0.38.0, `docs/upstream_drafts/PGEN_P34.md`), the saving
+on HGDP+1kGP not measured; each collect still parses the `.pvar` once, about four minutes of CPU there.
 
 **2. A site list cannot reach the reader.** The PGEN provider takes exact filters (`filter.rs:6`, an AND of
 comparisons, BETWEEN and IN on `chrom`, `id`, `start`, `end`; no OR) and tests them on every variant while the scan is
@@ -1323,8 +1324,17 @@ parsed fileset. (b) datafusion-bio-formats: test a pushed IN with a hash set (Da
 either: a way to select variants by (contig, start) pairs (an OR of conjunctions, or a list of sites or variant indices
 on `scan_pgen`), so the selection reaches `VariantSelection::from_sorted_indices` and only those records are read from
 the `.pgen`. (a) and (b) are defects of cost, (c) a feature request.
-Gates: docs not run, trackers not run
-Filed: not filed · Last checked: 2026-12-25, measured on 0.37.0
+Gates (2026-12-25, both effects re-measured on 0.38.0; verdicts and citations in `docs/upstream_drafts/PGEN_P34.md`):
+(a) killed by the docs gate: the scan's table is kept on purpose so `pb.sql` can query it (polars-bio
+`docs/features/reading.md:1406-1419`, PR #494, #541), and the per-open `.pvar` parse is planned
+(`openspec/changes/add-pgen-companion-sidecar-cache`). Their documented path, `pb.register_pgen(path, name)` then
+`pb.sql`, avoids the second copy (+134 MB against +196 MB for the scan's count, 0.38.0): a change on our side, told to
+the lead. (c) killed as written: `chrom = c AND start IN (...)` is exact pushdown (datafusion-bio-formats
+`bio-format-pgen/README.md:69-71`), so a site list split per contig reaches `from_sorted_indices` already. (b) stands:
+the per-contig form costs the same linear IN. Trackers gate: no duplicate of any in either tracker.
+Filed: (a) and (c) do not file. (b) not filed, held behind datafusion-bio-formats #298, #300 and #303 (desk #848: a
+synthetic-only report waits behind our real ones at the same maintainer); when filed it cites
+`add-pgen-matrix-variant-selection` (its `design.md:28-30`), dbf #291 and #292 · Last checked: 2026-12-25, on 0.38.0
 
 ## The batch of 2026-12-16: what is posted and what waits
 

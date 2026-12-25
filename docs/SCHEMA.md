@@ -1387,7 +1387,17 @@ holding that collection and the target.
    - Single-base rows only. An indel anchored on the base, or one whose REF span ends in it, keeps its reason
      (`no_chain_block`, `split_across_blocks`): where it goes in beside the gap, or what it takes out of it, is a
      question of the gap's bases, which 2b and 2c answer. An MNV across it is `gap_in_change` or
-     `split_across_blocks` as before.
+     `split_across_blocks` as before. Counted for RM356 (2026-12-25) over UCSC hg19ToHg38's one-base gaps (10,215 on
+     the autosomes, X and Y, each in no other block and read by one mapping) and HG002's public files on GRCh37: of
+     GIAB v4.2.1's benchmark records (autosomes) 1,736 reach such a base, every one a single-base row; of Illumina's
+     2014 run's plain VCF (docs/PROVENANCE.md), 4,488 single-base rows, no indel anchored on the base, 3 indels whose
+     REF span ends on it and 1 whose change covers it, and no MNV; of the same run's SV VCF (Grouper), no symbolic SV
+     end and no breakend mate on such a base (it writes no bracketed mate), and 25 sequence deletions whose REF covers
+     one. None of those indels has a benchmark record to check a lift against (GIAB's small-variant benchmark has none
+     there, and no GRCh38 SV benchmark was at hand), so none was built: a rule no data can check is not worth the
+     risk. And at none of the 10,215 bases do the two references write the same base, so the branch where the target's
+     base equals the source's (step 3 keeping the row) has no real site; the synthetic tests alone reach it, and the
+     opt-in `tests/test_liftover_gap_base_hg002.py` fails the day a chain writes one, to check it then.
    - One base, not longer equal gaps. On the same data a gap of 2 to 5 bases on both sides agrees at 16 of 16
      called sites but only 1 of 4 reference sites: few, but enough not to go past bcftools' own default of 1. They
      stay `no_chain_block`, and the opt-in test's control.

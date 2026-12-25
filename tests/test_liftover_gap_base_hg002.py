@@ -366,3 +366,47 @@ def test_hg002_bases_in_a_one_base_gap_agree_on_grch38_and_lift(inputs: Inputs, 
             left[outcome] += n
     assert lifted.block_reasons == dict(sorted(left.items()))
     assert len(derived) == fates[("gap1", "reference", "derived")] == counts[("gap1", "reference")][0], dict(fates)
+
+
+def test_rm356s_cases_on_a_one_base_gap_are_counted(inputs: Inputs) -> None:
+    """RM356, counted before building: HG002's benchmark records on the contigs held that reach a one-base gap's base
+    other than as a single-base row (RM351's case), and the gap bases both references write alike.
+
+    Cases (1) an indel anchored on the gap base, (2) an indel or MNV whose REF span runs over it beyond its first
+    base, and (4) a gap base the two references write alike, whose branch (step 3 keeping the row) the synthetic
+    tests alone reach. Case (3), SV ends and breakend mates, needs SV calls, which the benchmark has none of. Read off
+    the chain's lines and the benchmark's records here, not off `liftover`. docs/SCHEMA.md ("Lifting", step 2a)
+    gives the genome-wide counts: none of these was worth building."""
+    blocks = read_chain(inputs.chain).blocks
+    gaps: dict[str, dict[int, bool]] = {}
+    for chrom in inputs.contigs:
+        mine = blocks.filter(pl.col("t_chrom") == chrom).sort("chain", "block")
+        depth = Depth(list(zip(mine["t_start"], mine["t_end"])))
+        source, target = inputs.sequences[("GRCh37", chrom)], inputs.sequences[("GRCh38", chrom)]
+        found: dict[int, bool] = {}
+        rows = mine.select("chain", "t_start", "t_end", "q_chrom", "q_start", "q_size", "q_minus").rows()
+        for (chain, t0, t1, q_chrom, q0, q_size, minus), nxt in zip(rows, [*rows[1:], None]):
+            if nxt is None or nxt[0] != chain or q_chrom.removeprefix("chr") != chrom:
+                continue
+            if nxt[1] - t1 == 1 and nxt[4] - (q0 + t1 - t0) == 1 and depth(t1) == 0:
+                q = q0 + (t1 - t0)
+                base = target[q_size - 1 - q].translate(_COMP) if minus else target[q]
+                found[t1] = source[t1] == base
+        gaps[chrom] = found
+    cases: Counter[str] = Counter()
+    for chrom, found in gaps.items():
+        for g, same in found.items():
+            cases["gap_bases"] += 1
+            cases["references_agree"] += same
+            for record in inputs.records37[chrom].get(g, []):
+                if record.snv:
+                    cases["single_base"] += 1
+                elif record.pos == g:
+                    cases["anchored_on_gap"] += 1
+                else:
+                    cases["span_over_gap"] += 1
+    print(f"\nRM356 HG002 benchmark on chr{', chr'.join(inputs.contigs)}: {dict(sorted(cases.items()))}")
+    assert cases["gap_bases"] > 0 and cases["single_base"] > 0, cases
+    # A tripwire: should a chain write a one-base gap whose base both references write alike, the branch can be
+    # checked on real data at last, and this test is the place to do it.
+    assert cases["references_agree"] == 0, "a one-base gap's base both references write alike: check RM356 (4) against GIAB here"

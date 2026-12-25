@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **RM356 counted: no indel, MNV or SV end on a one-base chain gap is worth a rule yet** (RM351's residuals). Over UCSC
+  hg19ToHg38's 10,215 one-base gaps and HG002's public GRCh37 files, every GIAB benchmark record reaching such a base is
+  a single-base row (1,736), which RM351 lifts; Illumina's 2014 plain VCF has no indel anchored on one, 4 whose REF span
+  ends on or covers one, and no MNV; its SV VCF has no SV end or breakend mate on one and 25 sequence deletions over one.
+  None has a benchmark record to check a lift against, so none was built. At no such base do the two references write
+  the same base, so that branch has no real site; the opt-in `tests/test_liftover_gap_base_hg002.py` counts the cases
+  and fails the day a chain writes one (docs/SCHEMA.md, "Lifting" step 2a). No behaviour change.
+
 - **`liftover(..., from_silence=True)` infers a variant from a whole-genome VCF's silence where the target writes
   another base** (RM367, D13; schema 0.0.30, `LIFT_VERSION` 26). Where a plain whole-genome VCF writes nothing at a
   base the two assemblies differ at, its silence (weak reference) says the person has the source's base, a variant on

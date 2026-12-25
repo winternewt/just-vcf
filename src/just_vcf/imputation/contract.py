@@ -54,7 +54,7 @@ class UnphasedReason(str, Enum):
     DUPLICATE_RECORD = "duplicate_record"
     """Several rows of the facet state this position and alternate; none was sent."""
     ENGINE_LEFT_UNPHASED = "engine_left_unphased"
-    """Sent, and the engine did not return it, or returned it with another genotype (P2)."""
+    """Sent, and the engine did not return it, returned it with another genotype (P2), or did not state the order of its alleles."""
     CONTIG_NOT_PHASED = "contig_not_phased"
     """The panel lacks the contig, the caller left it out, or its run failed."""
 
@@ -309,7 +309,8 @@ JOIN_CALIBRATION = pl.Schema(
 )
 """The measured table a join's quality is read from, one row per cell. It holds for the protocol it was measured under and no
 other: the engine by version and digest, the panel (`Panel.name` and `release`, a space between), whether silence was sent as
-reference, the number of repeats. A run that differs in any of them gets no quality from it. A join belongs to the cell with the highest
+reference, the number of repeats. A run that differs in any of them gets no quality from it. The genetic map is
+not part of it: the run record names the map's digest, and a quality measured under another map is the caller's to weigh. A join belongs to the cell with the highest
 `min_agree_share` and `min_maf` it reaches and the smallest `max_distance` that holds it. `quality` null: too few joins measured."""
 
 

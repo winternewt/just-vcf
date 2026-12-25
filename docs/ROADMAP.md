@@ -81,7 +81,7 @@ VCF missing a stretch, which must show invented rows. The figures go into the op
 hundred and the question returns to the person.
 
 ## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM360's and RM362's residuals
 
@@ -116,7 +116,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
 
@@ -129,7 +129,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM373 — `load` deadlocks on polars 1.x with a small thread pool
-**State:** building; on branch rm373-sink-deadlock · **Owner:** lead
+**State:** building; built on branch rm373-sink-deadlock (df32df7), merges after the RM367+RM374 batch · **Owner:** lead
 
 Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
 polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
@@ -175,7 +175,7 @@ correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dis
 on the rebuilt store with a fresh cache, about four hours.
 
 ## RM376 — PLINK residuals after RM368
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
 

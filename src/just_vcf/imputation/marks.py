@@ -52,6 +52,8 @@ MIN_PEOPLE = 10
 REDRAWS = 1_000
 INTERVAL = (0.025, 0.975)
 MAX_DECIMALS = 6
+SUM_UNITS = 1.5
+"""How far rounding alone can put three printed chances off a sum of 1, in units of the last decimal."""
 
 
 class Verdict(str, Enum):
@@ -218,6 +220,9 @@ def tally(chances: np.ndarray, copies: np.ndarray, frequencies: Mapping[str, np.
     units = np.minimum(np.rint(chances * top).astype(np.int64), top)
     if np.abs(units / top - chances).max(initial=0) > 1e-3 / top + 1e-6:
         raise ValueError(f"a stated chance has more than {decimals} decimals")
+    # Whole units, so 1.5 lets one unit pass and refuses two. The marks cannot see a damaged row: three zeros read as a sure carrier.
+    if off := int((np.abs(units.sum(axis=1) - top) > SUM_UNITS).sum()):
+        raise ValueError(f"the three chances of {off} pair(s) do not sum to 1")
     one, two, best = top - units[:, 0], units[:, 2], units.max(axis=1)
     has_one, has_two = copies >= 1, copies == 2
     # A printed certainty promises no better than the rounding: wrong up to half the last decimal's unit.

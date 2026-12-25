@@ -199,3 +199,24 @@ def test_unreadable_input_is_refused_without_naming_a_value() -> None:
         judge([], seed=1)
     with pytest.raises(ValueError):
         judge([tally(good, np.array([0]), q, decimals=2), tally(good, np.array([0]), q, decimals=3)], seed=1)
+
+
+def test_chances_that_do_not_sum_to_one_are_refused() -> None:
+    """Audit B: with every heterozygote's three chances saved as zero, "at least one copy" reads as certain and right, so ten
+    people passed both marks with no gap and information 1. A damaged row must stop the score, whatever it would score."""
+    rng = np.random.default_rng(3)
+    copies = rng.integers(0, 3, PLACES)
+    chances = np.eye(3)[copies]
+    q = {"panel": np.full(PLACES, 0.5)}
+    assert judge([tally(chances, copies, q, decimals=2)] * 10, seed=1).met
+    zeroed = np.where((copies == 1)[:, None], 0.0, chances)
+    for damaged in (zeroed, np.where((copies == 1)[:, None], 1.0, chances)):
+        with pytest.raises(ValueError, match="sum"):
+            tally(damaged, copies, q, decimals=2)
+
+
+def test_rounding_alone_does_not_refuse_a_chance() -> None:
+    """Three values rounded to two decimals can miss 1 by 1.5 units; thirds are printed 0.33, 0.33, 0.33."""
+    tally(np.array([[0.33, 0.33, 0.33], [0.34, 0.34, 0.33]], dtype=np.float32), np.array([0, 1]), {"panel": np.array([0.3, 0.3])}, decimals=2)
+    with pytest.raises(ValueError, match="sum"):
+        tally(np.array([[0.33, 0.33, 0.32]]), np.array([0]), {"panel": np.array([0.3])}, decimals=2)

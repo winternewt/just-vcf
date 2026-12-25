@@ -78,6 +78,14 @@ class Verdict(str, Enum):
 
 
 @dataclass(frozen=True)
+class Assembly:
+    """Where REF is read from. A store may hold several GRCh38 collections that fit a file equally; one is then named."""
+
+    store: Path | None = None
+    collection: str | None = None
+
+
+@dataclass(frozen=True)
 class Person:
     keys: tuple[tuple[str, str], ...]
     """(name, file) of each phased key. The first one scores, and gives the genotypes; a join on which a second key
@@ -106,6 +114,8 @@ TRUTH = pl.Schema(
 _ALLELE = ["chrom", "pos", "ref", "alt"]
 
 TRUE_IN_CIS = "truth_in_cis"
+AUTOSOMES = frozenset(f"chr{n}" for n in range(1, 23))
+UNPHASED_FORMAT = "GT:DP:GQ"
 
 
 # --- prepare ------------------------------------------------------------------------------------------
@@ -128,8 +138,11 @@ def keyed_genotype(sample: dict[str, str], sets: dict[str, int]) -> str:
     return f"{genotype}:{sets.setdefault(phase_set, len(sets) + 1)}"
 
 
-def read_key(path: Path, contigs: Sequence[str]) -> tuple[list[str], list[str], list[str]]:
-    """One key's contig lines, its passing records with the phase taken out, and the same records with it."""
+def read_key(path: Path, contigs: Sequence[str], *, genotypes: bool = True) -> tuple[list[str], list[str], list[str]]:
+    """One key's contig lines, its passing records with the phase taken out, and the same records with it.
+
+    The first are every autosome's, with depth and genotype quality: only of a whole genome with read evidence does just-vcf take
+    silence for reference (`callset.absence_support`), which `silence_as_reference` needs. The second are `contigs` alone."""
     with path.open("rb") as raw:
         raw.seek(max(0, path.stat().st_size - len(EOF_BLOCK)))
         if raw.read() != EOF_BLOCK:
@@ -146,9 +159,10 @@ def read_key(path: Path, contigs: Sequence[str]) -> tuple[list[str], list[str], 
                 continue
             chrom = line[: line.index("\t")]
             if chrom not in wanted:
-                if seen == wanted:
+                if not genotypes and wanted <= seen:
                     break
-                continue
+                if not genotypes or chrom not in AUTOSOMES:
+                    continue
             seen.add(chrom)
             fields = line.rstrip("\n").split("\t")
             if len(fields) != 10:
@@ -158,29 +172,34 @@ def read_key(path: Path, contigs: Sequence[str]) -> tuple[list[str], list[str], 
                 continue
             sample = dict(zip(names.split(":"), values.split(":")))
             place = "\t".join([chrom, pos, ".", ref, alts, ".", "PASS", "."])
-            unphased.append(f"{place}\tGT\t{without_phase(sample.get('GT', '.'))}")
-            phased.append(f"{place}\tGT:PS\t{keyed_genotype(sample, sets)}")
-    if seen != wanted:
+            if genotypes:
+                unphased.append(f"{place}\t{UNPHASED_FORMAT}\t{without_phase(sample.get('GT', '.'))}:{sample.get('DP') or '.'}:{sample.get('GQ') or '.'}")
+            if chrom in wanted:
+                phased.append(f"{place}\tGT:PS\t{keyed_genotype(sample, sets)}")
+    if not wanted <= seen:
         raise ValueError(f"{path.name} has no records on {', '.join(sorted(wanted - seen))}")
     return header, unphased, phased
 
 
 def write_vcf(path: Path, header: Sequence[str], records: Sequence[str]) -> Path:
-    formats = ['##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">', '##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">']
+    formats = ['##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']
+    if any("\tGT:PS\t" in record for record in records[:1]):
+        formats += ['##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">']
+    else:
+        formats += ['##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">', '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">']
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", SAMPLE])
-    has_sets = any("\tGT:PS\t" in record for record in records[:1])
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".partial")
     with partial.open("wb") as raw:
         writer = BgzfWriter(raw)
-        writer.write("\n".join(["##fileformat=VCFv4.2", *header, *formats[: 1 + has_sets], columns, *records, ""]).encode())
+        writer.write("\n".join(["##fileformat=VCFv4.2", *header, *formats, columns, *records, ""]).encode())
         writer.close()
     return partial.replace(path)
 
 
-def read_facet(path: Path, reference: Path | None) -> Loaded:
+def read_facet(path: Path, reference: Assembly) -> Loaded:
     """The facet `phase_from_panel` takes: REF read, one alternate a row, insertions and deletions left-aligned."""
-    return normalize(resolve_ref(load(path), reference), reference)
+    return normalize(resolve_ref(load(path), reference.store, collection=reference.collection), reference.store)
 
 
 def key_places(facet: Loaded, key: str) -> pl.DataFrame:
@@ -198,11 +217,11 @@ def key_places(facet: Loaded, key: str) -> pl.DataFrame:
     return places.cast(dict(TRUTH)).unique(["key", *_ALLELE], keep="none", maintain_order=True)
 
 
-def prepare_person(name: str, truth_dir: Path, out: Path, contigs: Sequence[str], reference: Path | None) -> dict[str, int]:
+def prepare_person(name: str, truth_dir: Path, out: Path, contigs: Sequence[str], reference: Assembly) -> dict[str, int]:
     """Write `people/<name>.vcf.gz`, without phase, and `truth/<name>.parquet`. Returns counts."""
     counts, truth = {}, []
     for i, (key, file) in enumerate(PEOPLE[name].keys):
-        header, unphased, phased = read_key(truth_dir / file, contigs)
+        header, unphased, phased = read_key(truth_dir / file, contigs, genotypes=i == 0)
         if i == 0:
             write_vcf(facet_path(out, name), header, unphased)
             counts["records"] = len(unphased)
@@ -254,7 +273,7 @@ class Task:
     panel: Path
     genetic_map: Path
     programs: Path
-    reference: Path | None
+    reference: Assembly
     key: dict[str, object]
     threads: int
     memory_gb: float
@@ -475,7 +494,7 @@ def with_interval(joins: pl.DataFrame, by: Sequence[str]) -> pl.DataFrame:
     counted = joins.group_by(keys).agg(
         pl.len().alias("joins"), pl.col("wrong").sum().cast(pl.UInt32).alias("wrong"), pl.struct("person", "chrom", "block").n_unique().alias("blocks")
     )
-    people = joins.select(dict.fromkeys([*keys, *whole])).unique().join(clustering(whole, "_whole"), on=whole, how="left").group_by(keys).agg(pl.col("_whole").max())
+    people = joins.select(list(dict.fromkeys([*keys, *whole]))).unique().join(clustering(whole, "_whole"), on=whole, how="left").group_by(keys).agg(pl.col("_whole").max())
     out = counted.join(clustering(keys, "_own"), on=keys, how="left").join(people, on=keys, how="left")
     share = pl.col("wrong") / pl.col("joins")
     worth = pl.col("joins") / pl.max_horizontal(pl.col("_own"), pl.col("_whole"), pl.lit(1.0))
@@ -734,6 +753,7 @@ People = Annotated[list[str], typer.Option("--person", help="Repeat for several.
 Engines = Annotated[list[str], typer.Option("--engine", help="Repeat for several.")]
 Contigs = Annotated[list[str], typer.Option("--contig", help="Repeat for several, without `chr`.")]
 Reference = Annotated[Path | None, typer.Option(help="The refget store holding GRCh38; `JUST_VCF_REFERENCE_DIR` by default.")]
+Collection = Annotated[str | None, typer.Option(help="The digest of the store's collection to read, where several fit.")]
 ControlContig = Annotated[str, typer.Option(help="The contig the scrambled panel is run on.")]
 
 
@@ -750,11 +770,12 @@ def prepare(
     person: People = list(PEOPLE),
     contig: Contigs = list(CONTIGS),
     reference: Reference = None,
+    collection: Collection = None,
 ) -> None:
     """Write each person's genotypes with the phase taken out, and apart from them the phase the key states."""
     known(person, PEOPLE, "person")
     for name in person:
-        counts = prepare_person(name, truth, out, contig, reference)
+        counts = prepare_person(name, truth, out, contig, Assembly(reference, collection))
         typer.echo(f"{name}: " + ", ".join(f"{what} {count}" for what, count in counts.items()))
 
 
@@ -772,6 +793,7 @@ def run(
     control_repeats: Annotated[int, typer.Option(min=0, help="The control is judged on its main run alone.")] = 0,
     seed: int = 1,
     reference: Reference = None,
+    collection: Collection = None,
     threads: Annotated[int, typer.Option(min=1, help="Per engine run.")] = 2,
     memory_gb: Annotated[float, typer.Option(help="Per engine run.")] = 8.0,
     max_parallel: Annotated[int, typer.Option(min=1, help="Runs at the same time; each takes its own threads and memory.")] = 1,
@@ -804,12 +826,12 @@ def run(
         used = panels[one.person, one.control]
         program = engines[one.engine]
         key = {
-            "input_sha256": inputs[one.person], "base_panel_digest": base.digest, "panel_digest": used.digest, "map_digest": map_digest,
+            "input_sha256": inputs[one.person], "base_panel_digest": base.digest, "panel_digest": used.digest, "map_digest": map_digest, "collection": collection,
             "engine": program.name, "engine_version": program.version, "engine_sha256": program.sha256,
             "seed": seed, "repeats": control_repeats if one.control else repeats, "contig": one.contig, "silence_as_reference": one.silence,
         }
         if not finished(out / one.folder, key):
-            tasks.append(Task(one, out, used.folder, genetic_map, programs, reference, key, threads, memory_gb))
+            tasks.append(Task(one, out, used.folder, genetic_map, programs, Assembly(reference, collection), key, threads, memory_gb))
     typer.echo(f"{len(planned)} runs planned, {len(planned) - len(tasks)} already done")
     failed = 0
     for i, (name, reason) in enumerate(completed(tasks, max_parallel), start=1):
@@ -908,7 +930,7 @@ SECTIONS = (
     ("verdicts", "Each quality level, on the person left out", "The calibration was fitted on the other people. `limit` is twice the promised share; `open` counts as missed."),
     ("levels", "Levels of the calibration fitted on everybody", "Offered where every level the rotation stated for the same joins was met; `offered as` is the lowest of them."),
     ("unstated", "Joins the rotation gave no quality", "Their cell held too few joins, or no repeat phased both places."),
-    ("calibration", "The calibration as it may be used", "A quality of a level that is not offered is left out."),
+    ("calibration", "The calibration as it may be used", "Only the cells whose level is offered; any other join has no quality."),
     ("by_person", "Wrong joins by person", "All scored joins, no quality asked."),
     ("by_distance", "Wrong joins by distance", ""),
     ("by_band", "Wrong joins by the frequency of the rarer place", ""),
@@ -958,7 +980,10 @@ def report(out: Out, to: Annotated[Path | None, typer.Option(help="Where to writ
     for name, title, note in SECTIONS:
         path = folder / f"{name}.parquet"
         if path.exists():
-            lines += [f"## {title}", "", *([note, ""] if note else []), markdown(percent(pl.read_parquet(path))), ""]
+            table = pl.read_parquet(path)
+            if name == "calibration":
+                table = table.filter(pl.col("quality").is_not_null())
+            lines += [f"## {title}", "", *([note, ""] if note else []), markdown(percent(table)), ""]
     target = to or out / "report.md"
     target.write_text("\n".join(lines))
     typer.echo(f"wrote {target.name}")

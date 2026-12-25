@@ -367,8 +367,8 @@ def test_the_file_an_engine_run_reads_holds_no_phase(key_file: Path, tmp_path: P
     with gzip.open(path, "rt") as lines:
         records = [line.rstrip("\n").split("\t") for line in lines if not line.startswith("#")]
     assert len(records) == len(RECORDS)
-    assert {record[8] for record in records} == {"GT"}
-    assert [record[9] for record in records] == ["/".join(sorted(gt.replace("|", "/").split("/"))) for *_, gt, _ in RECORDS]
+    assert {record[8] for record in records} == {"GT:DP:GQ"}
+    assert [record[9].split(":")[0] for record in records] == ["/".join(sorted(gt.replace("|", "/").split("/"))) for *_, gt, _ in RECORDS]
     calls = load(path).calls.collect()
     assert calls["phased"].explode().fill_null(False).any() is False
     assert calls["phase_sets"].explode().drop_nulls().is_empty()
@@ -387,6 +387,14 @@ def test_the_key_keeps_the_phase_of_named_sets_alone(key_file: Path, tmp_path: P
     ]
     sets = places["phase_set"].to_list()
     assert sets[0] == sets[1] != sets[2]
+
+
+def test_the_genotypes_are_the_whole_genome_and_the_phase_is_of_the_contigs_asked(key_file: Path):
+    """Silence reads as reference only in a whole genome with read evidence, so the person's file keeps every autosome."""
+    _, unphased, phased = gate.read_key(key_file, ["21"])
+    assert {record.split("\t")[0] for record in unphased} == {"chr21", "chr22"}
+    assert {record.split("\t")[0] for record in phased} == {"chr21"}
+    assert gate.read_key(key_file, ["21"], genotypes=False)[1:] == ([], phased)
 
 
 def test_a_key_still_being_downloaded_is_refused(key_file: Path):

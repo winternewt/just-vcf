@@ -116,7 +116,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
 

@@ -100,7 +100,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** building; on branch rm375-370-store-followups · **Owner:** lead
+**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
 
 Severity: medium · Status: not started; RM374's residuals
 

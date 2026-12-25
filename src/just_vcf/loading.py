@@ -261,15 +261,10 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         raise DamagedBgzfError(damage, None, file_sha256(sniffed.path))
     if not sniffed or sniffed.format not in LOADABLE_FORMATS:
         raise UnsupportedFormatError(sniffed)
-    if keep and sniffed.format in vcf_zarr.FORMATS:
-        raise vcf.KeepFieldsError(
-            f"keep_fields does not read a VCF Zarr store's own arrays yet: its INFO and FORMAT arrays other than the "
-            f"carried ones are listed in dropped_fields ({', '.join(keep)})"
-        )
-    if keep and sniffed.format not in vcf.FORMATS:
+    if keep and sniffed.format not in vcf.FORMATS | vcf_zarr.FORMATS:
         # A table's own extra columns are another matter (not built): a format without INFO or FORMAT has no key to keep.
         raise vcf.KeepFieldsError(
-            f"keep_fields applies to VCF and gVCF loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
+            f"keep_fields applies to VCF, gVCF and VCF Zarr loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
         )
     # A damaged block hit before a facet is named (a VCF's header, a table read whole) names the source.
     with _damage_named(sniffed, None):
@@ -288,7 +283,7 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         if sniffed.format in pgen.FORMATS:
             return _load_pgen(sniffed, sample)
         if sniffed.format in vcf_zarr.FORMATS:
-            return _load_vcf_zarr(sniffed, sample)
+            return _load_vcf_zarr(sniffed, sample, keep)
         return _load_rsid_table(sniffed)
 
 
@@ -1267,7 +1262,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
     )
 
 
-def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
+def _load_vcf_zarr(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:
     """A VCF Zarr store (RM359), read by polars-bio and turned into `calls` and `blocks` by the VCF
     loader's rules (`loaders.vcf_zarr`). The facet is a VCF's, from what the store says; what a store
     cannot say (the header lines it does not hold, the blocks `write_vcf_zarr` leaves out, the GT text)
@@ -1283,7 +1278,13 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     chosen = sample if sample is not None else sample_ids[0]
     store_contigs = vcf_zarr.contigs(store)
     header = vcf_zarr.header(store, sample_ids, store_contigs)
+    # `keep_fields` reads the store's own INFO and FORMAT arrays into `extra` as a VCF's keys are read (RM362).
+    header.keep = tuple(vcf.header_name(name) for name in keep)
     warnings: list[str] = []
+    if undeclared := vcf.undeclared_kept(header):
+        warnings.append(
+            "keep_fields: key(s) the store has no array for, all null in extra: " + ", ".join(vcf.keep_name(name) for name in undeclared)
+        )
     if store_contigs is None:
         warnings.append(
             "contigs: the store's contig_id and contig_length arrays are in a codec just-vcf does not read, and polars-bio "
@@ -1401,6 +1402,7 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
         calls=vcf.with_split_groups(spilled, flagged),
         blocks=pl.scan_parquet(blocks_paths),
         warnings=tuple(warnings),
+        extra_declarations=vcf.kept_declarations(header) if header.keep else (),
     )
 
 

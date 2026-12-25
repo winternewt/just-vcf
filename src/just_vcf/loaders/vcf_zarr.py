@@ -25,6 +25,9 @@ polars-bio reads the store (`scan_vcf_zarr`'s provider, registered under a name 
   one the standard library reads: when no row lacks a flag, `PASS` is PASS; when no row has the PASS
   flag, it is FILTER `.`; when both occur, or the flags cannot be read, a `PASS` is withheld (null),
   counted, never read as either.
+- **`keep_fields`** reads the store's own `variant_<KEY>` and `call_<KEY>` arrays into `extra`, by the
+  declarations the header writes for them (RM362); the text reader's Type refusals do not apply
+  (`Header.typed`).
 - **GT** is polars-bio's rendering of the integer genotypes, not text the file wrote, so `source_gt`
   stays null (as for a BCF); a row the source had no GT for was written as missing alleles, and reads
   as `./.` at the store's ploidy.
@@ -49,7 +52,7 @@ from polars_bio.context import ctx
 from polars_bio.polars_bio import InputFormat, ReadOptions, VcfZarrReadOptions, py_get_table_schema, py_register_table
 
 from just_vcf.formats import VCF_ZARR_FORMAT as VCF_ZARR
-from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, shape_records, stats_versions
+from just_vcf.loaders.vcf import FORMAT_KEYS, INFO_KEYS, Header, _parse_header, kept_keys, shape_records, stats_versions
 from just_vcf.schema import genotype_count
 from just_vcf.sniff import vcf_zarr_attributes
 
@@ -381,16 +384,20 @@ def header(store: Store, sample_ids: list[str], store_contigs: list[dict] | None
     if "call_genotype" in store.arrays:
         meta.append(f"##FORMAT=<ID=GT,Number=1,Type=String,Description={_quoted('Genotype')}>")
     columns = ["CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", *(["FORMAT", *sample_ids] if sample_ids else [])]
-    return _parse_header(meta, columns)
+    parsed = _parse_header(meta, columns)
+    parsed.typed = True
+    return parsed
 
 
 def dropped_fields(parsed: Header) -> list[str]:
     """The store's INFO and FORMAT arrays the frames do not carry, namespaced as a VCF's are (`INFO/DB`,
-    `FORMAT/JDP`), INFO first, each sorted. Unlike a VCF's (`loaders.vcf.dropped_fields`), no carried key
-    is left out for a declaration polars-bio's text reader refuses: a store's arrays are typed, and read as
-    they are (a VCF 4.3 store's float `call_CN` is carried, where a 4.3 file declaring CN Float is not)."""
-    info = [f"INFO/{key}" for key in parsed.info if key not in INFO_KEYS and key not in parsed.split_markers]
-    fmt = [f"FORMAT/{key}" for key in parsed.format if key not in FORMAT_KEYS]
+    `FORMAT/JDP`), INFO first, each sorted; one `keep_fields` read into `extra` is carried (`kept_keys`).
+    Unlike a VCF's (`loaders.vcf.dropped_fields`), no carried key is left out for a declaration polars-bio's
+    text reader refuses: a store's arrays are typed, and read as they are (a VCF 4.3 store's float `call_CN`
+    is carried, where a 4.3 file declaring CN Float is not)."""
+    kept = set(kept_keys(parsed))
+    info = [f"INFO/{key}" for key in parsed.info if key not in INFO_KEYS and key not in parsed.split_markers and f"INFO/{key}" not in kept]
+    fmt = [f"FORMAT/{key}" for key in parsed.format if key not in FORMAT_KEYS and f"FORMAT/{key}" not in kept]
     return sorted(info) + sorted(fmt)
 
 
@@ -502,8 +509,10 @@ def stats_key(store_digest: str, read: Records) -> str:
 
 def records(store: Store, parsed: Header, sample: str) -> Records:
     """One sample's records, shaped as `loaders.vcf.read_records` shapes a VCF's (`shape_records`)."""
+    kept = kept_keys(parsed)
     info = [key for key in INFO_KEYS if key in parsed.info and key != "END"] + sorted(parsed.split_markers)
-    fmt = [key for key in FORMAT_KEYS if key in parsed.format]
+    info += [name.split("/", 1)[1] for name in kept if name.startswith("INFO/")]
+    fmt = [key for key in FORMAT_KEYS if key in parsed.format] + [name.split("/", 1)[1] for name in kept if name.startswith("FORMAT/")]
     end_array = "END" in parsed.info
     if end_array:
         info.append("END")

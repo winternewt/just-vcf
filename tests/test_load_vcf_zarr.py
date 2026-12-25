@@ -189,22 +189,44 @@ def test_split_rows_come_back_flagged(tmp_path: Path) -> None:
     assert back.facets.collect()["split_marker"].to_list() == ["JUST_VCF_SPLIT"]
 
 
-def test_kept_fields_written_to_the_store_are_listed_as_dropped(tmp_path: Path) -> None:
-    """`keep_fields` does not read a store's own arrays yet: the arrays `write_vcf_zarr` wrote for them are
-    named in `dropped_fields`, and asking for them is refused, not answered with nulls."""
-    path = tmp_path / "kept.vcf"
+KEPT_META = (
+    '##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP">\n'
+    '##INFO=<ID=XA,Number=A,Type=Integer,Description="Per ALT">\n'
+    '##FORMAT=<ID=JDP,Number=1,Type=Integer,Description="Depth">\n'
+    '##FORMAT=<ID=JAD,Number=R,Type=Integer,Description="Per allele">\n'
+)
+KEPT = ["info.DB", "info.XA", "format.JAD", "format.JDP"]
 
-    text = vcf_text(["1\t100\t.\tA\tG\t50\tPASS\tDB\tGT:JDP\t0/1:12"], fmt=("GT",)).replace(
-        "#CHROM",
-        '##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP">\n##FORMAT=<ID=JDP,Number=1,Type=Integer,Description="Depth">\n#CHROM',
-    )
-    path.write_text(text)
-    loaded = load(path, keep_fields=["info.DB", "format.JDP"])
+
+def test_kept_fields_come_back_from_the_store_they_were_written_to(tmp_path: Path) -> None:
+    """RM362 (1): `keep_fields` reads a store's own INFO and FORMAT arrays into `extra`, as a VCF's keys are read:
+    the fields `write_vcf_zarr` wrote come back as they were (a flag, a per-ALT and a per-allele list cut to the
+    row's own count past a wider row's padding, a missing value null), with their declarations, and leave
+    `dropped_fields`; without `keep_fields` they stay listed there; a key the store has no array for is all null
+    in `extra`, said so."""
+    path = tmp_path / "kept.vcf"
+    records = [
+        "1\t100\t.\tA\tG\t50\tPASS\tDB;XA=3\tGT:JDP:JAD\t0/1:12:5,7",
+        "1\t200\t.\tA\tG,T\t50\tPASS\tXA=1,2\tGT:JDP:JAD\t1/2:.:0,4,6",
+        "1\t300\t.\tC\tT\t50\tPASS\t.\tGT:JDP\t0/0:9",
+    ]
+    path.write_text(vcf_text(records, fmt=("GT",)).replace("#CHROM", KEPT_META + "#CHROM"))
+    loaded = load(path, keep_fields=KEPT)
+    want = loaded.calls.collect()["extra"]
+    assert want.struct.field("format.JAD").to_list() == [[5, 7], [0, 4, 6], None]
     store = write_vcf_zarr(loaded, tmp_path / "kept.vcz").path
-    assert {"variant_DB", "call_JDP"} <= {child.name for child in store.iterdir()}
-    assert load(store).facets.collect()["dropped_fields"].to_list() == [["INFO/DB", "FORMAT/JDP"]]
-    with pytest.raises(KeepFieldsError, match="VCF Zarr"):
-        load(store, keep_fields=["format.JDP"])
+    assert {"variant_DB", "variant_XA", "call_JDP", "call_JAD"} <= {child.name for child in store.iterdir()}
+    assert load(store).facets.collect()["dropped_fields"].to_list() == [["INFO/DB", "INFO/XA", "FORMAT/JAD", "FORMAT/JDP"]]
+    back = load(store, keep_fields=KEPT)
+    got = back.calls.collect()["extra"]
+    assert got.struct.fields == want.struct.fields
+    for field in want.struct.fields:
+        assert got.struct.field(field).to_list() == want.struct.field(field).to_list(), field
+    assert back.facets.collect()["dropped_fields"].to_list() == [[]]
+    assert [(d.name, d.number, d.type) for d in back.extra_declarations] == [(d.name, d.number, d.type) for d in loaded.extra_declarations]
+    absent = load(store, keep_fields=["format.NOPE"])
+    assert absent.calls.collect()["extra"].struct.field("format.NOPE").null_count() == len(records)
+    assert any("format.NOPE" in warning and "no array" in warning for warning in absent.warnings)
 
 
 def test_a_copy_of_a_store_is_the_same_facet_and_a_changed_one_is_not(tmp_path: Path) -> None:

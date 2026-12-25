@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`keep_fields` reads a VCF Zarr store's own INFO and FORMAT arrays** (RM362 item 1). It was refused for a store; it
+  now reads `variant_<KEY>` and `call_<KEY>` into `calls.extra` as a VCF's kept keys are read, with their declarations
+  in `Loaded.extra_declarations`, sentinels as nulls and lists cut to the row's count, and those keys leave
+  `dropped_fields`. A `write_vcf_zarr` round trip of kept fields comes back as written; a fixed Number above 1 comes
+  back declared `.`. A key the store has no array for is all null, with a warning. Minor (a refusal lifted).
 - **A VCF Zarr store's warning counts are cached as a VCF's are, and its filter flags are counted per filter id, not
   per variant** (RM362 item 4). A store loaded again reads the `scan_stats` result its first load stored
   (`stats/<key>/`, keyed by the store's content digest, the keys and sample asked for and the stats versions,

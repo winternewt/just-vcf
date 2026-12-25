@@ -3864,8 +3864,14 @@ whoever wrote it. polars-bio returns its records; `loaders.vcf_zarr` turns them 
 loader reads, so `calls` and `blocks` come out by the VCF rules, and the facet is a VCF's. A store of
 another version, or of Zarr format 3, is recognised by `sniff` and refused with `VcfZarrStoreError`. A
 sites-only store is refused with `NoSampleError`, and several samples need `sample=`, as a VCF does
-(`vcf_samples` lists a store's). `keep_fields` is refused for now: the store's other INFO and FORMAT
-arrays are named in `dropped_fields` (`INFO/DB`, `FORMAT/JDP`).
+(`vcf_samples` lists a store's). `keep_fields` reads the store's own INFO and FORMAT arrays into
+`extra` as a VCF's keys are read (RM362): `info.DB` is `variant_DB`, `format.JDP` is `call_JDP`, each with
+the declaration the header below writes for it (`Loaded.extra_declarations`), its sentinels read as nulls
+and its list cut to the row's count by that Number; a key the store has no array for is all null, with a
+warning. The text reader's refusals of a declared Type do not apply, since the arrays are typed. A Number
+the store's dimensions do not name (a fixed count such as 2) is declared `.`, so a round trip through
+`write_vcf_zarr` gives such a key back with `Number=.`. The arrays not kept are named in `dropped_fields`
+(`INFO/DB`, `FORMAT/JDP`).
 
 - **The facet's identity** is the store's own: `source_sha256` is a digest over every file in the store
   (its relative path and its sha256, sorted by path), so a copy is the same facet and a changed chunk or

@@ -484,6 +484,9 @@ class Header:
     keep: tuple[str, ...] = ()
     """The keys `load`'s `keep_fields` asks for, namespaced as the header names them (`INFO/DP`), in
     `keep_fields`' order (`keep_names`). Set by the loader; `kept_keys` says which are read."""
+    typed: bool = False
+    """The declarations were written from typed arrays (a VCF Zarr store's, `loaders.vcf_zarr.header`), not
+    read as text: polars-bio's text reader's refusals of a declared Type (`unfollowable_kept`) do not apply."""
 
     @property
     def version_tuple(self) -> tuple[int, int] | None:
@@ -858,6 +861,8 @@ def unfollowable_kept(header: Header) -> dict[str, str]:
     VCF version (4.3, 4.4, 4.5) holds a definition of, declared with another Type (`READER_DEFINITIONS`),
     which the reader refuses as it refuses a carried one (`refused_types`). The structural copy leaves
     their lines out, as it does any key not carried."""
+    if header.typed:
+        return {}
     version = header.version_tuple or (0, 0)
     definitions = READER_DEFINITIONS.get(version, {})
     found = {}

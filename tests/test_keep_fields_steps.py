@@ -413,7 +413,7 @@ def test_liftover_reorders_a_format_genotype_list_by_the_swaps_genotype_permutat
     [
         ("0/1", 2, "1 row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: a swapped row"),
         ("1", 3, "1 row(s) had kept per-allele list field(s) in extra (keep_fields) withheld: a swapped row"),
-        (".", 2, "1 swapped row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) withheld"),
+        (".", 2, "1 swapped or added row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) withheld"),
     ],
     ids=["diploid-holding-haploid-count", "haploid-holding-diploid-count", "no-ploidy"],
 )

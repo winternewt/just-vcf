@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.28.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.29.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -662,8 +662,22 @@ and `dosage` already say that. It is an enum:
 
 - `assay`: the source wrote a record at this position (a variant call, a monomorphic record, an array
   genotype, an imputed row);
-- `ref_block`: materialised from a reference block. A gVCF block that carries PL is `ref_block` and still
-  has `gl`;
+- `ref_block`: materialised from a reference call. A gVCF block that carries PL is `ref_block` and still
+  has `gl`. On a `calls` row it marks a row `liftover` derived from a reference call where the target
+  assembly writes another base than the source (RM355, D9, "Lifting" step 3a): a `ref` block's base, or a
+  single-base `0/0` record with no ALT. The row states the source's base as an ALT on the target; no caller
+  called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value, and a
+  derived `calls` row by membership of `schema.DERIVED_EVIDENCE` (exported), the set of values a row `liftover`
+  derived takes, never by `ref_block` alone: D13's variant inferred from a plain VCF's silence (RM367) is one more
+  `EvidenceBasis` member added to it, written and read back as below, and `reference_support` (by frame),
+  `sex_chromosome_evidence` (`assay` only), `concordance` and `consensus` (by the set) need no change for it.
+  `write_vcf` writes the mark as INFO `JUST_VCF_EVIDENCE=<evidence_basis>` (`ref_block` today; `Number=1`,
+  `String`, declared in the header only where such a row is, and counted in a warning), so a reader that ignores
+  the key still reads a valid record, and `load` reads any value of `DERIVED_EVIDENCE` back into
+  `evidence_basis`; any other value of the key is none just-vcf writes and reads as `assay`, counted. Rejected: a FORMAT field, though the mark is about the one sample's
+  evidence, since the record itself (its REF and ALT) is the derivation, as a split row's `JUST_VCF_SPLIT` is
+  about the record; and a Flag, which leaves no room for another origin. `write_vcf_zarr` writes it as
+  `variant_JUST_VCF_EVIDENCE` (`|O`, the value, missing on a caller's own record);
 - `absence`: materialised from a whole-genome callset's silence (charter 11).
 
 A hard call is a row whose `gl`, `gp` and `dosage` are all null. It has no value of its own in the
@@ -688,7 +702,7 @@ millions of them.
 | Option | Cost |
 |---|---|
 | A. Blocks as rows in the calls frame, with a `kind` column | Satisfies "one frame out" literally. Every variant query then scans the blocks too, and a block has no alts, no VRS id and no genotype in the usual sense |
-| **B. Two frames per facet: `calls` and `blocks`** (the Hail VDS layout) | A second frame to know about. `blocks` is small in columns: `facet_id, chrom, pos, end_pos, kind (ref / no_call), gq, dp_min, gl`. `gl` is the block's own likelihoods over `[REF, <*>]` (a gVCF block carries PL, e.g. `0,60,900`), because that *is* the graded reference evidence (charter 7). It is null only where the source gave none (CGI blocks) |
+| **B. Two frames per facet: `calls` and `blocks`** (the Hail VDS layout) | A second frame to know about. `blocks` is small in columns: `facet_id, chrom, pos, end_pos, kind (ref / no_call), gq, dp_min, gl, ploidy` (`ploidy`, the haplotypes the block's GT was written with, since 0.0.29). `gl` is the block's own likelihoods over `[REF, <*>]` (a gVCF block carries PL, e.g. `0,60,900`), because that *is* the graded reference evidence (charter 7). It is null only where the source gave none (CGI blocks) |
 | C. Expand blocks to one row per base | Billions of rows. Rejected |
 
 **Which VCF records are blocks:** a record goes to `blocks` only when every ALT is `<*>` (`<NON_REF>`
@@ -733,10 +747,11 @@ block record takes the base at `pos` from the collection `resolve_ref` read the 
 cannot vouch for (not in it, named twice, a stated length that differs) or past its end is counted
 `block_ref_unread`, never written with a made-up base. The record is `REF <*>` (or GATK's
 `<NON_REF>`), INFO `END = end_pos`, and FORMAT GT, GQ, MIN_DP (`dp_min`) and GL (`gl`) where the row
-has them. The frame keeps no block GT, only whether it called anything (`kind`), so GT is written
-`0/0` for `ref` and `./.` for `no_call`, at the ploidy the block's GL implies (k + 1 values for
-ploidy k), else the ploidy of the contig's calls, else of the facet's; that ploidy is the writer's
-choice, and `load` drops it again. Blocks and calls are merged by position one contig at a time,
+has them. The frame keeps whether a block called anything (`kind`) and the haplotypes its GT was written
+with (`ploidy`, since 0.0.29, RM355: null where the GT showed none, `.` on a haploid no-call, or on a store
+migrated from before it), so GT is written `0/0` for `ref` and `./.` for `no_call`, at the block's own
+`ploidy`, else the ploidy its GL implies (k + 1 values for ploidy k), else the ploidy of the contig's calls, else
+of the facet's; only those last two are the writer's choice, and `load` reads back the ploidy written. Blocks and calls are merged by position one contig at a time,
 calls first where both start at one position. `load` reads the file back to equal `blocks` and
 `calls` frames.
 
@@ -1330,8 +1345,10 @@ Rows the loader flagged as one record of a pre-split site (RM270) pass through a
 (`relation = liftover_to`, the Cat-VRS term verbatim; `derived_from` the parent, which is never
 changed; its `facet_id` digests the parent's, the chain's sha256, the target collection and the rule's
 version), and a `report` with one row per parent row, in the parent's order: the parent's `calls`
-columns, then `lift_chrom`, `lift_pos` (1-based), `lift_strand`, `lift_swapped` and `lift_reason` (null
-when lifted). The report is CrossMap's `.unmap` and bcftools' `--write-src` in one frame; it is a
+columns, then `lift_chrom`, `lift_pos` (1-based), `lift_strand`, `lift_swapped`, `lift_ref_added` (the target's
+REF added before the row's alleles, step 3, RM352), `lift_reason` (null when lifted) and `lift_derived` (step 3a:
+True where the lifted row is the variant derived from the parent's reference call). The report is CrossMap's
+`.unmap` and bcftools' `--write-src` in one frame; it is a
 result beside the facet, not a stored column. It takes a facet `resolve_ref` has read and a store
 holding that collection and the target.
 
@@ -1351,7 +1368,8 @@ holding that collection and the target.
    sides of one chain (a `size 1 1` line: one source base, one target base, the blocks either side at one offset)
    is read as an aligned base, at that offset, for a single-base row: REF and every ALT one base, a site record with
    no ALT included. The target's base is then read and compared as on any row (step 3): equal to REF keeps the
-   row, equal to an ALT swaps it, neither leaves it behind as `ref_mismatch_after_lift`. A `blocks` piece on that
+   row, equal to an ALT swaps it, neither adds it as REF (RM352), or leaves it behind as `ref_mismatch_after_lift`
+   where step 3 does. A `blocks` piece on that
    base lifts so too ("Lifting blocks"). Until 0.2.1 such a base was `no_chain_block`. Measured first by the pm on
    public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38, at the sites confident in both benchmarks
    where the two references write the base differently: HG002's GRCh37 bases there, carried to that base, agree
@@ -1414,8 +1432,9 @@ holding that collection and the target.
    when it is a padded indel. So `A`+`CGT` → `A`, the anchor before a gap of three target bases `xyz`
    and `CGT` after it, lifts as `Axyz`+`CGT` → `Axyz`: the change against the source (`CGT` deleted) is
    the change against the target. The target's REF is then compared as in step 3: equal to the carried
-   REF keeps the row, equal to a carried ALT swaps it, neither leaves it behind as
-   `ref_mismatch_after_lift` (a flank base the target reads otherwise is caught here, as on any row).
+   REF keeps the row, equal to a carried ALT swaps it, neither adds the target's sequence as REF before the carried alleles, as
+   step 3 does (RM352: a flank base the target reads otherwise, as on any row), or leaves the row behind as
+   `ref_mismatch_after_lift` where step 3 does.
    `gt_alleles` and `source_alleles` are carried allele by allele, never reordered (Decision 2), and
    `end_pos` follows the lifted REF. `normalize` on the lifted facet trims the gap's bases off and
    left-aligns the change on the target ("Normalizing", step 2). Decisions, each with what was rejected:
@@ -1428,9 +1447,15 @@ holding that collection and the target.
      when the gap has source-only bases, and is the same haplotype `normalize` reaches from either.
      bcftools +liftover (`liftover.c`, `LIFTOVER_VERSION` 2026-02-06, `liftover_indel`, read
      2026-11-03, not run) likewise places an indel across a gap by lifting its two anchors.
-   - A gap inside the change, or inside a repeat's room, leaves the row behind. Rejected: bcftools'
-     realignment through the gap (`clip_pad`, Needleman-Wunsch), which picks one of several haplotypes
-     the record does not choose between.
+   - A gap inside the change leaves the row behind. Rejected: bcftools' realignment through the gap
+     (`clip_pad`, Needleman-Wunsch), which picks one of several haplotypes the record does not choose
+     between. An indel whose change holds the gap, or whose room in a repeat does, is judged by its
+     haplotypes instead (2c), and since RM352 (`LIFT_VERSION` 25) lifts even where none of them is the
+     target's, with the target's sequence added as REF: an insertion at the gap itself, a deletion rolling
+     across it, a deletion of the gap's source-only bases. Its copies are then stated as the source spells
+     them, so the gap's own bases are read as the person's there, what the first decision above rejects for a
+     change outside the gap; the haplotypes pick no placement, and the genotype names only the person's
+     copies. An MNV whose change holds the gap has no haplotype reading and still stays behind. Measured: on public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38 (measured 2026-12-24), 18 rows get an added REF: 17 indels judged by their haplotypes (2c), and 1 indel that was `ref_mismatch_after_lift`. Spelled on GRCh38 over a window around each and compared with GIAB's GRCh38 benchmark, inside the confident regions of both builds, 9 of the 10 that can be compared agree and 1 differs (the other 8 lie outside a confident region, the 1 other indel among them); the same windows without the lifted row differ at all 10, and the swapped rows agree at 1,508 of 1,513. The opt-in `tests/test_liftover_added_ref_hg002.py` repeats the count. No added SNV, and no confident added row outside 2c, was there to measure.
    - `GAP_LIMIT` is 50, both sides of each gap. The gap's target bases go into every allele as context,
      so the limit bounds how much sequence a lifted record states that its source never covered; no
      tool or chain fixes that number, so this is the conservative reading at VCF practice's indel/SV
@@ -1447,7 +1472,8 @@ holding that collection and the target.
      meets a gap of the chain (2c). Until 0.2.0 (`LIFT_VERSION` 20) that held even where an insertion
      sat at the block's edge, next to a gap's target bases: `A` → `AT` on a block's last base was put
      before them, though the chain would allow after. Those two places are two haplotypes, so such a
-     row now goes by 2c, and stays behind unless one of them is the target's.
+     row now goes by 2c: kept or swapped where one of them is the target's, the target's sequence added as
+     REF where none is (RM352).
 
    **2c. An indel in a repeat the assemblies differ in** (2026-12-23, `LIFT_VERSION` 21, RM335). An
    indel's room is every place its change could equally sit against the source: the change at its
@@ -1472,18 +1498,28 @@ holding that collection and the target.
    window's sequences on the target's forward strand with their shared last bases, then first bases,
    trimmed while one is left in each (`normalize`'s trim, inside the window; `normalize` on the lifted
    facet left-aligns past it), so a minus strand needs no re-anchoring: the window has a base either
-   side. Equal to none (`G>GTT`, six Ts, against five), or a window no one chain maps, leaves the row
-   behind as `gap_in_change`, its text widened; where step 2's own reading of the REF span already
-   fails for another reason (the span runs off a block, crosses another chain, a gap too large) that
-   reason is kept, and the row is lifted only where the haplotypes say. Decisions, each with what was
+   side. Equal to none (`G>GTT`, six Ts, against five), the target's sequence there is added as REF and
+   every allele of the row kept as an ALT after it, `0/1` becoming `1/2` (step 3, RM352): the row spells
+   the person's four and six Ts. A window no one chain maps, or one whose target bases hold an `N`, leaves
+   the row behind as `gap_in_change`, its text widened. Where step 2's own reading of the REF span
+   already fails for another reason (the span runs off a block, crosses another chain, a gap too large)
+   that reason is kept, and the row is lifted only where the target's sequence is one of its haplotypes:
+   an added REF never overrides it. Decisions, each with what was
    rejected:
    - A meeting is a shared junction inside both rooms, not any gap near the row. Rejected: any gap
      touching the room (the survey's first proposal), which also leaves behind a deletion beside a
      gap whose bases are no copy of it, a row step 2b lifts with one meaning.
    - The haplotypes decide, so the person's alleles follow the target where one of them is its
      sequence; the survey counted 351 swaps of 378 such indels on HG002 and none kept.
-   - Equal to none stays behind. Rejected: writing the target's REF in as a further allele (the
-     survey's 27 "additions"), which states a genotype over an allele the caller never weighed.
+   - Equal to none adds the target's sequence as REF (2026-12-24, `LIFT_VERSION` 25, RM352; the survey's 27
+     "additions" of 378 such indels on HG002; on GIAB HG002 v4.2.1's chr21 and chr22 through hg19ToHg38, 17 of the
+     358 judged by their haplotypes, 341 of them swapped, measured 2026-12-24; 9 of the 10 of them confident in both
+     builds agree with GIAB's GRCh38 benchmark, the 2b bullet above). Until then such a row stayed behind, because writing the target's REF in
+     as a further allele "states a genotype over an allele the caller never weighed". The pm's proposal answers it:
+     the genotype does not name that allele (`0/1` becomes `1/2`, the person's two copies), and the vectors stay over
+     `source_alleles`, which give it no value, so `write_vcf` writes its slots missing (step 4). What it costs: the
+     person's REF copy is stated as the source's sequence over the repeat, the assemblies' difference there read as
+     the person's, as the caller's REF call says. Rejected: leaving them behind, RM335's choice.
    - A gap meets a row only through its own chain, one whose blocks hold the row's first or last base.
      A chain nested in another chain's gap (an inversion, a transposed stretch) lifts its rows through
      its own blocks, as before: the outer gap's room spans them, but it is no gap of theirs.
@@ -1507,7 +1543,7 @@ holding that collection and the target.
    reverse-complemented, in place, so the vectors stay indexed. `ref` is read from the target over the
    lifted span. Where it equals the parent's REF (carried across, complemented on a minus block), the
    alleles stay; where it equals an ALT, that ALT and the old REF swap places in the allele list and the
-   genotype indices follow (`0/1` becomes `1/0`); where it equals none, the row is not lifted. Array rows
+   genotype indices follow (`0/1` becomes `1/0`); where it equals none, it is added as REF (below). Array rows
    (`source_ref_read` False: the source stated no REF) take their ALTs from the genotype against the new
    REF, sorted, as `resolve_ref` derives them, and keep no `extra` list there but a fixed count, counted
    (no declaration maps a list onto ALTs derived again). Every other row swaps and complements as the
@@ -1517,6 +1553,30 @@ holding that collection and the target.
    facets alone, by `format_id`). A row whose marker is null (a migrated store's) is routed by that rule
    instead, counted in the warnings: none an array row in a facet the VCF loader read, else a row with no
    `source_ref` is one.
+
+   **The target's REF added** (2026-12-24, `LIFT_VERSION` 25, RM352). Where the target's REF equals none of a
+   row's alleles, it is REF, and the row's own REF, as lifted, becomes the first ALT before its ALTs in their order;
+   every genotype index moves up one. `G>C` 0/1 on a target `A` is `A>G,C` 1/2: the same two bases, the genotype
+   naming only alleles the caller weighed. `gt_alleles` and `source_alleles` are unchanged, and so are `gl`, `gp`
+   and `ad`, over `source_alleles` (step 4). The report's `lift_ref_added` is true there and `lift_swapped` false.
+   It holds wherever step 3's comparison runs: a row inside one block, a single-base row in a one-base gap (2a), a
+   row across a gap (2b, a flank base the target reads otherwise), and an indel in a repeat (2c, its haplotypes).
+   A re-anchored minus-strand indel adds the target's bases over its moved span, its new padding base first (`AC>A`
+   whose C the target writes as `T` is `BA>BG,B`, B the target's base before), and a `*` keeps its slot after the
+   row's own alleles. An array row, which states no REF, has its ALTs derived again from its genotype against the
+   target's REF, as on a swap: `GC` on a target `A` is `A>C,G`, and its old REF, no allele of the genotype, is no
+   ALT. Still left behind as `ref_mismatch_after_lift`: a row whose target REF holds an `N` (the target does not say
+   its base, so there is no allele to add), and a row with no sequence ALT, a reference call, whose lift over a
+   differing base is D9's (a derived variant row) and no added allele. bcftools +liftover does the same (`SWAP=-1`,
+   docs/PROVENANCE.md). Until 0.2.1 every such row stayed behind as `ref_mismatch_after_lift`.
+
+   **A `*` beside a sequence ALT** (2026-12-24, `LIFT_VERSION` 25, RM354) is carried in its slot as it is, the
+   genotype indexing it as before: it has no bases, so it is never complemented, never re-anchored, never compared
+   with the target's REF, and has no length or padding base of its own. Whether the row is an indel, whether its
+   alleles share a padding base (re-anchoring above), what its change is across a gap (2b) and its room in a repeat
+   (2c) are read from REF and the sequence ALTs alone. `A>AT,*` on a minus strand is re-anchored as `A>AT` is,
+   `*` beside it. A `*` with no sequence ALT beside it still stays behind as `allele_not_sequence`. bcftools
+   +liftover carries `*` too (docs/PROVENANCE.md). Until 0.2.1 every row with a `*` stayed behind so.
 
    **A minus-strand indel is re-anchored** when its alleles all start with one base (VCF's padding
    base): reverse-complemented, that base ends every allele instead, so it is dropped from each and the
@@ -1531,13 +1591,80 @@ holding that collection and the target.
    and lifts complemented in place like an MNV. A re-anchored indel is not left-aligned on the target
    by `liftover`: the shift that was leftmost on the source is rightmost on the target. Run
    `normalize` on the lifted facet to left-align it there ("Normalizing", step 2).
+   **3a. A reference call over a base the target writes otherwise** (2026-12-24, `LIFT_VERSION` 24, RM355, D9).
+   A single-base `0/0` record with no ALT says the person has the source's base there, as a `ref` block does
+   over each of its bases ("Lifting blocks"). Where the target writes another base, the person carries a
+   variant on the target, and `liftover` writes it: REF the target's base (charter 10), ALT the source's base
+   (complemented on a minus strand), every haplotype that ALT at the call's own ploidy (`0/0` becomes `1/1`, a
+   haploid `0` becomes `1`), `evidence_basis = ref_block`: derived from a reference call, not a caller's
+   variant call. A `0/0` record keeps what else it carries (`gq`, `dp`, `filters`, and `gl`, `gp` and `ad` over
+   its `source_alleles`, which the writer then leaves out); the report says `lift_derived`. It applies to a
+   stated row (`source_ref_read`) whose REF is one base, with no ALT and every haplotype called `0`, and both
+   bases A, C, G or T. Not to a half-called `0/.`, which states one haplotype, nor to an array's letters, the
+   chip's genotype and no reference call, nor to a source REF of `N` (`unstated`, F23): each stays
+   `ref_mismatch_after_lift` as before. A `0/0` naming an ALT the target's base is not (proposal item 3) lifts by
+   step 3's rule instead, the target's REF added (RM352): `G>C` 0/0 on a target `A` is `A>G,C` 1/1, its alleles
+   RM352's and never this step's one derived ALT. It restates a reference call against the target all the same,
+   so it is marked `evidence_basis = ref_block` too, and the report says both `lift_ref_added` and `lift_derived`
+   (`LIFT_VERSION` 25, decided at the merge of the two, 2026-12-25: marking it `assay`, as RM352 alone left it,
+   would read as a caller's hom-ALT call, what the second decision below rejects). A `0/1`, a `1/1` or a `0/.` whose
+   REF is added stays `assay`: a caller called an ALT there, or not every haplotype is the source's REF. A `0/0`
+   whose target base is its ALT swaps (step 3) and stays `assay` as it always has, though it restates a reference
+   call alike; that older rule is not changed here. A `no_call` block, and a base nothing covers, give nothing. Measured first by the pm on public GIAB
+   HG002 v4.2.1, chr21 and chr22, GRCh37 to GRCh38: 342 sites confident in both benchmarks where HG002 is
+   reference on GRCh37 and the two references differ (284 inside chain blocks, 58 in one-base gaps), every one
+   a variant in the GRCh38 benchmark; read from confident regions, not from real blocks. The opt-in
+   `tests/test_liftover_derived_hg002.py` repeats it through `liftover` (those 342 sites written as one-base
+   blocks lift as 342 derived rows, every one GRCh38's genotype, while the reading D9 replaced agrees at none),
+   and lifts Illumina's public 2014 HG002 gVCF (GATK 1.6, gvcftools blocks without PL, docs/PROVENANCE.md),
+   whose blocks' ploidy is their own GT's (`blocks.ploidy`, schema 0.0.29): 821 rows derive, 790 from block
+   bases and 31 from `0/0` records, and none stays behind.
+   - **From blocks** (790): 344 lie at the GIAB sites where the references differ by one base and both
+     benchmarks are confident. At 341 GIAB's GRCh37 benchmark is reference and every derived row agrees with
+     its GRCh38 benchmark; at 3 GIAB called a variant the block missed, and the derived row disagrees. Of the
+     other 446, GRCh38's benchmark judges 14 and agrees at 9; 432 lie outside its confident regions or beside
+     an indel.
+   - **From `0/0` records** (31), split by the record's FILTER: 12 PASS, of which GRCh38's benchmark judges 5
+     and agrees at 1 (GRCh37's says the caller's `0/0` itself was wrong at 3 of the 4 it judges); 19 filtered
+     (LowGQX, LowMQ), of which GRCh38's judges 7 and agrees at none (GRCh37's says the call was wrong at all 6
+     it judges). The record's `filters` and `gq` come along, so a reader can keep PASS rows only.
+
+   A derived row is as right as the reference call it restates: a block's base agrees where GIAB's own
+   reference call does, and a single `0/0` record, often a caller's low-quality reference call at a site it
+   could not resolve, agrees rarely. Decisions, each with what was rejected:
+   - The row is written and marked. Rejected: leaving the base behind, RM335's choice (0.2.1), where every row
+     traces to a caller's own row; the lift then lost true variants. The cost, named in D9: the output holds
+     rows no caller wrote, and a tool that ignores the mark (INFO `JUST_VCF_EVIDENCE` in a written VCF) takes
+     them for calls.
+   - A single `0/0` record is marked `ref_block` as a block's base is, though the caller wrote a record there:
+     what both state is a reference call, re-spelled against the target, and every reader of the mark (the
+     karyotype lines, `consensus`'s weight, `concordance`'s flag) wants them alike. The report's `lift_derived`
+     tells the record's rows from a block's, which have no parent row. Rejected: keeping `assay` (the
+     proposal's reading), which tells the row from a caller's variant call nowhere; a new `EvidenceBasis`
+     value, a schema version and a store migration for a distinction no reader asks for.
+
 4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
    `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
    representation on the source assembly (the intervals are offsets a minus-strand block would
    reverse). A symbolic SV keeps them, mirrored on a minus strand ("Lifting symbolic SVs" below). `gt`
    indexes `[ref] + alts`. `gl`, `gp`, `ad` and the order of `source_alleles` are the parent's (Decision
-   2: never reordered). A swapped row's `dosage` is null, since it counted the other allele, and so
-   are its `alt_copy_numbers`, its `sv_claim` and its `svlen`: the swapped ALT's slot holds the old REF,
+   2: never reordered); on a row whose REF was added (step 3) they give no value for the added allele.
+   **Lists over the alleles on such a row:** a Number R list (`ad`, a kept `extra` list) keeps its values for the
+   row's own alleles and has none for the added REF; a Number A list (`alt_copy_numbers`, `sv_claim`, `svlen`, a kept
+   `extra` list) gains a missing first value, for the old REF now ALT 1, whose value as an ALT the source did not state;
+   a Number G list (`gl`, `gp`, a kept FORMAT `extra` list) keeps a value only for the genotypes of the row's own
+   alleles, every genotype holding the added REF missing. The frame's `gl`, `gp` and `ad` are kept as the source gave
+   them, over `source_alleles` (Decision 2), and `write_vcf` writes them so: AD with a missing first value, GL and GP
+   re-placed in VCF's genotype order over one more allele at the ploidy the GT shows (`./.` and `0/1` diploid), a
+   vector of another length left out, counted. A kept `extra` list is shifted in the frame (it is no `source_alleles`
+   vector), and one that does not hold its declared count, or a G list on a call with no GT, is withheld, as on a
+   swap. Its `dosage` is withheld, counted: it counted one ALT of what are now several. A swapped row's `dosage` counted the other allele: on a row with one ALT and a
+   genotype that shows its ploidy (`gt` not null, its length, half-calls and `./.` included), it is that
+   ploidy less the source's dosage (`0/1` DS 0.3 is 1.7, haploid `1` DS 0.9 is 0.1; `LIFT_VERSION` 25,
+   RM353). Elsewhere it is null, counted: more than one ALT, no genotype (a GT of `.` loads as none), a
+   dosage outside 0 to the ploidy (it contradicts the genotype), or an array row, whose ALTs are derived
+   again. bcftools +liftover assumes a ploidy of 2 where none is stated; no ploidy is assumed here. So
+   are its `alt_copy_numbers`, its `sv_claim` and its `svlen` null: the swapped ALT's slot holds the old REF,
    whose copy number, claim and length the source did not state (`LIFT_VERSION` 16 for the claim, 18
    for the length). Its `imputation_r2` and `imputation_empirical_r2` carry: the r² of a dosage does
    not depend on which allele it counts. A row
@@ -1559,7 +1686,7 @@ Not lifted, each counted in the warnings and named in the report's `lift_reason`
 `UNLIFTED_REASONS`): `ref_unread`, `source_ref_mismatch` (`ref_check = mismatch`; an `unstated` row
 lifts as a `match` one, Decision 2), `source_ref_unstated` (`ref_check = unstated` with a sequence ALT,
 spelled against the `N`, `LIFT_VERSION` 13), `allele_not_sequence` (the empty allele of
-an unanchored deletion, which `normalize` anchors first; `*`, `<*>` and symbolic alleles the SV rule
+an unanchored deletion, which `normalize` anchors first; a `*` with no sequence ALT beside it, `<*>` and symbolic alleles the SV rule
 below does not read, such as Delly's `<TRA>` or a symbolic SV beside a sequence ALT; an SV or segment
 whose REF is longer than its padding base), `split_flagged` (run
 `rejoin_split` first), `contig_not_in_chain`, `chain_contig_mismatch`, `no_chain_block`,
@@ -1567,7 +1694,9 @@ whose REF is longer than its padding base), `split_flagged` (run
 block), `multiple_targets`, `target_contig_unmatched`, across a gap of one chain (step 2b)
 `split_across_chains`, `gap_in_change` and `gap_too_large`, `indel_minus_strand` (a
 minus-strand indel or SV lifted to the target contig's first base, with no base before it to
-re-anchor on), `ref_mismatch_after_lift`, for SVs `sv_end_unlifted`, `sv_ends_apart`,
+re-anchor on), `ref_mismatch_after_lift` (since `LIFT_VERSION` 25 a target REF holding an `N`, a row with no
+sequence ALT that step 3a derives nothing from, an SV's or breakend's padding base, a reference block's base step
+3a derives nothing from), for SVs `sv_end_unlifted`, `sv_ends_apart`,
 `sv_ends_reversed` and `sv_length_changed`, and for breakends `breakend_not_lifted` (an ALT with
 brackets that is none of the four forms, a breakend beside another kind of allele, or a REF longer
 than one base), `breakend_mate_not_lifted`, `breakend_ends_apart`, `breakend_ends_reversed` and
@@ -1788,12 +1917,23 @@ and `gl` carry unchanged onto every piece: they are the block's own evidence, an
 assemblies differ** (2026-12-23, `LIFT_VERSION` 22, RM335): the target's base there (complemented on a
 minus strand) is not the source's, so the block's "reference" names a base the target does not have,
 and the rows disagree with it there: a hom-ref `A>C` row at that base lifts swapped, as `C>A` 1/1,
-where the source reads `A` and the target `C`. The base leaves the block and stays behind as `ref_mismatch_after_lift`, counted in bases like
-any other; the bases either side lift as pieces of their own. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
+where the source reads `A` and the target `C`. The base leaves the block; the bases either side lift as pieces
+of their own. **The base becomes a `calls` row** (2026-12-24, `LIFT_VERSION` 24, RM355, D9; step 3a): REF the
+target's base, ALT the source's (complemented on a minus strand), every haplotype that ALT at the block's
+ploidy, `gq` the block's, `dp` its MIN_DP (the least depth over the block, so a floor at this base), no `gl`
+(the block's likelihoods are over the source's `[REF, <*>]`, no vector over these two alleles), no filter,
+`evidence_basis = ref_block`. The block's ploidy is the one its own GT was written with (`blocks.ploidy`,
+schema 0.0.29), else its likelihoods' (k + 1 values for ploidy k), else unknown: then, as where a base on either
+side is not A, C, G or T, the base stays behind as `ref_mismatch_after_lift`, counted in bases, as every such
+base did before. A store migrated from before 0.0.29 holds no block ploidy, so its gVCFs without PL derive no
+block rows until loaded again. Rejected: assuming diploid where nothing says, as bcftools assumes 2 (the
+proposal's item 4 rejects it too), and the contig's calls' ploidy, the writer's choice when it writes a block
+back, which a caller writing a male's X haploid beside diploid blocks would contradict. Such rows have no parent
+row in the report; the warnings count them. A base in a one-base gap of one chain (step 2a, `LIFT_VERSION`
 23, RM351) is a piece of its own at the offset of the blocks either side, compared so too: kept where the target writes
-the source's base, left behind as `ref_mismatch_after_lift` where it does not. Found by comparing each lifted piece's
-source and target bases, so a base the two write alike stays in. Rejected: writing at that base the
-row a hom-ref call would give, which agrees with the rows but states a call no caller wrote. A
+the source's base, a derived row where it does not. Found by comparing each lifted piece's
+source and target bases, so a base the two write alike stays in. RM335 rejected writing at that base the
+row a hom-ref call would give, which "states a call no caller wrote"; D9 (2026-12-24) takes it, marked. A
 `no_call` piece claims no base and lifts whole. The frame keeps no block REF, so there is nothing to
 re-read or carry: `write_vcf(..., blocks=True)` reads each block's first base from the facet's
 `ref_seqcol_digest`, which on a lifted facet is the target (charter 10). A piece in no chain block, in
@@ -1856,11 +1996,12 @@ placement are `liftover`'s code too, so what the agreement tests (`tests/test_py
 placement alone. They run in the ordinary suite: `liftover` on its own suites (`test_liftover`, `test_liftover_bnd`, and
 `test_liftover_repeats` run again with the oracle as the lift), `lift_positions` on its synthetic chains, and opt-in on
 synthetic rows and blocks over GRCh37's chr21 and chr22 through hg19ToHg38 (2026-12-24: 693 rows, 7 carried across a
-gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces, 419 bases left out where the
-assemblies differ) and on 20,000 random positions through each of the four UCSC chains, all alike. Since step 2a (RM351)
-the two differ by design at one-base gaps' bases: the agreement tests check that the difference is exactly those bases,
-counted from the chain's lines, each a lifted row, a one-base piece or `ref_mismatch_after_lift` in `liftover`'s lift and
-`no_chain_block` in the oracle's. The oracle's derived
+gap, 7 judged by their haplotypes, 121 `gap_in_change`; 791 blocks cut into 1,404 pieces; since RM355 (2026-12-25)
+the 419 bases the oracle's placement finds where the assemblies differ are each a derived row, the same 419 in both
+lifts, where they were left out) and on 20,000 random positions through each of the four UCSC chains, all alike. Since
+step 2a (RM351) the two differ by design at one-base gaps' bases: the agreement tests check that the difference is exactly
+those bases, counted from the chain's lines, each a lifted row, a one-base piece, a derived row (55 more in `liftover`'s
+lift of those blocks, 474 in all) or `ref_mismatch_after_lift` in `liftover`'s lift and `no_chain_block` in the oracle's. The oracle's derived
 facet digests its own `ORACLE_LIFT_VERSION` beside `LIFT_VERSION`, so its `facet_id` and spill are never the core's.
 
 Where the oracle differs from the core, by design, so the tests name the rows:
@@ -2088,7 +2229,7 @@ same rule as the package: a new nullable column is minor, and a rename or retype
 | Option | Cost |
 |---|---|
 | A. Verbatim per source (`chr1`, `1`, `23`) | Every cross-facet join has to know every spelling |
-| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. PLINK's codes `23`→`X`, `24`→`Y`, `25`→`XY`, `26`→`MT` only where the format writes them (PLINK's text tables, the array exports, a panel's integer chromosome); a VCF, BAM, coverage file, site table or caller's rows keep a contig `23` as named (RM357). T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
+| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. PLINK's codes `23`→`X`, `24`→`Y`, `25`→`XY`, `26`→`MT` only where the format writes them (PLINK's text tables, the array exports, a panel's integer chromosome, a human VCF PLINK wrote); any other VCF, BAM, coverage file, site table or caller's rows keep a contig `23` as named (RM357, RM364). T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
 | C. The seqcol's own names | Needs the seqcol at load time, and it is not always known then |
 
 **Recommendation: B.** Array code `25` (the X pseudo-autosomal region) is kept as its own contig, `XY`
@@ -2106,9 +2247,28 @@ beside the file's own X. A load whose rows or header name a contig numbered past
 `chr23`, which the table never stripped), warns, once, with the count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
 genome's layout (the build from contig lengths, the karyotype, the callset type) does not describe it. A VCF so
 numbered gets no inferred `callset_type` (the rules count a human genome's autosomes and span), so `absence_means` is
-`unknown`; a type its header states stands. A human
-VCF written with PLINK's numbering gets the same warning, its `23` kept as `23`: which genome numbers a
-contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
+`unknown`; a type its header states stands. Site tables, CGI's native files, the key=value table and Nirvana's
+JSON follow the same rule (RM364): each producer writes a human genome's names, but the loaders keep the chromosome
+field as written, so such a file can name a contig past 22 (one converted or edited by another tool), and then no
+callset type is inferred from its rows; CGI's `#TITLE` stating a whole genome stands.
+
+**A VCF PLINK wrote** (RM364) is the one VCF read with the codes. PLINK 1.9's `--recode vcf` names X, Y, XY and
+MT 23 to 26 by default (its `--output-chr` default is `26`, "always numeric"), and PLINK 2's `--export vcf`
+writes them so under `--output-chr 26` (its default, `MT`, writes X, Y, XY and MT by name;
+https://www.cog-genomics.org/plink/1.9/data, https://www.cog-genomics.org/plink/2.0/data). Their headers say
+who wrote them; the docs do not show the header, but plink-ng's source does (read, never run: 1.9's `plink_data.c`,
+2.0's `plink2_data.cc`, `AppendVcfHeaderStart` and `AppendChrsetLine`): `##source=PLINKv1.9` and
+`##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the chromosome set is not the human default. So
+`schema.plink_numbered_vcf` reads the codes where `##source` names PLINK and no `##chrSet` line is present, the
+rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
+file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes `chr23` to `chr26`; the codes table
+holds the bare codes only, as the `.pvar` reader does, so those stay as named, with the past-22 warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
+26, in the header or the rows, says the set is not human's, and every contig then stays as named, with the past-22
+warning. A non-human PLINK 1.9 VCF cut to contigs 1 to 26 cannot be told from a human one. The facet's
+`header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,
+`concordance`'s declared contigs) reads them through `schema.header_chrom`, by the facet's `contig_map`. A human VCF
+written with PLINK's numbering by any other tool keeps its `23` as `23`, with the past-22 warning: which genome
+numbers a contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 
 ## Decision 8: PGP freeBayes + VarScan2 merges
 
@@ -2883,7 +3043,10 @@ into stored data. Nothing person-level is stored either: `person_karyotype` (bel
 `Person`'s facets against each other on request.
 
 What it reads, over `assay` rows no filter failed (`filters` and `sample_filters` null or `["PASS"]`;
-null is VCF's "filters not applied"):
+null is VCF's "filters not applied"). A row `liftover` derived from a reference call (`evidence_basis = ref_block`,
+RM355) is not read: it is hom-ALT at the block's ploidy, so it would count a ploidy no call was written with, add a
+hom-ALT the het share was never asked about at a base the assemblies differ at, and give the block's MIN_DP as a
+depth (2026-12-24, D9):
 
 - `ploidy`: rows by the number of haplotypes their genotype was written with, per group (autosomes,
   non-PAR X, non-PAR Y, PAR, MT). What the source wrote, not a measured ploidy.
@@ -3445,7 +3608,7 @@ position, what that answer rests on, and why:
 
 | `support` | When | Grade | `reason` |
 |---|---|---|---|
-| `call` | a `calls` row covers the position (from `pos` to `end_pos`, both inclusive) | as `genotype_evidence`: `genotype_index` 0 states hom-ref, any other an ALT on some haplotype, null none; on a row with a `split_signal` a `0` may be another ALT (Decision 2), so `rejoin_split` first | `call_at_position`, `call_spans_position` |
+| `call` | a `calls` row covers the position (from `pos` to `end_pos`, both inclusive), a row `liftover` derived from a reference call included (`evidence_basis = ref_block` on a `calls` row, RM355: it states the source's base, an ALT on the target) | as `genotype_evidence`: `genotype_index` 0 states hom-ref, any other an ALT on some haplotype, null none; on a row with a `split_signal` a `0` may be another ALT (Decision 2), so `rejoin_split` first | `call_at_position`, `call_spans_position` |
 | `block` | a `blocks` row covers it (both ends inclusive) | a `ref` block by `block_grade`, `genotype_index` 0; a `no_call` block by its likelihoods, else `no_call` | `ref_block`, `no_call_block` |
 | `absence` | nothing covers it, and `absence_support` reads the silence as reference | `absent_reference`, asserted, `genotype_index` 0, no number | `whole_genome_silence`, `omitted_called_reference`, `content_filter_forced` |
 | `none` | nothing covers it, and the silence says nothing | `absent_unknown`, unknown, no genotype | the `AbsenceReason` (Decision 4): `outside_blocks`, `array`, `targeted`, `imputed`, `callset_type_unknown`, `absence_not_carried`, `class_not_counted`, `no_variant_allele`, `class_not_called`, `content_filter_held`, `class_cut_by_filter` |
@@ -3716,6 +3879,7 @@ a step fails it.
 | 0.0.25 → 0.0.26 | none | nothing: `calls.extra` (`keep_fields`) is opt-in and a store never holds it | none |
 | 0.0.26 → 0.0.27 | calls | adds `source_ref_read` after `source_ref`, filled where the stored row proves it (the step reads each row's facet): True on a row holding a `source_ref`, and on every row of a facet the VCF loader read (it reads REF on every record); False on every row of a genotype table (`rsid_table` and `table` loaders, which read no REF), and on a row with no `source_ref` in a facet read from a file (no `derived_from`, or a stated lineage; not a consensus), where no step has cleared it; null otherwise | facets a step made from another format (a normalized or lifted Color, CGI, site-table, Nirvana or key=value facet, a lifted consensus) holding a row with no `source_ref` (`Caveat.rows`): such a row may be a stated row the step moved or one whose source stated no REF, so `source_ref_read` is null for not known and `liftover` routes it by the rule before 0.0.27, counted, until the source is loaded again and the steps repeated |
 | 0.0.27 → 0.0.28 | facets | adds `stated_library`, `stated_aligner`, `stated_route` (null) after `aligner_version` | none: no load before 0.0.28 could take a statement, so null reads as a load today that states none |
+| 0.0.28 → 0.0.29 | blocks | adds `ploidy` (null) after `gl` | VCF facets holding a `ref` block (`Caveat.rows`): a block's GT was read only for `kind` before, so `ploidy` null means not kept, not "no GT written"; `liftover` then takes such a block's ploidy from its likelihoods alone and derives no variant from a block without them (RM355). Load the source again to keep it |
 
 A step never invents a value: an added column is null, except where the stored row itself proves its
 value (0.0.27's `source_ref_read`, the first step that reads each row's facet), and where that null (or a value an older loader
@@ -3805,7 +3969,9 @@ beside it and renamed into place.
   `call_GL`, `call_GP`, `call_DS`, `call_PS` (PS-kind sets as integers), `call_FT`, `call_CN`,
   `variant_SVTYPE`, `variant_CIPOS`, `variant_CIEND`, `variant_CN`, `variant_SVLEN` and
   `variant_JUST_VCF_SPLIT`. AD, GL
-  and GP are written only where they are indexed over the written REF and ALTs. **A dimension has one
+  and GP are written only where they are indexed over the written REF and ALTs: a lifted row whose REF the
+  lift added (RM352), which `write_vcf` writes with the added allele's slots missing, has them left out here,
+  counted, not re-placed (not built). **A dimension has one
   size** over the store (audit 20, 2026-12-12): `alleles` and `alt_alleles` from the widest row's
   alleles, `genotypes` from the widest list on it (GL's, GP's or a kept Number=G field's), and every
   array on one is padded to it with the fill value; AD was sized from its own widest row, narrower than
@@ -4241,6 +4407,7 @@ unread, `unknown`.
 | `a_end_pos`, `b_end_pos` | `u32` | an SV allele's `end_pos` on each side stating it (a breakend's own position); null on a sequence allele |
 | `size_similarity`, `reciprocal_overlap` | `f64` | truvari's measures of an `extent` pair (below); `size_similarity` null where either size is unknown; null on a `breakend` or `decomposed` pair |
 | `ci_needed` | `bool` | on an `extent`, `breakend` or `decomposed` pair, True where the two met only once CIPOS/CIEND widened them; null otherwise |
+| `a_derived`, `b_derived` | `bool` | True where the row that side was read from is one `liftover` derived from a reference call (`evidence_basis = ref_block` on a `calls` row, RM355): the source caller's reference block or `0/0` record re-spelled against the target, not a variant call, so a match there is that reference call agreeing; False for the side's own record; null where the side has no row there. Counted in the warnings. The agreement is computed as for any row |
 
 The last seven columns came with RM282 (2026-10-26), after the rest: added, nothing redefined. The
 key `decomposed` came with it on 2026-11-05: a value added to `key`'s Enum, nothing redefined. The
@@ -4624,7 +4791,8 @@ every contig group the pair has a carried allele in, zero counts included.
 **Keys that keep unlike counts apart** (RM334). `region_set_digest` is the set's `digest`, so two
 region sets that share a name never pool into one row; `pool_counts` warns when one name carries two
 digests. `counting_rules` is `atlas.COUNTING_RULES`, the version of the rules a count follows, raised
-with any change to `concordance` or the atlas that changes what an allele counts as. Counts written
+with any change to `concordance` or the atlas that changes what an allele counts as (2, RM355: an allele read from a
+derived row is left out, `derived_left_out`). Counts written
 before these columns pool with them null, as rows of their own.
 
 **Contig groups** (RM327). Each allele is counted on its contig (`COUNTS` has a `chrom` column, one
@@ -4655,6 +4823,7 @@ one PGP pair, a CGI row at 100 phred or more errs on 0.05% of SNVs, against CGI'
 | `one_sided_rate`, `one_sided_ci_low`, `one_sided_ci_high` | `f64` | `(only_a + only_b) / alleles` and its interval |
 | `one_sided_block_n`, `one_sided_block_ci_low`, `one_sided_block_ci_high`, `one_sided_block_withheld` | `f64`, `str` | the same for the one-sided rate |
 | `one_sided_reference` | `u64` | one-sided alleles the silent side reads as reference (`absence` `reference` or `ref_block`): a stated disagreement, where the rest are silence |
+| `derived_left_out` | `u64` | alleles either side read from a row `liftover` derived from a reference call (`concordance`'s `a_derived` or `b_derived`, RM355), left out of every other count of the row in both scopes: such a row restates its facet's reference block or `0/0` record, so no error of its method is measured there. Null where pooled counts include some made before the column (`counting_rules` 2) |
 | `filtered_reference_miss` | `u64` | alleles one side carries on rows that pass, where the other side wrote a row that failed its filters and whose called genotype holds no copy (a filtered `0/0`). The same count in both scopes: inside `carried`'s counts, outside `carried_pass`'s, whose rule is unchanged. Null where pooled counts include some made before the column |
 | `graded_gl`, `p_same_gl_mean` | `u64`, `f64` | alleles with `basis = gl_flat_prior` and their mean `p_same` |
 | `graded_gp`, `p_same_gp_mean` | `u64`, `f64` | the same for `basis = gp` |
@@ -4905,7 +5074,11 @@ every row `gp`. `blocks` is empty.
 the log-space posterior: `gp` is Float32 and rounds a remainder below about 1e-45 to zero, which
 `genotype_evidence` then reads as infinite), `facets`, `supported`, `contradicted`, `silent` (they
 sum to `facets`), `defaulted`, `gp_as_likelihood` and `banded` (the speaking facets read with a
-default rate, with a posterior multiplied in, and with their row's band rate), and `prior` (`flat`, or
+default rate, with a posterior multiplied in, and with their row's band rate), `derived` (the speaking facets
+read through a row `liftover` derived from a reference call, `evidence_basis = ref_block` on a `calls` row,
+RM355: such a row restates the source's reference block or `0/0` record against the target, so it speaks with
+its method's silence error, as that block would, never its genotype error or a band rate; `CONSENSUS_VERSION`
+13), and `prior` (`flat`, or
 the population prior's name where its table held the allele). A sidecar, not `calls` columns: Decision 6's columns hold what a
 source states about a site, and these say how the consensus came about. Rejected: columns in `calls`,
 which every other facet would carry null and which would bump `SCHEMA_VERSION`; and the
@@ -4989,8 +5162,10 @@ a REF span, RM339; an absence `absent_reference` with no number); `copy_probabil
 over 0..ploidy copies where the reading states one (a row's likelihoods or posterior, a block's
 likelihoods or its GQ spread at a known ploidy); `block_gq`, the GQ of the `ref` block read, and over a
 longer REF span the least GQ of the blocks over its bases, which need not be the block `confidence` grades by
-(the weakest by the block rule; under the default, by its likelihoods). Canonical order: contig, `pos`,
-`ref`, `alt`, then the facets in `facet_id` order.
+(the weakest by the block rule; under the default, by its likelihoods); `derived`, True where the row read
+(`stated` or `site`) is one `liftover` derived from a reference call (`DERIVED_EVIDENCE`, RM355), which `consensus`
+reads with its method's silence error, False for the facet's own record, null for a block, an absence or no row.
+Canonical order: contig, `pos`, `ref`, `alt`, then the facets in `facet_id` order.
 
 **A `ref` block of GQ 0 reads `reference`**, with `block_gq` 0 and its grade (decided for RM323, 2026-12-24).
 RM322 found DRAGEN covers the bases a deletion removes with such blocks where DeepVariant writes a no-call.
@@ -5237,6 +5412,28 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-25, RM352 with RM355, at their merge): no column changes. A `0/0` naming an ALT
+  whose lift adds the target's REF (step 3) is marked `evidence_basis = ref_block`, a reference call re-spelled
+  ("Lifting", step 3a; `LIFT_VERSION` 25), and the report says `lift_derived` beside `lift_ref_added`. **Values
+  change** on such rows, which RM352 alone left `assay`. Minor.
+
+- **No version change** (2026-12-24, RM352: the target's REF added where it matches no allele): no column changes;
+  `Lifted.report` gains `lift_ref_added`. `liftover` adds the target's REF before a row's alleles where it is none of
+  them ("Lifting", step 3; `LIFT_VERSION` 25), every allele kept as an ALT and the genotype re-indexed, where the row
+  stayed behind as `ref_mismatch_after_lift` (or `gap_in_change`, for an indel in a repeat the assemblies differ in,
+  2c). `gl`, `gp` and `ad` stay over `source_alleles`; `write_vcf` writes the added allele's slots missing (AD's first
+  value, GL's and GP's genotypes holding it), where it would have left the vectors out. **Values change**: such rows
+  lift; a written lifted file carries their vectors. Minor: rows lifted that were not, a report column added.
+
+- **No version change** (2026-12-24, RM354: a `*` beside a sequence ALT): no column changes. `liftover` carries such
+  a `*` in its slot, never compared with the target ("Lifting", step 3; `LIFT_VERSION` 25), where the row stayed
+  behind as `allele_not_sequence`. **Values change**: such rows lift. A `*` alone still stays behind. Minor.
+
+- **No version change** (2026-12-24, RM353: a swapped row's dosage): no column changes. `liftover` carries a
+  swapped row's `dosage` as its ploidy less the source's, where the row has one ALT and its genotype shows the
+  ploidy (`gt`'s length), and withholds it otherwise, counted ("Lifting", step 4; `LIFT_VERSION` 25), where it
+  withheld it on every swapped row. **Values change**: such rows have a dosage where they had none. Minor.
+
 - **Rule change, still 0.0.28** (2026-12-24, RM357, S13: PLINK's codes kept to the formats that use them): no column
   changes, so `SCHEMA_VERSION` stays. A VCF's, a BAM's, a coverage file's, a site table's (CASAVA, SOAPsnp, Color,
   GET-Evidence), a CGI, key=value or Nirvana file's, and `load_rows`' contig `23`, `24`, `25` or `26` keeps its name in
@@ -5283,6 +5480,21 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   Nothing is read from the file and nothing fills the header's `aligner`: a header aligner that is not the stated one
   is a load warning, both kept. A consensus carries each where its parents all state the same. A store of 0.0.27
   migrates with the three null, which is what a load stating nothing gives ("Store migration"). Minor: added columns.
+
+- **A block column, 0.0.29** (2026-12-25, RM355): `blocks.ploidy` (`u8`, after `gl`), the haplotypes the block's GT
+  was written with, which the VCF loader read only for `kind` before. `liftover` takes a `ref` block's ploidy from it
+  first, its likelihoods second, and derives nothing third ("Lifting blocks"); `write_vcf(..., blocks=True)` writes GT
+  at it. Every other loader's blocks hold null (CGI's and the masked spans' have no GT). A store of 0.0.28 migrates
+  with it null, named on its VCF facets holding `ref` blocks ("Store migration"). Minor: an added column.
+
+- **No version change** (2026-12-24, RM355, D9: a reference call over a base the target writes otherwise): no column
+  changes. `liftover` writes the variant a `ref` block's base, or a single-base `0/0` record with no ALT, implies on
+  the target ("Lifting", step 3a; `LIFT_VERSION` 24): REF the target's base, ALT the source's, every haplotype that
+  ALT, `evidence_basis = ref_block` on a `calls` row, which no loader wrote before. `EvidenceBasis.REF_BLOCK` reads
+  "materialised from a reference call". `Lifted.report` gains `lift_derived`, `Concordance.sites` `a_derived` and
+  `b_derived`, `Consensus.support` `derived` (results beside the frames, not stored columns); `write_vcf` writes INFO
+  `JUST_VCF_EVIDENCE` and `load` reads it. **Values change**: such bases lift as rows where they were left behind as
+  `ref_mismatch_after_lift`. Minor: rows lifted that were not, columns added to results.
 
 - **No version change** (2026-12-23, RM335: a lifted `ref` block over a base the assemblies differ at):
   no column changes. `liftover` cuts a lifted `ref` block at each base where the target's base is not
@@ -6055,6 +6267,9 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   the rule above is a minor bump, 0.0.10. Rule change in `resolve_ref`:
   in a `mixed` facet, array rows that are not strand-safe keep `ref` with `alts` and `gt` null
   (Decision 2), a new null combination on rows that were filled before.
+
+- **0.0.29** (2026-12-25, RM355): `blocks.ploidy` (`u8` or null), the haplotypes a block's own GT was written with
+  (the entry at the top of this list).
 
 - **0.0.28** (2026-12-23, RM320): `facets.stated_library`, `stated_aligner`, `stated_route` (`str` or null), the
   library, aligner and route the caller states (the entry at the top of this list).

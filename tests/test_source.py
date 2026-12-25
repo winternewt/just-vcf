@@ -730,6 +730,22 @@ def test_triple_hash_reference_and_contig_lines_give_the_reference_as_they_give_
     assert detect_source(["####reference=hg19.fasta", "####contig=<ID=chr1,length=249250621,assembly=hg19>"]).reference is None
 
 
+def test_no_other_triple_hash_key_names_a_caller_or_a_step() -> None:
+    """RM345's decision, pinned: no public header carries a `###` key naming a caller or a step (`_HASHED_KEYS`), so
+    the caller, vendor and step rules read only the `##` forms. A guard, not a fix: it passes before and after."""
+    hashed = [
+        "###source=freeBayes v1.3.6", "###DeepVariant_version=1.6.0", "###center=Complete Genomics",
+        '###GATKCommandLine=<ID=HaplotypeCaller,Version="4.2.0.0",CommandLine="HaplotypeCaller -R hg38.fa">',
+        "###bcftools_normCommand=norm -m -both -f hg38.fa in.vcf", '###FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+    ]  # fmt: skip
+    source = detect_source(hashed)
+    assert (source.caller, source.vendor, source.steps, source.callers) == (None, None, [], [])
+    # The control: the same lines with two `#` are read by those rules, so the test's lines are ones the rules know.
+    plain = detect_source([line[1:] for line in hashed])
+    assert [c.name for c in plain.callers] == ["freeBayes", "DeepVariant", "GATK HaplotypeCaller"]
+    assert plain.vendor == "Complete Genomics" and "bcftools norm" in [step.tool for step in plain.steps]
+
+
 def test_load_fills_the_reference_from_the_contig_assembly(tmp_path: Path) -> None:
     columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
     meta = ["##fileformat=VCFv4.2", *_contigs(NO_ALT, NO_ALT, NO_ALT), '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']

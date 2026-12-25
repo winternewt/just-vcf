@@ -430,7 +430,7 @@ def counts_frame(per_chrom: dict[str, tuple[int, int]], *, region_set: str = "te
             "a_caller": "A", "a_caller_version": "1", "b_caller": "B", "b_caller_version": "1", "region_class": ALL,
             "variant_class": "snv", "scope": "carried", "contigs": group, "a_band": ALL_BANDS, "b_band": ALL_BANDS, "chrom": chrom,
             "pairs": 1, "alleles": n + one_sided, "match": n - x, "mismatch": x, "ploidy_differs": 0, "uncalled": 0, "unreadable": 0,
-            "only_a": one_sided, "only_b": 0, "one_sided_reference": 0, "filtered_reference_miss": 0, "graded_gl": 0,
+            "only_a": one_sided, "only_b": 0, "one_sided_reference": 0, "filtered_reference_miss": 0, "derived_left_out": 0, "graded_gl": 0,
             "p_same_gl_sum": 0.0, "graded_gp": 0, "p_same_gp_sum": 0.0,
         })  # fmt: skip
     return pl.DataFrame(rows).select(COUNTS.names()).cast(dict(COUNTS))
@@ -691,3 +691,26 @@ def test_the_atlas_script_reuses_counts_only_for_the_pair_they_were_made_from(tm
     run([(a_path, b_path), (a_path, c_path)], out)
     alone = run([(a_path, b_path)], out)
     assert (alone["match"].sum(), alone["mismatch"].sum()) == (3, 0)
+
+
+def test_an_allele_read_from_a_row_derived_from_a_reference_call_is_left_out_and_counted(pair: tuple[Loaded, Loaded]) -> None:
+    """RM355: a lifted facet's row derived from a reference call restates that facet's reference block or `0/0`
+    record, not a variant call by its method, so the atlas measures no error of the method there: the allele is
+    left out of every count and counted apart (`derived_left_out`), in both scopes and every band. The control
+    is the same pair unmarked, which counts it as a match. Marked: a's `1/1` match (case 1) and its `0/1` against
+    b's `1/1` mismatch (case 2)."""
+    regions = RegionSet.from_frames("test set", "GRCh38", REGIONS)
+    a, b = pair
+    marked_at = [POSITIONS[1], POSITIONS[2]]
+    basis = a.calls.collect_schema()["evidence_basis"]
+    derived = pl.when(pl.col("pos").is_in(marked_at)).then(pl.lit("ref_block")).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(basis)
+    marked = Loaded(facets=a.facets, calls=a.calls.with_columns(derived.alias("evidence_basis")), blocks=a.blocks)
+    plain = method_atlas([pair], regions).filter((pl.col("variant_class") == "snv") & (pl.col("region_class") == ALL) & (pl.col("a_band") == ALL_BANDS))
+    left = method_atlas([(marked, b)], regions).filter((pl.col("variant_class") == "snv") & (pl.col("region_class") == ALL) & (pl.col("a_band") == ALL_BANDS))
+    for scope in ("carried", "carried_pass"):
+        before = plain.filter(pl.col("scope") == scope).row(0, named=True)
+        after = left.filter(pl.col("scope") == scope).row(0, named=True)
+        assert before["derived_left_out"] == 0
+        assert after["derived_left_out"] == 2, scope
+        assert (after["alleles"], after["match"], after["mismatch"]) == (before["alleles"] - 2, before["match"] - 1, before["mismatch"] - 1), scope
+    assert left["counting_rules"].unique().to_list() == [COUNTING_RULES] and COUNTING_RULES >= 2

@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import zlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -43,8 +43,9 @@ from just_vcf.schema import (
     canonical_order,
     contig_map,
     empty,
-    numbered_past_autosomes,
     past_autosomes_warning,
+    plink_numbered_vcf,
+    reads_plink_codes,
     stated_provenance,
 )
 from just_vcf.sniff import Sniffed, SniffOutcome, build_from_hints, open_payload, sniff
@@ -57,6 +58,11 @@ LOADABLE_FORMATS: frozenset[str] = (
     | nirvana.FORMATS | pgen.FORMATS | vcf_zarr.FORMATS
 )
 """Format ids `load` can read. Grows as loaders land."""
+
+PLINK_CODED_FORMATS: frozenset[str] = rsid_table.FORMATS | table.FORMATS
+"""Formats whose loader always reads PLINK's codes 23 to 26 as X, Y, XY and MT (`schema.PLINK_CONTIG_CODES`): PLINK's
+`--recode 23` table and the array exports. A PLINK 2 fileset and a VCF PLINK wrote read them only by their header
+(`loaders.pgen`, `schema.plink_numbered_vcf`), which their `contig_map` shows (`schema.reads_plink_codes`)."""
 
 SPILL_ROW_GROUP = 200_000
 """Rows per parquet row group in a spill. Small enough that a contig filter skips most of the file."""
@@ -345,9 +351,8 @@ def _load_site_table(sniffed: Sniffed) -> Loaded:
         warnings += class_warnings
     else:
         classes = {}
-    inference = callset.classify(calls, read.read_evidence, None, _content_filter(classes))
-    logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-    kind = inference.callset_type
+    contigs, past_22 = _contig_reading(read.calls["source_chrom"].drop_nulls().unique().to_list(), warnings)
+    kind = _inferred_type(facet_id, past_22, lambda: callset.classify(calls, read.read_evidence, None, _content_filter(classes)))
     build = read.build or sniffed.build
     facet = {
         "facet_id": facet_id,
@@ -363,7 +368,7 @@ def _load_site_table(sniffed: Sniffed) -> Loaded:
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, read.blocks is not None).value,
         **classes,
-        "contig_map": _contigs(read.calls["source_chrom"].drop_nulls().unique().to_list(), warnings),
+        "contig_map": contigs,
         "dropped_fields": read.dropped_columns,
     }
     for warning in warnings:
@@ -391,10 +396,9 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
     warnings = nirvana.warnings_for(counts, other)
     classes, class_warnings = _variant_classes(facet_id, spilled, [], callset.named_content_filter(sniffed.member or sniffed.path.name))
     warnings += class_warnings
-    inference = callset.classify(spilled, list(nirvana.READ_EVIDENCE), None, _content_filter(classes))
-    logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-    kind = inference.callset_type
     source_chroms = sorted(set(pl.scan_ndjson(copy, schema={"chromosome": pl.String}).select(pl.col("chromosome").unique()).collect()["chromosome"].drop_nulls().to_list()))
+    contigs, past_22 = _contig_reading(source_chroms, warnings)
+    kind = _inferred_type(facet_id, past_22, lambda: callset.classify(spilled, list(nirvana.READ_EVIDENCE), None, _content_filter(classes)))
     facet = {
         "facet_id": facet_id,
         "source_sha256": source_sha256,
@@ -409,7 +413,7 @@ def _load_nirvana_copy(sniffed: Sniffed, sample: str | None, source_sha256: str,
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, False).value,
         **classes,
-        "contig_map": _contigs(source_chroms, warnings),
+        "contig_map": contigs,
         "dropped_fields": nirvana.dropped_fields(head),
     }
     for warning in warnings:
@@ -550,10 +554,9 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
         # No header line records a filtering command here; the member's own name is read for its words only.
         # The filter comes first: a facet cut to its indels has a whole genome's floor of its own (RM4).
         classes, class_warnings = _variant_classes(facet_id, spilled, [], callset.named_content_filter(sniffed.member or sniffed.path.name))
-        inference = callset.classify(spilled, ["DP"], None, _content_filter(classes))
-        logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-        kind = inference.callset_type if inference else None
         contig_warnings: list[str] = []
+        contigs, past_22 = _contig_reading(counts["chroms"], contig_warnings)
+        kind = _inferred_type(facet_id, past_22, lambda: callset.classify(spilled, ["DP"], None, _content_filter(classes)))
         facets.append(
             {
                 "facet_id": facet_id,
@@ -570,7 +573,7 @@ def _load_keyvalue_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Orig
                 "relation": CALLER_SPLIT,
                 "assembly_label": sniffed.build,
                 "assembly_label_basis": AssemblyLabelBasis.STATED.value if sniffed.build else None,
-                "contig_map": _contigs(counts["chroms"], contig_warnings),
+                "contig_map": contigs,
                 "dropped_fields": keyvalue.dropped_fields(head),
             }
         )
@@ -643,13 +646,13 @@ def _load_cgi_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Origin, b
     # Unanchored alleles (`""`) count as indels; the member's own name is read for its words only.
     classes, class_warnings = _variant_classes(facet_id, spilled, [], callset.named_content_filter(sniffed.member or sniffed.path.name))
     warnings += class_warnings
+    contigs, past_22 = _contig_reading(chromosomes["chromosome"].to_list(), warnings)
     if cgi.states_whole_genome(header):
+        # Stated, so it stands whatever the contigs, as a VCF header's stated type does (RM357).
         kind: CallsetType | None = CallsetType.WGS
     else:
         # The header is silent (28 of 250 PGP-HMS files have no #TITLE): the rows say, as for a VCF (RM4).
-        inference = callset.classify(spilled, list(cgi.READ_EVIDENCE), None, _content_filter(classes))
-        logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
-        kind = inference.callset_type
+        kind = _inferred_type(facet_id, past_22, lambda: callset.classify(spilled, list(cgi.READ_EVIDENCE), None, _content_filter(classes)))
     facet = {
         "facet_id": facet_id,
         "source_sha256": source_sha256,
@@ -667,7 +670,7 @@ def _load_cgi_copy(sniffed: Sniffed, source_sha256: str, origin: cache.Origin, b
         # The files tile the genome in ref and no-call blocks, whatever the type (Decision 4).
         "absence_means": AbsenceMeans.BLOCKS.value,
         **classes,
-        "contig_map": _contigs(chromosomes["chromosome"].to_list(), warnings),
+        "contig_map": contigs,
         "dropped_fields": cgi.dropped_fields(sniffed.format, header),
     }
     for warning in warnings:
@@ -898,13 +901,48 @@ def _array_loaded(sniffed: Sniffed, facet: tuple[dict, pl.LazyFrame], warnings: 
 
 def _contigs(source_names: list[str], warnings: list[str], *, plink_codes: bool = False, declared: Sequence[str] = ()) -> list[dict[str, str]]:
     """The facet's `contig_map` (read with `plink_codes` as the rows were), and `past_autosomes_warning`
-    appended to `warnings` where a contig of the rows or of the header (`declared`) is numbered past 22:
-    such a file is no human genome, and is never read as one silently (RM357, S13)."""
+    appended to `warnings` where a contig of the rows or of the header (`declared`, read alike) is numbered
+    past 22: such a file is no human genome, and is never read as one silently (RM357, S13)."""
+    return _contig_reading(source_names, warnings, plink_codes=plink_codes, declared=declared)[0]
+
+
+_PLINK_VCF_WARNING = (
+    "contigs 23 to 26 read as PLINK's codes for X, Y, XY and MT: the header's ##source names PLINK, which numbers them so "
+    "by default (PLINK 1.9) or under --output-chr 26, and declares no ##chrSet, so the chromosome set is human's"
+)
+"""The one warning of a VCF read with PLINK's codes (`schema.plink_numbered_vcf`): the reading is the header's, so it is
+said, where a code was read (`schema.reads_plink_codes`); a PLINK 2 file that names X, Y and MT, its default, gets none."""
+
+
+def _read_contigs(contigs: list[dict], plink_codes: bool) -> list[dict]:
+    """A header's `##contig` lines named as the rows are read (`plink_codes`), for what reads a human genome's
+    layout from them (`_assembly_label`); the facet's `header_contigs` keep the names as written."""
+    return [{**contig, "name": canonical_chrom(contig["name"], plink_codes=True)} for contig in contigs] if plink_codes else contigs
+
+
+def _inferred_type(facet_id: str, past_22: bool, classify: Callable[[], "callset.CallsetInference"]) -> CallsetType | None:
+    """The callset type RM4 infers from the rows (`classify`), or None, uninferred, where a contig is numbered past 22:
+    the rules count a human genome's autosomes and span, which do not describe such a file (RM357, RM364). For the
+    loaders whose type only the rows give; `past_autosomes_warning` has said why."""
+    if past_22:
+        logger.info("%s: callset type unknown (contigs numbered past 22: not inferred)", facet_id)
+        return None
+    inference = classify()
+    logger.info("%s: callset type %s (%s)", facet_id, inference.callset_type.value if inference else "unknown", inference.reason)
+    return inference.callset_type
+
+
+def _contig_reading(
+    source_names: list[str], warnings: list[str], *, plink_codes: bool = False, declared: Sequence[str] = ()
+) -> tuple[list[dict[str, str]], bool]:
+    """`_contigs`, and whether a contig is numbered past 22: where one is, the callset type is not inferred
+    (the rules count a human genome's autosomes and span), and a type the file states stands (RM357)."""
     mapping = contig_map(source_names, plink_codes=plink_codes)
-    warning = past_autosomes_warning([*(entry["chrom"] for entry in mapping), *(canonical_chrom(name) for name in declared)])
+    chroms = [*(entry["chrom"] for entry in mapping), *(canonical_chrom(name, plink_codes=plink_codes) for name in declared)]
+    warning = past_autosomes_warning(chroms)
     if warning is not None:
         warnings.append(warning)
-    return mapping
+    return mapping, warning is not None
 
 
 def _facet_frame(facet: dict) -> pl.LazyFrame:
@@ -1104,12 +1142,14 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         # hints as a text VCF's.
         stated, _, hint_warnings = build_from_hints(get_spec("vcf"), "\n".join(header.meta))
         warnings += list(hint_warnings)
-    label, basis, label_warnings = _assembly_label(stated, header.contigs)
+    # RM364: a VCF PLINK wrote for a human genome names X, Y, XY and MT 23 to 26 (PLINK 1.9 by default).
+    plink_header = plink_numbered_vcf(header.meta, [contig["name"] for contig in header.contigs])
+    label, basis, label_warnings = _assembly_label(stated, _read_contigs(header.contigs, plink_header))
     warnings += label_warnings
     # RM332: a caller run on a hard-masked GRCh38 edition saw `N` over its masked spans, so its silence
     # there is no call, not reference. Only what the header states decides it (`masked.masking`).
     masks = masked.masking(
-        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+        source.reference, _read_contigs(header.contigs, plink_header), label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
     )
     warnings += masks.warnings
     stated_filters = callset.stated_content_filters(header.meta)
@@ -1139,7 +1179,9 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                 )
             else:
                 records, stats = _read_text_records(sniffed, header, missing, data, copy, origin, part, part_warnings, facet_id)
-            calls, blocks, row_warnings = vcf.to_rows(records, header, stats, text_gt=not binary, gl_phred=gl_phred)
+            # A part whose rows name a contig past 26 the header did not declare is no human PLINK file either.
+            plink = plink_header and plink_numbered_vcf(header.meta, stats["chroms"])
+            calls, blocks, row_warnings = vcf.to_rows(records, header, stats, text_gt=not binary, gl_phred=gl_phred, plink_codes=plink)
             part_warnings += row_warnings
             for declaration in vcf.kept_declarations(header) if header.keep else ():
                 declared.setdefault(declaration.name, declaration)
@@ -1175,8 +1217,9 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
             facet_id, spilled, stated_filters, named_filter, infer_filter=source.callset_type is not CallsetType.ARRAY
         )
         part_warnings += class_warnings
-        contigs = _contigs(stats["chroms"], part_warnings, declared=[contig["name"] for contig in header.contigs])
-        past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
+        contigs, past_22 = _contig_reading(stats["chroms"], part_warnings, plink_codes=plink, declared=[contig["name"] for contig in header.contigs])
+        if plink and reads_plink_codes(contigs):
+            part_warnings.append(_PLINK_VCF_WARNING)
         if source.callset_type:
             kind = source.callset_type
         elif past_22:
@@ -1308,17 +1351,20 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     warnings += source.warnings
     stated, _, hint_warnings = build_from_hints(get_spec("vcf"), "\n".join(header.meta))
     warnings += list(hint_warnings)
-    label, basis, label_warnings = _assembly_label(stated, header.contigs)
+    # As for a VCF (RM364): a store whose header PLINK wrote, with no `##chrSet`, numbers X to MT 23 to 26.
+    plink_header = plink_numbered_vcf(header.meta, [contig["name"] for contig in header.contigs])
+    label, basis, label_warnings = _assembly_label(stated, _read_contigs(header.contigs, plink_header))
     warnings += label_warnings
     masks = masked.masking(
-        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+        source.reference, _read_contigs(header.contigs, plink_header), label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
     )
     warnings += masks.warnings
 
     read = vcf_zarr.records(store, header, chosen)
     warnings += read.warnings
     stats = vcf.scan_stats(read.frame)
-    calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False)
+    plink = plink_header and plink_numbered_vcf(header.meta, stats["chroms"])
+    calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False, plink_codes=plink)
     warnings += row_warnings
     calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
     masked_here = bool(masks.contigs) and not stats["any_block"] and source.callset_type in (None, CallsetType.WGS)
@@ -1343,8 +1389,9 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     warnings += class_warnings
     # As for a VCF (RM357): contigs numbered past 22 warn once, and a type the header does not state is not
     # inferred by a human genome's counts, so absence stays unknown.
-    contigs = _contigs(stats["chroms"], warnings, declared=[contig["name"] for contig in header.contigs])
-    past_22 = bool(numbered_past_autosomes([*(entry["chrom"] for entry in contigs), *(canonical_chrom(c["name"]) for c in header.contigs)]))
+    contigs, past_22 = _contig_reading(stats["chroms"], warnings, plink_codes=plink, declared=[contig["name"] for contig in header.contigs])
+    if plink and reads_plink_codes(contigs):
+        warnings.append(_PLINK_VCF_WARNING)
     if source.callset_type:
         kind = source.callset_type
     elif past_22:

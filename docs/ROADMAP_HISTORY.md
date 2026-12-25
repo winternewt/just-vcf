@@ -2258,3 +2258,84 @@ The pm's survey (§ 1.3 of the findings above): `consensus` already builds one r
 seven states; RM323 publishes those rather than computing them again, each `ref_block` row with its grade (in the slice
 tried, 18 % of the reference answers rated a heterozygote as likely as hom-ref).
 
+
+## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
+**Ended:** 2026-12-25 · done in 361d154, residuals: RM347, RM356, RM367
+**State:** building; on branch rm355-derived-variant-rows · **Owner:** lead
+
+Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
+
+Where a `ref` block, or a single `0/0` row with no ALT, covers a base the target assembly has otherwise, `liftover` writes a
+row there: REF from the target (charter 10), ALT the source's base, the genotype the reference call implies at the block's
+own ploidy, `gq` and `dp` the block's, marked as derived from it (`evidence_basis = ref_block`). A `no_call` block and
+absence without a block still give nothing. On HG002 chr21/22, GRCh37 to GRCh38, 342 such sites (confident in both
+benchmarks) are all variants in GIAB's GRCh38 benchmark; all are lost today. Amends RM335 (0.2.1). Three readers to fix
+first: `reference_support` (`evidence.py`, about line 698) takes any row marked `ref_block` for a block;
+`karyotype.measure` counts `assay` rows only; the mark must survive `write_vcf` and a reload. Uses RM351's per-base read.
+Test on a public HG002 gVCF, since the proposal's count read "reference" from confident regions, not real blocks, plus a
+control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
+day.
+
+
+## RM352 — liftover: the target's base added as REF where it matches no allele
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 3
+
+`G>C` 0/1 on a target `A` is left behind (`ref_mismatch_after_lift`); bcftools writes `A>G,C` 1/2, the same two bases.
+Rare (no SNV in the HG002 count, 27 of 378 indels in a repeat the assemblies differ in). `gl`, `gp` and `ad` stay over
+`source_alleles` and `write_vcf` writes the added allele's slots as missing, so nothing is invented for it. Revisits
+RM335's objection, which the proposal answers: the genotype names no allele the caller did not weigh. `LIFT_VERSION` bumps.
+Size: a few hours.
+
+
+## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 4
+
+`DS` on a swapped row is withheld today; carry it as ploidy minus `DS` for one ALT and a known ploidy (the genotype's
+length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
+
+
+## RM354 — liftover: a `*` allele carried beside a sequence ALT
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 5
+
+A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
+the target, as bcftools does. Size: an hour.
+
+
+## RM345 — `###` header keys other than `reference` and `contig` go unread
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM340's residual 3
+
+RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry only those) into `facets.reference`, as
+the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
+and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
+read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
+
+
+## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
+**Ended:** 2026-12-25 · done in 361d154, residuals: RM368
+**State:** building; built on branch rm345-364-header-sources (18ce618), merges in the next batch · **Owner:** lead
+
+Severity: medium · Status: not started; RM357's residuals
+
+1. A VCF PLINK wrote (`plink --recode vcf`, `plink2 --export vcf`) may name X, Y, XY and MT as 23 to 26 unless told
+   otherwise (`--output-chr`). Since RM357 such a human VCF keeps `23` and gets the past-22 warning. Check what PLINK 1.9 and 2
+   write by default (their docs; no binary is run without a TRUST.md row) and, if they write codes, apply them to a VCF whose
+   `##source` names PLINK and whose header has no `##chrSet` line (the rule RM358's loader uses), with a test each way.
+2. An array facet written with `contig_names=source` declares `##contig` 23 to 26 and reloads with them kept: write such a
+   facet's sex contigs by name, or state the round trip's loss.
+3. `query` and the other scalar callers take "23" against an array facet as contig 23, no longer X: say so in their
+   docstrings, or map a coded name where the facet itself was read with the codes.
+4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
+   other items are desk #995's scope question).
+

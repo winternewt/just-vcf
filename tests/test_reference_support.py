@@ -326,3 +326,33 @@ def test_a_filtered_genome_needs_force_and_only_for_the_class_it_kept(genomes: d
     for force in (False, True):
         _assert_none(_support(cut, [absent], variant_class="indel", force=force)[absent], AbsenceReason.CLASS_CUT_BY_FILTER)
     assert _support(cut, [("1", 1)], variant_class="snv")[("1", 1)]["support"] == "call", "a call answers whatever the filter"
+
+
+DERIVED = [
+    "1\t100\t.\tG\t<NON_REF>\t.\t.\tEND=149\tGT:GQ:PL:GP\t0/0:60:0,60,900:.",
+    "1\t150\t.\tA\tG\t.\t.\t.\tGT:GQ:PL:GP\t1/1:60:.:.",
+    "1\t151\t.\tC\t<NON_REF>\t.\t.\tEND=170\tGT:GQ:PL:GP\t0/0:60:0,60,900:.",
+    "1\t180\t.\tT\tC\t.\t.\t.\tGT:GQ:PL:GP\t1:40:.:.",
+]
+"""A lifted gVCF's shape after RM355: the block cut at 150, where the target writes `A` and the source's block
+called `G`, and the row there derived from it (`evidence_basis = ref_block`): the person holds the source's
+base, an ALT on the target. A haploid one at 180."""
+
+
+def test_a_row_derived_from_a_reference_call_states_its_alt(tmp_path: Path) -> None:
+    """RM355: a `calls` row marked `ref_block` is a row `liftover` derived from a reference call where the
+    assemblies differ. It is a call stating the source's base, an ALT on the target, never a block, and never
+    reference: the reference block that made it said the person carries the source's base there."""
+    loaded = _vcf(tmp_path, DERIVED)
+    loaded = Loaded(
+        facets=loaded.facets,
+        calls=loaded.calls.with_columns(pl.lit("ref_block").cast(loaded.calls.collect_schema()["evidence_basis"]).alias("evidence_basis")),
+        blocks=loaded.blocks,
+    )
+    answer = _support(loaded, [("1", 150), ("1", 180), ("1", 149)])
+    for pos, index in ((150, 2), (180, 1)):
+        row = answer[("1", pos)]
+        assert (row["support"], row["reason"], row["records"], row["record_pos"]) == ("call", "call_at_position", 1, pos), row
+        assert row["genotype_index"] == index, "hom-ALT: diploid 1/1 is genotype 2, haploid 1 is genotype 1"
+        assert row["genotype_alleles"][1] in ("G", "C")
+    assert (answer[("1", 149)]["support"], answer[("1", 149)]["reason"]) == ("block", "ref_block")

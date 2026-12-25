@@ -74,6 +74,7 @@ from just_vcf.schema import (
     BLOCKS,
     CALLS,
     CONTIG_RANK,
+    DERIVED_EVIDENCE,
     FACETS,
     LINKS,
     SCHEMA_VERSION,
@@ -83,6 +84,7 @@ from just_vcf.schema import (
     EvidenceBasis,
     RefCheck,
     VariantClass,
+    derived_evidence,
     canonical_chrom_expr,
     enum_dtype,
     unstated_sequence_alt,
@@ -105,7 +107,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 12
+CONSENSUS_VERSION = 13
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -120,7 +122,9 @@ read against several collections are compared contig by contig, as in `concordan
 contigs that share one sequence are read, where they were refused, RM330; 11: a `ref` block votes for an allele
 whose REF is longer than a base only where every base of the REF span reads `ref`, RM329; 12: where
 several `ref` blocks tile that span, the weakest of them by the block rule grades the vote, where the
-block over the first base did, RM339)."""
+block over the first base did, RM339; 13: a row `liftover` derived from a reference call, `evidence_basis =
+ref_block` on a `calls` row, speaks with its method's silence error as its block would, not its genotype error,
+counted in the support's `derived`, RM355)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -210,6 +214,7 @@ CONSENSUS_SUPPORT = pl.Schema(
         "defaulted": pl.UInt32,
         "gp_as_likelihood": pl.UInt32,
         "banded": pl.UInt32,
+        "derived": pl.UInt32,
         "prior": pl.String,
     }
 )
@@ -218,7 +223,10 @@ of copies of `alt`, `confidence` `-10·log10(1 - p)` of it from the log-space po
 column is Float32 and can round a tiny remainder to zero). `supported` + `contradicted` + `silent` =
 `facets`, the parents. `defaulted` counts the facets that spoke with a default rate,
 `gp_as_likelihood` those whose posterior was multiplied in (`GpReading.LIKELIHOOD`), `banded` those
-weighted by the measured rate of their row's confidence band rather than their method's average.
+weighted by the measured rate of their row's confidence band rather than their method's average,
+`derived` those that spoke through a row `liftover` derived from a reference call (`evidence_basis =
+ref_block` on a `calls` row, RM355): a reference block's or `0/0` record's statement re-spelled against the
+target, weighted by its method's silence error as a block is, never as a variant call.
 `prior` names the prior the row's posterior took: `flat`, or the `AlleleFrequencyPrior`'s name where its
 table holds the allele."""
 
@@ -775,6 +783,7 @@ def _evidence(piece: Loaded, chrom: str, gq_on_reference: bool, *, vrs: bool = F
         row_class_expr(ref, pl.col("alts"), pl.col("source_gt")).alias("_row_class"),
     )
     keep = ("_row", "_ref_key", "_ref_read", "_unstated", "_row_class", "alts", "gt_alleles", "filters", *(("vrs_allele_ids",) if vrs else ()))
+    # `evidence_basis` comes along: a row `liftover` derived from a reference call (RM355) speaks as its block would.
     return _calls_evidence(calls, gq_on_reference, piece.facets, keep=keep).collect()
 
 
@@ -882,7 +891,7 @@ the row states none). A block graded by its GQ (`BlockGrade.GQ`) is hard at zero
 
 _DETAIL = pl.Schema(
     {"_part": pl.String, "_vid": pl.String, "_fpos": pl.UInt32, "_fref": pl.String, "_falt": pl.String, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
-     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64}
+     "_conf": pl.Float64, "_basis": pl.String, "_bgq": pl.Float64, "_derived_row": pl.Boolean}
 )  # fmt: skip
 """What `_readings(detail=True)` adds for the N-way reading (`just_vcf.readings`, RM323): `_part`, which of
 the three readings answered (`stated`, `site`, `absence`, the last also for a block); the row read (a
@@ -890,7 +899,8 @@ row stating the allele: its own spelling `_fpos`, `_fref`, `_falt` and VRS id `_
 position, its `_fpos`), its genotype `_gt` and `filters`, whatever its filters say, and its grade
 (`_conf`, `_basis`, `genotype_evidence`'s); of a block, its grade by the block rule (`_conf`, `_basis`) and
 its GQ (`_bgq`), over a REF span the least GQ of the blocks tiling it, which need not be the weakest
-block's by the block rule (RM339) that `_conf` grades."""
+block's by the block rule (RM339) that `_conf` grades; `_derived_row`, whether the row read is one `liftover`
+derived from a reference call (RM355), filtered or not."""
 
 
 def _readings(
@@ -937,15 +947,20 @@ def _readings(
     )
     graded = _vector_copies(hit.filter((pl.col("_pass") | pl.lit(detail)) & pl.col("_vector")))
     hit = hit.join(graded, on="_site", how="left")
+    # A row `liftover` derived from a reference call (RM355) states what the source's reference block or `0/0`
+    # record stated, re-spelled against the target: it speaks as a block does (`derived`, the silence error).
+    derived = derived_evidence()
     stated_detail = [
         pl.lit("stated").alias("_part"), pl.col("pos").alias("_fpos"), pl.col("_ref_key").alias("_fref"), pl.col("alt").alias("_falt"),
         pl.col("gt_alleles").alias("_gt"), pl.col("filters").alias("_filters"), pl.col("confidence").alias("_conf"),
         pl.col("grade_basis").cast(pl.String).alias("_basis"), pl.col("_vid").alias("_vid") if "_vid" in hit.columns else pl.lit(None, dtype=pl.String).alias("_vid"),
+        derived.alias("_derived_row"),
     ] if detail else []  # fmt: skip
     stated_reading = hit.select(
         *stated_detail,
         "_site",
         pl.when(~pl.col("_pass")).then(pl.lit("filtered"))
+        .when((pl.col("_q0").is_not_null() | pl.col("_called")) & derived).then(pl.lit("derived"))
         .when(pl.col("_q0").is_not_null() | pl.col("_called")).then(pl.lit("stated"))
         .otherwise(pl.lit("no_call")).alias("_reading"),
         pl.when(pl.col("_q0").is_not_null()).then(pl.col("_ploidy")).when(pl.col("_called")).then(pl.col("_gt_ploidy")).alias("_ploidy"),
@@ -960,7 +975,7 @@ def _readings(
         pl.len().alias("_rows"),
         *[pl.col(name).sort_by("_row").first().alias(alias) for name, alias in (
             ("_ref_key", "_other_ref"), ("end_pos", "_other_end"), ("gt_alleles", "_other_gt"), ("filters", "_other_filters"),
-            ("_unstated", "_other_unstated"),
+            ("_unstated", "_other_unstated"), ("evidence_basis", "_other_evidence"),
             *((("confidence", "_other_conf"), ("grade_basis", "_other_basis")) if detail else ()),
         )],
     ]  # fmt: skip
@@ -1007,6 +1022,7 @@ def _readings(
         pl.lit("site").alias("_part"), pl.when(readable).then(pl.col("pos")).alias("_fpos"),
         pl.when(readable).then(pl.col("_other_gt")).alias("_gt"), pl.when(readable).then(pl.col("_other_filters")).alias("_filters"),
         pl.when(readable).then(pl.col("_other_conf")).alias("_conf"), pl.when(readable).then(pl.col("_other_basis").cast(pl.String)).alias("_basis"),
+        pl.when(readable).then(pl.col("_other_evidence").cast(pl.String).is_in(sorted(DERIVED_EVIDENCE)).fill_null(False)).alias("_derived_row"),
     ] if detail else []  # fmt: skip
     site_reading = rest.filter(pl.col("_rows").is_not_null()).select(
         *site_detail,
@@ -1015,6 +1031,7 @@ def _readings(
         .when(pl.col("_rows") > 1).then(pl.lit("several_rows")).when(~one).then(pl.lit("other_span"))
         .when(unstated).then(pl.lit("ref_unstated"))
         .when(~pl.col("_pass")).then(pl.lit("filtered"))
+        .when(pl.col("_called") & pl.col("_other_evidence").cast(pl.String).is_in(sorted(DERIVED_EVIDENCE)).fill_null(False)).then(pl.lit("derived"))
         .when(pl.col("_called")).then(pl.lit("site"))
         .otherwise(pl.lit("no_call")).alias("_reading"),
         pl.when(readable & pl.col("_pass") & pl.col("_called")).then(pl.col("_gt_ploidy")).alias("_ploidy"),
@@ -1435,12 +1452,13 @@ def consensus(
             ((pl.col("_vote") != "silent") & pl.col("_defaulted").fill_null(False)).sum().cast(pl.UInt32).alias("defaulted"),
             ((pl.col("_vote") != "silent") & pl.col("_gp_lik")).sum().cast(pl.UInt32).alias("gp_as_likelihood"),
             ((pl.col("_vote") != "silent") & pl.col("_banded")).sum().cast(pl.UInt32).alias("banded"),
+            ((pl.col("_vote") != "silent") & (pl.col("_reading") == "derived")).sum().cast(pl.UInt32).alias("derived"),
         )
         done = sites.join(sums, on="_site").join(tally, on="_site").sort("_site")
         support_out.append(
             done.select(
                 "chrom", "pos", pl.col("_ref_key").alias("ref"), "alt", "variant_class", pl.col("_P").alias("ploidy"), pl.col("_copies").alias("copies"),
-                "confidence", "facets", "supported", "contradicted", "silent", "defaulted", "gp_as_likelihood", "banded", pl.col("_prior").alias("prior"),
+                "confidence", "facets", "supported", "contradicted", "silent", "defaulted", "gp_as_likelihood", "banded", "derived", pl.col("_prior").alias("prior"),
             ).cast(dict(CONSENSUS_SUPPORT))
         )  # fmt: skip
         calls_out.append(_calls(done, facet_id))

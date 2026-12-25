@@ -28,8 +28,11 @@ What is written, and the rules it follows:
   VCF 4.4+ files). A haplotype phased by a CGI hapLink is written `/`: VCF has no field for the
   hapLink, and `|` without its set would read back as the implicit one. `gl` is written as GL: the
   frame holds log10 likelihoods and does not remember
-  whether the source wrote PL. `gl`, `gp` and `ad` are written only when `source_alleles`, the order
-  they are indexed over, is the written `[REF] + ALTs`; otherwise they are left out and counted.
+  whether the source wrote PL. `gl`, `gp` and `ad` are written as they are when `source_alleles`, the order
+  they are indexed over, is the written `[REF] + ALTs`. Where `source_alleles` is the written ALTs and REF none of
+  them (a lift added the target's REF, RM352), AD is written with a missing first value and GL and GP re-placed in
+  VCF's genotype order over the one more allele at the GT's ploidy, every genotype holding the added REF missing.
+  Otherwise, or where a vector's length does not fit, they are left out and counted.
   `hq` is written as HQ, declared `Number=2` as VCF reserves it: `.` per unscored allele, and a
   haploid row's second value missing (`51,.`, as CGI's vcfBeta writes it), which the loader reads back
   as the one value. A row with more than two GT alleles cannot be written under `Number=2`, and its
@@ -60,7 +63,11 @@ What is written, and the rules it follows:
   `normalize`'s split rows, and rows RM270 flagged). Those rows are written as the frame holds them,
   with a warning and the tag, so a reader is told that a `0` there may mean another ALT. `load` reads
   the tag back as a marker (`split_signal = marker`), so a written normalized facet keeps its flag.
-  `rejoin_split` joins them first, if that is what the caller wants.
+  `rejoin_split` joins them first, if that is what the caller wants. And `JUST_VCF_EVIDENCE=ref_block` on a
+  row `liftover` derived from a reference call (`evidence_basis = ref_block`, RM355): a variant no caller
+  called, written where a reference block or a `0/0` record covered a base the target writes otherwise. The
+  key is declared in the header, written only where such a row is, and counted in a warning; a reader that
+  ignores it still reads a valid record, and `load` reads it back into `evidence_basis`.
 - **Kept fields** (`calls.extra`, `load`'s `keep_fields`, RM312) are written back under their own
   header lines, the source's Number, Type and Description (`Loaded.extra_declarations`), after the
   writer's own INFO and FORMAT keys: an INFO value as `KEY=value` (a Flag as its bare key where set), a
@@ -75,9 +82,8 @@ What is written, and the rules it follows:
   hold: it is read from the collection `resolve_ref` read the facet's REF from, never made up, and a
   facet whose REF was not read is refused. Each block is `REF <*>` (or `<NON_REF>`), INFO `END`,
   FORMAT GT, GQ, MIN_DP and GL where the frame holds them (it holds no block DP). GT is `0/0` for a
-  `ref` block and `./.` for a `no_call` one, at the ploidy the block's own GL implies, else the
-  ploidy of the contig's calls (the frame keeps no block GT; `load` reads only whether it called
-  anything). Blocks and calls are merged one contig at a time, by position, calls first.
+  `ref` block and `./.` for a `no_call` one, at the block's own `ploidy` (its GT's, schema 0.0.29), else
+  the ploidy its GL implies, else the ploidy of the contig's calls; `load` reads the ploidy back. Blocks and calls are merged one contig at a time, by position, calls first.
 - **Contig names** are written as stored (the canonical `chrom`), with the `chr` prefix (`MT` becomes
   `chrM`), or as the source spelled them (`contig_map`). The header's `##contig` lines follow the same
   names and the rows' order. A breakend ALT's mate (`t[p[` and the other three forms, `p` being
@@ -109,6 +115,7 @@ carry a real name; the sample column is the facet's `sample`, as given.
 import hashlib
 import io
 import logging
+import math
 import os
 from dataclasses import dataclass
 from enum import Enum
@@ -122,7 +129,7 @@ from pydantic import BaseModel, ConfigDict
 
 from just_vcf.bgzf import BgzfWriter
 from just_vcf.breakends import assembly_mate, breakend_parts, mate_contig, mate_renamed
-from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
+from just_vcf.loaders.vcf import _SV_PATTERN, _SVLEN_PATTERN, EVIDENCE_INFO_KEY, FORMAT_KEYS, INFO_KEYS, READER_DEFINITIONS, SPLIT_INFO_KEY, V43_RESERVED_TYPES
 from just_vcf.loading import Loaded
 from just_vcf.reference import Contig, ReferenceMismatchError, ReferenceStore, _store_for
 from just_vcf.schema import (
@@ -135,8 +142,11 @@ from just_vcf.schema import (
     ExtraDeclaration,
     PhaseSetKind,
     RefCheck,
-    canonical_chrom,
+    PLINK_CONTIG_CODES,
+    derived_evidence,
     extra_declared,
+    genotypes_shifted,
+    header_chrom,
     unstated_sequence_alt,
 )
 from just_vcf.tabix import TabixIndexer
@@ -286,7 +296,7 @@ def _svlen_text(v45: bool) -> pl.Expr:
     return pl.when(_svlen_stated().is_not_null()).then(text(stated)).when(_svlen_writable()).then(text(restated))
 
 
-_WRITTEN_KEYS = {"INFO": frozenset({"END", *_SV_INFO, SPLIT_INFO_KEY}), "FORMAT": frozenset(_FORMAT_DESCRIPTIONS)}
+_WRITTEN_KEYS = {"INFO": frozenset({"END", *_SV_INFO, SPLIT_INFO_KEY, EVIDENCE_INFO_KEY}), "FORMAT": frozenset(_FORMAT_DESCRIPTIONS)}
 """Every key `write_vcf` can write from the frames' own columns, per namespace, whether or not a given
 facet uses it: a kept key named so is left out (`extra_written`). `write_vcf_zarr`'s own arrays are
 named from the same keys (`call_DP`, `variant_CN`)."""
@@ -337,7 +347,8 @@ class ContigNames(str, Enum):
     """`chr1`–`chr22`, `chrX`, `chrY`, `chrM`; every other contig as stored."""
     SOURCE = "source"
     """As the source file spelled them, from the facet's `contig_map` and `header_contigs`; a breakend
-    mate's contig the facet does not know, as the ALT spelled it."""
+    mate's contig the facet does not know, as the ALT spelled it. A contig the source numbered with PLINK's
+    codes (an array export's `23`) is written by name (`X`), with a warning: a VCF's `23` is a genome's own."""
 
 
 _CHR_NAMES = {**{str(n): f"chr{n}" for n in range(1, 23)}, "X": "chrX", "Y": "chrY", "MT": "chrM"}
@@ -469,6 +480,7 @@ def write_vcf(
     chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else [])})
     names = _contig_names(contig_names, facet, chroms, mates)
     extra, warnings = extra_written(loaded.calls.collect_schema(), loaded.extra_declarations, stats["v45"], "write_vcf")
+    warnings += named_codes_warning(names)
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -521,6 +533,12 @@ def write_vcf(
         warnings.append(
             f"{stats['n_split']} row(s) look split one row per ALT (RM270) and were written as held, tagged "
             f"INFO/{SPLIT_INFO_KEY}: a `0` there may mean another ALT, not REF; rejoin_split joins them first"
+        )
+    if stats["n_derived"]:
+        warnings.append(
+            f"{stats['n_derived']} row(s) derived from a reference call (evidence_basis ref_block: liftover wrote them where the "
+            f"target writes another base than the source's block or 0/0 record, RM355), tagged INFO/{EVIDENCE_INFO_KEY}: "
+            "no caller called them variants, and a reader that ignores the key takes them for calls"
         )
     if block_count and plan is None:
         warnings.append(
@@ -668,8 +686,53 @@ def _vectors_indexable() -> pl.Expr:
     return (pl.col("source_alleles") == pl.concat_list(_written_ref(), pl.col("alts"))).fill_null(False)
 
 
-def _has_vector() -> pl.Expr:
-    return pl.any_horizontal(pl.col(name).list.len().fill_null(0) > 0 for name in ("gl", "gp", "ad"))
+def _vectors_added() -> pl.Expr:
+    """True where `source_alleles` are the written ALTs and REF is none of them: a lift added the target's REF
+    before the row's alleles (RM352), so each vector's values are those of ALT 1 onwards, and the added REF has
+    none."""
+    source = pl.col("source_alleles")
+    return ((source == pl.col("alts")) & ~source.list.contains(_written_ref())).fill_null(False)
+
+
+def _added_genotype_batch(batch: pl.Series) -> pl.Series:
+    """Per-genotype values (`gl`, `gp`) of rows whose REF a lift added (`_vectors_added`), re-placed in VCF's
+    genotype order over one more allele, every genotype holding the added REF missing (`schema.genotypes_shifted`);
+    null on every other row, and where the vector does not hold one value per genotype at the GT's ploidy. Mapped a
+    batch at a time, so the plan streams; only the few such rows are worked in Python."""
+    present = batch.is_not_null().arg_true()
+    if present.len() == 0:
+        return pl.Series(batch.name, [], dtype=pl.List(pl.Float32)).extend_constant(None, len(batch))
+    values = []
+    for row in batch.gather(present).to_list():
+        alleles, ploidy, vector = row["alleles"], row["ploidy"], row["values"]
+        fits = vector is not None and ploidy and len(vector) == math.comb(alleles + ploidy - 1, ploidy)
+        values.append(genotypes_shifted(vector, alleles, ploidy) if fits else None)
+    moved = pl.DataFrame({"_i": present, "_v": pl.Series(values, dtype=pl.List(pl.Float32))})
+    every = pl.DataFrame({"_i": pl.int_range(0, len(batch), eager=True, dtype=present.dtype)})
+    return every.join(moved, on="_i", how="left", maintain_order="left")["_v"].alias(batch.name)
+
+
+def _vector_texts() -> dict[str, pl.Expr]:
+    """AD, GL and GP as written: as they are where `source_alleles` is the written `[REF] + ALTs`; on a row whose
+    REF a lift added (`_vectors_added`), AD with a missing first value and GL and GP re-placed over the one more
+    allele (`_added_genotype_batch`), where they hold one value per source allele or genotype; null otherwise."""
+    exact, added = _vectors_indexable(), _vectors_added()
+    alleles = pl.col("source_alleles").list.len()
+    texts = {"AD": pl.when(exact).then(_list_text("ad")).when(added & (pl.col("ad").list.len() == alleles)).then(pl.concat_str(pl.lit(".,"), _list_text("ad")))}
+    for key, name in (("GL", "gl"), ("GP", "gp")):
+        moved = (
+            pl.when(added & (pl.col(name).list.len() > 0))
+            .then(pl.struct(pl.col(name).alias("values"), alleles.alias("alleles"), pl.col("gt").list.len().alias("ploidy")))
+            .map_batches(_added_genotype_batch, return_dtype=pl.List(pl.Float32), is_elementwise=True)
+        )
+        text = moved.list.eval(_number_text(pl.element()).fill_null(".")).list.join(",")
+        texts[key] = pl.when(exact).then(_list_text(name)).otherwise(text)
+    return texts
+
+
+def _vectors_dropped() -> pl.Expr:
+    """True on a row with a GL, GP or AD value that `_vector_texts` does not write."""
+    return pl.any_horizontal((pl.col(name).list.len().fill_null(0) > 0) & text.is_null() for name, text in zip(("ad", "gl", "gp"), _vector_texts().values()))
 
 
 def _has_haplink() -> pl.Expr:
@@ -770,16 +833,16 @@ def _hq_text() -> pl.Expr:
 
 def _format_values(ploidy: int, v45: bool = False) -> dict[str, pl.Expr]:
     """Each FORMAT key's text per row, null where the row has no value for it."""
-    vectors = _vectors_indexable()
+    vectors = _vector_texts()
     return {
         "GT": _gt_text(ploidy, v45),
         "GQ": pl.col("gq").cast(pl.String),
         "HQ": _hq_text(),
         "DP": pl.col("dp").cast(pl.String),
         "MIN_DP": pl.lit(None, dtype=pl.String),
-        "AD": pl.when(vectors).then(_list_text("ad")),
-        "GL": pl.when(vectors).then(_list_text("gl")),
-        "GP": pl.when(vectors).then(_list_text("gp")),
+        "AD": vectors["AD"],
+        "GL": vectors["GL"],
+        "GP": vectors["GP"],
         "DS": _number_text(pl.col("dosage")),
         "FT": pl.when(pl.col("sample_filters").list.len() > 0).then(pl.col("sample_filters").list.join(";")),
         "PS": _ps_text(),
@@ -807,7 +870,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             *[(pl.col("_unwritable") == reason).sum().alias(f"n_{reason}") for reason in _UNWRITABLE_REASONS],
             *[text.is_not_null().any().alias(f"has_{key}") for key, text in values.items()],
             *[text.is_not_null().any().alias(f"has_info_{key}") for key, text in _sv_info_values(v45).items()],
-            (_has_vector() & ~_vectors_indexable() & pl.col("_unwritable").is_null()).sum().alias("n_vectors_dropped"),
+            (_vectors_dropped() & pl.col("_unwritable").is_null()).sum().alias("n_vectors_dropped"),
             *[
                 (pl.col("hq").list.drop_nulls().list.len().fill_null(0).gt(0) & ~_hq_writable() & pl.col("_unwritable").is_null() & fits)
                 .sum()
@@ -837,6 +900,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             (_svlen_partial() & pl.col("_unwritable").is_null()).sum().alias("n_svlen_partial"),
             (pl.lit(not v45) & _has_claim() & pl.col("_unwritable").is_null()).sum().alias("n_sv_claim_unwritten"),
             pl.col("split_signal").is_not_null().sum().alias("n_split"),
+            _derived().sum().alias("n_derived"),
             (pl.col("end_pos").cast(pl.Int64) != ref_span_end).fill_null(False).any().alias("has_END"),
             pl.concat_list(pl.col("filters").fill_null(_NO_STRINGS), pl.col("sample_filters").fill_null(_NO_STRINGS))
             .explode(empty_as_null=False)
@@ -854,6 +918,12 @@ def _scan(calls: pl.LazyFrame) -> dict:
     row["v45"] = v45
     row["mate_chroms"] = _mate_chroms(calls) if first["brackets"] else []
     return row
+
+
+def _derived() -> pl.Expr:
+    """A row `liftover` derived rather than a caller recorded (`evidence_basis` in `DERIVED_EVIDENCE`, RM355): the
+    values `load` reads back from `EVIDENCE_INFO_KEY`."""
+    return derived_evidence()
 
 
 def _bracketed(alt: pl.Expr) -> pl.Expr:
@@ -889,12 +959,25 @@ def _mate_chroms(calls: pl.LazyFrame) -> list[tuple[str, str]]:
     return list(found.iter_rows())
 
 
+def named_codes_warning(names: "_Names") -> list[str]:
+    """The writer's warning for contigs written by name where the source numbered them with PLINK's codes."""
+    if not names.named_codes:
+        return []
+    return [
+        f"{len(names.named_codes)} contig(s) the source numbered with PLINK's codes written by name ({', '.join(names.named_codes)}): "
+        "a VCF's numbered contig is a genome's own, so a code written here would not read back as the contig it numbers"
+    ]
+
+
 @dataclass(frozen=True)
 class _Names:
     """Canonical `chrom` → written name, and the `##contig` lines in the rows' order."""
 
     mapping: dict[str, str]
     contigs: list[dict]
+    named_codes: tuple[str, ...] = ()
+    """Under `source`, the contigs the source numbered with PLINK's codes and that are written by name instead
+    (`_contig_names`), as `code→name`, for the writer's warning."""
 
 
 def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: list[tuple[str, str]] | None = None) -> _Names:
@@ -905,14 +988,23 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
     the one spelling its CHROM column uses, even where an ALT spelled it another way: the file stays
     consistent with its own CHROM column. A contig only ALTs name keeps the ALTs' spelling, not its
     canonical name. A contig spelled two ways (two CHROM or header spellings, or two ALT spellings
-    of a contig only ALTs name) is refused: which one the source meant cannot be told."""
+    of a contig only ALTs name) is refused: which one the source meant cannot be told.
+
+    A contig the source numbered with PLINK's codes (an array export's `23`, read as X; RM364) is written by
+    its name under `source` too: a VCF's `23` is a genome's 23rd contig, so just-vcf's own load, and any other
+    reader, would take a `23` written here as no X, and the facet would come back on another contig. Only the
+    spelling is lost; `named_codes` lists them for the writer's warning.
+
+    A header contig is read as the facet read its rows (`schema.header_chrom`): a PLINK VCF's `##contig=<ID=23>`
+    is the X its rows are on, one contig, not a second one beside it."""
+    named: list[str] = []
     if style is ContigNames.SOURCE:
         # `contig_map` holds the contigs that have rows; a `##contig` with none is spelled by the header.
         by_chrom: dict[str, set[str]] = {}
         for entry in facet["contig_map"] or []:
             by_chrom.setdefault(entry["chrom"], set()).add(entry["source"])
         for contig in facet["header_contigs"] or []:
-            by_chrom.setdefault(canonical_chrom(contig["name"]), set()).add(contig["name"])
+            by_chrom.setdefault(header_chrom(contig["name"], facet["contig_map"]), set()).add(contig["name"])
         # Only after the facet's own spellings, so an ALT's never competes with CHROM's.
         by_alt: dict[str, set[str]] = {}
         for chrom, spelled in mates or []:
@@ -923,6 +1015,10 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
         if clashes:
             raise ValueError(f"the source spelled {', '.join(clashes)} more than one way; its spelling cannot be restored")
         source = {chrom: sources.pop() for chrom, sources in by_chrom.items()}
+        for chrom, spelled in sorted(source.items()):
+            if PLINK_CONTIG_CODES.get(spelled) == chrom:
+                source[chrom] = chrom
+                named.append(f"{spelled}→{chrom}")
 
     def written(chrom: str) -> str:
         if style is ContigNames.CHR:
@@ -933,7 +1029,7 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
 
     declared: dict[str, dict] = {}
     for contig in facet["header_contigs"] or []:
-        chrom = canonical_chrom(contig["name"])
+        chrom = header_chrom(contig["name"], facet["contig_map"])
         declared.setdefault(chrom, {"length": contig["length"], "md5": contig["md5"]})
     for chrom in chroms:
         declared.setdefault(chrom, {"length": None, "md5": None})
@@ -947,7 +1043,7 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
         for key in ("length", "md5"):
             if line[key] is None:
                 line[key] = declared[chrom][key]
-    return _Names(mapping={chrom: written(chrom) for chrom in ordered}, contigs=list(contigs.values()))
+    return _Names(mapping={chrom: written(chrom) for chrom in ordered}, contigs=list(contigs.values()), named_codes=tuple(named))
 
 
 def _header(
@@ -980,6 +1076,12 @@ def _header(
             f'##INFO=<ID={SPLIT_INFO_KEY},Number=1,Type=String,Description="This row looks like one record of a '
             'multi-allelic site written one row per ALT (just-vcf RM270): a 0 in GT may mean another ALT, not REF">'
         )
+    if stats["n_derived"]:
+        lines.append(
+            f'##INFO=<ID={EVIDENCE_INFO_KEY},Number=1,Type=String,Description="Where the row\'s evidence came from when not the '
+            'caller\'s own record (just-vcf RM355): ref_block, a variant liftover derived from a reference block or 0/0 record '
+            'where the target assembly has another base; no caller called it a variant">'
+        )
     lines += [_extra_line(declaration) for declaration in extra if declaration.namespace == "INFO"]
     for key in declared:
         number, kind = FORMAT_KEYS[key]
@@ -1009,8 +1111,9 @@ def _line(mapping: dict[str, str], ploidy: int, v45: bool = False, mates: bool =
     split = pl.when(pl.col("split_signal").is_not_null()).then(
         pl.concat_str(pl.lit(f"{SPLIT_INFO_KEY}="), pl.col("split_signal").cast(pl.String))
     )
+    derived = pl.when(_derived()).then(pl.concat_str(pl.lit(f"{EVIDENCE_INFO_KEY}="), pl.col("evidence_basis").cast(pl.String)))
     kept_info = [_extra_info(declaration) for declaration in extra if declaration.namespace == "INFO"]
-    info = pl.concat_str([end, *_sv_info_values(v45).values(), split, *kept_info], separator=";", ignore_nulls=True)
+    info = pl.concat_str([end, *_sv_info_values(v45).values(), split, derived, *kept_info], separator=";", ignore_nulls=True)
     kept_format = {declaration.key: extra_text(declaration) for declaration in extra if declaration.namespace == "FORMAT"}
     values = {**_format_values(ploidy, v45), **kept_format}
     keys = pl.concat_str([pl.when(text.is_not_null()).then(pl.lit(key)) for key, text in values.items()], separator=":", ignore_nulls=True)
@@ -1209,7 +1312,7 @@ def _block_plan(loaded: Loaded, facet: dict, calls: pl.LazyFrame, reference: "Re
     stated: dict[str, set[int]] = {}
     for entry in facet["header_contigs"] or []:
         if entry["length"] is not None:
-            stated.setdefault(canonical_chrom(entry["name"]), set()).add(entry["length"])
+            stated.setdefault(header_chrom(entry["name"], facet["contig_map"]), set()).add(entry["length"])
     contigs = {
         chrom: found[0]
         for chrom, found in store.contigs_by_chrom(digest).items()
@@ -1269,10 +1372,12 @@ def _block_lines(plan: _BlockPlan, chrom: str, mapping: dict[str, str]) -> pl.Da
     bases = plan.store.fetch(plan.contigs[chrom], [(pos - 1, pos) for pos in starts.to_list()])
     table = pl.DataFrame({"pos": starts, "_ref": [base.upper() for base in bases]})
     rows = rows.join(table, on="pos", how="left", maintain_order="left")
-    # GT is not in the frame: a `ref` block asserts reference, a `no_call` block nothing. Its ploidy is
-    # the block's own GL's (k + 1 genotypes over [REF, <*>] for ploidy k), else the contig's calls'.
+    # A `ref` block asserts reference, a `no_call` block nothing. Its ploidy is the one its GT was written with
+    # (`ploidy`, 0.0.29), else its own GL's (k + 1 genotypes over [REF, <*>] for ploidy k), else the contig's calls'.
     ploidy = (
-        pl.when(pl.col("gl").list.len() > 1)
+        pl.when(pl.col("ploidy").is_not_null())
+        .then(pl.col("ploidy").cast(pl.Int64))
+        .when(pl.col("gl").list.len() > 1)
         .then(pl.col("gl").list.len().cast(pl.Int64) - 1)
         .otherwise(pl.lit(plan.ploidy.get(chrom, plan.fallback_ploidy), dtype=pl.Int64))
     )

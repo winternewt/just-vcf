@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM325 — Consumer layouts that snps reads and sniff refuses
-**State:** after RM323: the pm orders it after the 0.3.0 grid (D5) · **Owner:** lead
+**State:** building; built on branch rm325-consumer-layouts (8fe9cb5), merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; from the pm's run of `sniff` and `load` over the sample inputs of `snps` at
 e5f50eb7 (its code read, not run), 2026-12-23. Table with fixture names: the private overlay's `pm/surveys` branch,
@@ -28,7 +28,7 @@ format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and 
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
 ## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; RM332's residual 1
 
@@ -40,7 +40,7 @@ run the round trip RM332 could not: load, write, reload on a full-length GRCh38 
 `reference_support` and `query` answers inside the spans before and after.
 
 ## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM332's residuals 2–5, 7–9
 
@@ -61,7 +61,7 @@ Severity: low · Status: not started; RM332's residuals 2–5, 7–9
 What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
 
 ## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM339's residuals
 
@@ -72,16 +72,6 @@ Severity: low · Status: not started; RM339's residuals
 3. `query` keeps its own reading where blocks overlap (a no-call block over any base answers `no_call_block`; `gq` only
    where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
-
-## RM345 — `###` header keys other than `reference` and `contig` go unread
-**State:** unattended · **Owner:** lead
-
-Severity: low · Status: not started; RM340's residual 3
-
-RM340 reads `###reference=` and `###contig` (two Veritas files on PGP-HMS carry only those) into `facets.reference`, as
-the build hints already did. `###source` and every other `###` key are still unread by the caller, vendor and step rules,
-and `####` is read by nothing. Count which `###` keys the public headers carry (PGP-HMS, the Zenodo genomes, GIAB) and
-read those that name a caller or a step the way their `##` form is read, or state why a `###` line is a comment there.
 
 ## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
 **State:** unattended · **Owner:** lead
@@ -113,22 +103,6 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
-## RM355 — liftover: a reference call over a base the assemblies differ at becomes a derived variant row
-**State:** building; on branch rm355-derived-variant-rows · **Owner:** lead
-
-Severity: medium (for 0.3.0) · Status: not started; D9 (the person, 2026-12-24), the pm's proposal item 1
-
-Where a `ref` block, or a single `0/0` row with no ALT, covers a base the target assembly has otherwise, `liftover` writes a
-row there: REF from the target (charter 10), ALT the source's base, the genotype the reference call implies at the block's
-own ploidy, `gq` and `dp` the block's, marked as derived from it (`evidence_basis = ref_block`). A `no_call` block and
-absence without a block still give nothing. On HG002 chr21/22, GRCh37 to GRCh38, 342 such sites (confident in both
-benchmarks) are all variants in GIAB's GRCh38 benchmark; all are lost today. Amends RM335 (0.2.1). Three readers to fix
-first: `reference_support` (`evidence.py`, about line 698) takes any row marked `ref_block` for a block;
-`karyotype.measure` counts `assay` rows only; the mark must survive `write_vcf` and a reload. Uses RM351's per-base read.
-Test on a public HG002 gVCF, since the proposal's count read "reference" from confident regions, not real blocks, plus a
-control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
-day.
-
 ## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
 **State:** unattended · **Owner:** lead
 
@@ -142,7 +116,7 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
 ## RM360 — PLINK 2 filesets after RM358: real files, haploid calls, what is not read
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
 
 Severity: medium · Status: not started; RM358's residuals
 
@@ -156,7 +130,7 @@ polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 ref
 seat files it upstream once checked against PLINK 2's spec.
 
 ## RM361 — The N-way reading after RM323
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM323's residuals
 
@@ -173,7 +147,7 @@ Severity: low · Status: not started; RM323's residuals
    whole process's.
 
 ## RM362 — VCF Zarr stores after RM359
-**State:** unattended · **Owner:** lead
+**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
 
 Severity: low · Status: not started; RM359's residuals
 
@@ -186,7 +160,7 @@ Severity: low · Status: not started; RM359's residuals
    returns them (the correspondence seat's ledger names the upstream gaps).
 
 ## RM363 — An ancestry estimate says when the person fits none of the panel's groups
-**State:** after RM358: decided (D11); built with RM348 item 1 on held-out HGDP+1kGP genotypes through the PLINK 2 loader · **Owner:** lead
+**State:** building; with RM348 item 1, on branch rm363-ancestry-no-group · **Owner:** lead
 
 Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
 the idea only, no code)
@@ -200,22 +174,6 @@ default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel 
 /data/just-dna-cache), which is also RM348's first item, so the two are built together. Also the long-range LD and distance
 checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
 Size: a builder's day plus the download.
-
-## RM364 — PLINK's contig codes after RM357: human VCFs PLINK wrote, an array's round trip, names given to `query`
-**State:** unattended · **Owner:** lead
-
-Severity: medium · Status: not started; RM357's residuals
-
-1. A VCF PLINK wrote (`plink --recode vcf`, `plink2 --export vcf`) may name X, Y, XY and MT as 23 to 26 unless told
-   otherwise (`--output-chr`). Since RM357 such a human VCF keeps `23` and gets the past-22 warning. Check what PLINK 1.9 and 2
-   write by default (their docs; no binary is run without a TRUST.md row) and, if they write codes, apply them to a VCF whose
-   `##source` names PLINK and whose header has no `##chrSet` line (the rule RM358's loader uses), with a test each way.
-2. An array facet written with `contig_names=source` declares `##contig` 23 to 26 and reloads with them kept: write such a
-   facet's sex contigs by name, or state the round trip's loss.
-3. `query` and the other scalar callers take "23" against an array facet as contig 23, no longer X: say so in their
-   docstrings, or map a coded name where the facet itself was read with the codes.
-4. Site tables, CGI, key=value and Nirvana still infer a callset type with contigs past 22 (human-only formats; S13's
-   other items are desk #995's scope question).
 
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
@@ -241,8 +199,7 @@ Every place of a chip file comes back measured, imputed with the chance of each 
 place carries a PHRED-like confidence from those chances, capped by what the engine prints; a filter by it never deletes and
 never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, with its go-or-stop test (the added marks at
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
-before the full test starts; weeks on this machine go back to the person with the figure. Blocks the release, not the build:
-the charter's sentence that imputation servers make the facets is the person's to change. Same builder rule as RM365.
+before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
 **State:** after RM355 · **Owner:** lead
@@ -261,32 +218,52 @@ confident regions; written outside them counted apart; the same run's gVCF says 
 VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
 hundred and the question returns to the person.
 
-## RM352 — liftover: the target's base added as REF where it matches no allele
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
+**State:** unattended · **Owner:** lead
 
-Severity: low · Status: not started; the pm's proposal, item 3
+Severity: low · Status: not started; RM364's residuals
 
-`G>C` 0/1 on a target `A` is left behind (`ref_mismatch_after_lift`); bcftools writes `A>G,C` 1/2, the same two bases.
-Rare (no SNV in the HG002 count, 27 of 378 indels in a repeat the assemblies differ in). `gl`, `gp` and `ad` stay over
-`source_alleles` and `write_vcf` writes the added allele's slots as missing, so nothing is invented for it. Revisits
-RM335's objection, which the proposal answers: the genotype names no allele the caller did not weigh. `LIFT_VERSION` bumps.
-Size: a few hours.
+(1) `--output-chr chr26` names (`chr23` to `chr26`) stay as written in VCFs and `.pvar` files; map them under the same rule
+as the bare codes. (2) A non-human PLINK 1.9 VCF cut to contigs 1 to 26 (no `##chrSet`, which PLINK 1.9 never writes) cannot
+be told from a human one; the same holds for a headerless `.pvar`/`.bim` the PLINK 2 loader reads: state it in SCHEMA, or
+use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-read facet with no rows on a coded contig.
+(4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
+why not.
 
-## RM353 — liftover: a swapped row's dosage carried as ploidy minus dosage
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
+**State:** unattended · **Owner:** lead
 
-Severity: low · Status: not started; the pm's proposal, item 4
+Severity: low · Status: not started; RM360's and RM362's residuals
 
-`DS` on a swapped row is withheld today; carry it as ploidy minus `DS` for one ALT and a known ploidy (the genotype's
-length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
+(1) No plink2-written fileset has been read (just-dna-lite was asked to host theirs; plink2 has no TRUST.md row). (2) A
+`.pvar` ALT of `.` refuses the whole fileset (P29). (3) For a `pgen` facet of unknown SEX, `evidence` and `writing` still
+read ploidy from `gt` length; `karyotype` withholds. (4) A male under `##chrSet` keeps pairs beside `SEX=1`. (5) MT pairs stay
+pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's extent. (7) The multi-allelic patch fixture
+covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
+bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
-## RM354 — liftover: a `*` allele carried beside a sequence ALT
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+## RM370 — Masked editions after RM342 and RM343
+**State:** unattended · **Owner:** lead
 
-Severity: low · Status: not started; the pm's proposal, item 5
+Severity: low · Status: not started; RM342's and RM343's residuals
 
-A row with `*` beside a sequence ALT is left behind (`allele_not_sequence`); carry `*` unchanged and never compare it with
-the target, as bcftools does. Size: an hour.
+(1) The opt-in round trip on a real GRCh38 collection
+(`tests/test_masked_reference.py -k real_grch38`, the rm327 store) has not completed a run: it was stopped when /data was
+saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
+gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
+(4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
+collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
+
+## RM371 — Measurements RM344 and RM361 owe on real HG002 data
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM344's and RM361's residuals (their runs stalled on /data, 2026-12-25)
+
+On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script is RM361's `readings_mem.py`): (1)
+`readings`'s own peak memory on chr1 over the 12 facets; (2) the block grade's cost on the HG002 pair against the plain call
+(synthetic: about half on top, not the quarter RM339 measured); (3) how many alleles a repeat shift still moves under RM361's
+minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
+row of every facet per contig.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

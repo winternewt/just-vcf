@@ -256,6 +256,11 @@ dependency since desk #722, 2026-12-15); on this machine a hook
 refuses a test command that does not (the person, 2026-11-19: "Make nice 19 tests a user-wide rule, fo real"; moved to 18
 on 2026-11-27: "So tests are to be nice 18 then", the hook accepting 15 to 19). Put the
 opt-in variables after it, through `env`: `nice -n 18 env JUST_VCF_SAMPLES_DIR=... uv run pytest ...`.
+**The workers share the physical cores**: `tests/conftest.py` caps every test process's thread pools (polars, rayon,
+DataFusion's tokio, BLAS/OpenMP) at the physical cores divided by `-n`, 2 each for `-n 4` on this 8-core machine, where each
+worker used to start one thread per logical core (the person, 2026-12-25: "Scale threads to real cores number. 48 threads is
+not speadup, it is slowdown"). A thread variable the shell sets stands; a script or benchmark that runs processes side by
+side shares the cores the same way.
 
 The CLI is `just-vcf` (`src/just_vcf/cli.py`): Typer, registered in `[project.scripts]`, and it
 loads `.env` via `python-dotenv` at startup before reading configuration. It is a privacy boundary:
@@ -274,7 +279,7 @@ are read from env vars with sensible defaults, documented in `.env.template`, an
 | `JUST_VCF_T2T_1KGP_DIR` | unset | directory `scripts/t2t_1kgp_karyotype.py` fills with per-sample cuts of the 1000 Genomes T2T-CHM13v2.0 callset (`samples.tsv`, the sample sheets, `samples/<id>.vcf.gz`; RM286) for the opt-in `tests/test_t2t_karyotype.py`; it skips without it. The library never reads it |
 | `JUST_VCF_PUBLIC_GENOMES_DIR` | unset | directory holding the consented-public whole genomes the sibling suites use (Zenodo 18370498 `antonkulaga.vcf`, 19487816 `SIMHIFQTILQ.hard-filtered.vcf.gz`, as just-prs caches them), for the opt-in `keep_fields` round trip, `tests/test_keep_fields_public.py` (RM313); it skips without it. The library never reads it |
 | `JUST_VCF_NONHUMAN_DIR` | unset | directory `scripts/nonhuman_vcfs.py` writes a cut of a public non-human VCF into (the cow VGAP001 from the European Variation Archive, PRJEB113781, one of the files S15 named: its header and the first records of contigs 21 to 29 and X), for the opt-in `tests/test_nonhuman_public.py` (RM357); it skips without it. The library never reads it |
-| `JUST_VCF_GIAB_DIR` | unset | directory holding GIAB's public HG002 benchmark VCF (v4.2.1, GRCh37, `HG002_GRCh37_1_22_v4.2.1_benchmark.vcf.gz` or a cut of it), for the opt-in count of indels whose room runs past a chain's edge, `tests/test_liftover_chain_edge.py` (RM337), with `JUST_VCF_TEST_REFERENCE_DIR` and `JUST_VCF_TEST_CHAIN_DIR`; it skips without them. With the GRCh38 benchmark VCF (or a cut) and both builds' `*_benchmark_noinconsistent.bed` beside it, and GRCh38 in the store, also for the check of HG002's bases in a one-base chain gap against the GRCh38 benchmark, `tests/test_liftover_gap_base_hg002.py` (RM351). The library never reads it |
+| `JUST_VCF_GIAB_DIR` | unset | directory holding GIAB's public HG002 benchmark VCF (v4.2.1, GRCh37, `HG002_GRCh37_1_22_v4.2.1_benchmark.vcf.gz` or a cut of it), for the opt-in count of indels whose room runs past a chain's edge, `tests/test_liftover_chain_edge.py` (RM337), with `JUST_VCF_TEST_REFERENCE_DIR` and `JUST_VCF_TEST_CHAIN_DIR`; it skips without them. With the GRCh38 benchmark VCF (or a cut) and both builds' `*_benchmark_noinconsistent.bed` beside it, and GRCh38 in the store, also for the check of HG002's bases in a one-base chain gap against the GRCh38 benchmark, `tests/test_liftover_gap_base_hg002.py` (RM351), of the variants `liftover` derives from reference calls, `tests/test_liftover_derived_hg002.py` (RM355), which also lifts a public HG002 gVCF on GRCh37 there (`HG002*.genome.vcf.gz` or `HG002*.g.vcf.gz`, docs/PROVENANCE.md) where one is, and of the rows a lift gives an added REF against it, `tests/test_liftover_added_ref_hg002.py` (RM352). The library never reads it |
 
 In the suite the opt-in variables (`JUST_VCF_SAMPLES_DIR`, `JUST_VCF_ANCESTRY_DIR`, `JUST_VCF_MANIFESTS_DIR`, `JUST_VCF_TEST_REFERENCE_DIR`, `JUST_VCF_TEST_CHAIN_DIR`, `JUST_VCF_T2T_1KGP_DIR`, `JUST_VCF_PUBLIC_GENOMES_DIR`, `JUST_VCF_GIAB_DIR`, `JUST_VCF_NONHUMAN_DIR`) are empty unless the shell sets them: `tests/conftest.py` defaults each to `""`, so a plain `uv run pytest` never opens a private genome because the repo `.env` names one. An opt-in run passes them on the command line, e.g. `nice -n 18 env JUST_VCF_SAMPLES_DIR=/data/genomes uv run pytest -q tests/test_load_vcf.py`.
 
@@ -443,7 +448,10 @@ These were learned the expensive way in the sibling repos. Each is a prohibition
   loader for PLINK's files or an array export passes `plink_codes=True` (`text.chrom_columns`, `contig_map`,
   `canonical_chrom`); every other reader keeps a contig `23` as named. A VCF or BAM names its contigs in its own header,
   and a genome with more than 22 autosomes has a contig 23 of its own: read as X, its calls sat on the file's own X
-  (RM357, S13). A file numbered past 22 warns and is never read by the human rules silently.
+  (RM357, S13). A file numbered past 22 warns and is never read by the human rules silently. The one VCF read with the
+  codes is one PLINK wrote for a human genome (`schema.plink_numbered_vcf`, RM364: `##source=PLINKv…`, no `##chrSet`,
+  no contig past 26); a header contig is then read as the rows are (`schema.header_chrom`), never by a bare
+  `canonical_chrom` beside them.
 - **Genome build is detected, never assumed.** When detection cannot tell, the answer is unknown and
   says so. It never silently defaults to GRCh37.
 

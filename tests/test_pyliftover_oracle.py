@@ -343,8 +343,17 @@ def test_synthetic_blocks_on_grch37_lift_alike_through_hg19_to_hg38(test_referen
     assert shipped.loaded.blocks.collect().height > 0
     # Alike but at one-base gaps' bases, which `liftover` alone reads as aligned (RM351).
     gap.assert_gap_bases_are_the_cores_alone(resolved, shipped, new, chain)
-    # The chain's gaps cut some block, and some base the assemblies differ at left a `ref` block.
-    assert {"no_chain_block", "ref_mismatch_after_lift"} <= set(new.block_reasons)
+    # The chain's gaps cut some block, and some base the assemblies differ at left a `ref` block as the variant the
+    # block implies there (RM355): the same rows from both lifts, but at one-base gaps' bases, `liftover`'s alone.
+    assert "no_chain_block" in new.block_reasons
+    derived = [
+        lifted.loaded.calls.filter(pl.col("evidence_basis") == "ref_block").select("chrom", "pos", "ref", "alts", "gt").collect().sort("chrom", "pos")
+        for lifted in (shipped, new)
+    ]
+    assert derived[1].height > 0 and derived[1].join(derived[0], on=["chrom", "pos", "ref", "alts", "gt"], how="anti").is_empty()
+    pieces = shipped.loaded.blocks.collect().height
+    print(f"\nRM355 oracle blocks: {resolved.blocks.collect().height} blocks cut into {pieces} pieces, {derived[0].height} derived rows "
+          f"({derived[1].height} by pyliftover's placement), left behind {dict(shipped.block_reasons)}")  # fmt: skip
 
 
 # RM335: two faults the pm found in the core's liftover, which the new lift shared (or, for blocks, did not
@@ -411,7 +420,8 @@ def test_a_lifted_reference_block_leaves_out_a_base_the_assemblies_differ_at(tmp
 REPEAT_TESTS = [
     *[(rep.test_an_insertion_in_a_run_the_target_has_longer_spells_the_persons_run, {"where": w, "gt": g, "minus": m}) for w in rep.GAP_AT for g in ("1/1", "0/1") for m in (False, True)],
     *[(rep.test_a_deletion_in_a_run_the_target_has_shorter_spells_the_persons_run, {"where": w, "minus": m}) for w in rep.GAP_AT for m in (False, True)],
-    *[(rep.test_an_allele_the_target_matches_by_no_haplotype_stays_behind, {"where": w}) for w in rep.GAP_AT],
+    *[(rep.test_an_allele_the_target_matches_by_no_haplotype_takes_the_targets_run_as_ref, {"where": w, "minus": m}) for w in rep.GAP_AT for m in (False, True)],
+    *[(rep.test_a_target_run_holding_an_n_is_no_allele_to_add, {"where": w}) for w in rep.GAP_AT],
     (rep.test_indels_away_from_the_runs_difference_lift_as_before, {}),
     (rep.test_a_lifted_repeat_row_normalizes_to_the_targets_spelling, {}),
     *[(rep.test_indels_in_a_chain_nested_in_another_chains_gap_lift_as_before, {"outer": o}) for o in ("two_sided", "large")],

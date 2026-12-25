@@ -98,7 +98,7 @@ from just_vcf.loaders.vcf import version_tuple
 from just_vcf.loading import Loaded
 from just_vcf.one_assembly import facet_ids, shared_contigs
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore
-from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom, canonical_chrom_expr, enum_dtype, unstated_sequence_alt
+from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom_expr, derived_evidence, enum_dtype, header_chrom, unstated_sequence_alt
 from just_vcf.writing import extent_is_each_alts_own
 
 logger = logging.getLogger(__name__)
@@ -222,6 +222,8 @@ SITES = pl.Schema(
         "size_similarity": pl.Float64,
         "reciprocal_overlap": pl.Float64,
         "ci_needed": pl.Boolean,
+        "a_derived": pl.Boolean,
+        "b_derived": pl.Boolean,
     }
 )
 """One row per allele either facet states. `pos`, `ref` and `alt` are the spelling of the facet that
@@ -239,7 +241,13 @@ truvari's measures of the two extents (null for breakends, which have none), and
 where the two met only once their confidence intervals widened them; `a_end_pos` and `b_end_pos` are
 each stating side's extent (a breakend's is its own position). A breakend row is one adjacency: where
 a facet wrote it as two mate records, the row shows the record of the pair that met (both on
-`chrom`), else the one at the adjacency's first end in canonical order."""
+`chrom`), else the one at the adjacency's first end in canonical order.
+
+`a_derived` and `b_derived` say whether the row each side was read from is one `liftover` derived from a
+reference call (`evidence_basis = ref_block` on a `calls` row, RM355): True for such a row, whose genotype is a
+reference block's or a `0/0` record's re-spelled against the target, not a caller's variant call; False for the
+side's own record; null where the side has no row there. A match with a derived row is the source caller's
+reference call agreeing, not a second variant call (counted in the warnings)."""
 
 SUMMARY = pl.Schema(
     {
@@ -382,6 +390,7 @@ def concordance(
         pieces += _sv_sites(sv_a, sv_b, bnd_a, bnd_b, (a, fa), (b, fb), params, warnings)
     present = [_conform(piece) for piece in pieces if piece is not None]
     sites = pl.concat(present, how="vertical") if present else pl.DataFrame(schema={**SITES, **_ROWS})
+    sites = _with_derived(sites, a.calls, b.calls, warnings)
     sites = _ordered(sites).select(SITES.names())
     excluded_frame = pl.DataFrame(
         [{"facet": side, "reason": reason, "alleles": count} for (side, reason), count in sorted(excluded.items())],
@@ -397,6 +406,39 @@ def concordance(
         excluded=excluded_frame,
         warnings=tuple(warnings),
     )
+
+
+def _with_derived(sites: pl.DataFrame, a: pl.LazyFrame, b: pl.LazyFrame, warnings: list[str]) -> pl.DataFrame:
+    """`a_derived` and `b_derived` from the rows each site was read from (`_a_row`, `_b_row`, the row's place in
+    its facet's `calls`): whether that row is one `liftover` derived from a reference call (RM355). A side with
+    no row recorded but a position it wrote the allele at (a structural variant's pair) has its own record."""
+    out = []
+    for side, calls in (("a", a), ("b", b)):
+        derived = (
+            calls.select(derived_evidence().alias("_d"))
+            .with_row_index("_row")
+            .filter(pl.col("_d"))
+            .select("_row")
+            .collect()["_row"]
+        )
+        row = pl.col(f"_{side}_row")
+        out.append(
+            pl.when(row.is_in(derived.implode()) if derived.len() else pl.lit(False))
+            .then(True)
+            .when(row.is_not_null() | pl.col(f"{side}_pos").is_not_null())
+            .then(False)
+            .alias(f"{side}_derived")
+        )
+    sites = sites.with_columns(out)
+    for side in ("a", "b"):
+        n = int(sites[f"{side}_derived"].fill_null(False).sum())
+        if n:
+            warnings.append(
+                f"{n} allele(s) read against a row of facet {side} that liftover derived from a reference call (evidence_basis "
+                f"ref_block, RM355): its genotype is a reference block's or 0/0 record's on the source, not a variant call; "
+                f"sites.{side}_derived marks them"
+            )
+    return sites
 
 
 def _one_facet(loaded: Loaded, name: str) -> dict:
@@ -980,7 +1022,7 @@ def _block_reading(mine: pl.DataFrame, other: Loaded, *, one_base_ref_silent: bo
 
 def _declared_contigs(loaded: Loaded, facet: Mapping) -> set[str]:
     """Contigs the facet stated (its header) or wrote rows on: where its silence can mean anything."""
-    declared = {canonical_chrom(entry["name"]) for entry in facet.get("header_contigs") or []}
+    declared = {header_chrom(entry["name"], facet.get("contig_map")) for entry in facet.get("header_contigs") or []}
     for frame in (loaded.calls, loaded.blocks):
         declared |= set(frame.select(pl.col("chrom").unique()).collect()["chrom"].to_list())
     return declared

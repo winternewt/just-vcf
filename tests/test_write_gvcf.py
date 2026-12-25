@@ -82,7 +82,7 @@ def setup(tmp_path: Path) -> tuple[ReferenceStore, Loaded]:
 
 
 CALL_KEY = ["chrom", "pos", "source_ref", "alts", "gt", "gt_alleles", "end_pos", "gq", "dp", "ad", "gl", "qual", "filters"]
-BLOCK_COLUMNS = ["chrom", "pos", "end_pos", "kind", "gq", "dp_min", "gl"]
+BLOCK_COLUMNS = ["chrom", "pos", "end_pos", "kind", "gq", "dp_min", "gl", "ploidy"]
 
 
 def test_blocks_round_trip_through_load(tmp_path: Path, setup) -> None:

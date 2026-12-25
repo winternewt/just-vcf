@@ -52,11 +52,11 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   2.x release from `main` may come without the VRS 2.1 change; the release that carries `v3` is the one to wait for.
 - Desk #355 (who runs a weekly dependency bump) closed on its default 2026-12-18: the seat bumps nothing.
 - This repository's issues: #6 (PLINK 2 loader, RM358) and #7 (VCF Zarr loader, RM359), Anton's, answered 2026-12-24;
-  they close in the release that carries each (the lead knows). #6 promises the loader's docs carry the PLINK 1 conversion
+  they close in the release that carries each (the lead knows); both on main in 927f6d3 (2026-12-25), no tag yet. #6 promises the loader's docs carry the PLINK 1 conversion
   step. A plink2-written single-sample male PGEN was asked of just-dna-lite for RM360 (zulip 654793185): answered
   2026-12-24 as a recipe on the public antonkulaga.vcf (654803172), handed to the lead whole (hand-0820485f…); its (c),
   male X read as `[[1, 1]]`, is not filed (the lead agrees: RM360 reads ploidy from SEX). plink2 has no TRUST.md row,
-  so we do not build it: asked just-dna-lite to host the fileset (via the secretary, 2026-12-24); the link goes to the lead.
+  so we do not build it: asked just-dna-lite to host the fileset (via the secretary, 2026-12-24); hosted 2026-12-25 at huggingface.co/datasets/just-dna-seq/plink2-test-fileset (rev 5ab10a80, CC0), link given to the lead (654860032); they ask only to hear of any reading that differs from its README.
 - P29 (2026-12-24, the lead's ask from RM358/RM360): a `.pvar` REF or ALT of `.` refuses a PLINK 2 fileset; real bug at
   datafusion-bio-formats, synthetic only, so held behind dbf #298 #300 #303 (desk #848's rule) unless a real fileset shows it.
 - P7 / polars-bio #537: spec approved and PR #557 opened by the maintainer (2026-12-24, 👍 given); watch it. When a release

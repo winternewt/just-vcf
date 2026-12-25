@@ -41,7 +41,7 @@ from just_vcf.bgzf import BgzfWriter
 from just_vcf.links import CALLER_SPLIT  # noqa: F401 (kept importable here; defined in just_vcf.links)
 from just_vcf.loaders import text as text_loader
 from just_vcf.loaders.text import PAST_ALTS_WARNING, PAST_GT_WARNING, past_alts, past_gt
-from just_vcf.schema import BLOCKS, CALLS, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype, source_ref_read_at_load
+from just_vcf.schema import BLOCKS, CALLS, DERIVED_EVIDENCE, EMPTY_ALLELE, EXTRA, EXTRA_NUMBER, EXTRA_TYPES, BlockKind, EvidenceBasis, ExtraDeclaration, GlSource, PhaseSetKind, RefCheck, SplitSignal, SvClaim, calls_schema, canonical_chrom_expr, conform, declared_dtype, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +154,7 @@ INFO_KEYS: dict[str, tuple[str, str]] = {
     "R2": ("1", "Float"),
     "ER2": ("1", "Float"),
     "DR2": ("A", "Float"),
+    "JUST_VCF_EVIDENCE": ("1", "String"),
 }
 """INFO keys the loader reads, with the Number and Type VCF 4.5 gives them: END and SVLEN for
 `end_pos`, SVLEN also kept per ALT as stated (`svlen`, schema 0.0.25), and the structural-variant keys the SV columns carry (RM282). VCF 4.5 deprecates SVTYPE
@@ -162,7 +163,13 @@ as redundant with ALT; it is read because callers write a type ALT does not say 
 `sv_claim` (it decides whether `concordance` decomposes a `<DEL>` or `<DUP>` into breakends; a VCF 4.3
 file has no definition for it and is read under its own declaration). And the imputation tools'
 per-site quality (RM287), which VCF does not reserve, with the Number and Type the tools declare: minimac's R2 and ER2, Beagle's DR2
-(`IMPUTATION_QUALITY`)."""
+(`IMPUTATION_QUALITY`). And just-vcf's own `EVIDENCE_INFO_KEY`, which `write_vcf` puts on a row
+`liftover` derived from a reference call, read back into `evidence_basis` (RM355)."""
+
+EVIDENCE_INFO_KEY = "JUST_VCF_EVIDENCE"
+"""The INFO key `write_vcf` puts on a row `liftover` derived rather than a caller recorded (`evidence_basis` in
+`schema.DERIVED_EVIDENCE`: `ref_block`, a variant restating a reference call, RM355, D9). Its value is the `evidence_basis`; `load` reads it back there. A reader
+that ignores the key still reads a valid record, which no caller called a variant."""
 
 IMPUTATION_QUALITY: dict[str, str] = {"R2": "imputation_r2", "DR2": "imputation_r2", "ER2": "imputation_empirical_r2"}
 """The imputation tools' per-site INFO keys → the `calls` column each is read into (SCHEMA.md Decision 6,
@@ -200,6 +207,7 @@ CARRIED_COLUMNS: dict[str, str] = {
     "INFO/R2": "calls.imputation_r2",
     "INFO/ER2": "calls.imputation_empirical_r2",
     "INFO/DR2": "calls.imputation_r2",
+    f"INFO/{EVIDENCE_INFO_KEY}": "calls.evidence_basis",
 }
 """Every key of `FORMAT_KEYS` and `INFO_KEYS` → the frame column that carries it, named when
 `keep_fields` asks for one (a carried key is refused there: the frame holds it already)."""
@@ -1649,6 +1657,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
         *_sv_claim_stats(alts),
         *_svlen_stats(alts),
         *_imputation_quality_stats(),
+        (pl.col(f"info_{EVIDENCE_INFO_KEY}").is_not_null() & ~pl.col(f"info_{EVIDENCE_INFO_KEY}").is_in(sorted(DERIVED_EVIDENCE))).sum().alias("evidence_unknown"),
         alts.list.eval(~pl.element().str.contains(_VCF_ALLELE_OR_DASH)).list.any().sum().alias("not_allele_alts"),
         pl.col("fmt_GP").cast(pl.List(pl.Float64), strict=False).is_not_null().sum().alias("gp_rows"),
         (pl.col("fmt_GP").cast(pl.List(pl.Float64), strict=False).list.sum() - 1.0).abs().gt(0.02).sum().alias("gp_off_one"),
@@ -1688,7 +1697,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
     return row
 
 
-STATS_VERSION = 5
+STATS_VERSION = 6
 """Bumped whenever `scan_stats` could return something else for the same file under the same request:
 its own expressions and helpers (`_hq_slots`, `_end_stats`, `_psl_stats`, `_fits`, `_alts_expr`,
 `past_alts`, `past_gt`…), how `read_records` shapes the records before the pass sees them
@@ -1698,7 +1707,8 @@ computed is never read, and the sweep retires its entry. The source of this modu
 `loaders/text.py` is in the key as well (`_STATS_CODE`): an edit that forgets the bump costs a pass,
 never a stale count. 2: the imputation quality keys' counts (`_imputation_quality_stats`, RM287).
 3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`).
-5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19)."""
+5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19).
+6: records whose `JUST_VCF_EVIDENCE` value is none `write_vcf` writes (`evidence_unknown`, RM355)."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
@@ -1938,6 +1948,16 @@ def _tagged(key: str, kind: str) -> pl.Expr:
     return column.str.count_matches(r"\|").fill_null(0) == 4 if kind == "bcftools" else column.is_not_null()
 
 
+def _evidence_basis() -> pl.Expr:
+    """`evidence_basis` from just-vcf's own INFO key (`EVIDENCE_INFO_KEY`, RM355): its value where it is one of
+    `DERIVED_EVIDENCE` (`ref_block`: `write_vcf` marked a row `liftover` derived from a reference call), else
+    `assay`, the caller's own record. Any other
+    value is none just-vcf writes; such a record is read as the caller's, counted in a warning (`scan_stats`'
+    `evidence_unknown`)."""
+    value = pl.col(f"info_{EVIDENCE_INFO_KEY}")
+    return pl.when(value.is_in(sorted(DERIVED_EVIDENCE))).then(value).otherwise(pl.lit(EvidenceBasis.ASSAY.value))
+
+
 def _marker_expr(header: Header) -> pl.Expr:
     """True on a record any declared split marker tags."""
     tagged = [_tagged(key, kind) for key, kind in sorted(header.split_markers.items())]
@@ -2054,14 +2074,15 @@ def _alts_expr() -> pl.Expr:
 
 
 def to_rows(
-    records: pl.LazyFrame, header: Header, stats: dict, text_gt: bool = True, gl_phred: bool = False
+    records: pl.LazyFrame, header: Header, stats: dict, text_gt: bool = True, gl_phred: bool = False, plink_codes: bool = False
 ) -> tuple[pl.LazyFrame, pl.LazyFrame, list[str]]:
     """Lazy `calls` and `blocks` rows (without `facet_id`) from `read_records` output, plus warnings.
 
     `text_gt` is False for a BCF: its genotypes are binary, so the GT text polars-bio renders is
     not something the file wrote, and `source_gt` stays null. `gl_phred` is True for Complete
     Genomics' CGAPipeline, which writes GL as integers in phred units (GQ is the gap between the two
-    best values), so `gl` is GL / 10.
+    best values), so `gl` is GL / 10. `plink_codes` reads contigs 23 to 26 as PLINK's X, Y, XY and MT, for a
+    VCF PLINK wrote for a human genome (`schema.plink_numbered_vcf`, RM364); every other VCF keeps them as named.
 
     Complete Genomics' record classes are read by their declared alleles, whatever the format id:
     `<CGA_CNVWIN>` rows are copy-number windows and are left out; `<CGA_NOCALL>` rows are no-called
@@ -2196,6 +2217,11 @@ def to_rows(
     )
     rows = _phase_sets(rows, psl="PSL" in header.format, ploidy=stats.get("ploidy_max") or 1, v44=v44)
     warnings += psl_warnings(stats)
+    if stats.get("evidence_unknown"):
+        warnings.append(
+            f"{stats['evidence_unknown']} record(s) carry an INFO {EVIDENCE_INFO_KEY} value just-vcf does not write "
+            f"(it writes {', '.join(sorted(DERIVED_EVIDENCE))} on a row liftover derived); read as the caller's own (assay)"
+        )
 
     gp, gp_warning = _gp(header, stats)
     if gp_warning:
@@ -2234,7 +2260,7 @@ def to_rows(
         pl.when(pl.col("fmt_FT").is_in(["", "."])).then(None).otherwise(pl.col("fmt_FT").str.split(";")).alias("sample_filters"),
         pl.col("qual").cast(pl.Float32).alias("qual"),
         (pl.lit(None, dtype=pl.String) if v44 or not text_gt else pl.col("fmt_GT")).alias("source_gt"),
-        canonical_chrom_expr("chrom").alias("chrom"),
+        canonical_chrom_expr("chrom", plink_codes=plink_codes).alias("chrom"),
         pl.col("start").alias("pos"),
         pl.when(pl.col("info_SVTYPE").is_in(["", "."])).then(None).otherwise(pl.col("info_SVTYPE")).alias("sv_type"),
         _ci_pairs("info_CIPOS", pl.col("alts")).alias("cipos"),
@@ -2248,7 +2274,7 @@ def to_rows(
     rows = rows.with_columns(
         pl.when(full_vector).then(allele_list).otherwise(None).alias("source_alleles"),
         pl.lit(RefCheck.NOT_RUN.value).alias("ref_check"),
-        pl.lit(EvidenceBasis.ASSAY.value).alias("evidence_basis"),
+        _evidence_basis().alias("evidence_basis"),
     )
     present = set(rows.collect_schema().names())
     kept = [extra_struct(header, present)] if header.keep else []
@@ -2264,6 +2290,8 @@ def to_rows(
         "gq",
         "dp_min",
         "gl",
+        # The haplotypes the block's GT was written with (RM355): the ploidy of the reference call it states.
+        pl.col("gt").list.len().cast(pl.UInt8).alias("ploidy"),
     )
     return calls, blocks, warnings
 

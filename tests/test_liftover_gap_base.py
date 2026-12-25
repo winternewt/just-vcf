@@ -6,8 +6,8 @@ offset), and the target writes there what the case needs. Contig 2's chain is on
 gap. Expected positions and bases are read off the construction, never off the code's own strings.
 
 Before RM351 every row and block base below sat in a gap and was left behind as `no_chain_block`. Now a single-base
-row there is placed at the blocks' offset and compared with the target's base as on any row (kept, swapped, or
-`ref_mismatch_after_lift`), and a block is cut so that base is a piece of its own, compared too. An indel meeting
+row there is placed at the blocks' offset and compared with the target's base as on any row (kept, swapped, or, since
+RM352, the target's base added as REF), and a block is cut so that base is a piece of its own, compared too. An indel meeting
 the gap, and a base in a longer equal gap, stay as they were: they are the pins and the control.
 """
 
@@ -209,8 +209,9 @@ def one_base_gap_bases(blocks: pl.DataFrame) -> dict[str, set[int]]:
 def assert_gap_bases_are_the_cores_alone(resolved: Loaded, core: Lifted, other: Lifted, chain: Path) -> None:
     """`other` (a lift by pyliftover's positions) differs from `core` (`liftover`) in its blocks only at one-base
     gaps' bases: every piece of `other`'s is `core`'s, `core`'s others are one base each, and the bases `other`
-    leaves `no_chain_block` and `core` does not are exactly the one-base gaps' bases under the blocks, each lifted
-    or left behind as `ref_mismatch_after_lift` by `core`."""
+    leaves `no_chain_block` and `core` does not are exactly the one-base gaps' bases under the blocks, each lifted,
+    a row derived from the block where the target writes another base (RM355), or left behind as
+    `ref_mismatch_after_lift` by `core`."""
     ours, theirs = (Counter(lifted.loaded.blocks.select("chrom", "pos", "end_pos", "kind", "gq").collect().rows()) for lifted in (other, core))
     extra = theirs - ours
     assert not ours - theirs
@@ -222,7 +223,8 @@ def assert_gap_bases_are_the_cores_alone(resolved: Loaded, core: Lifted, other: 
     )
     a, b = other.block_reasons, core.block_reasons
     assert a.get("no_chain_block", 0) - b.get("no_chain_block", 0) == under
-    assert under == extra.total() + b.get("ref_mismatch_after_lift", 0) - a.get("ref_mismatch_after_lift", 0)
+    derived = [lifted.loaded.calls.filter(pl.col("evidence_basis") == "ref_block").select(pl.len()).collect().item() for lifted in (other, core)]
+    assert under == extra.total() + derived[1] - derived[0] + b.get("ref_mismatch_after_lift", 0) - a.get("ref_mismatch_after_lift", 0)
     assert {reason: n for reason, n in a.items() if reason not in ("no_chain_block", "ref_mismatch_after_lift")} == {
         reason: n for reason, n in b.items() if reason not in ("no_chain_block", "ref_mismatch_after_lift")
     }
@@ -259,7 +261,8 @@ def fates(lifted: Lifted) -> dict[str, dict]:
 
 
 def calls(lifted: Lifted) -> dict[str, dict]:
-    return {r["ids"][0]: r for r in lifted.loaded.calls.collect().iter_rows(named=True)}
+    """The lifted rows by their source id; a row derived from a block's base (RM355) has none."""
+    return {r["ids"][0]: r for r in lifted.loaded.calls.collect().iter_rows(named=True) if r["ids"]}
 
 
 def test_a_snv_on_a_one_base_gap_lifts_where_the_target_has_its_ref(lifted: Lifted) -> None:
@@ -294,11 +297,14 @@ def test_a_multiallelic_snv_on_a_one_base_gap_swaps_the_targets_base_into_ref(li
     assert [alleles[i] for i in call["gt"]] == [MULTI_ALT, GAP_TARGET["multi"]]
 
 
-def test_a_snv_whose_bases_the_target_has_neither_of_stays_behind(lifted: Lifted) -> None:
-    fate = fates(lifted)["mismatch"]
-    assert fate["lift_reason"] == "ref_mismatch_after_lift"
-    assert "mismatch" not in calls(lifted)
-    assert lifted.reasons["ref_mismatch_after_lift"] >= 1
+def test_a_snv_whose_bases_the_target_has_neither_of_takes_the_targets_base_as_ref(lifted: Lifted) -> None:
+    """Until RM352 such a row stayed behind as `ref_mismatch_after_lift`; the target's base is now added as REF,
+    the row's own REF and ALT kept after it, and `0/1` becomes `1/2`: the same two bases."""
+    at = GAP0["mismatch"]
+    fate, call = fates(lifted)["mismatch"], calls(lifted)["mismatch"]
+    assert (fate["lift_reason"], fate["lift_pos"], fate["lift_swapped"], fate["lift_ref_added"]) == (None, image1(at) + 1, False, True)
+    assert call["ref"] == T1[image1(at)] == GAP_TARGET["mismatch"]
+    assert (call["alts"], call["gt"]) == ([s1(at), MISMATCH_ALT], [1, 2])
 
 
 def test_a_snv_on_the_minus_strand_gap_lifts_complemented_and_swapped(lifted: Lifted) -> None:
@@ -350,12 +356,18 @@ def test_a_block_over_a_one_base_gap_is_cut_there_and_the_base_is_compared(lifte
     same, differs, two = GAP0["block_same"], GAP0["block_differs"], GAP0["two"]
     # The base the target writes as the source does lifts as a piece of its own, never merged with its neighbours.
     assert {("1", image1(same) - 5, image1(same)), ("1", image1(same), image1(same) + 1), ("1", image1(same) + 1, image1(same) + 6)} <= pieces
-    # Where the target writes another base, the block's reference is not the target's there: the base stays behind.
+    # Where the target writes another base, the block's reference is not the target's there: the base leaves the
+    # block, and the person's base there is a variant on the target, derived from the block (RM355; its ploidy the
+    # contig's calls', all diploid, the block stating no likelihoods).
     assert {("1", image1(differs) - 5, image1(differs)), ("1", image1(differs) + 1, image1(differs) + 6)} <= pieces
     assert not any(p0 <= image1(differs) < p1 for chrom, p0, p1 in pieces if chrom == "1")
+    (derived,) = [r for r in lifted.loaded.calls.collect().iter_rows(named=True) if r["evidence_basis"] == "ref_block"]
+    assert (derived["chrom"], derived["pos"], derived["ref"], derived["alts"], derived["gt"]) == (
+        "1", image1(differs) + 1, GAP_TARGET["block_differs"], [s1(differs)], [1, 1]
+    )
     # The two-base gap is not read: its bases are in no piece.
     assert not any(p0 < image1(two) + 2 and image1(two) < p1 for chrom, p0, p1 in pieces if chrom == "1")
-    assert lifted.block_reasons == {"multiple_targets": 1, "no_chain_block": 2, "ref_mismatch_after_lift": 1}
+    assert lifted.block_reasons == {"multiple_targets": 1, "no_chain_block": 2}
     assert any("block base(s) in a gap of exactly one base" in w for w in lifted.loaded.warnings)
 
 

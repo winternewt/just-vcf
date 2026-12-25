@@ -150,18 +150,42 @@ def test_a_deletion_in_a_run_the_target_has_shorter_spells_the_persons_run(tmp_p
     assert sorted(row["gt"]) == [0, 0]
 
 
+@pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
 @pytest.mark.parametrize("where", sorted(GAP_AT))
-def test_an_allele_the_target_matches_by_no_haplotype_stays_behind(tmp_path: Path, where: str) -> None:
-    """`G>GTT` (six Ts) against a target of five: neither the person's REF copy (four) nor the ALT is
-    the target's run, and writing the target's REF in as a third allele is not done: the row stays
-    behind, counted, rather than lifting as `G>GTT` over five Ts (seven). So does `T>TC` on the run's
-    last T: the C goes before or after the target's extra T by where the chain happens to put its gap
-    (SCHEMA.md's "Not changed" bullet until 0.2.0), and the person's run is four Ts, not five."""
-    chain = gap_chain(len(SHORT), len(LONG), RUN0 + GAP_AT[where], 0, 1, False)
-    records = [record(RUN0, "G", "GTT", "0/1", "six"), record(RUN0 + 4, "T", "TC", "0/1", "beside")]
-    _, lifted = lift(tmp_path, SHORT, LONG, chain, records)
-    assert lifted.report.collect()["lift_reason"].to_list() == ["gap_in_change"] * 2
-    assert lifted.reasons == {"gap_in_change": 2}
+def test_an_allele_the_target_matches_by_no_haplotype_takes_the_targets_run_as_ref(tmp_path: Path, where: str, minus: bool) -> None:
+    """`G>GTT` (six Ts) against a target of five: neither the person's REF copy (four) nor the ALT is the
+    target's run. Carried as written it would lift as `G>GTT` over five Ts (seven); until RM352 it stayed behind.
+    The target's run is now added as REF and both of the person's copies kept as ALTs, so the row spells the
+    person's four and six Ts, `0/1` becoming `1/2`, and names no allele the caller did not weigh. So does `T>TC` on
+    the run's last T, whose C goes before or after the target's extra T by where the chain happens to put its gap
+    (SCHEMA.md's "Not changed" bullet until 0.2.0): the person's copies are four Ts, and four with the C after them,
+    and that is what the lifted row states, wherever the gap, on either strand."""
+    target = oriented(LONG, minus)
+    chain = gap_chain(len(SHORT), len(LONG), RUN0 + GAP_AT[where], 0, 1, minus)
+    cases = {"six": (RUN0, "G", "GTT"), "beside": (RUN0 + 4, "T", "TC")}
+    records = [record(pos, ref, alt, "0/1", name) for name, (pos, ref, alt) in cases.items()]
+    _, lifted = lift(tmp_path, SHORT, target, chain, records)
+    report = {r["ids"][0]: r for r in lifted.report.collect().iter_rows(named=True)}
+    assert {name: (r["lift_reason"], r["lift_swapped"], r["lift_ref_added"]) for name, r in report.items()} == {name: (None, False, True) for name in cases}
+    calls = {r["ids"][0]: r for r in lifted.loaded.calls.collect().iter_rows(named=True)}
+    for name, (pos, ref, alt) in cases.items():
+        row = calls[name]
+        assert stated(target, row, minus) == person(SHORT, pos, ref, alt, [0, 1], minus), name
+        assert row["gt"] == [1, 2] and row["ref"] == target[row["pos"] - 1 : row["pos"] - 1 + len(row["ref"])], name
+        alleles = [row["ref"], *row["alts"]]
+        assert [alleles[i] for i in row["gt"]] == row["gt_alleles"], name
+    assert any(w.startswith("2 lifted row(s) had a target REF that is none of their alleles") for w in lifted.loaded.warnings)
+
+
+@pytest.mark.parametrize("where", sorted(GAP_AT))
+def test_a_target_run_holding_an_n_is_no_allele_to_add(tmp_path: Path, where: str) -> None:
+    """The control: where the target's bases over the window hold an `N`, the target does not say what its run is,
+    so there is no sequence to add as REF. The indel stays behind as `gap_in_change`, as it did before RM352."""
+    target = LEFT + "TTNTT" + RIGHT
+    chain = gap_chain(len(SHORT), len(target), RUN0 + GAP_AT[where], 0, 1, False)
+    _, lifted = lift(tmp_path, SHORT, target, chain, [record(RUN0, "G", "GT", "0/1", "five")])
+    (report,) = lifted.report.collect().iter_rows(named=True)
+    assert report["lift_reason"] == "gap_in_change"
     assert lifted.loaded.calls.collect().height == 0
 
 
@@ -246,9 +270,11 @@ BLOCK_TARGET_PLUS = "".join(random_bases(1, avoid=b) if i in (DIFF, BETWEEN_DIFF
 @pytest.mark.parametrize("minus", [False, True], ids=["plus", "minus"])
 def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Path, minus: bool) -> None:
     """A `ref` block over source 101..140 holds the base at 121, which the target writes otherwise: the
-    block is cut there, the base left behind and counted; on either side it lifts as before. A `ref`
-    block over 151..158 lifts whole: the base at 146 between the two differs, but no block covers it. A
-    no-call block over 161..180, whose base 171 differs too, claims no base, and lifts whole."""
+    block is cut there; on either side it lifts as before. Since RM355 the base is the variant the block
+    implies there, a `calls` row at the block's GT ploidy, never left behind (`tests/test_liftover_derived.py`
+    has the cases). A `ref` block over 151..158 lifts whole: the base at 146 between the two differs, but no
+    block covers it, and it gives no row. A no-call block over 161..180, whose base 171 differs too, claims no
+    base, lifts whole, and gives no row."""
     target = oriented(BLOCK_TARGET_PLUS, minus)
     strand = "-" if minus else "+"
     chain = f"chain 100 1 200 + 0 200 1 200 {strand} 0 200 1\n200\n\n"
@@ -267,8 +293,11 @@ def test_a_reference_block_leaves_the_base_the_assemblies_differ_at(tmp_path: Pa
     got = sorted((r["pos"], r["end_pos"], r["kind"]) for r in blocks.iter_rows(named=True))
     expected = sorted([(*image(101, DIFF), "ref"), (*image(DIFF + 2, 140), "ref"), (*image(151, 158), "ref"), (*image(161, 180), "no_call")])
     assert got == expected
-    assert lifted.block_reasons == {"ref_mismatch_after_lift": 1}
-    assert any("[ref_mismatch_after_lift]" in w and "block base(s)" in w for w in lifted.loaded.warnings)
-    # Every source base is in a lifted block or counted behind.
-    assert sum(e - p + 1 for p, e, _ in got) + sum(lifted.block_reasons.values()) == 40 + 8 + 20
+    assert lifted.block_reasons == {}
+    (derived,) = lifted.loaded.calls.collect().iter_rows(named=True)
+    at = image(DIFF + 1, DIFF + 1)[0]
+    target_base, source_base = (revcomp(BLOCK_TARGET_PLUS[DIFF]), revcomp(BLOCK_SOURCE[DIFF])) if minus else (BLOCK_TARGET_PLUS[DIFF], BLOCK_SOURCE[DIFF])
+    assert (derived["pos"], derived["ref"], derived["alts"], derived["gt"], derived["evidence_basis"]) == (at, target_base, [source_base], [1, 1], "ref_block")
+    # Every source base is in a lifted block or the derived row.
+    assert sum(e - p + 1 for p, e, _ in got) + 1 == 40 + 8 + 20
     assert Counter(kind for *_, kind in got) == {"ref": 3, "no_call": 1}

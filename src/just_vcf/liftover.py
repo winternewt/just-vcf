@@ -32,8 +32,9 @@ short:
    the person `G>GT`), carrying the change would add the person's extra `T` to the target's. Each
    allele's haplotype over a window holding both is compared with the target's bases there: equal to
    REF's keeps the row, equal to an ALT's swaps it (here: the person's five Ts are the target's REF),
-   equal to none leaves it behind as `gap_in_change`; the lifted alleles are those haplotypes on the
-   target, trimmed as `normalize` trims (`_place_repeat`).
+   equal to none adds the target's sequence as REF before every allele (RM352), and a window no one chain
+   maps, or holding an `N`, leaves it behind as `gap_in_change`; the lifted alleles are those haplotypes on
+   the target, trimmed as `normalize` trims (`_place_repeat`).
 3. **Alleles.** On a minus-strand block every allele is reverse-complemented. An indel whose alleles
    all start with one base (VCF's padding base) then has that base at their end instead, so it is
    re-anchored: the base is dropped from every allele and the target's base before the lifted span
@@ -42,7 +43,9 @@ short:
    REF is then read from the target sequence over the lifted span (charter 10: never carried over).
    Where it equals the parent's REF the row keeps its alleles; where it equals one of the ALTs, REF
    and that ALT swap and the genotype indices follow (`bcftools +liftover`'s and Picard's swap);
-   where it equals none, the row is unlifted (`ref_mismatch_after_lift`). "The parent's REF" is
+   where it equals none, it is added as REF, the row's own REF and ALTs kept after it as ALTs and every genotype
+   index one higher (RM352: `G>C` 0/1 on a target `A` is `A>G,C` 1/2), unless it holds an `N` or the row has no
+   sequence ALT (`ref_mismatch_after_lift`). "The parent's REF" is
    `ref`, the bases read from the source assembly: a row whose source REF contradicts them
    (`ref_check = mismatch`) is not lifted at all (`source_ref_mismatch`), and one whose source REF
    states no base (`unstated`: a copy-number caller's `N`, F23) lifts as a `match` row does when no
@@ -50,14 +53,21 @@ short:
    (`source_ref_unstated`): that ALT was spelled against the `N`, so comparing the target's base with
    it, swapping and re-indexing the genotype would set an allele the source never placed against a
    base (`N` → `G`, `0/0`, over `A` where the target reads `G`, would lift as `G` → `A`, `1/1`).
+   **A reference call over a base the target writes otherwise** (3a, RM355, D9): a single-base `0/0` record
+   with no ALT left as `ref_mismatch_after_lift` is the variant the call implies on the target, REF the
+   target's base, ALT the source's, every haplotype that ALT, marked `evidence_basis = ref_block`
+   (`_derived_sites`); the report says `lift_derived`. A `0/0` naming an ALT the target's base is not gains the
+   target's REF (RM352, above) and is marked `ref_block` alike, `lift_ref_added` and `lift_derived` both.
 4. **Blocks.** A reference or no-call block's span is cut wherever the chain's mapping changes
    (the same axis as step 2): each piece inside one block with one target lifts, with the block's
    `kind`, `gq`, `dp_min` and `gl` unchanged; the pieces in no block, in more than one target, or on
    a target contig the collection lacks stay behind, counted in bases. A block that maps whole to one
    interval lifts whole; one crossing a chain gap or edge becomes several blocks, never one stretched
    over the gap. A `ref` piece is cut again at each base where the target's base (complemented on a
-   minus strand) is not the source's: the block called the source's base there, and that base stays
-   behind as `ref_mismatch_after_lift`, counted (RM335); a `no_call` piece claims no base and lifts whole. A piece on a minus-strand block or another contig lifts like a row does (a block has
+   minus strand) is not the source's: the block called the source's base there (RM335), so the person carries
+   a variant on the target, written as a `calls` row, REF the target's base, ALT the source's, at the block's
+   ploidy, `evidence_basis = ref_block` (RM355, D9); where the ploidy is unknown or a base is not ACGT the base
+   stays behind as `ref_mismatch_after_lift`, counted. A `no_call` piece claims no base and lifts whole. A piece on a minus-strand block or another contig lifts like a row does (a block has
    no allele to complement). The frame keeps no block REF: an export reads it from the target
    (`write_vcf(..., blocks=True)` reads `ref_seqcol_digest`, which is the target's).
 5. **Symbolic SVs** (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`, `<CNn>`, `<INS>`, subtypes included, every
@@ -86,14 +96,19 @@ short:
    form turns by POS's strand alone (`breakends.turned` with the mate on a plus strand), `ciend` as it was.
 7. **Withheld in this slice**, each counted: a minus-strand indel or SV whose new anchor would be
    before the target contig's first base, breakend ALTs that are none of the forms or sit beside
-   another kind of allele, other symbolic alleles and `*`, and rows flagged as one record of a
-   pre-split site.
+   another kind of allele, other symbolic alleles, a `*` with no sequence ALT beside it, and rows
+   flagged as one record of a pre-split site. A `*` beside a sequence ALT is carried in its slot as it
+   is: never complemented, re-anchored or compared with the target, and no length or padding base of
+   its own (RM354).
 
 A lifted row's `source_ref`, `ref_check`, `source_gt` and VRS ids are null, and so are a sequence row's
 `cipos` and `ciend`: they described the source's representation on the source assembly (an SV's
 intervals are about its two ends, which step 5 places, so they carry). `gl`, `gp` and `ad` stay indexed over
-`source_alleles`, never reordered (SCHEMA.md Decision 2); a swapped row's `dosage` is withheld, since it
-counted the other allele, and so are its `alt_copy_numbers` (INFO CN, one per ALT), its `sv_claim`
+`source_alleles`, never reordered (SCHEMA.md Decision 2), and give no value for a REF the lift added, whose slots
+`write_vcf` writes missing; such a row's per-ALT columns gain a missing first slot and its dosage is withheld. A
+swapped row's `dosage` counted the other allele,
+so it is the ploidy its genotype shows less that count where the row has one ALT, and withheld otherwise (RM353:
+no ploidy is assumed). Withheld too are its `alt_copy_numbers` (INFO CN, one per ALT), its `sv_claim`
 (INFO SVCLAIM, one per ALT) and its `svlen` (INFO SVLEN, one per ALT): the swapped ALT's slot now holds
 the old REF, whose copy number, claim and length the source did not state. Re-mint ids on the target with `mint_vrs_ids`.
 
@@ -116,7 +131,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from bisect import bisect_right
-from itertools import accumulate, combinations_with_replacement, pairwise
+from itertools import accumulate, pairwise
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
@@ -139,6 +154,7 @@ from just_vcf.schema import (
     SCHEMA_VERSION,
     AbsenceMeans,
     AssemblyLabelBasis,
+    EvidenceBasis,
     ExtraDeclaration,
     RefCheck,
     array_row,
@@ -155,12 +171,14 @@ from just_vcf.schema import (
     extra_rebuilt,
     extra_unfit_warning,
     extra_withheld_warning,
+    genotype_order,
+    genotypes_shifted,
     unstated_sequence_alt,
 )
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 23
+LIFT_VERSION = 25
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -189,7 +207,15 @@ carried across and stated the person's difference on top of the assemblies' own 
 block cut at each base the target writes otherwise than the source, that base left behind as
 `ref_mismatch_after_lift` (RM335); 23: a single-base row, or a block's base, in a gap of exactly one base on both
 sides of one chain read as aligned, at the offset of the blocks either side, and its REF compared as on any row,
-where it was `no_chain_block` (RM351).
+where it was `no_chain_block` (RM351); 24: a `ref` block's base, or a single-base `0/0` record with no ALT,
+where the target writes another base lifts as the variant the reference call implies there, REF the target's
+base, ALT the source's, marked `evidence_basis = ref_block`, where it was left behind as `ref_mismatch_after_lift`
+(RM355, D9); 25: a swapped row's dosage carried as the genotype's ploidy less it, for one
+ALT, where it was withheld on every swapped row (RM353); a `*` beside a sequence ALT carried as it is, where the row was
+`allele_not_sequence` (RM354); a target REF that is none of a row's alleles added as REF, every allele kept as an ALT,
+where the row was `ref_mismatch_after_lift`, or `gap_in_change` for an indel in a repeat (RM352); each built as 24
+beside RM355's 24, and merged after it, where a `0/0` naming an ALT that gains the target's REF is marked
+`evidence_basis = ref_block`, as step 3a marks a reference call re-spelled.
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -246,7 +272,8 @@ REASON_TEXT: dict[str, str] = {
     "source_ref_mismatch": "the source REF disagrees with the source assembly (ref_check mismatch)",
     "source_ref_unstated": "the source REF states no base (ref_check unstated) and an ALT is a base sequence, spelled against that N",
     "allele_not_sequence": (
-        "an allele that is not a base sequence and no symbolic SV the lift reads (`*`, `<*>`, `<TRA>`, a symbolic SV beside a sequence ALT), "
+        "an allele that is not a base sequence and no symbolic SV the lift reads (`*` with no sequence ALT beside it, `<*>`, `<TRA>`, "
+        "a symbolic SV beside a sequence ALT), "
         "or an SV or segment whose REF is longer than its one padding base"
     ),
     "split_flagged": "flagged as one record of a pre-split site (RM270); run rejoin_split first",
@@ -261,15 +288,17 @@ REASON_TEXT: dict[str, str] = {
     "gap_in_change": (
         "its REF span crosses a gap of one chain inside the bases an allele changes, or where an indel in a repeat could equally be placed, "
         "so the change has no one place on the target; or an indel's repeat holds a gap of one chain where it could equally sit, "
-        "and the target's sequence over the repeat is no allele's haplotype (RM335)"
+        "and no one chain maps the window over the repeat, or the target's sequence there holds an N (RM335, RM352)"
     ),
     "gap_too_large": "its REF span crosses a gap of one chain of GAP_LIMIT bases or more on either side",
     "multiple_targets": "it lies in more than one chain block (overlapping chains), so its target is ambiguous",
     "target_contig_unmatched": "the chain's target contig is not in the target collection, or its size differs",
     "indel_minus_strand": "an indel or SV on a minus-strand block lifted to the target contig's first base, with no base before it to anchor on",
     "ref_mismatch_after_lift": (
-        "the target's REF equals none of the row's alleles (an SV's: its padding base differs); "
-        "for a reference block's base, the target's base is not the source's base the block called (RM335)"
+        "the target's REF equals none of the row's alleles and cannot be added as REF (it holds an N, or the row has no "
+        "sequence ALT, RM352) nor read as a reference call a variant is derived from (RM355), or an SV's or breakend's "
+        "padding base differs; for a reference block's base, the target's base is not the source's base the block called "
+        "(RM335) and no variant could be derived there (the block's ploidy unknown, or a base not ACGT; RM355)"
     ),
     "breakend_not_lifted": (
         "a breakend ALT that is none of VCF's four forms or a single breakend (brackets that do not pair, bases other than ACGTN), "
@@ -318,16 +347,27 @@ REPORT = pl.Schema(
         "lift_pos": pl.UInt32,
         "lift_strand": pl.String,
         "lift_swapped": pl.Boolean,
+        "lift_ref_added": pl.Boolean,
         "lift_reason": pl.String,
+        "lift_derived": pl.Boolean,
     }
 )
 """`Lifted.report`: the parent's `calls` row, then where it went (`lift_chrom`, 1-based `lift_pos`,
-the block's strand `+`/`-`, whether REF and an ALT swapped) or why not (`lift_reason`, null when lifted)."""
+the block's strand `+`/`-`, whether REF and an ALT swapped, whether the target's REF was added before the row's
+alleles, RM352) or why not (`lift_reason`, null when lifted), and `lift_derived`: True where the lifted row is a
+variant derived from the parent's reference call, a single-base `0/0` record with no ALT over a base the target
+writes otherwise (RM355, D9), or a `0/0` record naming an ALT whose target REF was added (then `lift_ref_added`
+is True too: RM352 built its alleles, and D9 marks it), False on any other lifted row, null where it did not lift. A
+row derived from a block has no parent row here: it is counted in the warnings, and marked in the facet
+(`evidence_basis = ref_block`)."""
 
 BLOCK_REPORT = pl.Schema({"lift_reason": pl.String, "pieces": pl.UInt64, "bases": pl.UInt64})
 """What a lift left behind of the `blocks` frame: per reason, the pieces and the bases in them."""
 
 _SEQUENCE = r"^[ACGTN]+$"
+_STAR = "*"
+"""VCF's allele missing because of an overlapping deletion (VCF 4.3 §1.6.1). It has no bases: beside a sequence
+ALT it is carried in its slot as it is, never complemented, re-anchored or compared with the target (RM354)."""
 _SV_ALLELE = rf"^<({'|'.join((*_SV_LENGTH_TYPES, 'INS'))})(:[^>]*)?>$"
 """A symbolic SV allele the lift reads: the loader's length types (`<DEL>`, `<DUP>`, `<INV>`, `<CNV>`,
 `<CNn>`, subtypes included), whose extent is `end_pos`, and `<INS>`, a point at its anchor."""
@@ -831,6 +871,7 @@ def _lift_into(
     positions = positions if positions is not None else _ChainPositions(chain)
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
+    calls_shape = calls_schema(source.collect_schema())
     sources = _single(store, source_digest)
     counts: Counter[str] = Counter()
     lifted_parts: list[Path] = []
@@ -846,10 +887,15 @@ def _lift_into(
             lifted.write_parquet(lifted_parts[-1], row_group_size=SPILL_ROW_GROUP)
     staged.unlink()
 
-    calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
-    blocks_parts, block_report = _lift_blocks_into(
-        spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources, gap_bases=isinstance(positions, _ChainPositions)
+    blocks_parts, block_report, derived = _lift_blocks_into(
+        spill, staged_blocks, chain, source_ok, target_contigs, facet_id, counts, store, sources, gap_bases=isinstance(positions, _ChainPositions),
+        calls_shape=calls_shape,
     )
+    if derived.height:
+        # The variants derived from `ref` blocks (RM355) go in with the lifted rows, sorted with them below.
+        lifted_parts.append(spill.stage / "lifted-derived.parquet")
+        derived.write_parquet(lifted_parts[-1], row_group_size=SPILL_ROW_GROUP)
+    calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
     block_report_parts: list[Path] = []
     if block_report.height:
         block_report_parts.append(spill.stage / "block-report.parquet")
@@ -945,11 +991,14 @@ def _lift_blocks_into(
     store: ReferenceStore,
     sources: dict[str, Contig],
     gap_bases: bool = True,
-) -> tuple[list[Path], pl.DataFrame]:
+    calls_shape: pl.Schema = CALLS,
+) -> tuple[list[Path], pl.DataFrame, pl.DataFrame]:
     """Lift the staged `blocks` a group of whole source contigs at a time, as `_lift_into` lifts the
-    calls: the lifted blocks' files, in canonical order in parts of whole target contigs, and the
-    `BLOCK_REPORT` of what stayed behind. `gap_bases` reads a one-base gap's base as aligned (RM351): the
+    calls: the lifted blocks' files, in canonical order in parts of whole target contigs, the
+    `BLOCK_REPORT` of what stayed behind, and the `calls` rows derived from `ref` blocks where the target
+    writes another base (RM355), in `calls_shape`. `gap_bases` reads a one-base gap's base as aligned (RM351): the
     chain's own positions do, another reading of them (pyliftover's) does not, as for the rows."""
+    derived: list[pl.DataFrame] = []
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     pieces: list[Path] = []
@@ -964,9 +1013,13 @@ def _lift_blocks_into(
         lifted: list[pl.DataFrame] = []
         for chrom in batch:
             if source_ok.get(chrom):
-                pieces_of, behind = _lift_block_contig(rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases)
+                pieces_of, behind, derived_of = _lift_block_contig(
+                    rows.pop(chrom), chrom, chain, True, targets, facet_id, counts, store, sources.get(chrom), gap_bases
+                )
                 left.append(behind)
                 lifted.append(pieces_of)
+                if derived_of.height:
+                    derived.append(derived_of)
         if any(frame.height for frame in lifted):
             pieces.append(spill.stage / f"lifted-blocks-{index:05d}.parquet")
             pl.concat(lifted, how="vertical").write_parquet(pieces[-1], row_group_size=SPILL_ROW_GROUP)
@@ -983,7 +1036,39 @@ def _lift_blocks_into(
         .sort("lift_reason")
         .select(BLOCK_REPORT.names())
     )
-    return parts, report
+    return parts, report, _derived_calls(pl.concat(derived) if derived else pl.DataFrame(schema=_DERIVED), facet_id, calls_shape)
+
+
+_DERIVED = pl.Schema(
+    {"chrom": pl.String, "_q": pl.Int64, "ref": pl.String, "_alt": pl.String, "_ploidy": pl.Int64, "gq": BLOCKS["gq"], "dp_min": BLOCKS["dp_min"]}
+)
+"""A base of a `ref` block the target writes otherwise, as `_reference_differs` finds it: the target contig, the
+0-based forward target position, the target's base (REF), the source's base on the target's strand (ALT), the
+block's ploidy, GQ and MIN_DP."""
+
+
+def _derived_calls(found: pl.DataFrame, facet_id: str, shape: pl.Schema) -> pl.DataFrame:
+    """The `calls` rows derived from `ref` blocks' bases (RM355, D9), in `shape`: REF the target's base, ALT the
+    source's, every haplotype at the block's ploidy that ALT, `gq` the block's and `dp` its MIN_DP (the least
+    depth over the block, so at this base a floor), `evidence_basis = ref_block`; no likelihood (the block's
+    are over `[REF, <*>]` of the source, no vector over these two alleles), no filter, no phase."""
+    rows = found.select(
+        pl.lit(facet_id).alias("facet_id"),
+        "chrom",
+        _to_pos(pl.col("_q")).alias("pos"),
+        _to_pos(pl.col("_q")).alias("end_pos"),
+        "ref",
+        pl.lit(True).alias("source_ref_read"),
+        pl.concat_list(pl.col("_alt")).alias("alts"),
+        pl.col("_alt").repeat_by(pl.col("_ploidy")).alias("gt_alleles"),
+        pl.lit(1, dtype=pl.UInt8).repeat_by(pl.col("_ploidy")).alias("gt"),
+        pl.lit(EvidenceBasis.REF_BLOCK.value).alias("evidence_basis"),
+        "gq",
+        pl.col("dp_min").alias("dp"),
+    )
+    return rows.select(
+        [pl.col(name).cast(dtype) if name in rows.columns else pl.lit(None, dtype=dtype).alias(name) for name, dtype in shape.items()]
+    )
 
 
 def _lift_block_contig(
@@ -997,9 +1082,10 @@ def _lift_block_contig(
     store: ReferenceStore | None = None,
     source: Contig | None = None,
     gap_bases: bool = False,
-) -> tuple[pl.DataFrame, pl.DataFrame]:
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """One source contig's blocks: (the lifted pieces as `blocks` rows, the pieces left behind as
-    `lift_reason` and `_length` in bases).
+    `lift_reason` and `_length` in bases, the bases a `ref` piece called where the target writes otherwise,
+    as `_DERIVED` rows, RM355).
 
     Each block is cut at every segment of the chain's axis it overlaps (`_segments`: the axis is cut
     wherever the set of targets changes, so a gap, a block edge or a change of offset is a cut). A
@@ -1007,7 +1093,8 @@ def _lift_block_contig(
     `gap_bases`, a piece on a one-base gap's base (`_gap_bases`, a piece of one base, since its segment is that
     base) lifts by the offset of the blocks either side (RM351), and is compared as below.
     A `ref` piece is then cut again at each base the target writes otherwise than the source (RM335,
-    `_reference_differs`): the block called the source's base there, which is not the target's REF.
+    `_reference_differs`): the block called the source's base there, which is not the target's REF, so that
+    base is the variant the call implies on the target (RM355), at the block's ploidy (`_block_ploidy`).
     """
     counts["blocks"] += rows.height
     start, end = _span(pl.col("pos"), pl.col("end_pos").cast(pl.Int64) - pl.col("pos").cast(pl.Int64) + 1)
@@ -1017,7 +1104,7 @@ def _lift_block_contig(
         reason = "contig_not_in_chain" if contig_ok is None else "chain_contig_mismatch" if contig_ok is False else "no_chain_block"
         counts["blocks_left"] += rows.height
         behind = work.select(pl.lit(reason).alias("lift_reason"), (pl.col("_e0") - pl.col("_s0")).alias("_length"))
-        return pl.DataFrame(schema=BLOCKS), behind
+        return pl.DataFrame(schema=BLOCKS), behind, pl.DataFrame(schema=_DERIVED)
     segments = _contig_segments(chain, chrom).with_columns(pl.col("seg_start").shift(-1).fill_null(_FAR).alias("seg_end"))
     first = (
         work.select("_b", "_s0")
@@ -1062,8 +1149,9 @@ def _lift_block_contig(
     offset = pl.col("_p0") - pl.col("t_start")
     q0 = pl.when(pl.col("q_minus")).then(pl.col("q_size") - (pl.col("q_start") + offset + length)).otherwise(pl.col("q_start") + offset)
     cut = cut.with_columns(reason.alias("lift_reason"), length.alias("_length"), target.alias("_q_chrom"), q0.alias("_q0"))
+    derived = pl.DataFrame(schema=_DERIVED)
     if store is not None and source is not None:
-        cut = _reference_differs(cut, store, source, targets)
+        cut, derived = _reference_differs(cut, store, source, targets, counts)
     ok = pl.col("lift_reason").is_null()
     per_block = cut.group_by("_b").agg(ok.sum().alias("lifted"), (~ok).sum().alias("left"))
     counts["blocks_whole"] += per_block.filter((pl.col("lifted") == 1) & (pl.col("left") == 0)).height
@@ -1080,7 +1168,7 @@ def _lift_block_contig(
         (pl.col("_q0") + pl.col("_length")).cast(pl.UInt32).alias("end_pos"),
         *[pl.col(name) for name in BLOCKS.names() if name not in ("facet_id", "chrom", "pos", "end_pos")],
     )
-    return out.cast(dict(BLOCKS)), cut.filter(~ok).select("lift_reason", "_length")
+    return out.cast(dict(BLOCKS)), cut.filter(~ok).select("lift_reason", "_length"), derived
 
 
 DIFFER_READ = 1 << 24
@@ -1104,19 +1192,38 @@ def _differing(a: str, b: str) -> list[int]:
     return sorted(found)
 
 
-def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig]) -> pl.DataFrame:
+def _block_ploidy(ploidy: int | None, gl: list[float] | None) -> int | None:
+    """A `ref` block's ploidy: the one its own GT was written with (`blocks.ploidy`, schema 0.0.29), else its
+    likelihoods' (k + 1 values over `[REF, <*>]` for ploidy k), else unknown. Never assumed: not 2, as bcftools
+    takes where nothing says (the proposal for RM353 rejects it too), and not the contig's calls' (the writer's
+    choice when it writes a block back), since a caller writes a male's X calls haploid beside diploid blocks."""
+    if ploidy:
+        return ploidy
+    if gl is not None and len(gl) >= 2:
+        return len(gl) - 1
+    return None
+
+
+def _reference_differs(
+    cut: pl.DataFrame, store: ReferenceStore, source: Contig, targets: dict[str, Contig], counts: Counter[str] | None = None
+) -> tuple[pl.DataFrame, pl.DataFrame]:
     """`_lift_block_contig`'s pieces, each lifted `ref` piece cut at every base where the target's base
-    (complemented on a minus strand) is not the source's: the block said the person has the source's
-    base there, which on the target is no longer REF. That base stays behind as
-    `ref_mismatch_after_lift`, a base long, and the bases either side lift as pieces of their own. A
-    `no_call` piece claims no base and lifts whole.
+    (complemented on a minus strand) is not the source's, and the bases so cut out as `_DERIVED` rows. The
+    block said the person has the source's base there, which on the target is no longer REF: the person
+    carries a variant there, the source's base as ALT on the target's base as REF, at the block's ploidy
+    (RM355, D9; `_derived_calls` writes it). Where the two bases are not both A, C, G or T, or the block's
+    ploidy is unknown (`_block_ploidy`), the base stays behind as `ref_mismatch_after_lift`, a base long, as
+    RM335 left every such base. Either way the bases either side lift as pieces of their own. A `no_call`
+    piece claims no base and lifts whole.
 
     The two assemblies are compared once per axis segment the `ref` pieces lie in, from the first such
     piece's start to the last one's end, `DIFFER_READ` bases at a time; the pieces holding a differing
     base are found by a sorted search, and only they are cut."""
+    counts = counts if counts is not None else Counter()
+    none = pl.DataFrame(schema=_DERIVED)
     open_ref = cut.with_row_index("_piece").filter(pl.col("lift_reason").is_null() & (pl.col("kind") == BlockKind.REF.value))
     if open_ref.is_empty():
-        return cut
+        return cut, none
     spans = (
         open_ref.group_by("seg")
         .agg(pl.col("_p0").min(), pl.col("_p1").max(), *(pl.col(name).first() for name in ("t_start", "q_start", "q_size", "q_minus", "_q_chrom")))
@@ -1129,6 +1236,9 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
             q0 = q_size - (q_start + c0 - t_start + c1 - c0) if minus else q_start + c0 - t_start
             chunks.append((c0, c1, chrom, q0, minus))
     found: list[int] = []
+    # Each differing source base: the target contig, its 0-based forward target position, the target's base
+    # there and the source's base carried to the target's strand.
+    bases: dict[int, tuple[str, int, str, str]] = {}
     batch: list[tuple[int, int, str, int, bool]] = []
     size = 0
     for index, chunk in enumerate(chunks):
@@ -1140,17 +1250,23 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
         for chrom in sorted({entry[2] for entry in batch}):
             mine = [(entry, text) for entry, text in zip(batch, ours) if entry[2] == chrom]
             theirs = store.fetch(targets[chrom], [(q0, q0 + c1 - c0) for (c0, c1, _, q0, _), _ in mine])
-            for ((c0, _, _, _, minus), text), other in zip(mine, theirs):
-                found += [c0 + offset for offset in _differing(text, _revcomp(other) if minus else other)]
+            for ((c0, c1, _, q0, minus), text), other in zip(mine, theirs):
+                for offset in _differing(text, _revcomp(other) if minus else other):
+                    found.append(c0 + offset)
+                    back = c1 - c0 - 1 - offset
+                    bases[c0 + offset] = (
+                        (chrom, q0 + back, other[back], text[offset].translate(_BASE_COMPLEMENT)) if minus else (chrom, q0 + offset, other[offset], text[offset])
+                    )
         batch, size = [], 0
     if not found:
-        return cut
+        return cut, none
     differing = pl.Series(sorted(found), dtype=pl.Int64)
     first = differing.search_sorted(open_ref["_p0"], side="left")
     last = differing.search_sorted(open_ref["_p1"], side="left")
     hits = {piece: differing[lo:hi].to_list() for piece, lo, hi in zip(open_ref["_piece"], first, last) if hi > lo}
     split = open_ref.filter(pl.col("_piece").is_in(list(hits)))
     parts: list[dict] = []
+    derived: list[dict] = []
     for piece in split.iter_rows(named=True):
         edges = [piece["_p0"] - 1, *hits[piece["_piece"]], piece["_p1"]]
         for left, right in pairwise(edges):
@@ -1158,10 +1274,19 @@ def _reference_differs(cut: pl.DataFrame, store: ReferenceStore, source: Contig,
                 p0, p1 = left + 1, right
                 q0 = piece["_q0"] + (piece["_p1"] - p1 if piece["q_minus"] else p0 - piece["_p0"])
                 parts.append({**piece, "_p0": p0, "_p1": p1, "_length": p1 - p0, "_q0": q0})
-        parts += [{**piece, "_p0": base, "_p1": base + 1, "_length": 1, "lift_reason": "ref_mismatch_after_lift"} for base in hits[piece["_piece"]]]
+        k = _block_ploidy(piece["ploidy"], piece["gl"])
+        for base in hits[piece["_piece"]]:
+            chrom, q, target_base, source_base = bases[base]
+            if k is not None and target_base in "ACGT" and source_base in "ACGT":
+                derived.append({"chrom": chrom, "_q": q, "ref": target_base, "_alt": source_base, "_ploidy": k, "gq": piece["gq"], "dp_min": piece["dp_min"]})
+                continue
+            counts["derived_block_no_ploidy" if k is None else "derived_block_not_base"] += 1
+            # Left behind, a base long, at its own place on the target (`_q0` is never read for a piece left behind).
+            parts.append({**piece, "_p0": base, "_p1": base + 1, "_length": 1, "_q0": q, "lift_reason": "ref_mismatch_after_lift"})
+    counts["derived_block_rows"] += len(derived)
     pieces = pl.DataFrame(parts, schema=split.schema).drop("_piece")
     kept = cut.with_row_index("_piece").filter(~pl.col("_piece").is_in(list(hits))).drop("_piece")
-    return pl.concat([kept, pieces], how="vertical").sort("_b", "_p0", maintain_order=True)
+    return pl.concat([kept, pieces], how="vertical").sort("_b", "_p0", maintain_order=True), pl.DataFrame(derived, schema=_DERIVED)
 
 
 def _derived_id(parent_id: str, chain_sha256: str, target: str, positions: dict[str, object] | None = None) -> str:
@@ -1271,7 +1396,10 @@ def _lift_contig(
     contig_ok = source_ok.get(chrom)
     counts["rows"] += rows.height
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
-    not_sequence = alts.list.eval(~pl.element().str.to_uppercase().str.contains(_SEQUENCE)).list.any()
+    # A `*` is no sequence, but beside a sequence ALT it is carried as it is (RM354); alone it says nothing to lift.
+    star = alts.list.contains(_STAR)
+    sequence_alt = alts.list.eval(pl.element().str.to_uppercase().str.contains(_SEQUENCE)).list.any()
+    not_sequence = alts.list.eval(~pl.element().str.to_uppercase().str.contains(_SEQUENCE) & (pl.element() != _STAR)).list.any() | (star & ~sequence_alt)
     breakend = alts.list.eval(pl.element().str.to_uppercase().str.contains(_BREAKEND)).list.any()
     ref_length = pl.col("ref").str.len_chars().cast(pl.Int64)
     liftable_breakend = ((alts.list.len() > 0) & alts.list.eval(pl.element().str.to_uppercase().str.contains(_LIFTABLE_BREAKEND)).list.all() & (ref_length == 1)).fill_null(False)
@@ -1302,7 +1430,7 @@ def _lift_contig(
     )
 
     candidates = work.filter(pl.col("lift_reason").is_null())
-    placed_columns = ["_row", "_reason2", "_q_chrom", "_q0", "_minus", "_reanchor", "_t_ref", "_swap", "_new_end", *_BND_PLACED, *_GAP_PLACED]
+    placed_columns = ["_row", "_reason2", "_q_chrom", "_q0", "_minus", "_reanchor", "_t_ref", "_swap", "_add", "_new_end", *_BND_PLACED, *_GAP_PLACED]
     if candidates.height and positions.covers(chrom):
 
         def place(rows: pl.DataFrame) -> pl.DataFrame:
@@ -1321,12 +1449,14 @@ def _lift_contig(
         across = (pl.col("_reason2") == "split_across_blocks").fill_null(False)
         parts = [sequence.filter(~across), _place_gap(sequence.filter(across), blocks, segments, store, targets)]
         parts[0] = _with_nulls(_read_target(parts[0], store, targets), _GAP_PLACED)
-        stepped = pl.concat([part.select(placed_columns[:8] + list(_GAP_PLACED)) for part in parts], how="vertical")
+        stepped = pl.concat([part.select(placed_columns[:9] + list(_GAP_PLACED)) for part in parts], how="vertical")
         # A repeat row's verdict stands where it lifts, and where step 2 would lift the row or finds its change in a
         # gap; a reason step 2 finds in the row's REF span itself (it runs off a block, crosses another chain, or a
-        # gap too large) is kept.
+        # gap too large) is kept, unless the target's sequence is one of the row's haplotypes. An added REF (RM352)
+        # matches none of them, so it never overrides such a reason.
         verdict = repeat.join(stepped.select("_row", pl.col("_reason2").alias("_stepped")), on="_row", how="left")
-        stands = verdict.filter(pl.col("_reason2").is_null() | pl.col("_stepped").is_null() | (pl.col("_stepped") == "gap_in_change")).select(stepped.columns)
+        matched = pl.col("_reason2").is_null() & ~pl.col("_add").fill_null(False)
+        stands = verdict.filter(matched | pl.col("_stepped").is_null() | (pl.col("_stepped") == "gap_in_change")).select(stepped.columns)
         stepped = pl.concat([stepped.filter(~pl.col("_row").is_in(stands["_row"].to_list())), stands], how="vertical")
         sequence = _with_nulls(
             stepped.with_columns(
@@ -1334,11 +1464,12 @@ def _lift_contig(
             ),
             _BND_PLACED,
         )
-        svs = _with_nulls(_with_nulls(_place_sv(candidates.filter(pl.col("_sv")), place, store, targets), _BND_PLACED), _GAP_PLACED)
-        bnds = _with_nulls(_place_bnd(candidates.filter(pl.col("_bnd")), chrom, place, store, targets, counts, mates), _GAP_PLACED)
+        svs = _with_nulls(_with_nulls(_place_sv(candidates.filter(pl.col("_sv")), place, store, targets), _BND_PLACED), {**_GAP_PLACED, "_add": pl.Boolean})
+        bnds = _with_nulls(_place_bnd(candidates.filter(pl.col("_bnd")), chrom, place, store, targets, counts, mates), {**_GAP_PLACED, "_add": pl.Boolean})
         placed = pl.concat([part.select(placed_columns) for part in (sequence, svs, bnds)], how="vertical")
         work = work.join(placed, on="_row", how="left", maintain_order="left")
         work = work.with_columns(pl.coalesce("lift_reason", "_reason2").alias("lift_reason"))
+        work = _derived_sites(work, vcf, counts)
     else:
         work = _with_nulls(
             work.with_columns(
@@ -1348,10 +1479,11 @@ def _lift_contig(
                 pl.lit(None, dtype=pl.Boolean).alias("_reanchor"),
                 pl.lit(None, dtype=pl.String).alias("_t_ref"),
                 pl.lit(None, dtype=pl.Boolean).alias("_swap"),
+                pl.lit(None, dtype=pl.Boolean).alias("_add"),
                 pl.lit(None, dtype=pl.Int64).alias("_new_end"),
             ),
             {**_BND_PLACED, **_GAP_PLACED},
-        )
+        ).with_columns(pl.lit(False).alias("_derive"), pl.lit(False).alias("_derive_added"))
         if candidates.height:
             work = work.with_columns(pl.col("lift_reason").fill_null(pl.lit("no_chain_block")))
 
@@ -1364,7 +1496,9 @@ def _lift_contig(
         pl.when(ok).then(_to_pos(pl.col("_q0"))).alias("lift_pos"),
         pl.when(pl.col("_minus").is_not_null()).then(pl.when(pl.col("_minus")).then(pl.lit("-")).otherwise(pl.lit("+"))).alias("lift_strand"),
         pl.when(ok).then(pl.col("_swap")).alias("lift_swapped"),
+        pl.when(ok).then(pl.col("_add").fill_null(False)).alias("lift_ref_added"),
         pl.col("lift_reason"),
+        pl.when(ok).then(pl.col("_derive") | pl.col("_derive_added")).alias("lift_derived"),
     )
     lifted = pl.concat(
         [
@@ -1375,6 +1509,52 @@ def _lift_contig(
         how="vertical",
     )
     return report, lifted
+
+
+def _derived_sites(work: pl.DataFrame, vcf: bool, counts: Counter[str]) -> pl.DataFrame:
+    """Placed rows with `_derive`: a single-base `0/0` record with no ALT (a stated one, every haplotype called
+    reference, its source REF a base it states) left as `ref_mismatch_after_lift` because the target writes
+    another base there is a reference call of that base (RM355, D9). It lifts as the variant it implies on the
+    target: REF the target's base, ALT the source's (complemented on a minus strand), every haplotype that
+    ALT (`_lifted_rows`), marked `evidence_basis = ref_block`. Only where both bases are A, C, G or T. A
+    half-called `0/.`, an array's letters (`source_ref_read` False: its row is the chip's genotype, not a reference
+    call) and an `N` the source wrote for REF (`ref_check = unstated`, F23) stay behind as before.
+
+    A `0/0` naming an ALT the target's base is not lifts by RM352's rule (`_add`: the target's REF added, the
+    genotype `1/1` over the source's REF), and is the same reference call re-spelled against the target, so it is
+    marked `ref_block` too (`_derive_added`, step 3a's decision: never `assay`, which would read as a caller's variant
+    call). Its alleles are RM352's, never rewritten as `_derive`'s are: the two never hold on one row."""
+    alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
+    gt = pl.col("gt")
+    all_zero = gt.is_not_null() & (gt.list.len() > 0) & gt.list.eval(pl.element().is_not_null() & (pl.element() == 0)).list.all()
+    bases = pl.col("ref").str.contains("^[ACGT]$") & pl.col("_t_ref").str.contains("^[ACGT]$")
+    derive = (
+        (pl.col("lift_reason") == "ref_mismatch_after_lift")
+        & ~pl.col("_sv")
+        & ~pl.col("_bnd")
+        & ~pl.col("_gap").fill_null(False)
+        & ~pl.col("_reanchor").fill_null(False)
+        & (alts.list.len() == 0)
+        & all_zero
+        & bases
+        & (pl.col("ref_check") != RefCheck.UNSTATED.value).fill_null(True)
+        & ~array_row(vcf)
+    ).fill_null(False)
+    added = (
+        pl.col("_add").fill_null(False)
+        & pl.col("lift_reason").is_null()
+        & ~pl.col("_sv")
+        & ~pl.col("_bnd")
+        & all_zero
+        & ~array_row(vcf)
+    ).fill_null(False)
+    work = work.with_columns(derive.alias("_derive"), added.alias("_derive_added"))
+    counts["derived_site_rows"] += int(work["_derive"].sum())
+    counts["derived_added_rows"] += int(work["_derive_added"].sum())
+    return work.with_columns(
+        pl.when(pl.col("_derive")).then(None).otherwise(pl.col("lift_reason")).alias("lift_reason"),
+        pl.when(pl.col("_derive")).then(False).otherwise(pl.col("_swap")).alias("_swap"),
+    )
 
 
 _BND_PLACED = {"_bnd_alts": CALLS["alts"], "_bnd_cipos": CALLS["cipos"], "_bnd_ciend": CALLS["ciend"]}
@@ -1823,10 +2003,12 @@ def _read_target(rows: pl.DataFrame, store: ReferenceStore, targets: dict[str, C
     moves one base left on the target, so the base read first is the new padding base.
     """
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
-    lengths = alts.list.eval(pl.element().str.len_chars())
+    # A `*` has no length or padding base of its own (RM354): the row is an indel, and padded, by its sequence alleles.
+    sequences = _sequence_alts(alts)
+    lengths = sequences.list.eval(pl.element().str.len_chars())
     ref_length = pl.col("ref").str.len_chars()
     indel = ((lengths.list.min() != ref_length) | (lengths.list.max() != ref_length)).fill_null(False)
-    first_bases = pl.concat_list(pl.col("ref"), alts).list.eval(pl.element().str.to_uppercase().str.slice(0, 1))
+    first_bases = pl.concat_list(pl.col("ref"), sequences).list.eval(pl.element().str.to_uppercase().str.slice(0, 1))
     padded = first_bases.list.n_unique() == 1
     reanchor = pl.col("_reason2").is_null() & pl.col("_minus") & indel & padded
     rows = rows.with_columns(
@@ -1856,16 +2038,34 @@ def _read_target(rows: pl.DataFrame, store: ReferenceStore, targets: dict[str, C
     ref_body = pl.when(reanchored).then(_drop_last(lifted_ref)).otherwise(lifted_ref)
     alts_body = pl.when(reanchored).then(lifted_alts.list.eval(_drop_last(pl.element()))).otherwise(lifted_alts)
     keep = target == ref_body
-    swap = alts_body.list.contains(target)
+    swap = ~keep & alts_body.list.contains(target)
+    # Equal to none: the target's REF is added before the row's alleles, every one of them kept as an ALT (RM352),
+    # where it states its bases and the row has a sequence ALT (a row with none is a reference call, D9).
+    add = ~keep & ~swap & pl.col("_t_ref").str.contains(_ADDABLE) & (sequences.list.len() > 0)
     open_ = pl.col("_reason2").is_null()
+    read = open_ & pl.col("_t_ref").is_not_null()
     reason = (
         pl.when(open_ & pl.col("_t_ref").is_null())
         .then(pl.lit("target_contig_unmatched"))
-        .when(open_ & ~keep & ~swap)
+        .when(open_ & ~keep & ~swap & ~add.fill_null(False))
         .then(pl.lit("ref_mismatch_after_lift"))
         .otherwise(pl.col("_reason2"))
     )
-    return rows.with_columns(reason.alias("_reason2"), pl.when(open_ & pl.col("_t_ref").is_not_null()).then(~keep).alias("_swap"))
+    return rows.with_columns(reason.alias("_reason2"), pl.when(read).then(swap).alias("_swap"), pl.when(read).then(add.fill_null(False)).alias("_add"))
+
+
+_ADDABLE = r"^[ACGT]+$"
+"""A target REF that can be added before a row's alleles where it matches none of them (RM352): bases the target
+states. An `N` says the target does not know its base there, so there is no allele to add."""
+
+
+def _addable(target: str) -> bool:
+    return re.fullmatch(_ADDABLE, target) is not None
+
+
+def _sequence_alts(alts: pl.Expr) -> pl.Expr:
+    """A row's ALTs less any `*` (`_STAR`), which has no bases to measure (RM354)."""
+    return alts.list.eval(pl.element().filter(pl.element() != _STAR))
 
 
 def _drop_last(allele: pl.Expr) -> pl.Expr:
@@ -2066,7 +2266,7 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
     gaps of one chain where that is well defined (step 2b), or why not (`_reason2`). Few rows, so the
     per-row work is plain Python: the target's REF (`_t_ref`), whether it swaps, and every allele on
     the target (`_GAP_PLACED`)."""
-    columns = {"_reason2": pl.String, "_q_chrom": pl.String, "_q0": pl.Int64, "_minus": pl.Boolean, "_reanchor": pl.Boolean, "_t_ref": pl.String, "_swap": pl.Boolean, **_GAP_PLACED}
+    columns = {"_reason2": pl.String, "_q_chrom": pl.String, "_q0": pl.Int64, "_minus": pl.Boolean, "_reanchor": pl.Boolean, "_t_ref": pl.String, "_swap": pl.Boolean, "_add": pl.Boolean, **_GAP_PLACED}
     rows = rows.drop([name for name in columns if name in rows.columns])
     if rows.is_empty():
         return _with_nulls(rows, columns)
@@ -2100,7 +2300,7 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
 
     plans: dict[int, _GapPlan | str] = {}
     for row, s0, e0, ref, alts in rows.select("_row", "_s0", "_e0", pl.col("ref").str.to_uppercase(), "alts").iter_rows():
-        alleles = sorted({allele.upper() for allele in alts or []} - {ref})
+        alleles = sorted({allele.upper() for allele in alts or []} - {ref, _STAR})
         plans[row] = _gap_plan(s0, e0, spans[row], info, same, ref, alleles, targets)
     reads: dict[int, str] = {}
     for chrom in sorted({plan.chrom for plan in plans.values() if isinstance(plan, _GapPlan)}):
@@ -2117,14 +2317,21 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
                 out[name].append(plan if name == "_reason2" else None)
             continue
         target = reads[row][:-1] if plan.reanchor else reads[row]
-        lifted = _gap_alleles(plan, s0, ref, reads[row])
+        carried = _gap_alleles(plan, s0, ref, reads[row])
+
+        def lifted(allele: str) -> str:
+            return allele if allele == _STAR else carried(allele)
+
         old_ref = lifted(ref)
         new_alts = [lifted(allele.upper()) for allele in alts or []]
         gt_lifted, source_lifted = (
             None if alleles is None else [None if allele is None else lifted(allele.upper()) for allele in alleles] for alleles in (gt_alleles, source_alleles)
         )
-        swap = target != old_ref
-        reason = "ref_mismatch_after_lift" if swap and target not in new_alts else None
+        keep = target == old_ref
+        swap = not keep and target in new_alts
+        # Equal to none: the target's REF is added before the alleles (RM352), as on a row inside one block.
+        add = not keep and not swap and _addable(target) and any(allele != _STAR for allele in new_alts)
+        reason = None if keep or swap or add else "ref_mismatch_after_lift"
         values = {
             "_reason2": reason,
             "_q_chrom": plan.chrom,
@@ -2133,6 +2340,7 @@ def _place_gap(rows: pl.DataFrame, blocks: pl.DataFrame, segments: pl.DataFrame,
             "_reanchor": False,
             "_t_ref": target,
             "_swap": swap,
+            "_add": add,
             "_gap": True,
             "_gap_reanchor": plan.reanchor,
             "_gap_ref": old_ref,
@@ -2387,17 +2595,18 @@ def _place_repeat(
     Such a row is judged by sequences instead: over a window holding its rooms, the gaps' and its REF
     span, a mapped base either side, each allele's haplotype is the source there with that allele in
     place of REF, and the target's bases over the window's image through one chain are compared with
-    them. Equal to REF's keeps the row, equal to an ALT's swaps it; equal to none, or a window no one
-    chain maps, leaves it behind as `gap_in_change`, never writing the target's REF in as a further
-    allele. The alleles, the target's REF and the carried `gt_alleles` and `source_alleles` are the
+    them. Equal to REF's keeps the row, equal to an ALT's swaps it; equal to none adds the target's
+    sequence as REF before every allele of the row (RM352: the genotype names only the person's own copies);
+    a window no one chain maps, or one whose target bases hold an `N`, leaves it behind as `gap_in_change`.
+    The alleles, the target's REF and the carried `gt_alleles` and `source_alleles` are the
     window's sequences on the target's forward strand, their shared first and last bases trimmed as
     `normalize` trims."""
-    columns = {"_reason2": pl.String, "_q_chrom": pl.String, "_q0": pl.Int64, "_minus": pl.Boolean, "_reanchor": pl.Boolean, "_t_ref": pl.String, "_swap": pl.Boolean, **_GAP_PLACED}
+    columns = {"_reason2": pl.String, "_q_chrom": pl.String, "_q0": pl.Int64, "_minus": pl.Boolean, "_reanchor": pl.Boolean, "_t_ref": pl.String, "_swap": pl.Boolean, "_add": pl.Boolean, **_GAP_PLACED}
     out: dict[str, list] = {name: [] for name in ("_row", *columns)}
     if source is None or rows.is_empty():
         return pl.DataFrame(out, schema={"_row": rows.schema["_row"], **columns})
     alts = pl.col("alts").fill_null(pl.lit([], dtype=CALLS["alts"]))
-    lengths = alts.list.eval(pl.element().str.len_chars())
+    lengths = _sequence_alts(alts).list.eval(pl.element().str.len_chars())
     ref_length = pl.col("ref").str.len_chars()
     indel = ((lengths.list.min() != ref_length) | (lengths.list.max() != ref_length)).fill_null(False)
     open_ = pl.col("_reason2").is_null() | (pl.col("_reason2") == "split_across_blocks")
@@ -2417,7 +2626,7 @@ def _place_repeat(
         again = []
         for item, (w0, _), seq in zip(pending, ranges, store.fetch(source, ranges)):
             row, s0, e0, ref, row_alts, gt_alleles, source_alleles = item
-            rooms = _rooms(seq, w0, length, s0, ref, row_alts)
+            rooms = _rooms(seq, w0, length, s0, ref, [allele for allele in row_alts if allele != _STAR])
             if rooms is None:
                 again.append(item)
                 continue
@@ -2459,10 +2668,16 @@ def _repeat_lift(
     window = store.fetch(source, [(h0, h1)])[0]
 
     def haplotype(allele: str) -> str:
-        return window[: s0 - h0] + allele + window[e0 - h0 :]
+        # A `*` has no bases to put in: it stays as it is, compared with nothing (RM354).
+        return allele if allele == _STAR else window[: s0 - h0] + allele + window[e0 - h0 :]
 
     old_ref, new_alts = haplotype(ref), [haplotype(allele) for allele in alts]
-    if target != old_ref and target not in new_alts:
+    keep = target == old_ref
+    swap = not keep and target in new_alts
+    # Equal to none: the target's sequence is added as REF, every allele of the row kept as an ALT (RM352). The
+    # genotype names only the person's own copies; a window holding an `N` states no sequence to add.
+    add = not keep and not swap and _addable(target)
+    if not (keep or swap or add):
         return {"_reason2": "gap_in_change", "_q_chrom": chrom, "_minus": minus, "_repeat": True}
 
     def forward(text: str) -> str:
@@ -2472,9 +2687,11 @@ def _repeat_lift(
         return allele is not None and re.fullmatch(_SEQUENCE, allele.upper()) is not None
 
     carried = [forward(haplotype(allele.upper())) for alleles in (gt_alleles, source_alleles) for allele in alleles or [] if sequence(allele)]
-    first_cut, last_cut = _trimmed([forward(target), forward(old_ref), *map(forward, new_alts), *carried])
+    first_cut, last_cut = _trimmed([forward(target), forward(old_ref), *(forward(allele) for allele in new_alts if allele != _STAR), *carried])
 
     def cut(text: str) -> str:
+        if text == _STAR:
+            return text
         text = forward(text)
         return text[first_cut : len(text) - last_cut]
 
@@ -2488,7 +2705,8 @@ def _repeat_lift(
         "_minus": minus,
         "_reanchor": False,
         "_t_ref": cut(target),
-        "_swap": target != old_ref,
+        "_swap": swap,
+        "_add": add,
         "_gap": True,
         "_gap_reanchor": False,
         "_gap_ref": cut(old_ref),
@@ -2504,7 +2722,7 @@ def _reanchored(rows: pl.DataFrame) -> pl.DataFrame:
     target), then each complemented allele less its old padding base. Few rows, so plain Python."""
 
     def moved(anchor: str, allele: str | None) -> str | None:
-        return None if allele is None else anchor + allele[:-1]
+        return allele if allele is None or allele == _STAR else anchor + allele[:-1]
 
     columns: dict[str, list] = {name: [] for name in ("_lifted_ref", "alts", "gt_alleles", "source_alleles")}
     for ref, lifted_ref, alts, gt_alleles, source_alleles in rows.select("ref", "_lifted_ref", "alts", "gt_alleles", "source_alleles").iter_rows():
@@ -2544,7 +2762,8 @@ def _lifted_rows(
     # An array row's ALTs derived again are sorted and only the observed ones: no declaration maps a kept
     # list onto them, so every list is withheld there, counted; a scalar and a fixed count (`Number=2`)
     # stand, as on a swap.
-    rederived = array & (pl.col("_swap") | minus)
+    added = pl.col("_add").fill_null(False)
+    rederived = array & (pl.col("_swap") | minus | added)
     fixed = {name for name, declaration in extra_declared(work.schema, declarations).items() if declaration.number.isdigit()}
     lists = [field.name for field in work.schema[EXTRA].fields if isinstance(field.dtype, pl.List) and field.name not in fixed] if EXTRA in work.schema else []
     if lists:
@@ -2558,13 +2777,26 @@ def _lifted_rows(
     counts["gap_lifted"] += int(work.select((gap & ~repeat).sum()).item())
     counts["repeat_lifted"] += int(work.select(repeat.sum()).item())
     counts["repeat_swapped"] += int(work.select((repeat & pl.col("_swap")).sum()).item())
+    counts["repeat_added"] += int(work.select((repeat & added).sum()).item())
     counts["swapped"] += int(work["_swap"].sum())
+    counts["ref_added"] += int(work.select(added.sum()).item())
     counts["other_contig"] += int(work.select(moved_contig.sum()).item())
-    counts["dosage_withheld"] += int(work.select((pl.col("_swap") & pl.col("dosage").is_not_null()).sum()).item())
+    # A swapped row's dosage counted the old ALT, now REF: with one ALT and the ploidy its genotype shows, the new
+    # ALT's count is the ploidy less it (RM353). bcftools assumes a ploidy of 2 where none is shown; no ploidy is
+    # assumed here. A dosage past the ploidy contradicts the genotype, and an array row's ALTs are derived again.
+    ploidy = pl.col("gt").list.len().cast(pl.Float32)
+    swapped_dosage = pl.col("_swap") & pl.col("dosage").is_not_null()
+    flippable = (alts.list.len() == 1) & (ploidy > 0) & (pl.col("dosage") >= 0) & (pl.col("dosage") <= ploidy) & ~array
+    flipped = swapped_dosage & flippable.fill_null(False)
+    counts["dosage_flipped"] += int(work.select(flipped.sum()).item())
+    counts["dosage_withheld"] += int(work.select((swapped_dosage & ~flipped).sum()).item())
+    # A row with the target's REF added has one more ALT than its dosage counted one of (RM352).
+    counts["dosage_added_withheld"] += int(work.select((added & pl.col("dosage").is_not_null()).sum()).item())
     counts["copy_numbers_withheld"] += int(work.select((pl.col("_swap") & pl.col("alt_copy_numbers").is_not_null()).sum()).item())
     counts["sv_claims_withheld"] += int(work.select((pl.col("_swap") & pl.col("sv_claim").is_not_null()).sum()).item())
     counts["svlen_swapped"] += int(work.select((pl.col("_swap") & pl.col("svlen").is_not_null()).sum()).item())
-    counts["extra_lists_withheld"] += int(work.select((pl.col("_swap") & ~array & extra_lists_held(work.schema, declarations, genotypes=True)).sum()).item())
+    reordered = (pl.col("_swap") | added) & ~array
+    counts["extra_lists_withheld"] += int(work.select((reordered & extra_lists_held(work.schema, declarations, genotypes=True)).sum()).item())
     counts["phase_cleared"] += int(work.select((moved_contig & pl.col("phased").is_not_null()).sum()).item())
     out = work.with_columns(
         pl.lit(facet_id).alias("facet_id"),
@@ -2588,25 +2820,44 @@ def _lifted_rows(
         # Offsets from the source's POS and END, which a minus-strand block reverses.
         pl.lit(None, dtype=CALLS["cipos"]).alias("cipos"),
         pl.lit(None, dtype=CALLS["ciend"]).alias("ciend"),
-        pl.when(pl.col("_swap")).then(None).otherwise(pl.col("dosage")).alias("dosage"),
+        pl.when(flipped).then(ploidy - pl.col("dosage")).when(pl.col("_swap") | added).then(None).otherwise(pl.col("dosage")).cast(CALLS["dosage"]).alias("dosage"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("alt_copy_numbers")).alias("alt_copy_numbers"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("sv_claim")).alias("sv_claim"),
         pl.when(pl.col("_swap")).then(None).otherwise(pl.col("svlen")).alias("svlen"),
-        # A kept list (keep_fields) that may run over the alleles a swap reorders, but not as its declaration
-        # says it does (an INFO G, `.`, undeclared), is withheld there, as dosage is; a per-allele one and a
-        # FORMAT per-genotype one follow (`_swap`).
-        *extra_lists_withheld(work.schema, pl.col("_swap") & ~array, declarations, genotypes=True),
+        # A kept list (keep_fields) that may run over the alleles a swap reorders, or an added REF shifts, but not
+        # as its declaration says it does (an INFO G, `.`, undeclared), is withheld there, as dosage is; a
+        # per-allele one and a FORMAT per-genotype one follow (`_swap`, `_added`).
+        *extra_lists_withheld(work.schema, reordered, declarations, genotypes=True),
         *[pl.when(moved_contig).then(None).otherwise(pl.col(name)).alias(name) for name in ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities")],
         array.alias("_array"),
     )
+    derive = pl.col("_derive").fill_null(False)
+    if out.select(derive.any()).item():
+        # A reference call over a base the target writes otherwise (`_derived_sites`, RM355): REF is the target's
+        # base, already read; the source's base, carried to the target's strand, is the one ALT every haplotype holds.
+        out = out.with_columns(
+            pl.when(derive).then(pl.concat_list(pl.col("_lifted_ref"))).otherwise(pl.col("alts")).alias("alts"),
+            pl.when(derive).then(pl.col("gt").list.eval(pl.element() + 1)).otherwise(pl.col("gt")).alias("gt"),
+            pl.when(derive).then(pl.col("_lifted_ref").repeat_by(pl.col("gt").list.len())).otherwise(pl.col("gt_alleles")).alias("gt_alleles"),
+            pl.when(derive).then(pl.lit(EvidenceBasis.REF_BLOCK.value)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(CALLS["evidence_basis"]).alias("evidence_basis"),
+        )
+    derive_added = pl.col("_derive_added").fill_null(False)
+    if out.select(derive_added.any()).item():
+        # A `0/0` naming an ALT, its target REF added (`_derived_sites`): RM352's alleles, D9's mark.
+        out = out.with_columns(
+            pl.when(derive_added).then(pl.lit(EvidenceBasis.REF_BLOCK.value)).otherwise(pl.col("evidence_basis").cast(pl.String)).cast(CALLS["evidence_basis"]).alias("evidence_basis"),
+        )
     if out["_reanchor"].any():
         out = pl.concat([out.filter(~pl.col("_reanchor")), _reanchored(out.filter(pl.col("_reanchor")))], how="vertical")
     swapped = out.filter(pl.col("_swap") & ~pl.col("_array"))
     if swapped.height:
         out = pl.concat([out.filter(~(pl.col("_swap") & ~pl.col("_array"))), _swap(swapped, declarations, counts)], how="vertical")
+    grown = pl.col("_add").fill_null(False) & ~pl.col("_array")
+    if out.select(grown.any()).item():
+        out = pl.concat([out.filter(~grown), _added(out.filter(grown), declarations, counts)], how="vertical")
     # Array rows (no REF read from the source) take their ALTs from the genotype against the new REF, as
     # resolve_ref derives them: the observed alleles other than REF, sorted, with `gt` indexing `[ref] + alts`.
-    redo = pl.col("_array") & (pl.col("_swap") | pl.col("_minus"))
+    redo = pl.col("_array") & (pl.col("_swap") | pl.col("_minus") | pl.col("_add").fill_null(False))
     if out.select(redo.any()).item():
         out = _derive_array_alleles(out.with_columns(redo.alias("_array")), Counter())
     return out.select(calls_columns(out))
@@ -2643,6 +2894,63 @@ def _swap(rows: pl.DataFrame, declarations: tuple[ExtraDeclaration, ...] = (), c
     if kept:
         swapped_rows = swapped_rows.with_columns(pl.Series(EXTRA, kept, dtype=rows.schema[EXTRA]))
     return swapped_rows
+
+
+def _added(rows: pl.DataFrame, declarations: tuple[ExtraDeclaration, ...] = (), counts: Counter[str] | None = None) -> pl.DataFrame:
+    """Stated rows whose target REF is none of their alleles (RM352): the target's REF stays REF, the row's own
+    REF, as lifted, becomes the first ALT before its ALTs in their order, and every genotype index moves up one.
+    `gt_alleles`, `source_alleles` and the vectors over them (`gl`, `gp`, `ad`) are unchanged: the vectors give no
+    value for the added allele, so `write_vcf` writes its slots missing. A per-ALT column (`alt_copy_numbers`,
+    `sv_claim`, `svlen`) gains a missing first slot, for the old REF, whose value the source did not state. A kept
+    per-allele list (Number R or A) gains a missing value there too, and a FORMAT per-genotype list is re-placed at
+    the ploidy the call's GT shows, every genotype holding the added allele missing (`schema.genotypes_shifted`);
+    one that does not hold its declared count is withheld, as on a swap. Few rows, so plain Python."""
+    counts = counts if counts is not None else Counter()
+    per_allele = extra_per_allele(rows.schema, declarations)
+    per_genotype = extra_per_genotype(rows.schema, declarations)
+    kept = rows[EXTRA].to_list() if per_allele or per_genotype else []
+    columns: dict[str, list] = {name: [] for name in ("alts", "gt", "alt_copy_numbers", "sv_claim", "svlen")}
+    for index, (old_ref, alts, gt, *per_alt) in enumerate(rows.select("_lifted_ref", "alts", "gt", "alt_copy_numbers", "sv_claim", "svlen").iter_rows()):
+        columns["alts"].append([old_ref, *alts])
+        columns["gt"].append(None if gt is None else [None if g is None else g + 1 for g in gt])
+        for name, values in zip(("alt_copy_numbers", "sv_claim", "svlen"), per_alt):
+            columns[name].append(None if values is None else [None, *values])
+        if kept and kept[index] is not None:
+            kept[index] = _added_extra(kept[index], per_allele, per_genotype, len(alts), None if gt is None else len(gt), counts)
+    added = rows.with_columns(*[pl.Series(name, values, dtype=rows.schema[name]) for name, values in columns.items()])
+    if kept:
+        added = added.with_columns(pl.Series(EXTRA, kept, dtype=rows.schema[EXTRA]))
+    return added
+
+
+def _added_extra(extra: dict, per_allele: dict[str, str], per_genotype: list[str], n: int, ploidy: int | None, counts: Counter[str]) -> dict:
+    """One added row's `extra` (`_added`): over its `n` ALTs before the REF was added, a per-allele list gains a
+    missing first value for the old REF (its ALT slot is now first), and a per-genotype list is re-placed at
+    `ploidy`; a list that does not hold its declared count, or a G list with no ploidy to show, is withheld."""
+    out = dict(extra)
+    unfit = no_ploidy = False
+    for name, number in per_allele.items():
+        values = extra[name]
+        if values is None:
+            continue
+        if len(values) != (n if number == "A" else n + 1):
+            out[name], unfit = None, True
+            continue
+        out[name] = [None, *values]
+    for name in per_genotype:
+        values = extra[name]
+        if values is None:
+            continue
+        if not ploidy:
+            out[name], no_ploidy = None, True
+            continue
+        if len(values) != math.comb(n + ploidy, ploidy):
+            out[name], unfit = None, True
+            continue
+        out[name] = genotypes_shifted(values, n + 1, ploidy)
+    counts["extra_lists_unfit"] += unfit
+    counts["extra_g_no_ploidy"] += no_ploidy
+    return out
 
 
 def _swapped_extra(
@@ -2684,17 +2992,10 @@ def _swapped_extra(
     return out
 
 
-def _genotype_order(alleles: int, ploidy: int) -> list[tuple[int, ...]]:
-    """VCF's genotype order over `alleles` alleles at `ploidy` (VCF 4.3 §1.6.2, Number=G): each genotype
-    as its allele indices ascending, ordered by the last index first, then the one before it, and so on.
-    Diploid `j/k` (j <= k) is at `k(k+1)/2 + j`; haploid `a` at `a`."""
-    return sorted(combinations_with_replacement(range(alleles), ploidy), key=lambda genotype: genotype[::-1])
-
-
 def _swapped_genotypes(values: list, k: int, alleles: int, ploidy: int) -> list:
     """A per-genotype list over `alleles` alleles at `ploidy`, reordered for REF and ALT `k` changing
     places: the value of each genotype moves to the genotype its alleles name once 0 and `k` swap."""
-    order = _genotype_order(alleles, ploidy)
+    order = genotype_order(alleles, ploidy)
     index = {genotype: position for position, genotype in enumerate(order)}
     moved = list(values)
     for position, genotype in enumerate(order):
@@ -2723,10 +3024,16 @@ def _warnings(
     ]
     if counts["swapped"]:
         lines.append(f"{counts['swapped']} lifted row(s) had the target's REF as an ALT: REF and that ALT swapped, the genotype re-indexed")
+    if counts["ref_added"]:
+        lines.append(
+            f"{counts['ref_added']} lifted row(s) had a target REF that is none of their alleles: it was added as REF, the row's own REF "
+            f"and ALTs kept after it as ALTs, the genotype re-indexed ({counts['repeat_added']} of them indels in a repeat); gl, gp and ad "
+            "stay over source_alleles, which give no value for the added allele"
+        )
     if counts["extra_lists_withheld"]:
-        lines.append(extra_withheld_warning(counts["extra_lists_withheld"], "a swapped row's REF and ALT changed places"))
+        lines.append(extra_withheld_warning(counts["extra_lists_withheld"], "a swapped row's REF and ALT changed places, or the target's REF was added"))
     if counts["extra_lists_unfit"]:
-        lines.append(extra_unfit_warning(counts["extra_lists_unfit"], "a swapped row's REF and ALT changed places"))
+        lines.append(extra_unfit_warning(counts["extra_lists_unfit"], "a swapped row's REF and ALT changed places, or the target's REF was added"))
     if counts["extra_a_swapped"]:
         lines.append(
             f"{counts['extra_a_swapped']} swapped row(s) had a kept per-ALT list in extra (keep_fields, Number=A) lose the value of "
@@ -2735,7 +3042,7 @@ def _warnings(
         )
     if counts["extra_g_no_ploidy"]:
         lines.append(
-            f"{counts['extra_g_no_ploidy']} swapped row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) "
+            f"{counts['extra_g_no_ploidy']} swapped or added row(s) had a kept per-genotype list in extra (keep_fields, FORMAT Number=G) "
             "withheld: the call has no genotype to show the ploidy its genotypes are ordered at (no GT, or a GT of `.`)"
         )
     if counts["array_unknown"]:
@@ -2794,8 +3101,41 @@ def _warnings(
             f"{counts['gap_base_rows']} single-base row(s) and {counts['gap_base_block_bases']} block base(s) in a gap of exactly one base on "
             "both sides of one chain read as aligned, at the offset of the blocks either side; REF compared on the target as on any row"
         )
+    if counts["derived_site_rows"] or counts["derived_block_rows"]:
+        lines.append(
+            f"{counts['derived_block_rows'] + counts['derived_site_rows']} row(s) derived from a reference call where the target writes "
+            f"another base ({counts['derived_block_rows']} from ref blocks' bases, {counts['derived_site_rows']} from single-base 0/0 records "
+            "with no ALT): REF the target's base, ALT the source's, every haplotype that ALT, evidence_basis ref_block; no caller called "
+            "them variants (RM355)"
+        )
+    if counts["derived_added_rows"]:
+        lines.append(
+            f"{counts['derived_added_rows']} 0/0 record(s) naming an ALT lifted with the target's REF added, every haplotype the source's "
+            "REF, now an ALT: a reference call re-spelled against the target, marked evidence_basis ref_block (RM352, RM355)"
+        )
+    if counts["derived_block_no_ploidy"]:
+        lines.append(
+            f"{counts['derived_block_no_ploidy']} ref block base(s) the target writes otherwise not derived: the block states no "
+            "ploidy (no GT kept, schema before 0.0.29, or none written) and no likelihoods, so the genotype it implies is unknown; "
+            "left behind [ref_mismatch_after_lift]"
+        )
+    if counts["derived_block_not_base"]:
+        lines.append(
+            f"{counts['derived_block_not_base']} ref block base(s) the target writes otherwise not derived: a base on either "
+            "assembly is not A, C, G or T; left behind [ref_mismatch_after_lift]"
+        )
+    if counts["dosage_flipped"]:
+        lines.append(
+            f"{counts['dosage_flipped']} swapped row(s): dosage carried as ploidy minus dosage (it counted the old ALT, now REF; "
+            "the ploidy is the genotype's length)"
+        )
     if counts["dosage_withheld"]:
-        lines.append(f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele)")
+        lines.append(
+            f"{counts['dosage_withheld']} swapped row(s): dosage withheld (it counted the other allele, and the row has more than one ALT, "
+            "no genotype to show its ploidy, a dosage past that ploidy, or ALTs derived again from an array genotype)"
+        )
+    if counts["dosage_added_withheld"]:
+        lines.append(f"{counts['dosage_added_withheld']} row(s) with the target's REF added: dosage withheld (it counted one ALT of what are now several)")
     if counts["copy_numbers_withheld"]:
         lines.append(f"{counts['copy_numbers_withheld']} swapped row(s): alt_copy_numbers withheld (the swapped ALT's slot now holds the old REF)")
     if counts["sv_claims_withheld"]:

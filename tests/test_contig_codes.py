@@ -6,14 +6,18 @@ genome with more than 22 numbered autosomes (every non-human one) has a contig 2
 `23`, never become `X`. Such a file is no human genome, and its load says so in a warning.
 """
 
+import json
 from pathlib import Path
 
 import polars as pl
 import pytest
 
-from just_vcf import ContigNames, load, write_vcf, write_vcf_zarr
+from just_vcf import ContigNames, ReferenceStore, load, resolve_ref, write_vcf, write_vcf_zarr
 from just_vcf.coverage import alignment_coverage, read_coverage
 from just_vcf.karyotype import sex_chromosome_evidence
+from just_vcf.loading import Loaded
+from just_vcf.query import query
+from test_reference import SEQ, array_text, base, write_fasta
 from just_vcf.schema import CONTIG_ALIASES, PLINK_CONTIG_CODES, canonical_chrom, canonical_chrom_expr, contig_map, numbered_past_autosomes
 
 CODES = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
@@ -204,6 +208,30 @@ def test_an_ancestrydna_export_still_reads_the_codes(tmp_path: Path) -> None:
     assert sorted(loaded.calls.collect()["chrom"].to_list()) == sorted(["1", "X", "Y", "XY", "MT"])
 
 
+def test_an_array_written_with_source_names_keeps_its_contigs(tmp_path: Path) -> None:
+    """Fails on the unfixed code: `source` wrote the export's `23` and `25` as CHROM and `##contig`, and the reload,
+    reading a VCF's `23` as a genome's 23rd contig, came back on 23 and 25 with the past-22 warning. The codes are
+    written by name, with a warning that the spelling is not kept, and the round trip holds the contigs."""
+    store = ReferenceStore.open(tmp_path / "grch37")
+    store.add_fasta(write_fasta(tmp_path / "grch37.fa", SEQ), assembly_label="GRCh37")
+    rows = [("rs1", "1", 10, base("1", 10) * 2), ("rs2", "23", 5, base("X", 5)), ("rs3", "25", 6, base("X", 6) * 2)]
+    path = tmp_path / "genome.txt"
+    path.write_text(array_text(rows))
+    loaded = resolve_ref(load(path), store)
+    assert {e["source"]: e["chrom"] for e in loaded.facets.collect().row(0, named=True)["contig_map"]} == {"1": "1", "23": "X", "25": "XY"}
+    out = tmp_path / "out.vcf"
+    written = write_vcf(loaded, out, contig_names=ContigNames.SOURCE, compress=False)
+    assert written.rows_written == len(rows)
+    lines = out.read_text().splitlines()
+    assert {line.split("\t", 1)[0] for line in lines if not line.startswith("#")} == {"1", "X", "XY"}
+    assert sorted(line for line in lines if line.startswith("##contig=")) == ["##contig=<ID=1>", "##contig=<ID=X>", "##contig=<ID=XY>"]
+    (coded,) = [w for w in written.warnings if "PLINK's codes written by name" in w]
+    assert "23→X" in coded and "25→XY" in coded
+    again = load(out)
+    assert sorted(zip(again.calls.collect()["chrom"], again.calls.collect()["pos"])) == sorted(zip(loaded.calls.collect()["chrom"], loaded.calls.collect()["pos"]))
+    assert not [w for w in again.warnings if "numbered past 22" in w], again.warnings
+
+
 def test_a_coverage_file_keeps_its_contigs_past_22(tmp_path: Path) -> None:
     lines = ["chrom\tlength\tbases\tmean\tmin\tmax", *(f"{c}\t1000\t30000\t30.00\t0\t90" for c in ("22", "23", "26", "X"))]
     lines.append("total\t4000\t120000\t30.00\t0\t90")
@@ -232,3 +260,238 @@ def test_a_bam_keeps_its_contigs_past_22(tmp_path: Path) -> None:
     coverage = alignment_coverage(path, window=50)
     assert set(coverage.intervals.collect()["chrom"].to_list()) == {"22", "23", "X"}
     assert any("1 contig(s) numbered past 22 (23)" in w for w in coverage.facet.warnings), coverage.facet.warnings
+
+
+# RM364: a VCF PLINK wrote. PLINK 1.9's `--recode vcf` names X, Y, XY and MT 23 to 26 by default (`--output-chr 26`)
+# and writes `##source=PLINKv1.9` and never a `##chrSet` line; PLINK 2's `--export vcf` writes `##source=PLINKv2.0`,
+# the names by default and the codes under `--output-chr 26`, and a `##chrSet` line for any chromosome set but the
+# human default (plink-ng: 1.9 `plink_data.c`, 2.0 `plink2_data.cc` `AppendVcfHeaderStart`, `AppendChrsetLine`).
+HUMAN_CODED = [*(str(n) for n in range(1, 23)), "23", "24", "25", "26"]
+PLINK_CODED = {**{str(n): str(n) for n in range(1, 23)}, **CODES}
+
+
+def plink_vcf(path: Path, source: str | None, contigs: list[str] = HUMAN_CODED, chr_set: str | None = None, dense: bool = False) -> Path:
+    """A VCF in the shape PLINK writes it: `##contig` lines with the last position plus one as the length, GT only
+    (with DP added where `dense`, so the callset inference has read evidence to type the rows by)."""
+    step = 9000 if dense else 1_000_000
+    sites = {name: list(range(1000, 1_000_000, step)) for name in contigs}
+    meta = ["##fileformat=VCFv4.2", "##fileDate=20261225"]
+    meta += [f"##source={source}"] if source is not None else []
+    meta += [f"##chrSet={chr_set}"] if chr_set is not None else []
+    meta += [f"##contig=<ID={name},length={sites[name][-1] + 1}>" for name in contigs]
+    meta.append('##INFO=<ID=PR,Number=0,Type=Flag,Description="Provisional reference allele, may not be based on real reference genome">')
+    meta.append('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">')
+    if dense:
+        meta.append('##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">')
+    form, value = ("GT:DP", "0/1:30") if dense else ("GT", "0/1")
+    rows = [f"{name}\t{pos}\trs{index}{pos}\tA\tG\t.\t.\tPR\t{form}\t{value}" for index, name in enumerate(contigs) for pos in sites[name]]
+    columns = "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"])
+    path.write_text("\n".join([*meta, columns, *rows]) + "\n")
+    return path
+
+
+def _chroms(loaded) -> list[str]:
+    return sorted(set(loaded.calls.collect()["chrom"].to_list()), key=lambda c: (len(c), c))
+
+
+@pytest.mark.parametrize("source", ["PLINKv1.9", "PLINKv2.0"])
+def test_a_human_vcf_plink_wrote_reads_its_codes(tmp_path: Path, source: str) -> None:
+    """Fails on the unfixed code: the codes stayed 23 to 26, the load warned of contigs past 22, and the callset type
+    was withheld for them. A human VCF PLINK wrote, with no `##chrSet`, reads 23 to 26 as X, Y, XY and MT."""
+    loaded = load(plink_vcf(tmp_path / "plink.vcf", source, dense=True))
+    facet = loaded.facets.collect().row(0, named=True)
+    assert set(loaded.calls.collect()["chrom"]) == set(PLINK_CODED.values())
+    assert facet["contig_map"] == [{"source": s, "chrom": c} for s, c in sorted(PLINK_CODED.items())]
+    assert not [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
+    assert [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w], loaded.warnings
+    # Dense rows on 22 autosomes are typed by the inference, as any human VCF's are: nothing withholds it now.
+    assert facet["callset_type"] is not None
+    # The header keeps its contigs as written; the facet reads them as its rows are read.
+    assert [contig["name"] for contig in facet["header_contigs"]] == HUMAN_CODED
+
+
+@pytest.mark.parametrize("names", [ContigNames.STORED, ContigNames.SOURCE, ContigNames.CHR])
+def test_a_plink_vcf_round_trips_on_its_named_contigs(tmp_path: Path, names: ContigNames) -> None:
+    """A PLINK VCF's `##contig=<ID=23>` is the X its rows are on: one `##contig` line for it, never a second beside
+    it, under every naming; and the written file reloads on the same contigs. Under `source` the codes are written
+    by name, with a warning: just-vcf's own `##source` is no PLINK's, so a written `23` would reload as contig 23."""
+    loaded = load(plink_vcf(tmp_path / "plink.vcf", "PLINKv1.9"))
+    out = tmp_path / f"out-{names.value}.vcf"
+    written = write_vcf(loaded, out, contig_names=names, compress=False)
+    declared = [line.split("ID=", 1)[1].split(",")[0].rstrip(">") for line in out.read_text().splitlines() if line.startswith("##contig=")]
+    assert len(declared) == len(set(declared)) == len(HUMAN_CODED), declared
+    assert not set(declared) & set(CODES), declared
+    coded = [w for w in written.warnings if "PLINK's codes written by name" in w]
+    assert (len(coded) == 1) is (names is ContigNames.SOURCE), written.warnings
+    again = load(out)
+    assert _chroms(again) == _chroms(loaded)
+    assert not [w for w in again.warnings if "numbered past 22" in w], again.warnings
+
+
+def test_a_plink_2_vcf_with_named_contigs_gets_no_codes_warning(tmp_path: Path) -> None:
+    """PLINK 2's default (`--output-chr MT`) writes X, Y and MT by name: nothing is read as a code, and neither the
+    codes warning nor the past-22 one is said."""
+    loaded = load(plink_vcf(tmp_path / "named.vcf", "PLINKv2.0", contigs=[*(str(n) for n in range(1, 23)), "X", "Y", "MT"]))
+    assert {"X", "Y", "MT"} <= set(loaded.calls.collect()["chrom"])
+    assert not [w for w in loaded.warnings if "PLINK's codes" in w or "numbered past 22" in w], loaded.warnings
+
+
+def test_plink_chr26_codes_stay_as_named(tmp_path: Path) -> None:
+    """`--output-chr chr26` writes X as `chr23`: PLINK's table holds the bare codes only (as the `.pvar` reader does),
+    so `chr23` to `chr26` stay as named, with the past-22 warning and no codes warning. An opt-in output mode of both
+    PLINKs; left as named rather than read by a rule no PLINK file on disk has shown."""
+    contigs = [*(f"chr{n}" for n in range(1, 23)), "chr23", "chr24", "chr25", "chr26"]
+    loaded = load(plink_vcf(tmp_path / "chr26.vcf", "PLINKv2.0", contigs=contigs))
+    assert {"chr23", "chr24", "chr25", "chr26"} <= set(loaded.calls.collect()["chrom"])
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+    assert not [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w]
+
+
+def test_a_plink_vcf_with_a_chromosome_set_keeps_its_codes(tmp_path: Path) -> None:
+    """The control: PLINK 2 writes `##chrSet` for any set but the human default, where a code is a contig of its own."""
+    loaded = load(plink_vcf(tmp_path / "chrset.vcf", "PLINKv2.0", chr_set="<ID=1,autosomePairCt=26,X,Y>"))
+    assert set(CODES) <= set(loaded.calls.collect()["chrom"])
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+    assert not [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w]
+
+
+@pytest.mark.parametrize("source", [None, "freeBayes v1.3.6", "PLINK-like converter"])
+def test_a_vcf_plink_did_not_write_keeps_23(tmp_path: Path, source: str | None) -> None:
+    """The control: a `##source` that is not PLINK's (or none) leaves 23 to 26 as named, with the past-22 warning."""
+    loaded = load(plink_vcf(tmp_path / "other.vcf", source))
+    assert set(CODES) <= set(loaded.calls.collect()["chrom"])
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+
+
+def test_a_non_human_plink_1_9_vcf_keeps_its_contigs(tmp_path: Path) -> None:
+    """PLINK 1.9 writes no `##chrSet`, even under `--dog`: its dog VCF numbers 38 autosomes and X as 39. A contig past
+    26 says the set is not human's, so 23 to 26 stay autosomes. The rule holds over the rows too: a part whose rows
+    name a contig past 26 the header did not declare keeps them."""
+    dog = [*(str(n) for n in range(1, 39)), "39"]
+    loaded = load(plink_vcf(tmp_path / "dog.vcf", "PLINKv1.9", contigs=dog))
+    assert set(CODES) <= set(loaded.calls.collect()["chrom"])
+    assert not [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w]
+    path = plink_vcf(tmp_path / "undeclared.vcf", "PLINKv1.9")
+    path.write_text(path.read_text() + "27\t5000\trs27\tA\tG\t.\t.\tPR\tGT\t0/1\n")
+    loaded = load(path)
+    assert set(CODES) <= set(loaded.calls.collect()["chrom"])
+
+
+def test_a_vcf_zarr_store_plink_wrote_reads_its_codes(tmp_path: Path) -> None:
+    """A store whose meta information names PLINK as its source (as bio2zarr keeps a VCF's header) is read by the
+    VCF's rule. Made from a store of a VCF that kept 23 to 26, with PLINK's `##source` added to its attributes."""
+    store = write_vcf_zarr(load(plink_vcf(tmp_path / "other.vcf", None)), tmp_path / "s.vcz").path
+    kept = load(store)
+    assert set(CODES) <= set(kept.calls.collect()["chrom"])
+    attrs_path = store / ".zattrs"
+    attrs = json.loads(attrs_path.read_text())
+    attrs["vcf_meta_information"].append(["source", "PLINKv1.9"])
+    attrs_path.write_text(json.dumps(attrs))
+    loaded = load(store)
+    assert set(loaded.calls.collect()["chrom"]) == set(PLINK_CODED.values())
+    assert not [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
+
+
+def test_query_reads_a_code_as_each_facet_read_its_contigs(tmp_path: Path) -> None:
+    """Fails on the unfixed code: `carries(chrom="23")` asked every facet for contig 23, so the array export, whose
+    `23` was read as X, answered as if it had no row there. Each facet now reads the asked name as it read its own
+    contigs: X in the array, contig 23 in a VCF that kept it. Asked by name, `X`, the VCF has nothing there."""
+    store = ReferenceStore.open(tmp_path / "grch37")
+    store.add_fasta(write_fasta(tmp_path / "grch37.fa", SEQ), assembly_label="GRCh37")
+    ref = base("X", 5)
+    alt = next(b for b in "ACGT" if b != ref)
+    rows = [("rs1", "1", 10, base("1", 10) * 2), ("rs2", "23", 5, ref)]
+    array_path = tmp_path / "genome.txt"
+    array_path.write_text(array_text(rows))
+    array = resolve_ref(load(array_path), store)
+    vcf_loaded = load(non_human_vcf(tmp_path / "nonhuman.vcf", [f"23\t5\t.\t{ref}\t{alt}\t50\tPASS\t.\tGT\t0/1"]))
+    both = Loaded(
+        facets=pl.concat([array.facets, vcf_loaded.facets], how="diagonal_relaxed"),
+        calls=pl.concat([array.calls, vcf_loaded.calls], how="diagonal_relaxed"),
+        blocks=pl.concat([array.blocks, vcf_loaded.blocks], how="diagonal_relaxed"),
+    )
+    array_id = array.facets.collect()["facet_id"].item()
+    vcf_id = vcf_loaded.facets.collect()["facet_id"].item()
+    by_code = {p.facet_id: p for p in query(both).carries(chrom="23", pos=5, ref=ref, alt=alt)}
+    # The array genotyped X:5 as its reference base: the asked ALT is not carried, read off its row.
+    assert (by_code[array_id].carried, by_code[array_id].rows) == (False, 1), by_code[array_id]
+    assert (by_code[vcf_id].carried, by_code[vcf_id].copies) == (True, 1), by_code[vcf_id]
+    by_name = {p.facet_id: p for p in query(both).carries(chrom="X", pos=5, ref=ref, alt=alt)}
+    assert (by_name[array_id].carried, by_name[array_id].rows) == (False, 1)
+    assert by_name[vcf_id].rows == 0 and by_name[vcf_id].carried is not True
+
+
+# RM364 item 4: site tables, CGI's native files, the key=value table and Nirvana's JSON keep their chromosome field as
+# written, so a file of theirs can name contigs past 22; the callset type their rows would give is then withheld, as a
+# VCF's is. Each format gets a dense synthetic file whose rows the inference types (`panel`) on 22 autosomes and X.
+DENSE_SITES = range(1000, 1_000_000, 9000)
+HUMAN_NAMES = [*(str(n) for n in range(1, 23)), "X"]
+
+
+def _casava(names: list[str]) -> str:
+    head = "Index\tSample Name\tChr Id\tPosition\tA Bases\tC Bases\tG Bases\tT Bases\tCall\tTotal Bases\tBases Used\tCall 1 Score\tCall 2 Score\tRef Base\tCall Type\tdbSNP SNP Name\tGenes\n"
+    rows = [f"{i}\tS1\t{c}\t{p}\t14\t0\t12\t0\tGA\t26\t26\t120.5\t98.2\tG\tHet1\t\t" for i, (c, p) in enumerate(((c, p) for c in names for p in DENSE_SITES), 1)]
+    return head + "\n".join(rows) + "\n"
+
+
+def _keyvalue(names: list[str]) -> str:
+    fields = "FBGenoType=0/1\tFBRefAlleleCount=12\tFBReferenceAlleleQ=475\tFBTotalDepth=33\tVSGenoType=0/1\tVSRefAlleleCount=12\tVSReferenceAlleleQ=39\tVSTotalDepth=31"
+    return "".join(f"chr{c}\t{p}\tG\tA\t{fields}\n" for c in names for p in DENSE_SITES)
+
+
+def _nirvana(names: list[str]) -> str:
+    header = {"annotator": "Illumina Annotation Engine 1.5.1.0", "creationTime": "2016-12-02 12:36:47", "schemaVersion": 4, "dataVersion": "84.22.36", "samples": ["S1"]}
+    positions = [
+        json.dumps({
+            "chromosome": f"chr{c}", "refAllele": "G", "position": p, "quality": 40.0, "filters": ["PASS"], "altAlleles": ["A"],
+            "samples": [{"variantFreq": 0.5, "totalDepth": 30, "genotypeQuality": 40, "alleleDepths": [15, 15], "genotype": "0/1"}],
+        })
+        for c in names for p in DENSE_SITES
+    ]  # fmt: skip
+    return '{"header":' + json.dumps(header, separators=(",", ":")) + ',"positions":[\n' + ",\n".join(positions) + "\n]}\n"
+
+
+def _cgi_var(names: list[str]) -> str:
+    head = (
+        "#GENERATED_BY\tcgatools\n#SOFTWARE_VERSION\t2.5.0.24\n#FORMAT_VERSION\t2.5\n#GENOME_REFERENCE\tNCBI build 37\n#TYPE\tVAR-ANNOTATION\n\n"
+        ">locus\tploidy\tallele\tchromosome\tbegin\tend\tvarType\treference\talleleSeq\tvarScoreVAF\tvarScoreEAF\tvarFilter\thapLink\txRef\talleleFreq\talternativeCalls\n"
+    )
+    rows, locus = [], 0
+    for c in names:
+        for p in DENSE_SITES:
+            locus += 1
+            rows.append(f"{locus}\t2\t1\tchr{c}\t{p - 1}\t{p}\tsnp\tG\tA\t120\t120\tPASS\t\t\t\t")
+            rows.append(f"{locus}\t2\t2\tchr{c}\t{p - 1}\t{p}\tref\tG\tG\t98\t98\tPASS\t\t\t\t")
+    return head + "\n".join(rows) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("format_id", "make", "name"),
+    [("casava_snp_table", _casava, "snps.txt"), ("freebayes_varscan2_keyvalue", _keyvalue, "calls.tsv"), ("nirvana_json", _nirvana, "s.json"), ("cgi_var", _cgi_var, "var.tsv")],
+)
+def test_other_callset_formats_past_22_get_no_inferred_type(tmp_path: Path, format_id: str, make, name: str) -> None:
+    """Fails on the unfixed code: these loaders warned of the contigs past 22 and typed the rows (`panel`) anyway. The
+    control, the same rows on 22 autosomes and X, is typed, so the withholding is the contigs' doing."""
+    past = tmp_path / "past" / name
+    past.parent.mkdir()
+    past.write_text(make(NON_HUMAN))
+    loaded = load(past)
+    facets = loaded.facets.collect()
+    assert set(facets["format_id"]) == {format_id}
+    assert [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
+    assert facets["callset_type"].to_list() == [None] * facets.height
+    assert set(facets["absence_means"]) <= {"unknown", "blocks"}
+    human = tmp_path / "human" / name
+    human.parent.mkdir()
+    human.write_text(make(HUMAN_NAMES))
+    control = load(human).facets.collect()
+    assert None not in control["callset_type"].to_list(), control.select("callset_type")
+
+
+def test_a_cgi_file_that_states_a_whole_genome_keeps_it_past_22(tmp_path: Path) -> None:
+    """A type the file states stands, as a VCF header's does: only the inference is withheld."""
+    path = tmp_path / "var.tsv"
+    path.write_text(_cgi_var(NON_HUMAN).replace("#TYPE\tVAR-ANNOTATION\n", "#TYPE\tVAR-ANNOTATION\n#TITLE\tWhole Human Genome Sequencing\n", 1))
+    loaded = load(path)
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+    assert loaded.facets.collect()["callset_type"].to_list() == ["wgs"]

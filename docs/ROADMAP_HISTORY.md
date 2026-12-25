@@ -2359,3 +2359,17 @@ Limit: `snps`'s samples are invented and their headers shortened, so they show l
 format is declared in `docs/FORMATS.md`'s grammar with a broken-shape case, and checked on a real file where PGP-HMS has
 one before it ships. Whether to repair doubled tabs or keep dropping them is decided per vendor on a real file.
 
+
+## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
+**Ended:** 2026-12-25 · done in 5d371ee, residuals: RM370
+**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
+
+Severity: medium · Status: not started; RM332's residual 1
+
+`write_vcf` writes no `##reference` line, so a facet loaded from a masked GRCh38 edition (RM332) comes back from its own
+VCF with the edition's name gone, and with it the masked spans, unless the `##contig` md5s were stated. With
+`blocks=True` the spans go out as `./.` blocks and the reload reads `absence_means = blocks`, which is a different
+reading of the same evidence. Write the facet's `reference` into the header (and keep `##contig` md5s where known), then
+run the round trip RM332 could not: load, write, reload on a full-length GRCh38 collection in `resolve_ref`, and compare
+`reference_support` and `query` answers inside the spans before and after.
+

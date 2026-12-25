@@ -9,18 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM342 — `write_vcf` writes no `##reference`: a round trip loses the edition and its masked spans
-**State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; RM332's residual 1
-
-`write_vcf` writes no `##reference` line, so a facet loaded from a masked GRCh38 edition (RM332) comes back from its own
-VCF with the edition's name gone, and with it the masked spans, unless the `##contig` md5s were stated. With
-`blocks=True` the spans go out as `./.` blocks and the reload reads `absence_means = blocks`, which is a different
-reading of the same evidence. Write the facet's `reference` into the header (and keep `##contig` md5s where known), then
-run the round trip RM332 could not: load, write, reload on a full-length GRCh38 collection in `resolve_ref`, and compare
-`reference_support` and `query` answers inside the spans before and after.
-
 ## RM343 — Masked GRCh38 editions RM332 left unrecognised or unchecked
 **State:** building; built on branch rm342-343-masked-editions (0825108), merges in the next batch · **Owner:** lead
 

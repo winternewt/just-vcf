@@ -5194,6 +5194,16 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **Formats added, still 0.0.28** (2026-12-25, RM325: the layouts the `snps` package reads): no column changes, so
+  `SCHEMA_VERSION` stays. Thirteen format ids load into the frames as they are (docs/FORMATS.md): `wegene`, `23mofang`,
+  `dna_land`, `adntro`, `tellmegen`, `myheritage`, `named_genotype_table`, `mapmygenome`, `diagnomics`,
+  `23andme_alleles`, `ftdna_famfinder`, `circledna`, `genomestudio_table`. `vendor` is filled where line 1 names the
+  vendor and null for `named_genotype_table`; `callset_type` is null for `dna_land`, `named_genotype_table`,
+  `diagnomics` and `circledna` (CircleDNA's table is sequencing output, never `array`, never `wgs`), so `absence_means`
+  stays `unknown`. `chip` is inferred by marker overlap for `myheritage`, `ftdna_famfinder` and `genomestudio_table`.
+  **Values change** on WeGene, 23Mofang and DNA.Land files (were `rsid_table`) and MyHeritage files (were
+  `rsid_result_csv`): `format_id`, `vendor`, WeGene's `assembly_label`, DNA.Land's `callset_type`, and so `facet_id`.
+
 - **Rule change, still 0.0.28** (2026-12-24, RM357, S13: PLINK's codes kept to the formats that use them): no column
   changes, so `SCHEMA_VERSION` stays. A VCF's, a BAM's, a coverage file's, a site table's (CASAVA, SOAPsnp, Color,
   GET-Evidence), a CGI, key=value or Nirvana file's, and `load_rows`' contig `23`, `24`, `25` or `26` keeps its name in

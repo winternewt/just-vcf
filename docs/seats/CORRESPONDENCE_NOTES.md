@@ -28,9 +28,9 @@ The inbox is the state: `docs/FEEDBACK.md` (next id S16) and `docs/FEEDBACK_HIST
 Open: S12 (just-dna-lite: labels for non-human assemblies), on the person's desk as
 [#995](https://github.com/fogbank-isles/desk/issues/995), default "stay human-only"; just-dna-lite was told so through
 the secretaries (zulip 654694030). When #995 is answered: reply under S12, archive it, relay the answer the same way.
-S11 (mean-filled panel sites) went to the lead as RM346, on main since 25d09b4; 0.2.2 is v0.2.1 plus RM346 alone (D15, desk #1005, being cut 2026-12-25, upload the person's): once PyPI shows 0.2.2, tell just-dna-lite S11 shipped; the scripts are no longer
+S11 (mean-filled panel sites) went to the lead as RM346, on main since 25d09b4; 0.2.2 is v0.2.1 plus RM346 alone (D15, desk #1005, being cut 2026-12-25, upload the person's): 0.2.2 on PyPI 2026-12-25 08:24 CET, just-dna-lite told S11 shipped (655019759); the scripts are no longer
 needed (told 654774824). S13 (non-human contigs 23-26 read as X/Y/XY/MT) is RM357; S14 (PLINK 2 loader) is RM358, S15 (test files, VCF Zarr loader) is RM359,
-PLINK 1 not planned. When a release carries RM346, RM357 or RM358, tell just-dna-lite through the secretaries. #995 got an
+PLINK 1 not planned. When a release carries RM357, RM358 or RM359, tell just-dna-lite through the secretaries. #995 got an
 **Update:** (option 2's "nothing guesses" was false until RM357). Reports from just-dna-lite reach this seat relayed by
 genie's secretary through ours, as another organisation's information, filed whole on their asking.
 
@@ -67,4 +67,8 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
   behind dbf #298 #300 #303 with P29 (desk #848's rule). The fifth (same-name stores) is P6(a)'s race, a note in P6.
   Repro and output: `docs/upstream_drafts/VCF_ZARR_REPRO.md`. Watchers on dbf, dbfn and gtars issues and #557 are on
   main (89c169b), so those reports need no hand read at start any more.
+- P34 (2026-12-25, the lead's ask 655018825, RM372): gated, nothing to file (`docs/upstream_drafts/PGEN_P34.md`,
+  1c0c2e8). (a) intended (scan table kept for pb.sql); register_pgen + pb.sql avoids the copy, told the lead (655023977).
+  (c) premise false (chrom AND start IN pushes per contig). (b) linear IN held behind dbf #298 #300 #303 (desk #848).
+  Owed: once branch rm372-369-376-plink is on main, write Gates/Filed lines into P34's ledger entry from that file.
 - Watch: tqdm PR #1988 (fixes our #1987, open 2026-12-16); P24 at the next polars release after 2.2.0 (pola-rs/polars#31088 open); polars-bio PR #527 (polars <2.3) merged on master 2026-12-22, `c8cd4f5`: at their next release the lock may take polars 2.2 (P24 still gates it; the lead's).

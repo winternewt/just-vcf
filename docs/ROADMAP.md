@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** after RM372 · **Owner:** lead
+**State:** after RM372: item 1 re-reads the held-out people with the restricted load, one person at a time (RM363's six parallel shards were stopped 2026-12-25 for driving the machine into swap) · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -52,7 +52,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
 
 Severity: low · Status: not started; RM360's and RM362's residuals
 
@@ -75,7 +75,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
 
 Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
 
@@ -88,7 +88,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM376 — PLINK residuals after RM368
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
 
 Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
 
@@ -141,6 +141,23 @@ verify-reference` (rm351 checked 4/4 on 2026-12-25); the chains against UCSC's m
 one (where they do not, say so: a cache entry is rebuilt by `clear_cache`, a download is fetched again). Anything damaged is
 fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where a manifest keeps no content digest, file
 that as its own item.
+
+## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
+
+(1) `scan_pgen` keeps its parsed `.pvar` alive on purpose (so `pb.sql` can query the table; P34 gated, nothing to file):
+read through `pb.register_pgen(path, name)` and `pb.sql` instead, which the correspondence seat measured at +134 MB against
++196 MB for `scan_pgen`'s count on 1.5M synthetic variants (polars-bio 0.38.0); measure on the HGDP+1kGP panel, one run
+alone (the person, 2026-12-25: memory-heavy runs paced so they fit in RAM). (2) A site list pushed down as `chrom = c AND
+start IN (...)` per contig is exact but linear per variant (P34(b), held behind desk #848): keep the join after the scan
+unless a measurement says otherwise. (3) Read the `.pvar.zst` header's `##contig` lines (polars `scan_lines` reads zstd on
+both majors), so HGDP facets get their assembly label. (4) RM369's (3) ploidy for a facet of unknown SEX in evidence and
+writing, (4) a non-human set's PARs under `##chrSet`, (7) a three-ALT record in the test writer, (8) a VCF Zarr `keep_fields`
+key with a fixed Number above 1; RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds and (4) the facet field for how
+codes were read, each built only where its cost holds up. (5) RM372's after-figure on one real person (HGDP00557), alone on
+a quiet machine, against a whole-fileset load measured the same way.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

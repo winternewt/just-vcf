@@ -2,6 +2,8 @@
 pairs (RM281), on synthetic files only: tiny 23andMe exports, a CGI `var` genome, a small manifest."""
 
 import json
+import logging
+from collections.abc import Iterator
 from pathlib import Path
 
 import id_orientation as script
@@ -22,6 +24,14 @@ from just_vcf.probes import (
 
 CONTIG = SEQ["1"]
 INSERTED = "TTGCAG"
+
+
+@pytest.fixture(autouse=True)
+def quiet_only_here() -> Iterator[None]:
+    """The script turns the library's logger down for its own process; a later test in this one would see no warning."""
+    level = logging.getLogger("just_vcf").level
+    yield
+    logging.getLogger("just_vcf").setLevel(level)
 
 
 @pytest.fixture

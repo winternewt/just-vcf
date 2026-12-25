@@ -87,6 +87,8 @@ import signal, sys, time
 from pathlib import Path
 from just_vcf.imputation import runner
 root, mode = Path(sys.argv[1]), sys.argv[2]
+# A suite started with nohup passes "ignore" down, and job_folder leaves a caller's choice alone.
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
 with runner.job_folder(root / "jobs") as folder:
     (folder / "rows").write_text("x")
     if mode == "running":

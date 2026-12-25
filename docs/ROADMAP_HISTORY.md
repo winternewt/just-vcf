@@ -2542,3 +2542,22 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
+
+## RM374 — Reference store integrity: returned bases checked against their recorded md5s
+**Ended:** 2026-12-25 · done in fcca315, residuals: RM375
+**State:** building; built on branch rm374-store-integrity (4e5fc5a), merges in the next batch · **Owner:** lead
+
+Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
+2026-12-25
+
+The refget store at /data/just-dna-cache/rm327/reference returns GRCh37 chr7 with md5 9c02691b… where the store recorded
+618366e9… at write time: 11,455 non-DNA letters (R, Y, U) between 111,848,154 and 143,840,544 and plain substitutions, read
+back from the failing /data disk. `resolve_ref` trusts the md5 recorded at write, so the damage showed only as 47 REF
+mismatches and 48 indels without a VRS id (RM347: the atlas's indel shortfall against October came from this, not gtars).
+(1) A `ReferenceStore.verify()` (and a CLI command) that recomputes each sequence's md5 from the bases the store returns and
+reports every mismatch by name, length and count of non-ACGTN letters; `resolve_ref` refuses, or marks unresolved, a contig
+whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and how often to check: every open costs a full
+read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
+named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
+which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
+

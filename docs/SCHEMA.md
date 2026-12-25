@@ -870,7 +870,8 @@ NCBI's six md5s) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's excl
 chr16, chr21 and chrX). Never assumed: a
 reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
 nothing (Ensembl's releases 79 to 109 write chrY's PARs as `N`, and that chrY's md5 is NCBI's masked chrY's,
-measured; a stated md5 is the only way such a file is told). Where
+measured on every release, RM370; a stated md5 is the only way such a file is told. Releases 76 to 78 write the PARs
+and 203,744 bases of the centromere's modelled sequence as `N`, another md5, which masks nothing here). Where
 the header declares contigs, only the declared masked ones are read. A contig whose `##contig` line states
 another length or md5, or is declared twice, is left as it is, with a warning; nothing is masked, with a
 warning, where the header records a liftover (the rows were moved from another reference), where

@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The masked GRCh38 round trip runs on a real collection, and Ensembl's chrY is read on every release** (RM370).
+  `tests/test_masked_reference.py -k real_grch38` completed its first run, on RM374's rebuilt store: it had placed
+  one row every 1,800 bases, capped at 52,000 a contig, which gave 988,522 rows on real bases, under
+  `MIN_WGS_SITES`, so the facet earned no `wgs` and the test failed at its first assertion. It now places a fifth
+  more rows than that floor across the autosomes and asserts the count first; it passes (9 minutes). Ensembl's chrY
+  for releases 95 to 98 and 101 to 108, matched before by the releases' gzip checksums alone, read as NCBI's masked
+  chrY (`ce3e3110…`), each file the one 99, 100 and 109 share; release 78's (`a74384b1…`), read against 110's,
+  holds `N` over the PARs and over 203,744 bases of the centromere's modelled sequence, and still masks nothing here
+  (PROVENANCE). Tests and data only.
 - **Every reader of the reference store checks it, and no result read from a damaged store outlives the repair**
   (RM375). A repaired store keeps its collection digest, so a resolve or VRS spill read from damaged bases (by a
   version before RM374, or under a kept match for a file that decayed in place) was a cache hit after the repair.

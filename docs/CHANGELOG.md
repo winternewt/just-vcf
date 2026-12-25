@@ -8,13 +8,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   a facet's calls and blocks together in one `pl.collect_all` of lazy sinks, and `store._sink_facet` its four frames the
   same way. On polars 1.44, once a plan holds a `map_batches` function that calls the engine (the canonical `chrom`
   does), every thread could sit in a futex wait for good on a small pool: a gVCF load at POLARS_MAX_THREADS 1 and 2, a
-  store add of such frames at 1 and 2, four synthetic sinks at 2 to 4. `tests/test_liftover_derived.py`'s wait at 1
-  and 2 threads was this one, in the `load` each test lifts from; `liftover`'s own sinks run one at a time and never
-  waited. Both now sink through `loading.sink_parquets`,
-  together on polars 2 and one after the other on 1.x (`loading._JOINT_SINKS`). A load's joint sink already read the
-  source once per frame, so on 1.x only the sinks' parallelism goes: on a 3.3M-record synthetic gVCF at 4 threads the
-  sinks took 1.5 to 2.0 times as long, the load 18 to 49% longer in five pairs of runs and 76% in a sixth, on a shared
-  machine. The test suite's floor of 4 polars threads under 1.x is gone. No change in values or files. Patch.
+  store add of such frames at 1 and 2, four synthetic sinks at 2 to 4. `_spill_files` and `_sink_facet` now sink
+  through `loading.sink_parquets`, together on polars 2 and one after the other on 1.x (`loading._JOINT_SINKS`). A
+  load's joint sink already read the source once per frame, so on 1.x only the sinks' parallelism goes: on a
+  3.3M-record synthetic gVCF at 4 threads the sinks took 1.5 to 2.0 times as long, the load 18 to 49% longer in five
+  pairs of runs and 76% in a sixth, on a shared machine. `tests/test_liftover_derived.py`'s wait at 1 and 2 threads
+  was the same one, in the `load` each test lifts from; `liftover`'s own sinks run one at a time and are unchanged. The
+  test suite's floor of 4 polars threads under 1.x is gone. No change in values or files. Patch.
 - **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever
   it sits; just-vcf keeps F2's rule after measuring every PGP-HMS 23andMe, AncestryDNA, Genes for Good, Living DNA
   and preamble-less export: the 49 rows in 2 of 479 23andMe files all have it after the id, and no AncestryDNA export

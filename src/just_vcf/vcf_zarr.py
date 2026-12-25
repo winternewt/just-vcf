@@ -90,6 +90,7 @@ from just_vcf.writing import (
     VCF_VERSION_PSL,
     _bracketed,
     _contig_names,
+    named_codes_warning,
     _has_haplink,
     _has_psl,
     _mate_chroms,
@@ -205,6 +206,7 @@ def write_vcf_zarr(
     position = {contig["name"]: index for index, contig in enumerate(names.contigs)}
     contig_index = {chrom: position[name] for chrom, name in names.mapping.items()}
     extra, warnings = extra_written(frame_schema, loaded.extra_declarations, counts["v45"], "write_vcf_zarr")
+    warnings += named_codes_warning(names)
     kept, kept_columns, kept_warnings = _extra_arrays(rows, extra)
     rows = rows.with_columns(kept_columns)
     if skipped:

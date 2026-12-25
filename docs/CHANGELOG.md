@@ -4,6 +4,39 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
+  headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
+  carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`
+  line. `###reference` and `###contig` are read since RM340; no rule reads any other `###` key, and `source._HASHED_KEYS`
+  says why (a `###source` would be a key VCF does not define, and the files that write a third `#` put it on
+  declarations, which the loader takes none from). A test pins it. No behaviour change.
+- **Site tables, CGI's native files, the key=value table and Nirvana's JSON get no inferred callset type when their
+  contigs run past 22** (RM364 item 4), as a VCF does since RM357. Their chromosome field is free text the loaders keep
+  as written, so such a file can name contigs past 22; they warned of it and then typed the rows anyway (`panel` on a
+  dense synthetic file of each). CGI's stated whole genome (`#TITLE`) stands. The past-22 warning now ends "no callset
+  type is inferred from the rows" for every format. **Values change** on such files: `callset_type` null, and
+  `absence_means` `unknown` (CGI keeps `blocks`). Patch.
+- **`query(...).carries` reads a contig name as each facet read its own contigs** (RM364 item 3). Since RM357
+  `carries(chrom="23")` asked every facet for contig 23, so an array export, whose `23` was read as X, answered with
+  no row. Each facet now reads the name by its `contig_map`, and with PLINK's codes where it was read with them (an
+  array export or PLINK's table, `loading.PLINK_CODED_FORMATS`, or a fileset or VCF whose map shows a code read):
+  `query.asked_chrom`. A VCF that kept its 23 still answers for contig 23; `callable_at` says a coverage facet's 23
+  is contig 23. **Values change** for `carries` asked by a code against an array facet. Patch.
+- **A human VCF PLINK wrote reads its contigs 23 to 26 as X, Y, XY and MT; an array written with `source` names
+  keeps its sex contigs** (RM364 items 1 and 2). PLINK 1.9's `--recode vcf` writes PLINK's codes by default
+  (`--output-chr 26`) and PLINK 2's `--export vcf` under `--output-chr 26` (its default writes the names); the docs
+  at cog-genomics.org/plink/1.9/data and /2.0/data say so, and their sources write `##source=PLINKv1.9` and
+  `##source=PLINKv2.0`, PLINK 2 adding `##chrSet` for any set but the human default. `schema.plink_numbered_vcf`
+  reads the codes in a VCF or VCF Zarr store whose `##source` names PLINK and whose header has no `##chrSet`, the
+  rule a `.pvar` is read by, unless a contig is numbered past 26 (PLINK 1.9 writes no `##chrSet` even for a dog), and
+  the load says so in a warning where a code was read. `--output-chr chr26`'s `chr23` to `chr26` stay as named. The
+  hard-masked check and `resolve_ref`'s stated lengths read the header's contigs as the rows are read too. Such a file no longer gets the past-22 warning or a withheld callset type. Its
+  `header_contigs` keep the names as written, and the writer and `concordance` read them by the facet's `contig_map`
+  (`schema.header_chrom`), so a written PLINK facet declares X once, not 23 beside it. `write_vcf` and
+  `write_vcf_zarr` with `contig_names=source` write a contig the source numbered with a code by its name (`23` as
+  `X`), with a warning: just-vcf's own `##source` is no PLINK's, so a written `23` reloaded as contig 23 and the
+  round trip lost the array's X, Y, XY and MT. **Values change** on PLINK-written human VCFs (contigs, warnings,
+  callset type) and on `source`-named writes of array facets (CHROM and `##contig`). Patch.
 - **A `0/0` naming an ALT whose lift adds the target's REF is marked derived** (RM352 with RM355, decided at their
   merge). RM352 lifts `G>C` 0/0 over a target `A` as `A>G,C` 1/1, and alone left it `assay`, a hom-ALT call no
   caller made. Every haplotype is the source's REF, so it is a reference call re-spelled against the target, and
@@ -79,7 +112,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   variant the block missed; of the other 446, GRCh38's benchmark judges 14 and agrees at 9. Of the `0/0` rows, 12 PASS
   (GRCh38's benchmark judges 5, agrees at 1) and 19 filtered (judges 7, agrees at none); GRCh37's benchmark says the
   caller's `0/0` was itself wrong at 9 of the 10 it judges. Opt-in `tests/test_liftover_derived_hg002.py`.
-  **Values change**: `LIFT_VERSION` is 24, so every lifted facet's `facet_id` changes. Minor.
+  **Values change**: `LIFT_VERSION` is 24 (25 with RM352, above), so every lifted facet's `facet_id` changes. Minor.
 - **`concordance` flags a row derived from a reference call, and `consensus` weighs it as its block** (RM355, D9).
   `Concordance.sites` gains `a_derived` and `b_derived`: True where the row a side was read from is one `liftover`
   derived from a reference call (`evidence_basis = ref_block` on a `calls` row), False for the side's own record,

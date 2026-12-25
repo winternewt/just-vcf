@@ -98,7 +98,7 @@ from just_vcf.loaders.vcf import version_tuple
 from just_vcf.loading import Loaded
 from just_vcf.one_assembly import facet_ids, shared_contigs
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore
-from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom, canonical_chrom_expr, derived_evidence, enum_dtype, unstated_sequence_alt
+from just_vcf.schema import CONTIG_RANK, BlockKind, SvClaim, VariantClass, canonical_chrom_expr, derived_evidence, enum_dtype, header_chrom, unstated_sequence_alt
 from just_vcf.writing import extent_is_each_alts_own
 
 logger = logging.getLogger(__name__)
@@ -1022,7 +1022,7 @@ def _block_reading(mine: pl.DataFrame, other: Loaded, *, one_base_ref_silent: bo
 
 def _declared_contigs(loaded: Loaded, facet: Mapping) -> set[str]:
     """Contigs the facet stated (its header) or wrote rows on: where its silence can mean anything."""
-    declared = {canonical_chrom(entry["name"]) for entry in facet.get("header_contigs") or []}
+    declared = {header_chrom(entry["name"], facet.get("contig_map")) for entry in facet.get("header_contigs") or []}
     for frame in (loaded.calls, loaded.blocks):
         declared |= set(frame.select(pl.col("chrom").unique()).collect()["chrom"].to_list())
     return declared

@@ -84,6 +84,7 @@ from just_vcf.schema import (
     canonical_order,
     empty,
     extra_lists_withheld,
+    header_chrom,
 )
 from just_vcf.strand import COMPLEMENT, StrandResult, check_strand, withheld_reason
 
@@ -671,10 +672,9 @@ def _plan(store: ReferenceStore, digest: str, facet: dict, rows_per_chrom: dict[
     label = store.assembly_label(digest)
     by_canonical = store.contigs_by_chrom(digest)
     stated: dict[str, list[dict]] = {}
-    sources = {entry["source"]: entry["chrom"] for entry in facet["contig_map"] or []}
     for entry in facet["header_contigs"] or []:
         if entry["length"] is not None:
-            stated.setdefault(sources.get(entry["name"], canonical_chrom(entry["name"])), []).append(entry)
+            stated.setdefault(header_chrom(entry["name"], facet["contig_map"]), []).append(entry)
 
     facet_label = facet["assembly_label"]
     checks: dict[str, ContigCheck] = {}

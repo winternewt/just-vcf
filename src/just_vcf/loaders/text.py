@@ -106,6 +106,17 @@ def two_field_alleles(first: str, second: str, no_call: tuple[str, ...]) -> pl.E
     return pl.when(readable).then(pl.concat_list(allele(first), allele(second))).otherwise(None)
 
 
+def slashed_alleles(column: str) -> pl.Expr:
+    """`gt_alleles` from a genotype whose alleles are joined by `/` (CircleDNA's `A/G`, `T/T`): one entry per allele
+    written, a `.` one missing allele, so `./.` is two and `A/.` a half-call. One base an allele only; anything else
+    (an indel's `AT/A`, a letter outside ACGT) is null, its text kept in `source_gt`: with no REF written, a
+    multi-base allele's span is not known here."""
+    genotype = pl.col(column)
+    readable = genotype.str.contains(r"^([ACGT]|\.)(/([ACGT]|\.))?$")
+    alleles = genotype.str.split("/").list.eval(pl.when(pl.element() == ".").then(None).otherwise(pl.element()))
+    return pl.when(readable).then(alleles).otherwise(None)
+
+
 def single_position_end(alleles: str, pos: str) -> pl.Expr:
     """`end_pos` of an array call: its own position when every called allele is one base.
 

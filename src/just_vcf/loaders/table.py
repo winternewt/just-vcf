@@ -37,6 +37,7 @@ from just_vcf.loaders.text import (
     lines,
     one_field_alleles,
     single_position_end,
+    slashed_alleles,
     two_field_alleles,
 )
 from just_vcf.loaders.vcf import MultiSampleError
@@ -57,6 +58,7 @@ FORMATS: frozenset[str] = frozenset(
         "illumina_final_report",
         "23andme_alleles",
         "ftdna_famfinder",
+        "circledna",
         "mapmygenome",
         "diagnomics",
         "named_genotype_table",
@@ -89,6 +91,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "illumina_final_report": ("snp_name", "chromosome", "position", "genotype_plus"),
     "23andme_alleles": ("rsid", "chromosome", "position", "allele1", "allele2"),
     "ftdna_famfinder": ("rsid", "chromosome", "position", "allele1", "allele2"),
+    "circledna": ("rsid", "chromosome", "position", "genotype"),
     **dict.fromkeys(_NAMED, ("rsid", "chromosome", "position", "genotype")),
 }
 """The canonical columns each format needs, by `ColumnSpec` name."""
@@ -101,6 +104,13 @@ _PER_ALLELE: dict[str, tuple[str, str, str]] = {
 columns that stand in for it where the file lacks it. Report Wizard writes a Final Report's plus-strand
 alleles either way (`Alleles - Plus`, or `Allele1 - Plus` and `Allele2 - Plus`); both are in the file. A table
 found by its column line names one or the other (`rsid … genotype`, `rsid … allele_1 allele_2`)."""
+
+_SLASHED = frozenset({"circledna"})
+"""Formats whose genotype field joins its alleles with `/` (CircleDNA's `A/G`), read by `text.slashed_alleles`."""
+
+SEQUENCED = frozenset({"circledna"})
+"""Formats whose rows come from sequencing, not an array: their contigs are named as the pipeline's reference names
+them, so PLINK's codes 23 to 26 are not read into them (`text.chrom_columns`, RM357)."""
 
 _PAIRED = frozenset({"ancestrydna", "23andme_alleles", "ftdna_famfinder"})
 """Formats that always write one allele per column, `allele1` and `allele2`."""
@@ -460,13 +470,16 @@ def _single_site(frame: pl.DataFrame, spec: FormatSpec, table: Table) -> pl.Data
                                    (pl.col(first) + pl.col(second)).alias("source_gt"))
     else:
         genotype = "genotype_plus" if spec.id == "illumina_final_report" else "genotype"
-        alleles = one_field_alleles(genotype, spec.no_call, _NO_CALL_WIDTH.get(spec.id))
+        if spec.id in _SLASHED:
+            alleles = slashed_alleles(genotype)
+        else:
+            alleles = one_field_alleles(genotype, spec.no_call, _NO_CALL_WIDTH.get(spec.id))
         frame = frame.with_columns(alleles.alias("gt_alleles"), pl.col(genotype).alias("source_gt"))
     if spec.id == "decodeme":
         frame = _plus_strand(frame, table)
     rsid = "snp_name" if spec.id == "illumina_final_report" else "rsid"
     return frame.with_columns(
-        *chrom_columns("chromosome", plink_codes=True),
+        *chrom_columns("chromosome", plink_codes=spec.id not in SEQUENCED),
         single_position_end("gt_alleles", "pos").alias("end_pos"),
         ids_expr(rsid).alias("ids"),
     )

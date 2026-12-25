@@ -262,3 +262,40 @@ def test_family_finder_needs_its_vendor_line_and_its_column_line(tmp_path: Path)
     head = ALLELE_HEADS["ftdna_famfinder"][0]
     for broken in (head.replace("# famfinder, https://www.familytreedna.com", "# an export"), head.replace("# name,", "name,")):
         assert sniff(_write(tmp_path, broken)).format != "ftdna_famfinder"
+
+
+# --- CircleDNA: sequencing genotypes joined by `/` --------------------------------------------------
+
+CIRCLE_HEAD = (
+    "# Circle\n#\n#\n# MARKERNAME\tCHROM\tPOS\tGT\n"
+    "chr1:69869:T\tchr1\t69869\tT/T\n"
+    "rs3094315\tchr1\t752566\tA/G\n"
+    "rs3131972\tchr1\t752721\tG/G\n"
+    "rs12562034\tchr1\t768448\tAT/A\n"
+    "rs11240777\tchr1\t798959\t./.\n"
+    "rs4475691\tchr1\t846808\tC/.\n"
+    "rs5939319\tchrX\t2700157\tG/G\n"
+    "rs140\t23\t1000\tA/A\n"
+)
+
+
+def test_circledna_reads_slashed_alleles_and_never_a_whole_genome(tmp_path: Path) -> None:
+    path = _write(tmp_path, CIRCLE_HEAD)
+    assert (sniff(path).format, sniff(path).build) == ("circledna", None)
+    loaded = load(path)
+    facet = loaded.facets.collect()
+    assert facet.select("vendor", "assembly_label", "callset_type", "absence_means").row(0) == ("CircleDNA", None, None, "unknown")
+    by_pos = {row["pos"]: row for row in loaded.calls.collect().iter_rows(named=True)}
+    assert by_pos[69869]["ids"] == ["chr1:69869:T"]
+    assert by_pos[752566]["gt_alleles"] == ["A", "G"] and by_pos[752566]["end_pos"] == 752566
+    assert by_pos[768448]["gt_alleles"] is None and by_pos[768448]["source_gt"] == "AT/A", "an indel's span needs REF"
+    assert by_pos[798959]["gt_alleles"] == [None, None]
+    assert by_pos[846808]["gt_alleles"] == ["C", None]
+    assert {row["chrom"] for row in by_pos.values()} == {"1", "X", "23"}, "a sequenced table's 23 is not PLINK's X"
+    assert {"source": "23", "chrom": "23"} in facet["contig_map"][0]
+    assert any("1 genotype(s) not readable" in warning for warning in loaded.warnings)
+
+
+def test_circledna_needs_its_first_line_and_its_column_line(tmp_path: Path) -> None:
+    for broken in (CIRCLE_HEAD.replace("# Circle\n", "# exome\n"), CIRCLE_HEAD.replace("# MARKERNAME", "MARKERNAME")):
+        assert sniff(_write(tmp_path, broken)).format != "circledna"

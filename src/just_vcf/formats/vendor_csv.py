@@ -546,6 +546,50 @@ FTDNA_FAMFINDER = FormatSpec(
     ),
 )
 
+CIRCLEDNA = FormatSpec(
+    id="circledna",
+    family=Family.GENOTYPE_TABLE,
+    vendor="CircleDNA",
+    description="CircleDNA raw data: sequencing genotypes as `# MARKERNAME\tCHROM\tPOS\tGT`, alleles joined by `/`.",
+    detection=Detection(
+        patterns=(r"\A#[ \t]*Circle", r"^#[ \t]*MARKERNAME\tCHROM\tPOS\tGT[ \t]*$"),
+        data_shape=r"\S+\tchr(\d{1,2}|X|Y|M|MT)\t\d+\t\S+",
+    ),
+    comment_prefix="#",
+    delimiter="\t",
+    header=HeaderMode.COMMENTED,
+    columns=(
+        {"name": "rsid", "dtype": pl.String, "description": "rsid, or `chrom:pos:allele` where the site has none",
+         "aliases": ("MARKERNAME",)},
+        {"name": "chromosome", "dtype": pl.String, "description": "chr-prefixed: chr1-chr22, chrX, chrY", "aliases": ("CHROM",)},
+        {"name": "position", "dtype": pl.Int64, "description": "1-based position", "aliases": ("POS",)},
+        {"name": "genotype", "dtype": pl.String, "description": "alleles joined by `/`", "aliases": ("GT",)},
+    ),
+    genotype_encoding=(
+        "alleles joined by `/` (`A/G`, `T/T`); one base per allele is read, `.` a missing allele; an indel's "
+        "multi-base alleles are kept as text with `gt_alleles` null, since no REF is written"
+    ),
+    notes=(
+        "Specified from the synthetic sample of the `snps` package (apriha/snps at e5f50eb7; RM325), whose first "
+        "line `# Circle` is likely shortened; no real export was available to check it against.",
+        "Sequencing output, not an array: `snps` reads it as a whole exome. The file does not say exome or "
+        "genome, so the callset type is unknown (never `wgs`), an absent site is unknown, and PLINK's codes "
+        "23-26 are not read into its contigs.",
+        "`snps` drops the rows without an rsid and the indels; just-vcf keeps both, the first with their "
+        "`chrom:pos:allele` name as id, the second with `gt_alleles` null and the text in `source_gt`.",
+        "No build is stated, and no caller.",
+    ),
+    example=(
+        "# Circle\n"
+        "#\n"
+        "# MARKERNAME\tCHROM\tPOS\tGT\n"
+        "chr1:69869:T\tchr1\t69869\tT/T\n"
+        "rs3094315\tchr1\t752566\tA/G\n"
+        "rs3131972\tchr1\t752721\tG/G\n"
+        "rs12562034\tchr1\t768448\tA/G\n"
+    ),
+)
+
 _NAMED_LINE = (
     r"(?i:rsid|snp|name)[\t, ]+(?i:chromosome|chrom|chr)[\t, ]+(?i:position|pos)[\t, ]+"
     r"(?i:genotype|gt|allele_?1[\t, ]+allele_?2)[ \t]*"
@@ -689,6 +733,7 @@ SPECS: tuple[FormatSpec, ...] = (
     MYHERITAGE,
     TWENTYTHREE_AND_ME_ALLELES,
     FTDNA_FAMFINDER,
+    CIRCLEDNA,
     MAPMYGENOME,
     DIAGNOMICS,
 )

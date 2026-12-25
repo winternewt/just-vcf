@@ -219,7 +219,7 @@ VCF missing a stretch, which must show invented rows. The figures go into the op
 hundred and the question returns to the person.
 
 ## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm347-368-atlas-plink-names · **Owner:** lead
 
 Severity: low · Status: not started; RM364's residuals
 

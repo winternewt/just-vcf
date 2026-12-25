@@ -9,7 +9,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,422, which RM351's rule reads as
   aligned: a single-base row there lifts through the new edition (to GRCh38 chr2:19,012,647) and stays behind as
   `no_chain_block` through the old. chr21 and chr22 are the same in both. HG002's benchmark, gVCF and plain VCF on those two contigs lift to the
-  same rows through either edition, and the five opt-in HG002 tests print the same figures, so their runs moved to
+  same rows through either edition, the five opt-in HG002 tests print the same figures, and RM337's chain-edge check
+  passes on the whole genome through both, so their runs moved to
   `JUST_VCF_TEST_CHAIN_DIR=/cache/just-dna-cache/rm381/liftover`. A lift through the new edition gets another
   `facet_id`, since the id covers the chain's sha256. Fetched again and checked against each publisher's digest:
   UCSC's `hg38ToHs1`, `hs1ToHg38`, `hg19ToHg18`, `hg18ToHg19` and `hg38ToHg19` chains; the ten Illumina manifests

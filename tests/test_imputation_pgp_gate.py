@@ -18,6 +18,7 @@ from just_vcf.imputation.contract import PANEL_SITES, SUPER_POPULATIONS, ContigR
 from just_vcf.imputation.genetic_map import GeneticMap
 from just_vcf.imputation.marks import Verdict
 from just_vcf.loading import Loaded, load
+from just_vcf.reference import ReferenceStore
 from just_vcf.site_genotypes import facet_of, read_site_genotypes
 from just_vcf.sniff import Sniffed, SniffOutcome
 from just_vcf.store import Store
@@ -277,7 +278,7 @@ def run_record() -> RunRecord:
 
 def identity(work: Path, pair: gate.Pair, contig: str, shuffled: bool, **more: object) -> gate.RunIdentity:
     whole = {
-        "chip": gate.prepared_digest(work, pair, "chip"), "truth": gate.prepared_digest(work, pair, "truth"), "shuffled": shuffled, "contig": contig, "panel": DIGEST,
+        "chip": gate.prepared_digest(work, pair, "chip"), "truth": gate.prepared_digest(work, pair, "truth"), "shuffled": shuffled, "contig": contig, "panel": DIGEST, "reference": "r",
         "genetic_map": "m", "engine": "stub", "engine_version": "1", "engine_sha256": "0" * 64, "seed": gate.SEED, "threads": 1, "memory_gb": 1.0, "code": gate.run_code(),
     }
     return gate.RunIdentity(**{**whole, **more})
@@ -452,7 +453,7 @@ def test_a_person_counts_only_with_every_run_done_controls_included(one_person: 
 
 @pytest.mark.parametrize(
     "changed",
-    [{"genetic_map": "x"}, {"engine_sha256": "1" * 64}, {"seed": 7}, {"threads": 2}, {"memory_gb": 2.0}, {"panel": "e" * 64}, {"chip": "x"}, {"truth": "x"}, {"code": "x"}, {"shuffled": True}],
+    [{"reference": "x"}, {"genetic_map": "x"}, {"engine_sha256": "1" * 64}, {"seed": 7}, {"threads": 2}, {"memory_gb": 2.0}, {"panel": "e" * 64}, {"chip": "x"}, {"truth": "x"}, {"code": "x"}, {"shuffled": True}],
     ids=lambda changed: next(iter(changed)),
 )
 def test_a_run_made_otherwise_is_not_taken_for_this_one(one_person: Crowd, changed: dict[str, object]) -> None:
@@ -530,14 +531,17 @@ def test_a_second_alternate_at_a_measured_place_is_measured_and_not_scored(tmp_p
     copies_sent = pl.col("copies").replace_strict({1: [0, 1], 2: [1, 1]}, return_dtype=pl.List(pl.UInt8))
     read = sent.select("pos", pl.col("ref").alias("_ref"), pl.concat_list("alt").alias("_alts"), copies_sent.alias("_gt"))
     chip = chip.model_copy(update={"calls": chip.calls.collect().join(read, on="pos", how="left", maintain_order="left").with_columns(ref="_ref", alts="_alts", gt="_gt").drop("_ref", "_alts", "_gt").lazy()})
-    said = {"chip": CHIP, "family": "genotype_table", "ref_seqcol_digest": "read", "strand_check": "forward"}
+    store, fasta = tmp_path / "store", tmp_path / "small.fa"
+    fasta.write_text(">1\nACGTACGT\n")
+    ReferenceStore.open(store).add_fasta(fasta)
+    said = {"chip": CHIP, "family": "genotype_table", "ref_seqcol_digest": ReferenceStore.open(store).collections()[0], "strand_check": "forward"}
     chip = chip.model_copy(update={"facets": chip.facets.with_columns(pl.lit(value).cast(chip.facets.collect_schema()[name]).alias(name) for name, value in said.items())})
     pair = a_pair()
     as_prepared(tmp_path, pair, chip, write_genome(tmp_path / "g.vcf", [(1_100, "A", "G", "0/1")], blocks=None))
     plink = tmp_path / "plink.map"
     plink.write_text(f"{CONTIG} . 0.0 1\n{CONTIG} . 50.0 50000000\n")
     engine = StubEngine(records, haplotypes[next(iter(haplotypes))])
-    state = gate.run_contig(tmp_path, pair, identity(tmp_path, pair, CONTIG, False), panel, records, gate.only_snvs(records), engine, GeneticMap.from_plink(plink))
+    state = gate.run_contig(tmp_path, pair, identity(tmp_path, pair, CONTIG, False), panel, records, gate.only_snvs(records), engine, GeneticMap.from_plink(plink), store)
     folder = gate._run_folder(tmp_path, pair, False)
     kept = gate.kept_run(folder, CONTIG)
     assert state is ContigState.DONE and kept is not None, json.loads((folder / f"{CONTIG}.json").read_text())["reason"]
@@ -623,6 +627,21 @@ def test_a_survey_asks_each_file_once_and_again_when_it_changed(tmp_path: Path, 
     (person / "upload-1/chip.txt").write_text("another file")
     assert gate.survey(tmp_path / "participants", None, tmp_path)[1] == counts
     assert asked[3:] == ["chip.txt", "load"]
+
+
+def test_a_pairs_cache_is_gone_when_the_pair_is_settled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One process holds one genome at most, also after a failure, and clears what a killed one left. Another live process's stays."""
+    monkeypatch.setenv("JUST_VCF_CACHE_DIR", str(tmp_path))
+    dead, alive = tmp_path / "pgp-gate-999999999", tmp_path / "pgp-gate-1"
+    dead.mkdir()
+    alive.mkdir()
+    with gate.passing_cache() as own:
+        genome = write_genome(tmp_path / "g.vcf", [(1_100, "A", "G", "0/1")], blocks=None)
+        assert genome.calls.collect().height == 1 and any(own.rglob("*.parquet")) and not dead.exists()
+    with pytest.raises(KeyError), gate.passing_cache() as failed:
+        raise KeyError
+    assert not own.exists() and not failed.exists() and alive.exists()
+    assert gate.cache_dir() == tmp_path and not any(tmp_path.rglob("*.parquet"))
 
 
 def test_a_draw_is_finished_when_enough_are_admitted_or_nobody_is_left() -> None:

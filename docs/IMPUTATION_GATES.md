@@ -52,7 +52,7 @@ nobody had judged, took joins of one block for independent ones, and did not ask
 - **Enough to go by:** each person brings at least 10,000 scored places of that band, to the marks and to each control.
 - **Incomplete, which is neither go nor no-go:** a chromosome is not scored, the draw of a chip is not finished, or an admitted person has a step or a run, controls included, still to be done. A person whose
   preparation or run failed is lost, and counted with the reason. A no-go needs both chips gone through to the end.
-- **What is reused:** a run only while the chip file and genome as prepared, panel, map, engine and its digest, seed, threads, memory and the code that makes its rows are the same and its files have the digests
+- **What is reused:** a run only while the chip file and genome as prepared, panel, map, reference sequences, engine and its digest, seed, threads, memory and the code that makes its rows are the same and its files have the digests
   written with them. All runs of one result share one engine and one set of settings. When scoring, a file must hold exactly the panel's records, and every three chances must sum to 1 within rounding.
 - **No-go:** resuming, X, the filter, the per-person check and lists are not built (D14).
 

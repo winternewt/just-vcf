@@ -5,11 +5,12 @@ each resumable, each reading what the one before it left under `--work`:
 
     uv run python scripts/imputation_pgp_gate.py pairs   --work W --participants P
     uv run python scripts/imputation_pgp_gate.py prepare --work W --reference STORE --chain GRCh37=hg19ToHg38.over.chain.gz
-    uv run python scripts/imputation_pgp_gate.py run     --work W --panel PANEL --map plink.GRCh38.map --jar beagle.jar --max-parallel 2
+    uv run python scripts/imputation_pgp_gate.py run     --work W --panel PANEL --reference STORE --map plink.GRCh38.map --jar beagle.jar --max-parallel 2
     uv run python scripts/imputation_pgp_gate.py score   --work W --panel PANEL
     uv run python scripts/imputation_pgp_gate.py report  --work W
 
-Set `JUST_VCF_CACHE_DIR` to a data disk first: a Complete Genomics file's rows are spilled there. STORE is a refget store holding each
+Set `JUST_VCF_CACHE_DIR` first, to a fast place with 2 GB to spare for each process: a Complete Genomics file's rows are spilled there while
+its pair is looked at, and removed when that pair is settled. `--work` may lie in memory too: it holds megabytes a person. STORE is a refget store holding each
 source build and GRCh38.
 
 **Which truth can say no.** Complete Genomics' files state the places they called reference, so an allele they do not show was
@@ -34,10 +35,12 @@ import json
 import logging
 import os
 import random
+import shutil
 import time
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from enum import Enum
 from functools import cache
@@ -50,7 +53,7 @@ import pysam
 import typer
 from pydantic import BaseModel, ConfigDict
 
-from just_vcf.cache import file_sha256
+from just_vcf.cache import cache_dir, file_sha256
 from just_vcf.imputation.beagle import Beagle
 from just_vcf.imputation.contract import PANEL_SITES, SUPER_POPULATIONS, AlleleKind, ContigState, Engine, EngineError, FrequencyBand, Panel, PlaceState, RunRecord
 from just_vcf.imputation.genetic_map import GeneticMap
@@ -188,6 +191,27 @@ def _write_parquet(path: Path, frame: pl.DataFrame) -> None:
     os.replace(part, path)
 
 
+@contextmanager
+def passing_cache() -> Iterator[Path]:
+    """just-vcf's cache in a folder of its own for as long as one pair is looked at, removed whatever happens. Nothing lazy that was read
+    inside may be used after. What a process that was killed left is removed too. For one thread: it sets the process's environment."""
+    before, base = os.environ.get("JUST_VCF_CACHE_DIR"), cache_dir()
+    for left in base.glob("pgp-gate-*"):
+        if not Path("/proc", left.name.rpartition("-")[2]).is_dir():
+            shutil.rmtree(left, ignore_errors=True)
+    own = base / f"pgp-gate-{os.getpid()}"
+    own.mkdir(parents=True)
+    os.environ["JUST_VCF_CACHE_DIR"] = str(own)
+    try:
+        yield own
+    finally:
+        if before is None:
+            del os.environ["JUST_VCF_CACHE_DIR"]
+        else:
+            os.environ["JUST_VCF_CACHE_DIR"] = before
+        shutil.rmtree(own, ignore_errors=True)
+
+
 def read_pairs(work: Path) -> list[Pair]:
     """Every pair looked at, in the order they were drawn per chip."""
     found = [Pair.model_validate_json(path.read_text()) for path in sorted((work / "pairs").glob("*.json"))]
@@ -314,7 +338,8 @@ class Seen:
         kept = self._file(one.path)
         if kept.chip is None:
             try:
-                name = load(one).facets.select("chip").collect().item() or "unknown"
+                with passing_cache():
+                    name = load(one).facets.select("chip").collect().item() or "unknown"
             except ValueError:
                 name = UNREADABLE_CHIP
             self._keep(one.path, kept.model_copy(update={"chip": name}))
@@ -557,7 +582,8 @@ def pairs(
                 pair = Pair.model_validate_json(path.read_text())
             else:
                 logger.info("%s: reading a pair, %d admitted so far", chip, admitted)
-                pair = check_pair(person, chip, *found[chip][person], keep=work / "read" / f"{person}-{chip}")
+                with passing_cache():
+                    pair = check_pair(person, chip, *found[chip][person], keep=work / "read" / f"{person}-{chip}")
                 _write_json(path, pair)
                 logger.info("%s: %s, %s, %.0f s", chip, pair.state.value, pair.truth.value if pair.truth else "truth not read", pair.seconds)
             admitted += pair.state is PairState.ADMITTED
@@ -637,31 +663,37 @@ def prepare(
         chains[build] = read_chain(Path(path))
     store = ReferenceStore.open(reference)
     for pair in [pair for pair in read_pairs(work) if pair.state is PairState.ADMITTED][:people]:
-        folder = work / "prepared" / pair.key
-        begun = time.monotonic()
-        try:
-            key = preparation_key(pair, store, chains)
-            if (kept := prepared(work, pair)) and kept.key == key:
-                continue
-            chips, chip_left = to_target(load(Path(pair.chip_path), subject=pair.person), store, chains)
-            genomes, genome_left = to_target(_read_genome(work, pair), store, chains)
-        except (ValueError, OSError) as error:
-            # One pair's trouble, not the step's: said in the report, and tried again on the next call.
-            _write_json(folder / "failed.json", {"error": type(error).__name__})
-            logger.warning("%s: a pair could not be prepared: %s", pair.chip, type(error).__name__)
-            continue
-        missing = sorted(set().union(*(set(TEST_CONTIGS) - set().union(*map(contigs_read, one)) for one in (chips, genomes))))
-        if missing:
-            raise typer.BadParameter(f"no row on chromosome {', '.join(missing)} was read: the reference store or the chain lacks it")
-        made = _digest(key)[:12]
-        for name, facets in (("chip", chips), ("truth", genomes)):
-            for one in facets:
-                Store.open(folder / made / name, subject=pair.person).add(one)
-        rows = {name: sum(one.calls.select(pl.len()).collect().item() for one in facets) for name, facets in (("chip", chips), ("truth", genomes))}
-        done = Prepared(key=key, folder=made, rows=rows, chip_left_behind=chip_left, truth_left_behind=genome_left, seconds=round(time.monotonic() - begun, 1))
-        _write_json(folder / "done.json", done)
-        (folder / "failed.json").unlink(missing_ok=True)
-        logger.info("%s prepared: %s rows, left behind %d and %d, %.0f s", pair.chip, rows, sum(chip_left.values()), sum(genome_left.values()), done.seconds)
+        with passing_cache():
+            prepare_pair(work, pair, store, chains)
+
+
+def prepare_pair(work: Path, pair: Pair, store: ReferenceStore, chains: Mapping[str, Chain]) -> None:
+    """One pair, unless it is there already under the same key."""
+    folder = work / "prepared" / pair.key
+    begun = time.monotonic()
+    try:
+        key = preparation_key(pair, store, chains)
+        if (kept := prepared(work, pair)) and kept.key == key:
+            return
+        chips, chip_left = to_target(load(Path(pair.chip_path), subject=pair.person), store, chains)
+        genomes, genome_left = to_target(_read_genome(work, pair), store, chains)
+    except (ValueError, OSError) as error:
+        # One pair's trouble, not the step's: said in the report, and tried again on the next call.
+        _write_json(folder / "failed.json", {"error": type(error).__name__})
+        logger.warning("%s: a pair could not be prepared: %s", pair.chip, type(error).__name__)
+        return
+    missing = sorted(set().union(*(set(TEST_CONTIGS) - set().union(*map(contigs_read, one)) for one in (chips, genomes))))
+    if missing:
+        raise typer.BadParameter(f"no row on chromosome {', '.join(missing)} was read: the reference store or the chain lacks it")
+    made = _digest(key)[:12]
+    for name, facets in (("chip", chips), ("truth", genomes)):
+        for one in facets:
+            Store.open(folder / made / name, subject=pair.person).add(one)
+    rows = {name: sum(one.calls.select(pl.len()).collect().item() for one in facets) for name, facets in (("chip", chips), ("truth", genomes))}
+    done = Prepared(key=key, folder=made, rows=rows, chip_left_behind=chip_left, truth_left_behind=genome_left, seconds=round(time.monotonic() - begun, 1))
+    _write_json(folder / "done.json", done)
+    (folder / "failed.json").unlink(missing_ok=True)
+    logger.info("%s prepared: %s rows, left behind %d and %d, %.0f s", pair.chip, rows, sum(chip_left.values()), sum(genome_left.values()), done.seconds)
 
 
 def pair_outcome(work: Path, pair: Pair) -> str:
@@ -827,6 +859,8 @@ class RunIdentity(BaseModel):
     shuffled: bool
     contig: str
     panel: str
+    reference: str
+    """The digest of the GRCh38 sequences insertions and deletions are aligned by."""
     genetic_map: str
     engine: str
     engine_version: str
@@ -905,7 +939,7 @@ def _files_run(pair: Pair) -> tuple[bool, ...]:
 
 
 def run_contig(
-    work: Path, pair: Pair, identity: RunIdentity, panel: Panel, records: pl.DataFrame, sites: pl.DataFrame, engine: Engine, genetic_map: GeneticMap
+    work: Path, pair: Pair, identity: RunIdentity, panel: Panel, records: pl.DataFrame, sites: pl.DataFrame, engine: Engine, genetic_map: GeneticMap, reference: Path
 ) -> ContigState:
     """One run, and what it leaves: `rows`, every panel record of the contig (`records`) with the state and the chances the joined view gives
     it, and `sent`, the markers the engine was given."""
@@ -924,7 +958,11 @@ def run_contig(
         return state
 
     try:
-        done = impute_chip(chip, panel, engine, genetic_map=genetic_map, seed=identity.seed, contigs=(chrom,), threads=identity.threads, memory_gb=identity.memory_gb, folder=scratch)
+        # A store of its own: runs go side by side, and nothing says one opened store may be read from several threads.
+        done = impute_chip(
+            chip, panel, engine, reference=ReferenceStore.open(reference), genetic_map=genetic_map, seed=identity.seed, contigs=(chrom,), threads=identity.threads,
+            memory_gb=identity.memory_gb, folder=scratch,
+        )
         of_contig = next(one for one in done.record.contigs if one.chrom == chrom)
         if of_contig.state is not ContigState.DONE:
             return leave(ContigState.FAILED, of_contig.reason.value if of_contig.reason else None, record=done.record)
@@ -946,6 +984,7 @@ def run_contig(
 def run(
     work: Path = typer.Option(...),
     panel: Path = typer.Option(..., help="the panel's folder"),
+    reference: Path = typer.Option(..., help="the refget store `prepare` was given"),
     genetic_map: Path = typer.Option(..., "--map", help="a PLINK genetic map on GRCh38"),
     jar: Path = typer.Option(..., help="Beagle's jar"),
     java: str = typer.Option("java"),
@@ -958,17 +997,18 @@ def run(
     """Impute each prepared chip file, one contig at a time, and beside each person who can decide the same file shuffled, as a control.
     A finished contig is kept for as long as nothing it was made from changes; a failed one is tried again."""
     contig = _known_contigs(contig)
-    reference, distances, engine = open_panel(panel), GeneticMap.from_plink(genetic_map), Beagle(jar=jar, java=java)
-    records = panel_records(reference, contig)
+    people_panel, distances, engine = open_panel(panel), GeneticMap.from_plink(genetic_map), Beagle(jar=jar, java=java)
+    records = panel_records(people_panel, contig)
     sites = only_snvs(records)
     todo = prepared_pairs(work)[:people]
     # Kinship is asked on every test contig the panel holds, also where one alone is run.
-    ties = check_panel_ties(work, reference, snv_sites(reference, [one for one in TEST_CONTIGS if one in reference.contigs]), todo)
+    ties = check_panel_ties(work, people_panel, snv_sites(people_panel, [one for one in TEST_CONTIGS if one in people_panel.contigs]), todo)
     logger.info("kinship with the panel's people: %s", dict(Counter(tie.value for tie in ties.values())))
     todo = [pair for pair in todo if ties[pair.key] is PanelTie.NONE_CLOSE]
 
     common = {
-        "panel": reference.digest, "genetic_map": file_sha256(genetic_map), "engine": engine.name, "engine_version": engine.version, "engine_sha256": engine.sha256,
+        "panel": people_panel.digest, "reference": ReferenceStore.open(reference).collection_for(TARGET_BUILD), "genetic_map": file_sha256(genetic_map),
+        "engine": engine.name, "engine_version": engine.version, "engine_sha256": engine.sha256,
         "seed": SEED, "threads": threads, "memory_gb": memory_gb, "code": run_code(),
     }
     jobs: list[tuple[Pair, RunIdentity]] = []
@@ -982,7 +1022,7 @@ def run(
     logger.info("%d runs to do, %d at once", len(jobs), max_parallel)
 
     def one_run(job: tuple[Pair, RunIdentity]) -> ContigState:
-        return run_contig(work, *job, reference, records.filter(pl.col("chrom") == job[1].contig), sites, engine, distances)
+        return run_contig(work, *job, people_panel, records.filter(pl.col("chrom") == job[1].contig), sites, engine, distances, reference)
 
     states: Counter[str] = Counter()
     with ThreadPoolExecutor(max_workers=max_parallel) as pool:

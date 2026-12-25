@@ -2088,7 +2088,7 @@ same rule as the package: a new nullable column is minor, and a rename or retype
 | Option | Cost |
 |---|---|
 | A. Verbatim per source (`chr1`, `1`, `23`) | Every cross-facet join has to know every spelling |
-| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. PLINK's codes `23`→`X`, `24`→`Y`, `25`→`XY`, `26`→`MT` only where the format writes them (PLINK's text tables, the array exports, a panel's integer chromosome); a VCF, BAM, coverage file, site table or caller's rows keep a contig `23` as named (RM357). T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
+| **B. One canonical spelling in `chrom`, the mapping recorded per facet in `contig_map`** | A mapping table to maintain. Canonical: `1`–`22`, `X`, `Y`, `MT`. `chrM`/`M`/`MT` are mapped explicitly, never with a `^chr` strip. PLINK's codes `23`→`X`, `24`→`Y`, `25`→`XY`, `26`→`MT` only where the format writes them (PLINK's text tables, the array exports, a panel's integer chromosome, a human VCF PLINK wrote); any other VCF, BAM, coverage file, site table or caller's rows keep a contig `23` as named (RM357, RM364). T2T-CHM13v2.0's GenBank and RefSeq accessions (`CP068277.2`→`1`, `NC_060948.1`→`Y`, `CP068254.1`→`MT`; RM286), and GRCh37.p13's and GRCh38.p14's assembled molecules' (`CM000663.1`, `NC_000001.11`→`1`; F19) and NCBI36's RefSeq ones (`NC_000001.9`→`1`; NCBI36 has no GenBank accessions; RM4) map by the NCBI assembly reports, versions verbatim. Other contigs (alts, decoys, `chrUn_*`, scaffolds by any name) keep their source name |
 | C. The seqcol's own names | Needs the seqcol at load time, and it is not always known then |
 
 **Recommendation: B.** Array code `25` (the X pseudo-autosomal region) is kept as its own contig, `XY`
@@ -2106,9 +2106,22 @@ beside the file's own X. A load whose rows or header name a contig numbered past
 `chr23`, which the table never stripped), warns, once, with the count (`schema.past_autosomes_warning`): the file is no human genome, and what just-vcf reads by a human
 genome's layout (the build from contig lengths, the karyotype, the callset type) does not describe it. A VCF so
 numbered gets no inferred `callset_type` (the rules count a human genome's autosomes and span), so `absence_means` is
-`unknown`; a type its header states stands. A human
-VCF written with PLINK's numbering gets the same warning, its `23` kept as `23`: which genome numbers a
-contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
+`unknown`; a type its header states stands.
+
+**A VCF PLINK wrote** (RM364) is the one VCF read with the codes. PLINK 1.9's `--recode vcf` names X, Y, XY and
+MT 23 to 26 by default (its `--output-chr` default is `26`, "always numeric"), and PLINK 2's `--export vcf`
+writes them so under `--output-chr 26` (its default, `MT`, writes X, Y, XY and MT by name;
+https://www.cog-genomics.org/plink/1.9/data, https://www.cog-genomics.org/plink/2.0/data). Their headers say
+who wrote them: `##source=PLINKv1.9` and `##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the
+chromosome set is not the human default. So `schema.plink_numbered_vcf` reads the codes where `##source` names
+PLINK and no `##chrSet` line is present, the rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says
+so in one warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
+26, in the header or the rows, says the set is not human's, and every contig then stays as named, with the past-22
+warning. A non-human PLINK 1.9 VCF cut to contigs 1 to 26 cannot be told from a human one. The facet's
+`header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,
+`concordance`'s declared contigs) reads them through `schema.header_chrom`, by the facet's `contig_map`. A human VCF
+written with PLINK's numbering by any other tool keeps its `23` as `23`, with the past-22 warning: which genome
+numbers a contig so is not the loader's guess. Non-human assemblies themselves are the open scope question of S12.
 
 ## Decision 8: PGP freeBayes + VarScan2 merges
 

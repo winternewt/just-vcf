@@ -657,9 +657,10 @@ are not spellings and are not here (`PLINK_CONTIG_CODES`)."""
 PLINK_CONTIG_CODES: dict[str, str] = {"23": "X", "24": "Y", "25": "XY", "26": "MT"}
 """PLINK's chromosome codes past the autosomes: 23 X, 24 Y, 25 the X pseudo-autosomal region (`XY`, PLINK's
 name for it), 26 the mitochondrion. Only the formats that write them read them (`plink_codes=True`): PLINK's
-text tables and the array exports that follow its numbering, and a panel's integer chromosome. A VCF, a BAM
-or a coverage file names its contigs in its own header, where a contig 23 is a genome's 23rd (any genome
-with more than 22 numbered autosomes) and stays `23` (RM357, S13)."""
+text tables and the array exports that follow its numbering, a panel's integer chromosome, a PLINK 2 fileset
+whose `.pvar` declares no chromosome set, and a VCF PLINK wrote for a human genome (`plink_numbered_vcf`,
+RM364). Any other VCF, a BAM or a coverage file names its contigs in its own header, where a contig 23 is a
+genome's 23rd (any genome with more than 22 numbered autosomes) and stays `23` (RM357, S13)."""
 
 CHM13_ACCESSIONS: dict[str, str] = {
     # GenBank, GCA_009914755.4: chr1 is CP068277.2 counting down to chr22 CP068256.2 and chrX CP068255.2.
@@ -715,6 +716,47 @@ def contig_map(source_names: list[str], *, plink_codes: bool = False) -> list[di
     return [{"source": name, "chrom": canonical_chrom(name, plink_codes=plink_codes)} for name in sorted(set(source_names))]
 
 
+def reads_plink_codes(mapping: Sequence[dict] | None) -> bool:
+    """Whether a facet's `contig_map` shows PLINK's codes read: a code mapped to the contig it numbers (`23` to
+    `X`). Without the codes a code maps to itself, so this is exact wherever the facet has rows on a coded
+    contig, and False where it has none."""
+    return any(PLINK_CONTIG_CODES.get(entry["source"]) == entry["chrom"] for entry in mapping or [])
+
+
+def header_chrom(name: str, mapping: Sequence[dict] | None) -> str:
+    """The canonical name of a header contig (`header_contigs`) as its facet read the rows: by the facet's
+    `contig_map` where the contig has rows, else with PLINK's codes where the map shows them read
+    (`reads_plink_codes`). A PLINK VCF's `##contig=<ID=23>` is then the X its rows are on, not a second contig."""
+    for entry in mapping or []:
+        if entry["source"] == name:
+            return entry["chrom"]
+    return canonical_chrom(name, plink_codes=reads_plink_codes(mapping))
+
+
+_PLINK_SOURCE = re.compile(r"^PLINKv\d")
+"""The `##source` PLINK writes into a VCF: `PLINKv1.9` (`plink --recode vcf`, 1.9's `plink_data.c`) and
+`PLINKv2.0` (`plink2 --export vcf`, `AppendVcfHeaderStart` in 2.0's `plink2_data.cc`)."""
+
+_PLINK_HIGHEST_HUMAN_CODE = 26
+
+
+def plink_numbered_vcf(meta: Sequence[str], names: Iterable[str]) -> bool:
+    """Whether a VCF's contigs 23 to 26 are PLINK's codes for X, Y, XY and MT (RM364).
+
+    PLINK 1.9 writes its codes into a VCF by default (`--output-chr 26`); PLINK 2 writes X, Y and MT by name
+    by default, and the codes under `--output-chr 26`. Read so where `##source` names PLINK (`_PLINK_SOURCE`)
+    and the header has no `##chrSet` line, the rule `loaders.pgen` reads a `.pvar` by: PLINK 2 writes one
+    whenever the chromosome set is not the human default. PLINK 1.9 never writes `##chrSet`, so its
+    `--dog` or `--cow` VCF looks human by that rule; a contig numbered past 26 (`names`: the header's and
+    the rows') is then no human code, and every contig stays as named. A non-human PLINK 1.9 VCF cut to
+    contigs 1 to 26 cannot be told from a human one."""
+    if not any(line.startswith("##source=") and _PLINK_SOURCE.match(line[len("##source=") :]) for line in meta):
+        return False
+    if any(line.startswith("##chrSet=") for line in meta):
+        return False
+    return not any((number := _contig_number(name)) is not None and number > _PLINK_HIGHEST_HUMAN_CODE for name in names)
+
+
 _AUTOSOME_COUNT = 22
 """How many numbered autosomes a human genome has; a contig numbered past it is no human one's."""
 
@@ -740,15 +782,16 @@ def numbered_past_autosomes(chroms: Iterable[str]) -> list[str]:
 def past_autosomes_warning(chroms: Iterable[str]) -> str | None:
     """The one warning for a file whose contigs are numbered past 22 (`numbered_past_autosomes`), or None.
     The contigs are kept as named; the file is not read as a human genome's, whose X, Y and mitochondrion
-    PLINK numbers 23 to 26 only in its own tables. A human file written with PLINK's numbering in a VCF gets
-    it too: its 23 is kept as 23, never guessed to be X."""
+    PLINK numbers 23 to 26 in its own tables and in the VCFs it writes. A human VCF written with PLINK's
+    numbering by another tool, whose `##source` does not name PLINK, gets it too: its 23 is kept as 23, never
+    guessed to be X (`plink_numbered_vcf`)."""
     past = numbered_past_autosomes(chroms)
     if not past:
         return None
     shown = ", ".join(past[:8]) + (", ..." if len(past) > 8 else "")
     return (
         f"{len(past)} contig(s) numbered past 22 ({shown}) kept as named: a human genome numbers 22 autosomes, so these "
-        "are not read as X, Y, XY or MT (PLINK's codes, read only in its text tables and the array exports), and "
+        "are not read as X, Y, XY or MT (PLINK's codes, read only in its text tables, the array exports and a VCF PLINK wrote), and "
         "what just-vcf reads by a human genome's layout (the build from contig lengths, the karyotype, the callset type) "
         "does not describe a genome with more autosomes; a VCF's callset type is not inferred"
     )

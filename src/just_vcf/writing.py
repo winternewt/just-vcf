@@ -135,8 +135,9 @@ from just_vcf.schema import (
     ExtraDeclaration,
     PhaseSetKind,
     RefCheck,
-    canonical_chrom,
+    PLINK_CONTIG_CODES,
     extra_declared,
+    header_chrom,
     unstated_sequence_alt,
 )
 from just_vcf.tabix import TabixIndexer
@@ -337,7 +338,8 @@ class ContigNames(str, Enum):
     """`chr1`–`chr22`, `chrX`, `chrY`, `chrM`; every other contig as stored."""
     SOURCE = "source"
     """As the source file spelled them, from the facet's `contig_map` and `header_contigs`; a breakend
-    mate's contig the facet does not know, as the ALT spelled it."""
+    mate's contig the facet does not know, as the ALT spelled it. A contig the source numbered with PLINK's
+    codes (an array export's `23`) is written by name (`X`), with a warning: a VCF's `23` is a genome's own."""
 
 
 _CHR_NAMES = {**{str(n): f"chr{n}" for n in range(1, 23)}, "X": "chrX", "Y": "chrY", "MT": "chrM"}
@@ -469,6 +471,7 @@ def write_vcf(
     chroms = sorted({*stats["chroms"], *(chrom for chrom, _ in mates), *(plan.chroms if plan is not None else [])})
     names = _contig_names(contig_names, facet, chroms, mates)
     extra, warnings = extra_written(loaded.calls.collect_schema(), loaded.extra_declarations, stats["v45"], "write_vcf")
+    warnings += named_codes_warning(names)
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -889,12 +892,25 @@ def _mate_chroms(calls: pl.LazyFrame) -> list[tuple[str, str]]:
     return list(found.iter_rows())
 
 
+def named_codes_warning(names: "_Names") -> list[str]:
+    """The writer's warning for contigs written by name where the source numbered them with PLINK's codes."""
+    if not names.named_codes:
+        return []
+    return [
+        f"{len(names.named_codes)} contig(s) the source numbered with PLINK's codes written by name ({', '.join(names.named_codes)}): "
+        "a VCF's numbered contig is a genome's own, so a code written here would not read back as the contig it numbers"
+    ]
+
+
 @dataclass(frozen=True)
 class _Names:
     """Canonical `chrom` → written name, and the `##contig` lines in the rows' order."""
 
     mapping: dict[str, str]
     contigs: list[dict]
+    named_codes: tuple[str, ...] = ()
+    """Under `source`, the contigs the source numbered with PLINK's codes and that are written by name instead
+    (`_contig_names`), as `code→name`, for the writer's warning."""
 
 
 def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: list[tuple[str, str]] | None = None) -> _Names:
@@ -905,14 +921,23 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
     the one spelling its CHROM column uses, even where an ALT spelled it another way: the file stays
     consistent with its own CHROM column. A contig only ALTs name keeps the ALTs' spelling, not its
     canonical name. A contig spelled two ways (two CHROM or header spellings, or two ALT spellings
-    of a contig only ALTs name) is refused: which one the source meant cannot be told."""
+    of a contig only ALTs name) is refused: which one the source meant cannot be told.
+
+    A contig the source numbered with PLINK's codes (an array export's `23`, read as X; RM364) is written by
+    its name under `source` too: a VCF's `23` is a genome's 23rd contig, so just-vcf's own load, and any other
+    reader, would take a `23` written here as no X, and the facet would come back on another contig. Only the
+    spelling is lost; `named_codes` lists them for the writer's warning.
+
+    A header contig is read as the facet read its rows (`schema.header_chrom`): a PLINK VCF's `##contig=<ID=23>`
+    is the X its rows are on, one contig, not a second one beside it."""
+    named: list[str] = []
     if style is ContigNames.SOURCE:
         # `contig_map` holds the contigs that have rows; a `##contig` with none is spelled by the header.
         by_chrom: dict[str, set[str]] = {}
         for entry in facet["contig_map"] or []:
             by_chrom.setdefault(entry["chrom"], set()).add(entry["source"])
         for contig in facet["header_contigs"] or []:
-            by_chrom.setdefault(canonical_chrom(contig["name"]), set()).add(contig["name"])
+            by_chrom.setdefault(header_chrom(contig["name"], facet["contig_map"]), set()).add(contig["name"])
         # Only after the facet's own spellings, so an ALT's never competes with CHROM's.
         by_alt: dict[str, set[str]] = {}
         for chrom, spelled in mates or []:
@@ -923,6 +948,10 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
         if clashes:
             raise ValueError(f"the source spelled {', '.join(clashes)} more than one way; its spelling cannot be restored")
         source = {chrom: sources.pop() for chrom, sources in by_chrom.items()}
+        for chrom, spelled in sorted(source.items()):
+            if PLINK_CONTIG_CODES.get(spelled) == chrom:
+                source[chrom] = chrom
+                named.append(f"{spelled}→{chrom}")
 
     def written(chrom: str) -> str:
         if style is ContigNames.CHR:
@@ -933,7 +962,7 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
 
     declared: dict[str, dict] = {}
     for contig in facet["header_contigs"] or []:
-        chrom = canonical_chrom(contig["name"])
+        chrom = header_chrom(contig["name"], facet["contig_map"])
         declared.setdefault(chrom, {"length": contig["length"], "md5": contig["md5"]})
     for chrom in chroms:
         declared.setdefault(chrom, {"length": None, "md5": None})
@@ -947,7 +976,7 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
         for key in ("length", "md5"):
             if line[key] is None:
                 line[key] = declared[chrom][key]
-    return _Names(mapping={chrom: written(chrom) for chrom in ordered}, contigs=list(contigs.values()))
+    return _Names(mapping={chrom: written(chrom) for chrom in ordered}, contigs=list(contigs.values()), named_codes=tuple(named))
 
 
 def _header(
@@ -1209,7 +1238,7 @@ def _block_plan(loaded: Loaded, facet: dict, calls: pl.LazyFrame, reference: "Re
     stated: dict[str, set[int]] = {}
     for entry in facet["header_contigs"] or []:
         if entry["length"] is not None:
-            stated.setdefault(canonical_chrom(entry["name"]), set()).add(entry["length"])
+            stated.setdefault(header_chrom(entry["name"], facet["contig_map"]), set()).add(entry["length"])
     contigs = {
         chrom: found[0]
         for chrom, found in store.contigs_by_chrom(digest).items()

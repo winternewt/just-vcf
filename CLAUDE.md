@@ -443,7 +443,10 @@ These were learned the expensive way in the sibling repos. Each is a prohibition
   loader for PLINK's files or an array export passes `plink_codes=True` (`text.chrom_columns`, `contig_map`,
   `canonical_chrom`); every other reader keeps a contig `23` as named. A VCF or BAM names its contigs in its own header,
   and a genome with more than 22 autosomes has a contig 23 of its own: read as X, its calls sat on the file's own X
-  (RM357, S13). A file numbered past 22 warns and is never read by the human rules silently.
+  (RM357, S13). A file numbered past 22 warns and is never read by the human rules silently. The one VCF read with the
+  codes is one PLINK wrote for a human genome (`schema.plink_numbered_vcf`, RM364: `##source=PLINKv…`, no `##chrSet`,
+  no contig past 26); a header contig is then read as the rows are (`schema.header_chrom`), never by a bare
+  `canonical_chrom` beside them.
 - **Genome build is detected, never assumed.** When detection cannot tell, the answer is unknown and
   says so. It never silently defaults to GRCh37.
 

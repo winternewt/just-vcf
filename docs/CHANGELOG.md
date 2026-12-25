@@ -4,6 +4,20 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A human VCF PLINK wrote reads its contigs 23 to 26 as X, Y, XY and MT; an array written with `source` names
+  keeps its sex contigs** (RM364 items 1 and 2). PLINK 1.9's `--recode vcf` writes PLINK's codes by default
+  (`--output-chr 26`) and PLINK 2's `--export vcf` under `--output-chr 26` (its default writes the names); the docs
+  at cog-genomics.org/plink/1.9/data and /2.0/data say so, and their sources write `##source=PLINKv1.9` and
+  `##source=PLINKv2.0`, PLINK 2 adding `##chrSet` for any set but the human default. `schema.plink_numbered_vcf`
+  reads the codes in a VCF or VCF Zarr store whose `##source` names PLINK and whose header has no `##chrSet`, the
+  rule a `.pvar` is read by, unless a contig is numbered past 26 (PLINK 1.9 writes no `##chrSet` even for a dog), and
+  the load says so in a warning. Such a file no longer gets the past-22 warning or a withheld callset type. Its
+  `header_contigs` keep the names as written, and the writer and `concordance` read them by the facet's `contig_map`
+  (`schema.header_chrom`), so a written PLINK facet declares X once, not 23 beside it. `write_vcf` and
+  `write_vcf_zarr` with `contig_names=source` write a contig the source numbered with a code by its name (`23` as
+  `X`), with a warning: just-vcf's own `##source` is no PLINK's, so a written `23` reloaded as contig 23 and the
+  round trip lost the array's X, Y, XY and MT. **Values change** on PLINK-written human VCFs (contigs, warnings,
+  callset type) and on `source`-named writes of array facets (CHROM and `##contig`). Patch.
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

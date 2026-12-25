@@ -2054,14 +2054,15 @@ def _alts_expr() -> pl.Expr:
 
 
 def to_rows(
-    records: pl.LazyFrame, header: Header, stats: dict, text_gt: bool = True, gl_phred: bool = False
+    records: pl.LazyFrame, header: Header, stats: dict, text_gt: bool = True, gl_phred: bool = False, plink_codes: bool = False
 ) -> tuple[pl.LazyFrame, pl.LazyFrame, list[str]]:
     """Lazy `calls` and `blocks` rows (without `facet_id`) from `read_records` output, plus warnings.
 
     `text_gt` is False for a BCF: its genotypes are binary, so the GT text polars-bio renders is
     not something the file wrote, and `source_gt` stays null. `gl_phred` is True for Complete
     Genomics' CGAPipeline, which writes GL as integers in phred units (GQ is the gap between the two
-    best values), so `gl` is GL / 10.
+    best values), so `gl` is GL / 10. `plink_codes` reads contigs 23 to 26 as PLINK's X, Y, XY and MT, for a
+    VCF PLINK wrote for a human genome (`schema.plink_numbered_vcf`, RM364); every other VCF keeps them as named.
 
     Complete Genomics' record classes are read by their declared alleles, whatever the format id:
     `<CGA_CNVWIN>` rows are copy-number windows and are left out; `<CGA_NOCALL>` rows are no-called
@@ -2234,7 +2235,7 @@ def to_rows(
         pl.when(pl.col("fmt_FT").is_in(["", "."])).then(None).otherwise(pl.col("fmt_FT").str.split(";")).alias("sample_filters"),
         pl.col("qual").cast(pl.Float32).alias("qual"),
         (pl.lit(None, dtype=pl.String) if v44 or not text_gt else pl.col("fmt_GT")).alias("source_gt"),
-        canonical_chrom_expr("chrom").alias("chrom"),
+        canonical_chrom_expr("chrom", plink_codes=plink_codes).alias("chrom"),
         pl.col("start").alias("pos"),
         pl.when(pl.col("info_SVTYPE").is_in(["", "."])).then(None).otherwise(pl.col("info_SVTYPE")).alias("sv_type"),
         _ci_pairs("info_CIPOS", pl.col("alts")).alias("cipos"),

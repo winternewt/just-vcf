@@ -272,6 +272,30 @@ use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-re
 (4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
 why not.
 
+## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM360's and RM362's residuals
+
+(1) No plink2-written fileset has been read (just-dna-lite was asked to host theirs; plink2 has no TRUST.md row). (2) A
+`.pvar` ALT of `.` refuses the whole fileset (P29). (3) For a `pgen` facet of unknown SEX, `evidence` and `writing` still
+read ploidy from `gt` length; `karyotype` withholds. (4) A male under `##chrSet` keeps pairs beside `SEX=1`. (5) MT pairs stay
+pairs. (6) `.pvar` SVLEN is not read: a symbolic allele without END keeps REF's extent. (7) The multi-allelic patch fixture
+covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 1 as `.`. (9) RM362's (5) and (6): no
+bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
+
+## RM370 — Masked editions after RM342 and RM343
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM342's and RM343's residuals
+
+(1) The opt-in round trip on a real GRCh38 collection
+(`tests/test_masked_reference.py -k real_grch38`, the rm327 store) has not completed a run: it was stopped when /data was
+saturated (2026-12-25). Run it once. (2) Ensembl releases 95–98 and 101–108 are matched to the masked chrY by Ensembl's
+gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a74384b1…`, more N than the PARs) masks nothing.
+(4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
+collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 

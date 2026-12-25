@@ -19,7 +19,7 @@ decision rule fixed before any run (the constants below). It reads public data o
 
 TRUTH holds the keys under the names in `PEOPLE`; PANEL is a folder `just_vcf.imputation.panel.build_panel` wrote; MAP is what
 `GeneticMap.from_plink` reads; BIN holds `beagle.jar` and GLIMPSE2's static programs; STORE is the refget store holding GRCh38
-(`JUST_VCF_REFERENCE_DIR` where it is left out). OUT takes everything written, halves of the panel included.
+(`JUST_VCF_REFERENCE_DIR` where it is left out); where several of its collections fit, name one with `--collection`. OUT takes everything written, halves of the panel included.
 """
 
 import gzip
@@ -62,6 +62,10 @@ LIMIT_FACTOR = 2.0
 """A level is met while its share of wrong joins, on the person left out, is at most this many times the share it promises."""
 BLOCK_CM = 1.0
 """Joins are not independent: the uncertainty is taken over blocks of this many centimorgans."""
+MAX_QUALITY: int | None = None
+"""The highest quality stated; None sets no limit. As the rule stands, a level at which no join is wrong comes out `open` when
+the people have about as many joins each: the calibration promises what twice one person's joins support, and one person's joins
+cannot show twice that. A limit of 30 would let such a level be met. It is part of the rule: change it before the runs are scored, never after."""
 Z95 = 1.959963984540054
 CONTROL_RANGE = (0.45, 0.55)
 """The share of wrong joins the scrambled panel must give, for every person: a coin toss, else the scoring is at fault."""
@@ -860,7 +864,6 @@ def score(
     engine: Engines = list(ENGINES),
     contig: Contigs = list(CONTIGS),
     control_contig: ControlContig = CONTROL_CONTIG,
-    max_quality: Annotated[int | None, typer.Option(min=1, help="State no quality above this. Part of the rule: choose it before the runs are scored.")] = None,
 ) -> None:
     """Compare the joins with the key, apply the rule, and write the tables to `score/`."""
     known(person, PEOPLE, "person")
@@ -884,7 +887,7 @@ def score(
         for silence, setting in SETTINGS.items():
             mine = (pl.col("engine") == name) & (pl.col("setting") == setting)
             lacking = [str(one) for one in missing if one.engine == name and one.silence == silence]
-            result = evaluate(scored.filter(mine), shuffled.filter(mine), person, lacking, max_quality=max_quality)
+            result = evaluate(scored.filter(mine), shuffled.filter(mine), person, lacking, max_quality=MAX_QUALITY)
             decisions.append({"engine": name, "setting": setting, "decision": result["decision"], "line": result["line"]})
             label = [pl.lit(name).alias("engine"), pl.lit(setting).alias("setting")]
             for table, parts in per_pair.items():
@@ -918,7 +921,7 @@ def score(
         }
     for name, table in tables.items():
         table.write_parquet(folder / f"{name}.parquet")
-    settings = {"people": person, "engines": engine, "contigs": contig, "control_contig": control_contig, "limit_factor": LIMIT_FACTOR, "block_cm": BLOCK_CM, "control_range": CONTROL_RANGE, "max_quality": max_quality}
+    settings = {"people": person, "engines": engine, "contigs": contig, "control_contig": control_contig, "limit_factor": LIMIT_FACTOR, "block_cm": BLOCK_CM, "control_range": CONTROL_RANGE, "max_quality": MAX_QUALITY}
     keys = {str(one): json.loads((out / one.folder / "run.json").read_text())["key"] for one in there}
     (folder / "decision.json").write_text(json.dumps({"decisions": decisions, "missing": [str(one) for one in missing], "settings": settings, "runs": keys}, indent=1))
     for one in decisions:

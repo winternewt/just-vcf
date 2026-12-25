@@ -557,3 +557,15 @@ def test_runs_of_two_engine_builds_are_not_scored_together(tmp_path: Path):
     genetic_map = SimpleNamespace(cm=lambda chrom, positions: positions.cast(pl.Float64) / 1e6)
     with pytest.raises(ValueError, match="cannot be scored together"):
         gate.read_runs([one for one in planned if not one.control], out, genetic_map)
+
+
+def test_a_large_level_with_no_error_is_open_unless_the_highest_quality_is_limited():
+    """What the rule does with a perfect level, written down: `MAX_QUALITY` is the way out, and it only ever promises less."""
+    names = ["A", "B", "C"]
+    clean = people_joins(dict.fromkeys(names, 0)).filter(pl.col("agree") == REPEATS)
+    assert clean["wrong"].sum() == 0
+    as_it_stands = gate.verdicts(gate.held_out(clean))
+    limited = gate.verdicts(gate.held_out(clean, max_quality=25))
+    assert set(as_it_stands["verdict"]) == {"open"}
+    assert set(limited["verdict"]) == {"met"}
+    assert limited["promised"].min() > as_it_stands["promised"].max()

@@ -4,6 +4,18 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An ancestry estimate says when the person fits none of the panel's groups** (RM363, D11, from a reading of GenoPred's
+  idea, none of its code). `infer_ancestry` always names the nearest group, and still does; it now also gives
+  `neighbour_distance` (the mean distance to the k neighbours that voted), its ratio to the leading group's own
+  people projected on the facet's sites as the facet was (`neighbour_distance_ratio`, `neighbour_distance_rank`,
+  `n_distance_references`), and a Kleene flag, `within_panel`: True at or below `distance_cut`
+  (`DEFAULT_DISTANCE_CUT`), False beyond it, None where the leading group has fewer than `MIN_DISTANCE_REFERENCES`
+  reference samples (`within_panel_reason`, `WITHIN_PANEL_REASONS`). `check_range=False` skips it. `consensus`
+  carries the flag (the Kleene AND of the estimates it read) and sets a far placement's readings aside
+  (`ConsensusWitness.set_aside`) where another estimate is within its own panel's range. Additive, minor. **Values
+  change**: a consensus that combined a far `pca_knn` estimate with one within its range no longer reads the far
+  one, so its `probabilities` and possibly its `estimate` move; every answered `pca_knn` estimate takes k more
+  projections (docs/SCHEMA.md, "Whether a person lies within a panel's range").
 - **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever
   it sits; just-vcf keeps F2's rule after measuring every PGP-HMS 23andMe, AncestryDNA, Genes for Good, Living DNA
   and preamble-less export: the 49 rows in 2 of 479 23andMe files all have it after the id, and no AncestryDNA export

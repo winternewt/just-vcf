@@ -5444,6 +5444,49 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
 - The replicates measure how much a placement rests on one chromosome's sites. They do not measure how
   well the panel's groups stand for the person's ancestry, nor the panel's own sampling of people.
 
+## Whether a person lies within a panel's range: the neighbour distance (RM363, D11)
+
+The PCA path always names a group: the neighbour vote's leader. A person whose group the panel lacks is still
+given the nearest one, often with a confident vote (40 Middle Eastern people of `hgdp_1kg` placed on `1000g`, which
+has no such group: every one given another group, 16 with a vote of 0.95 or more; `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`).
+Since RM363 `infer_ancestry` also says how far the person lies from the panel's people, against how far the
+panel's own people of the group it named lie, computed, not stored (the person, D11; written from the idea in
+GenoPred, GPL-3.0, with none of its code).
+
+- **The distance** (`neighbour_distance`): the mean Euclidean distance, over the `dim_ref` projected coordinates
+  (`pc_coords`' units), from the projection to the k reference samples nearest it, the neighbours that voted.
+- **The comparison, like for like** (`pca.panel_fit`). The k reference samples of the leading group nearest the
+  person (all of them in a smaller group) are each drawn from the panel's stored factors (`drawn_dosage`: the
+  sample's expected effect-allele count per site, two alleles drawn at half of it, seeded by the sample's row),
+  projected on the sites the facet read and no others, as the facet was (`project_people`), and measured the
+  same way against the reference with the sample's own row left out. The stored coordinates were never projected,
+  and a cut taken from them flagged people of groups the panel holds (the proposal's 75 % of South Asians drawn
+  from `hgdp_1kg`); compared at the facet's own sites, the group's people are read at the facet's coverage. How
+  far the ratio still moves with coverage is measured on held-out people (docs/ANCESTRY_PANELS.md). The nearest of the group, not
+  a sample through it: a broad group holds tight populations and spread ones, and a person is judged beside the
+  part of the group they are placed by.
+- **Fields** on `AncestryEstimate`, all optional and null by default: `neighbour_distance`,
+  `neighbour_distance_ratio` (the distance over the median of the comparison samples'), `neighbour_distance_rank`
+  (the share of them below it), `n_distance_references`, `within_panel` and `within_panel_reason`
+  (`WITHIN_PANEL_REASONS`).
+- **The flag is Kleene** (`within_panel`): True at a ratio at or below `distance_cut` (`DEFAULT_DISTANCE_CUT`),
+  False above it, None where the panel cannot say: a leading group of fewer reference samples than
+  `MIN_DISTANCE_REFERENCES` (`too_few_group_samples`), or the check skipped (`check_range=False`,
+  `not_requested`), the distance still given. `estimate` still names the group: a Sardinian on `1000g` is
+  European, and far. A caller wanting no answer for a person the panel's groups do not hold withholds on
+  `within_panel` being False. A person between two groups the panel holds, a recent mixture it has nobody like,
+  lies far from both and is flagged too; `proportions` say the mixture.
+- **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
+  not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
+  dimensions and sit at another distance than real ones.
+- **Cost:** k more projections on the facet's sites, each like a jackknife replicate, at one BLAS thread.
+- `prive_qp` measures no distance: its fields stay null. A `consensus` carries `within_panel` as the Kleene AND of
+  the estimates whose readings it used (`within_all`), and does not count a far placement as full evidence: where
+  another estimate in it gives a reading and is within its own panel's range (`within_panel` True), the far
+  estimate's readings are set aside (`ConsensusWitness.set_aside`, each `WitnessReading` carrying its estimate's
+  flag) and enter neither mean nor spread. An estimate that cannot say (`prive_qp`'s) does not displace a far one:
+  unknown is not within. Where no estimate is within, the far ones answer, and the consensus is far. Rejected: down-weighting a far reading by some factor, which would need a weight nobody measured.
+
 ## Combining ancestry estimates: computed, not stored (RM5)
 
 `just_vcf.ancestry.consensus(estimates, prior=None, smoothing=1e-3, *, disjoint_panels=())` combines

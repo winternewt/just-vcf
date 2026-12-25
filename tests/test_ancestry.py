@@ -578,7 +578,7 @@ def test_the_replicates_run_at_one_blas_thread_and_the_callers_setting_comes_bac
     outside = _blas_threads()
     with threadpool_limits(limits=2, user_api="blas"):
         assert set(_blas_threads()) == {2}
-        result = infer_ancestry(loaded, panel_dir, "synth22")
+        result = infer_ancestry(loaded, panel_dir, "synth22", check_range=False)
         assert set(_blas_threads()) == {2}
     assert _blas_threads() == outside
     assert result.n_jackknife_blocks == len(AUTOSOME_LAYOUT) and result.pc_errors is not None
@@ -930,7 +930,7 @@ def test_a_replicate_is_the_facet_placed_as_though_it_never_read_that_chromosome
         return calls[-1]
 
     monkeypatch.setattr(pca_module, "project_restricted", recorded)
-    result = infer_ancestry(_array_rows(sites, dosage, read), panel_dir, "clines")
+    result = infer_ancestry(_array_rows(sites, dosage, read), panel_dir, "clines", check_range=False)
     monkeypatch.undo()
     target = np.where(read, dosage, DEFAULT_MISSING).astype(np.float64)
     chroms = model.sites["chrom"].cast(pl.String).to_numpy()
@@ -982,8 +982,10 @@ def test_consensus_of_two_panels(panel, tmp_path: Path) -> None:
     other_sites, _, genotypes, labels = synthetic_panel(SEED + 2)
     build_pca_panel(genotypes, other_sites, labels, panel="synth2", assembly="GRCh37", panel_dir=panel_dir)
     loaded = load(write_vcf(tmp_path / "p.vcf", sites, person(freqs, "EAS", seed=7)))
-    first = infer_ancestry(loaded, panel_dir, "synth")
-    second = infer_ancestry(loaded, panel_dir, "synth2")
+    # The witness rules, without RM363's range check: on `synth2`, whose populations are not `synth`'s, the person is
+    # beyond the panel's range, and the consensus would set that placement aside (tests/test_ancestry_range.py).
+    first = infer_ancestry(loaded, panel_dir, "synth", check_range=False)
+    second = infer_ancestry(loaded, panel_dir, "synth2", check_range=False)
     unknown = infer_ancestry(loaded, tmp_path / "empty", "synth")
 
     fused = consensus([first, second, unknown], disjoint_panels=[("synth", "synth2")])

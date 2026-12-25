@@ -123,7 +123,15 @@ def consensus(
             detail=f"none of {len(estimates)} estimates answered ({', '.join(reasons) or 'none given'})",
         )
 
-    witnesses = tuple(_witness(group, answered) for group in _witness_panels(sorted({e.panel for e in answered}), declared))
+    # RM363: a placement beyond its panel's range is no full evidence. Where another answered estimate that
+    # folds onto a continental group is within its own panel's range, the far ones are set aside, kept in view.
+    # One that cannot say (Privé's, a group too small) does not displace them: unknown is not within.
+    far = [estimate for estimate in answered if estimate.within_panel is False]
+    near = [estimate for estimate in answered if estimate.within_panel is True and _folds(estimate)]
+    aside = {id(estimate) for estimate in far} if far and near else set()
+    witnesses = tuple(
+        _witness(group, answered, aside) for group in _witness_panels(sorted({e.panel for e in answered}), declared)
+    )
     speaking = [witness for witness in witnesses if witness.readings]
     if not speaking:
         return AncestryEstimate(
@@ -148,6 +156,7 @@ def consensus(
         total = sum(scaled.values())
         posterior = {group: round(value / total, 4) for group, value in scaled.items()}
     leader = max(CANONICAL_SUPERPOPS, key=lambda group: (posterior[group], -CANONICAL_SUPERPOPS.index(group)))
+    within = within_all(reading.within_panel for witness in speaking for reading in witness.readings)
     ranked = sorted(posterior.values(), reverse=True)
     return AncestryEstimate(
         method="consensus",
@@ -159,7 +168,20 @@ def consensus(
         group_to_continental={group: group for group in CANONICAL_SUPERPOPS},
         combination=combination,
         witnesses=witnesses,
+        within_panel=within,
     )
+
+
+def within_all(flags: Iterable[bool | None]) -> bool | None:
+    """The Kleene AND of `within_panel` flags: False where any is False, True where every one is True, None
+    otherwise (and for no flag at all). An unknown flag (a `prive_qp` estimate, a group too small to say) is not
+    a pass: one far placement makes the whole far, and one unknown keeps the whole from being within."""
+    values = list(flags)
+    if any(value is False for value in values):
+        return False
+    if values and all(value is True for value in values):
+        return True
+    return None
 
 
 def _witness_panels(panels: list[str], declared: set[frozenset[str]]) -> list[tuple[str, ...]]:
@@ -184,10 +206,21 @@ def _witness_panels(panels: list[str], declared: set[frozenset[str]]) -> list[tu
     return sorted(tuple(sorted(group)) for group in groups.values())
 
 
-def _witness(panels: tuple[str, ...], answered: Sequence[AncestryEstimate]) -> ConsensusWitness:
-    """The readings of every answered estimate on `panels`, their mean and their spread."""
+def _folds(estimate: AncestryEstimate) -> bool:
+    """Whether any distribution of `estimate` folds onto a continental group, so that it gives a reading."""
+    return any(
+        sum(to_continental(distribution, estimate.group_to_continental).values()) > 0
+        for distribution in (estimate.probabilities, estimate.proportions)
+        if distribution
+    )
+
+
+def _witness(panels: tuple[str, ...], answered: Sequence[AncestryEstimate], aside: set[int] = frozenset()) -> ConsensusWitness:
+    """The readings of every answered estimate on `panels`, their mean and their spread. Readings of the
+    estimates in `aside` (by `id`) are listed under `set_aside` and read nowhere."""
     readings = []
     left_out = []
+    set_aside = []
     for estimate in answered:
         if estimate.panel not in panels:
             continue
@@ -202,10 +235,17 @@ def _witness(panels: tuple[str, ...], answered: Sequence[AncestryEstimate]) -> C
                 reading=reading,
                 facet_ids=estimate.facet_ids,
                 distribution={group: round(value, 4) for group, value in folded.items()} if spoke else {},
+                within_panel=estimate.within_panel,
             )
-            (readings if spoke else left_out).append((entry, folded))
+            if not spoke:
+                left_out.append((entry, folded))
+            elif id(estimate) in aside:
+                set_aside.append((entry, folded))
+            else:
+                readings.append((entry, folded))
     readings.sort(key=_reading_order)
     left_out.sort(key=_reading_order)
+    set_aside.sort(key=_reading_order)
     mean: dict[str, float] = {}
     spread: dict[str, float] = {}
     if readings:
@@ -219,10 +259,11 @@ def _witness(panels: tuple[str, ...], answered: Sequence[AncestryEstimate]) -> C
         mean=mean,
         spread=spread,
         left_out=tuple(entry for entry, _ in left_out),
+        set_aside=tuple(entry for entry, _ in set_aside),
     )
 
 
 def _reading_order(item: tuple[WitnessReading, dict[str, float]]) -> tuple:
     """A stable order for readings whatever order the estimates came in (charter invariant 12)."""
     entry, folded = item
-    return (entry.panel, entry.method, entry.reading, entry.facet_ids, tuple(folded[g] for g in CANONICAL_SUPERPOPS))
+    return (entry.panel, entry.method, entry.reading, entry.facet_ids, tuple(folded[g] for g in CANONICAL_SUPERPOPS), str(entry.within_panel))

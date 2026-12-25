@@ -4,6 +4,21 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Reference store integrity: `ReferenceStore.verify`, `just-vcf verify-reference`, and `resolve_ref` refuses a
+  damaged contig** (RM374). A store on the failing /data disk returned GRCh37 chr7 with md5 `9c02691b…` where it
+  had recorded `618366e9…` (11,455 letters that are no base, and substitutions) after a copy that kept each file's
+  size and modification time; `resolve_ref` trusted the records and the damage showed only as REF mismatches.
+  `ReferenceStore.verify(collection=None)` reads every sequence back through `fetch` in 8 Mb windows and returns a
+  `StoreVerification` of one `SequenceCheck` per sequence (`match`, `mismatch` or `unreadable`, with the recorded
+  and computed md5, the sha512t24u check, and the letters outside ACGTN and outside the IUPAC codes); true only
+  when every sequence matched, `intact` None for an empty store. `just-vcf verify-reference [STORE]` prints the
+  counts per outcome and per collection, never a name or path, and exits 15 (`ExitCode.REFERENCE_DAMAGED`) on any
+  sequence that is not a match; `check` and `convert` exit 15 too when refused so. `resolve_ref` reads back each
+  contig its rows are read from before reading a base or reusing a spill, and refuses the facet with
+  `DamagedReferenceError` (a `ReferenceMismatchError`) when one fails (SCHEMA, "A damaged store refuses the
+  facet"). A match is kept per sequence file under the cache's `reference_checks/`, keyed by the file's identity,
+  so the first run on a store reads each contig it needs once. New: `DamagedReferenceError`, `SequenceCheck`,
+  `SequenceOutcome`, `StoreVerification`. Minor.
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
   carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`

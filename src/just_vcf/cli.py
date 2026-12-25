@@ -1,4 +1,5 @@
-"""The `just-vcf` command line: `sniff`, `load`, `convert` and `check` one genotype file.
+"""The `just-vcf` command line: `sniff`, `load`, `convert` and `check` one genotype file, and `verify-reference`
+a reference store (RM374).
 
 The CLI is a privacy boundary (RM272, CLAUDE.md §2): it prints counts and aggregates, never a row, a
 sample name, a path or an archive member name. `--sample` takes a name and the output never echoes it.
@@ -49,7 +50,7 @@ from just_vcf.loading import (
 )
 from just_vcf.normalize import normalize
 from just_vcf.query import PROVENANCE_TEXT, FacetRedactor, redact_paths
-from just_vcf.reference import ReferenceMismatchError, ReferenceStore, resolve_ref
+from just_vcf.reference import DamagedReferenceError, ReferenceMismatchError, ReferenceStore, reference_dir, resolve_ref
 from just_vcf.schema import EXTRA
 from just_vcf.sniff import Sniffed, SniffOutcome, sniff
 from just_vcf.vrs import mint_vrs_ids, vrs_withheld
@@ -87,6 +88,10 @@ class ExitCode(IntEnum):
     VCF_ZARR_STORE = 14
     """A VCF Zarr store polars-bio cannot read: another `vcf_zarr_version` than 0.4, or Zarr format 3
     (`VcfZarrStoreError`, RM359)."""
+    REFERENCE_DAMAGED = 15
+    """The reference store returns bases that no longer hash to the digests it recorded when it wrote them,
+    or cannot return them (RM374): `verify-reference` found a sequence that is not a match, or `check` or
+    `convert` was refused a contig the facet's rows are read from (`DamagedReferenceError`)."""
 
 
 REDACTED = "<redacted>"
@@ -256,6 +261,32 @@ def check_command(
                 resolved = mint_vrs_ids(resolved, store)
             checked.append(_check_summary(resolved, len(one.warnings), redact))
         _emit({"facets": checked, "load_warnings": _warnings(loaded.warnings, redact)}, as_json)
+
+
+@app.command("verify-reference")
+def verify_reference_command(
+    ctx: typer.Context,
+    store: Annotated[
+        Path | None,
+        typer.Argument(help="The reference store directory. Default: the store at JUST_VCF_REFERENCE_DIR.", show_default=False),
+    ] = None,
+    as_json: _JSON = False,
+) -> None:
+    """Read every sequence of a reference store back and count those whose bases still hash to the digests the
+    store recorded when it wrote them. Reads every base once; writes nothing, and creates no store."""
+    where = store if store is not None else reference_dir()
+    redact = _Redactor()
+    redact.add_path(where, stem=False)
+    with _guarded(ctx, redact):
+        if not where.is_dir() or not RefgetStore.store_exists(str(where)):
+            raise typer.BadParameter("no reference store there", param_hint="STORE")
+        opened = ReferenceStore.open(where)
+        result = opened.verify()
+        if not result.sequences:
+            raise _Refusal(ExitCode.REFERENCE_MISMATCH, "refused: the reference store holds no sequence to verify")
+        _emit(_verification(opened, opened.collections(), result), as_json)
+        if not result:
+            raise typer.Exit(ExitCode.REFERENCE_DAMAGED)
 
 
 @app.command("convert")
@@ -469,6 +500,22 @@ def _check_summary(resolved: Loaded, inherited: int, redact: _Redactor) -> dict[
     }
 
 
+def _verification(store: ReferenceStore, collections: list[str], result: Any) -> dict[str, Any]:
+    """`verify-reference`'s report: sequences per outcome, the letters read outside ACGTN and outside the IUPAC
+    codes, and the same per collection (its digest and the assembly its lengths or label give). No sequence
+    name: counts only."""
+    return {
+        "sequences": len(result.sequences),
+        **result.counts(),
+        "bases_read": sum(check.bases_read for check in result.sequences),
+        "letters_outside_acgtn": sum(check.non_acgtn for check in result.sequences),
+        "letters_outside_iupac": sum(check.non_iupac for check in result.sequences),
+        "collections": [
+            {"digest": digest, "assembly": store.assembly_label(digest), **result.counts(digest)} for digest in collections
+        ],
+    }
+
+
 def _vrs_counts(calls: pl.LazyFrame) -> dict[str, Any]:
     """Allele slots (`[ref] + alts`) with a minted id, and those withheld per reason (`vrs_withheld`)."""
     minted, withheld = pl.collect_all(
@@ -664,6 +711,8 @@ def _guarded(ctx: typer.Context, redact: _Redactor, sample: str | None = None) -
     except DamagedBgzfError as err:
         where = f"facet {err.facet_id}" if err.facet_id is not None else f"source sha256 {err.source_sha256}"
         _refuse(ExitCode.DAMAGED_BGZF, f"refused: {where}: the BGZF input is damaged at compressed byte {err.offset} ({err.reason})")
+    except DamagedReferenceError as err:
+        _refuse(ExitCode.REFERENCE_DAMAGED, f"refused: {redact(str(err))}")
     except ReferenceMismatchError as err:
         _refuse(ExitCode.REFERENCE_MISMATCH, f"refused: {redact(str(err))}")
     except UnwritableRowsError as err:

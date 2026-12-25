@@ -119,6 +119,7 @@ just-vcf sniff FILE                      # format, family, container layers, sta
 just-vcf load FILE [--sample NAME] [--keep-field info.KEY ...]  # each facet: assembly, callset type, caller, chip, row counts
 just-vcf check FILE --reference REF      # REF read from the reference; ref_check and VRS counts
 just-vcf convert FILE OUT.vcf.gz [--keep-field format.KEY ...] [--reference REF] [--normalize] [--lift CHAIN --target-reference FASTA] [--vrs] [--gvcf]
+just-vcf verify-reference [STORE]       # every sequence read back against the digests the store recorded; outcome counts
 ```
 
 `--keep-field` (repeatable, VCF and gVCF only) passes `keep_fields` through: `load` counts the rows
@@ -130,7 +131,8 @@ samples (or `--sample` not in the file), 5 no sample, 6 reference mismatch, 7 da
 layout, 9 rows that cannot be VCF, 10 unsorted rows, 11 several facets without `--facet`, 12 a
 `--keep-field` naming a key the file uses to mark split records, 13 a PLINK 2 fileset that cannot be read
 as one (not a plain `.pgen`, a companion missing, or repeated IIDs), 14 a VCF Zarr store polars-bio cannot
-read (another version, or Zarr format 3).
+read (another version, or Zarr format 3), 15 a damaged reference store (`verify-reference` found a sequence
+whose bases no longer hash to what the store recorded, or `check` or `convert` was refused a contig so).
 
 ## Configuration
 

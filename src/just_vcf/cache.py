@@ -34,7 +34,9 @@ Each entry has two files beside it: `<name>.json`, its manifest (`CacheEntry`: k
 the root source's sha256, the facet it holds and the facet it came from, size, created and last
 used), and `<name>.lock`, an OS file lock its writer holds for as long as it writes. Nothing else
 under the cache dir is ever touched here: the reference store under `reference/` is not a cache of
-a genome, and only a directory whose name has an entry's shape is an entry.
+a genome, nor are the verdicts `ReferenceStore.check_intact` keeps under `reference_checks/` (one small
+JSON file per sequence file read back intact, RM374; removing them costs only a read of each sequence
+again), and only a directory whose name has an entry's shape is an entry.
 
 An entry without a manifest was written before the index. Its origin is unknown, so `clear_cache`
 never removes it; only the stale-version sweep does, and only where its name shows the version: a

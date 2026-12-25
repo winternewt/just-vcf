@@ -63,7 +63,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
-**State:** building; on branch rm380-348-pgen-curve · **Owner:** lead
+**State:** building; built on branch rm380-348-pgen-curve (5b05733), merging on merge-rm380 · **Owner:** lead
 
 Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
 

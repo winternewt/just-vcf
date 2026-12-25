@@ -328,6 +328,25 @@ def test_a_plink_vcf_round_trips_on_its_named_contigs(tmp_path: Path, names: Con
     assert not [w for w in again.warnings if "numbered past 22" in w], again.warnings
 
 
+def test_a_plink_2_vcf_with_named_contigs_gets_no_codes_warning(tmp_path: Path) -> None:
+    """PLINK 2's default (`--output-chr MT`) writes X, Y and MT by name: nothing is read as a code, and neither the
+    codes warning nor the past-22 one is said."""
+    loaded = load(plink_vcf(tmp_path / "named.vcf", "PLINKv2.0", contigs=[*(str(n) for n in range(1, 23)), "X", "Y", "MT"]))
+    assert {"X", "Y", "MT"} <= set(loaded.calls.collect()["chrom"])
+    assert not [w for w in loaded.warnings if "PLINK's codes" in w or "numbered past 22" in w], loaded.warnings
+
+
+def test_plink_chr26_codes_stay_as_named(tmp_path: Path) -> None:
+    """`--output-chr chr26` writes X as `chr23`: PLINK's table holds the bare codes only (as the `.pvar` reader does),
+    so `chr23` to `chr26` stay as named, with the past-22 warning and no codes warning. An opt-in output mode of both
+    PLINKs; left as named rather than read by a rule no PLINK file on disk has shown."""
+    contigs = [*(f"chr{n}" for n in range(1, 23)), "chr23", "chr24", "chr25", "chr26"]
+    loaded = load(plink_vcf(tmp_path / "chr26.vcf", "PLINKv2.0", contigs=contigs))
+    assert {"chr23", "chr24", "chr25", "chr26"} <= set(loaded.calls.collect()["chrom"])
+    assert [w for w in loaded.warnings if "numbered past 22" in w]
+    assert not [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w]
+
+
 def test_a_plink_vcf_with_a_chromosome_set_keeps_its_codes(tmp_path: Path) -> None:
     """The control: PLINK 2 writes `##chrSet` for any set but the human default, where a code is a contig of its own."""
     loaded = load(plink_vcf(tmp_path / "chrset.vcf", "PLINKv2.0", chr_set="<ID=1,autosomePairCt=26,X,Y>"))

@@ -45,6 +45,7 @@ from just_vcf.schema import (
     empty,
     past_autosomes_warning,
     plink_numbered_vcf,
+    reads_plink_codes,
     stated_provenance,
 )
 from just_vcf.sniff import Sniffed, SniffOutcome, build_from_hints, open_payload, sniff
@@ -909,7 +910,8 @@ _PLINK_VCF_WARNING = (
     "contigs 23 to 26 read as PLINK's codes for X, Y, XY and MT: the header's ##source names PLINK, which numbers them so "
     "by default (PLINK 1.9) or under --output-chr 26, and declares no ##chrSet, so the chromosome set is human's"
 )
-"""The one warning of a VCF read with PLINK's codes (`schema.plink_numbered_vcf`): the reading is the header's, so it is said."""
+"""The one warning of a VCF read with PLINK's codes (`schema.plink_numbered_vcf`): the reading is the header's, so it is
+said, where a code was read (`schema.reads_plink_codes`); a PLINK 2 file that names X, Y and MT, its default, gets none."""
 
 
 def _read_contigs(contigs: list[dict], plink_codes: bool) -> list[dict]:
@@ -1147,7 +1149,7 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
     # RM332: a caller run on a hard-masked GRCh38 edition saw `N` over its masked spans, so its silence
     # there is no call, not reference. Only what the header states decides it (`masked.masking`).
     masks = masked.masking(
-        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+        source.reference, _read_contigs(header.contigs, plink_header), label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
     )
     warnings += masks.warnings
     stated_filters = callset.stated_content_filters(header.meta)
@@ -1179,8 +1181,6 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                 records, stats = _read_text_records(sniffed, header, missing, data, copy, origin, part, part_warnings, facet_id)
             # A part whose rows name a contig past 26 the header did not declare is no human PLINK file either.
             plink = plink_header and plink_numbered_vcf(header.meta, stats["chroms"])
-            if plink:
-                part_warnings.append(_PLINK_VCF_WARNING)
             calls, blocks, row_warnings = vcf.to_rows(records, header, stats, text_gt=not binary, gl_phred=gl_phred, plink_codes=plink)
             part_warnings += row_warnings
             for declaration in vcf.kept_declarations(header) if header.keep else ():
@@ -1218,6 +1218,8 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
         )
         part_warnings += class_warnings
         contigs, past_22 = _contig_reading(stats["chroms"], part_warnings, plink_codes=plink, declared=[contig["name"] for contig in header.contigs])
+        if plink and reads_plink_codes(contigs):
+            part_warnings.append(_PLINK_VCF_WARNING)
         if source.callset_type:
             kind = source.callset_type
         elif past_22:
@@ -1354,7 +1356,7 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     label, basis, label_warnings = _assembly_label(stated, _read_contigs(header.contigs, plink_header))
     warnings += label_warnings
     masks = masked.masking(
-        source.reference, header.contigs, label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
+        source.reference, _read_contigs(header.contigs, plink_header), label, lifted=any(step.role == "lift" for step in source.steps), disputed=source.reference_disputed
     )
     warnings += masks.warnings
 
@@ -1362,8 +1364,6 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     warnings += read.warnings
     stats = vcf.scan_stats(read.frame)
     plink = plink_header and plink_numbered_vcf(header.meta, stats["chroms"])
-    if plink:
-        warnings.append(_PLINK_VCF_WARNING)
     calls, blocks, row_warnings = vcf.to_rows(read.frame, header, stats, text_gt=False, plink_codes=plink)
     warnings += row_warnings
     calls_frame, blocks_frame = vcf.to_frames(calls, blocks, facet_id)
@@ -1390,6 +1390,8 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None) -> Loaded:
     # As for a VCF (RM357): contigs numbered past 22 warn once, and a type the header does not state is not
     # inferred by a human genome's counts, so absence stays unknown.
     contigs, past_22 = _contig_reading(stats["chroms"], warnings, plink_codes=plink, declared=[contig["name"] for contig in header.contigs])
+    if plink and reads_plink_codes(contigs):
+        warnings.append(_PLINK_VCF_WARNING)
     if source.callset_type:
         kind = source.callset_type
     elif past_22:

@@ -29,7 +29,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `##source=PLINKv2.0`, PLINK 2 adding `##chrSet` for any set but the human default. `schema.plink_numbered_vcf`
   reads the codes in a VCF or VCF Zarr store whose `##source` names PLINK and whose header has no `##chrSet`, the
   rule a `.pvar` is read by, unless a contig is numbered past 26 (PLINK 1.9 writes no `##chrSet` even for a dog), and
-  the load says so in a warning. Such a file no longer gets the past-22 warning or a withheld callset type. Its
+  the load says so in a warning where a code was read. `--output-chr chr26`'s `chr23` to `chr26` stay as named. The
+  hard-masked check and `resolve_ref`'s stated lengths read the header's contigs as the rows are read too. Such a file no longer gets the past-22 warning or a withheld callset type. Its
   `header_contigs` keep the names as written, and the writer and `concordance` read them by the facet's `contig_map`
   (`schema.header_chrom`), so a written PLINK facet declares X once, not 23 beside it. `write_vcf` and
   `write_vcf_zarr` with `contig_names=source` write a contig the source numbered with a code by its name (`23` as

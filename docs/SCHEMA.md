@@ -2115,10 +2115,13 @@ callset type is inferred from its rows; CGI's `#TITLE` stating a whole genome st
 MT 23 to 26 by default (its `--output-chr` default is `26`, "always numeric"), and PLINK 2's `--export vcf`
 writes them so under `--output-chr 26` (its default, `MT`, writes X, Y, XY and MT by name;
 https://www.cog-genomics.org/plink/1.9/data, https://www.cog-genomics.org/plink/2.0/data). Their headers say
-who wrote them: `##source=PLINKv1.9` and `##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the
-chromosome set is not the human default. So `schema.plink_numbered_vcf` reads the codes where `##source` names
-PLINK and no `##chrSet` line is present, the rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says
-so in one warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
+who wrote them; the docs do not show the header, but plink-ng's source does (read, never run: 1.9's `plink_data.c`,
+2.0's `plink2_data.cc`, `AppendVcfHeaderStart` and `AppendChrsetLine`): `##source=PLINKv1.9` and
+`##source=PLINKv2.0`, and PLINK 2 adds a `##chrSet` line whenever the chromosome set is not the human default. So
+`schema.plink_numbered_vcf` reads the codes where `##source` names PLINK and no `##chrSet` line is present, the
+rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
+file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes `chr23` to `chr26`; the codes table
+holds the bare codes only, as the `.pvar` reader does, so those stay as named, with the past-22 warning. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that rule: a contig numbered past
 26, in the header or the rows, says the set is not human's, and every contig then stays as named, with the past-22
 warning. A non-human PLINK 1.9 VCF cut to contigs 1 to 26 cannot be told from a human one. The facet's
 `header_contigs` keep the names as written; whatever reads them beside the rows (the writer's `##contig` lines,

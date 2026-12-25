@@ -15,6 +15,7 @@ from imputation_fixtures import CONTIG, make_panel
 from just_vcf.imputation.contract import SUPER_POPULATIONS, ContigRun, ContigState, FrequencyBand, Panel, RunRecord
 from just_vcf.imputation.marks import Verdict
 from just_vcf.loading import Loaded, load
+from just_vcf.site_genotypes import facet_of, read_site_genotypes
 from just_vcf.sniff import Sniffed, SniffOutcome
 from just_vcf.store import Store
 
@@ -42,6 +43,13 @@ def with_checked_ref(genome: Loaded) -> Loaded:
     """As `resolve_ref` leaves a row whose REF agrees with the sequence; the sequence itself is not needed here."""
     matched = pl.lit("match").cast(genome.calls.collect_schema()["ref_check"])
     return genome.model_copy(update={"calls": genome.calls.with_columns(matched.alias("ref_check"), pl.col("source_ref").alias("ref"))})
+
+
+def as_whole_genome(genome: Loaded) -> Loaded:
+    """The facet facts a genome-wide file of variant rows gets, which these few rows are too small to earn."""
+    schema = genome.facets.collect_schema()
+    said = {"callset_type": "wgs", "absence_means": "weak_reference"}
+    return genome.model_copy(update={"facets": genome.facets.with_columns([pl.lit(value).cast(schema[name]).alias(name) for name, value in said.items()])})
 
 
 def places(rows: list[tuple[int, str, str]]) -> pl.DataFrame:
@@ -115,7 +123,9 @@ def test_silence_is_reference_only_where_the_source_states_reference(tmp_path: P
     calls = [(1_100, "A", "G", "0/1"), (1_200, "C", "T", "1/1")]
     asked = places([(1_100, "A", "G"), (1_200, "C", "T"), (1_300, "G", "A"), (9_000, "T", "C")])
     stated = with_checked_ref(write_genome(tmp_path / "g.vcf", calls, blocks=[(1_201, 2_000)]))
-    variants = with_checked_ref(write_genome(tmp_path / "v.vcf", calls, blocks=None))
+    variants = as_whole_genome(with_checked_ref(write_genome(tmp_path / "v.vcf", calls, blocks=None)))
+    read = read_site_genotypes(variants, facet_of(variants), asked)
+    assert read["count"].to_list() == [1, 2, 0, 0], "just-vcf's own reading takes a whole genome's silence as weak reference"
     assert gate.truth_of(stated) is gate.Truth.REFERENCE_STATED
     assert gate.known_copies(stated, gate.Truth.REFERENCE_STATED, asked).to_list() == [1, 2, 0, None]
     assert gate.truth_of(variants) is gate.Truth.VARIANTS_ONLY

@@ -263,8 +263,11 @@ def truth_of(genome: Loaded) -> Truth:
     return Truth.REFERENCE_STATED if means in (AbsenceMeans.BLOCKS.value, AbsenceMeans.REFERENCE.value) else Truth.VARIANTS_ONLY
 
 
-def check_pair(person: str, chip_name: str, chip_file: Sniffed, truths: Sequence[Sniffed]) -> Pair:
-    """Whether the two files are one person's, agree, and are deep enough. Every answer short of yes has its own state."""
+def check_pair(person: str, chip_name: str, chip_file: Sniffed, truths: Sequence[Sniffed], keep: Path | None = None) -> Pair:
+    """Whether the two files are one person's, agree, and are deep enough. Every answer short of yes has its own state.
+
+    Reading a whole genome is most of the work, so an admitted one's test contigs are kept under `keep` for `prepare`.
+    """
     begun, best = time.monotonic(), truths[0]
     known: dict[str, object] = {
         "person": person, "chip": chip_name, "chip_path": str(chip_file.path), "chip_build": chip_file.build, "truth_path": str(best.path),
@@ -299,7 +302,11 @@ def check_pair(person: str, chip_name: str, chip_file: Sniffed, truths: Sequence
     known["common_places"], known["agreement"] = agreement(chip, genome, known["truth"], packaged_panel(builds[0]).sites)
     if known["common_places"] < MIN_COMMON_PLACES:
         return answer(PairState.TOO_FEW_COMMON_PLACES)
-    return answer(PairState.ADMITTED if known["agreement"] >= MIN_AGREEMENT else PairState.AGREEMENT_BELOW_LIMIT)
+    if known["agreement"] < MIN_AGREEMENT:
+        return answer(PairState.AGREEMENT_BELOW_LIMIT)
+    if keep is not None:
+        Store.open(keep, subject=person).add(on_contigs(genome, TEST_CONTIGS))
+    return answer(PairState.ADMITTED)
 
 
 def survey(participants: Path, limit: int | None) -> tuple[dict[str, dict[str, tuple[Sniffed, list[Sniffed]]]], Counter[str]]:
@@ -358,7 +365,7 @@ def pairs(
             if path.is_file():
                 pair = Pair.model_validate_json(path.read_text())
             else:
-                pair = check_pair(person, chip, *found[chip][person])
+                pair = check_pair(person, chip, *found[chip][person], keep=work / "read" / f"{person}-{chip}")
                 _write_json(path, pair)
                 logger.info("%s: %s, %s, %.0f s", chip, pair.state.value, pair.truth.value if pair.truth else "truth not read", pair.seconds)
             admitted += pair.state is PairState.ADMITTED
@@ -412,7 +419,7 @@ def prepare(
         begun = time.monotonic()
         chip, chip_left = to_target(load(Path(pair.chip_path), subject=pair.person), store, chains)
         Store.open(folder / "chip", subject=pair.person).add(chip)
-        genome, genome_left = to_target(on_contigs(load(Path(pair.truth_path), subject=pair.person), TEST_CONTIGS), store, chains)
+        genome, genome_left = to_target(Store.open(work / "read" / pair.key).loaded(), store, chains)
         Store.open(folder / "truth", subject=pair.person).add(genome)
         rows = {name: one.calls.select(pl.len()).collect().item() for name, one in (("chip", chip), ("truth", genome))}
         _write_json(folder / "done.json", {"rows": rows, "chip_left_behind": chip_left, "truth_left_behind": genome_left, "seconds": round(time.monotonic() - begun, 1)})

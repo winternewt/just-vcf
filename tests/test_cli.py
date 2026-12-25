@@ -21,6 +21,7 @@ from typer.testing import CliRunner
 
 from just_vcf import ReferenceStore, load, normalize, resolve_ref, write_vcf_zarr
 from just_vcf import cli
+from just_vcf.callset import MIN_WGS_INDEL_SITES
 from just_vcf.cli import ExitCode, app
 from just_vcf.formats import get_spec
 from just_vcf.normalize import RELATION as NORMALIZED
@@ -34,6 +35,8 @@ from test_reference import LENGTHS, SEQ, base, contig_lines, other, write_fasta
 from pgen_files import HET, HOM_ALT, Variant, write_fileset
 
 runner = CliRunner()
+
+AUTOSOMES = [str(n) for n in range(1, 23)]
 
 PERSON = "Jane_Roe"
 """A person-like label used as a file name, a sample name and an archive member name."""
@@ -425,6 +428,66 @@ def test_convert_writes_the_blocks_as_gvcf(tmp_path: Path) -> None:
     assert written["written"]["rows_written"] == calls.height
     back = load(out).blocks.collect()
     assert back.select(test_write_gvcf.BLOCK_COLUMNS).equals(blocks.select(test_write_gvcf.BLOCK_COLUMNS))
+
+
+def whole_genome_indel_gvcf(path: Path) -> Path:
+    """The smallest whole genome RM4's classifier accepts: a gVCF of indels only, so its rows show a genome cut to
+    its indels (`content_filter = indel_only`, more than `MIN_FILTER_ALLELES` of one class) and it needs
+    `MIN_WGS_INDEL_SITES` sites where an uncut one needs `MIN_WGS_SITES`, nine times as many, spread over every
+    autosome two bases apart (breadth 1). Chromosome 1 ends in a no-call block, chromosome 2 in a reference block."""
+    per = -(-MIN_WGS_INDEL_SITES // len(AUTOSOMES))
+    contigs = "".join(f"##contig=<ID={chrom},length=100000>\n" for chrom in AUTOSOMES)
+    meta = (
+        "##fileformat=VCFv4.2\n" + contigs + '##ALT=<ID=NON_REF,Description="Any other allele">\n'
+        '##INFO=<ID=END,Number=1,Type=Integer,Description="End">\n'
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">\n'
+        '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Block minimum depth">\n'
+        f"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t{PERSON}\n"
+    )
+    tails = {
+        "1": "1\t95001\t.\tA\t<NON_REF>\t.\t.\tEND=95500\tGT:GQ:MIN_DP\t./.:.:.\n",
+        "2": "2\t95001\t.\tC\t<NON_REF>\t.\t.\tEND=99000\tGT:GQ:MIN_DP\t0/0:30:12\n",
+    }
+    with path.open("w") as handle:
+        handle.write(meta)
+        for chrom in AUTOSOMES:
+            rows = pl.DataFrame({"pos": pl.int_range(0, per, eager=True) * 2 + 1001}).select(
+                pl.lit(chrom).alias("chrom"), "pos", pl.lit(".").alias("id"), pl.lit("A").alias("ref"), pl.lit("AT").alias("alt"),
+                pl.lit("40").alias("qual"), pl.lit("PASS").alias("filter"), pl.lit(".").alias("info"), pl.lit("GT:GQ").alias("format"),
+                pl.lit("0/1:40").alias("sample"),
+            )  # fmt: skip
+            rows.write_csv(handle, separator="\t", include_header=False)
+            handle.write(tails.get(chrom, ""))
+    return path
+
+
+def test_convert_of_a_whole_genome_refuses_to_drop_its_no_calls_unless_told(tmp_path: Path) -> None:
+    """RM383: `convert` without `--gvcf` on a whole genome would leave out its no-call block and its positions
+    outside every block, which a load of the VCF reads as weak reference: exit 16 and no file; `--drop-no-calls`
+    writes it and says so."""
+    path = whole_genome_indel_gvcf(tmp_path / f"{PERSON}.g.vcf")
+    loaded = load(path)
+    facet = loaded.facets.collect().row(0, named=True)
+    assert (facet["callset_type"], facet["absence_means"], facet["content_filter"]) == ("wgs", "blocks", "indel_only")
+    blocks, calls = pl.collect_all([loaded.blocks, loaded.calls])
+    assert blocks["kind"].to_list() == ["no_call", "ref"]
+
+    out = tmp_path / "out.vcf.gz"
+    refused = run("convert", path, out)
+    assert refused.exit_code == ExitCode.NO_CALL_SPANS
+    assert refused.stderr.startswith("refused: 1 no-call block(s) and the positions outside every block of a gVCF")
+    assert "--drop-no-calls" in refused.stderr and not out.exists()
+    assert_private(refused, PERSON, str(tmp_path))
+
+    dropped = run("convert", path, out, "--drop-no-calls", "--json")
+    written = report(dropped)
+    assert written["facet"]["callset_type"] == "wgs"
+    assert written["written"]["rows_written"] == calls.height
+    assert (written["written"]["blocks_written"], written["written"]["blocks_not_written"]) == (0, blocks.height)
+    assert [w for w in written["warnings"] if "drop_no_calls=True" in w and "weak reference" in w]
+    assert out.is_file()
+    assert_private(dropped, PERSON, str(tmp_path))
 
 
 def test_convert_lifts_to_a_target_fasta_added_to_the_store(tmp_path: Path) -> None:

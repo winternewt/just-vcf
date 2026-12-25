@@ -4,6 +4,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A test runs `just-vcf convert` on a whole genome** (RM383): the smallest RM4's classifier accepts, a gVCF of
+  116,006 indels (a genome cut to its indels needs `MIN_WGS_INDEL_SITES`, 116,000, where an uncut one needs a
+  million), exits 16 without `--gvcf` and writes with `--drop-no-calls` (`tests/test_cli.py`).
 - **`write_vcf` refuses a whole-genome gVCF written without blocks too** (RM383). A gVCF's position outside every
   block is unknown (`reference_support` reads `none`), and RM382's guard did not cover it, since no no-call block is
   involved: written with `blocks=False`, the file reloaded as a whole genome's silence and the position as weak

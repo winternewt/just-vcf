@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** building; item 1 on branch rm380-348-pgen-curve, reads paced one person at a time · **Owner:** lead
+**State:** building; built on branch rm380-348-pgen-curve (5b05733), merging on merge-rm380 · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -52,7 +52,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM371 — Measurements RM344 and RM361 owe on real HG002 data
-**State:** after RM348: its readings run is memory-heavy and goes after RM348's paced panel reads end, not beside them · **Owner:** lead
+**State:** building; on branch rm371-hg002-measurements · **Owner:** lead
 
 Severity: low · Status: not started; RM344's and RM361's residuals (their runs stalled on /data, 2026-12-25)
 
@@ -63,7 +63,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM380 — PLINK 2 after RM372: one parse of the `.pvar`, its zstd header, and RM369's and RM376's residuals
-**State:** building; on branch rm380-348-pgen-curve · **Owner:** lead
+**State:** building; built on branch rm380-348-pgen-curve (5b05733), merging on merge-rm380 · **Owner:** lead
 
 Severity: low · Status: not started; RM372's residuals and the correspondence seat's P34 verdict (1c0c2e8)
 

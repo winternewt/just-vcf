@@ -2654,3 +2654,16 @@ field for how the codes were read (a schema bump, a store migration, a facet-gua
 (5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
 coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
 
+
+## RM378 — D17: a lifted single `0/0` record is no longer written as a derived variant
+**Ended:** 2026-12-25 · done in 20928c2, residuals: none (desk #1318 open on the two rarer cases, kept under its default)
+**State:** urgent; built on branch rm378-drop-single-refcall (aae8eba), merging on merge-rm378 · **Owner:** lead
+
+Severity: high (false variants in a release) · Status: not started; D17, the person, 2026-12-25: "drop it"
+
+RM355 turns a single `0/0` record lifted over a base the target writes differently into a derived variant; on HG002 it agrees
+with GIAB at 1 of 12. Stop writing those rows: count them under their own reason in the lift's report, keep reference blocks'
+derived rows (341 of 341), and decide what becomes of the RM355 merge's `ref_block` case (a `0/0` naming an ALT that gains the
+target REF, 53edd08) and the older swap case (a `0/0` whose target base is its ALT becomes `1/1`) by the same evidence. Tests
+fail on main first; SCHEMA "Lifting", the CHANGELOG and `tests/test_liftover_derived_hg002.py` say it. Before 0.3.0.
+

@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A PLINK 2 fileset's `PAR1` and `PAR2` rows load on `XY`** (RM360). `plink2 --split-par` (just-dna-lite's real
+  fileset used `--split-par hg38`) names X's pseudo-autosomal rows so, and PLINK reads them as its code 25; they
+  loaded as contigs named `PAR1` and `PAR2`, which `resolve_ref` could not place and `karyotype` did not read. They
+  now load on `XY`, as code 25 does, only where the `.pvar` declares no chromosome set, the names kept in
+  `contig_map`. **Values change** on such filesets. Patch.
 - **A PLINK 2 call over a second ALT is tested** (RM360 item 3). polars-bio read a multi-allelic record's patch track
   already; no test wrote one. `tests/pgen_files.py` now writes pgenlib's multi-allelic hardcall track (two ALTs, as
   pgenlib_misc.h lays it out), and a test reads every genotype over the second ALT, REF stated and provisional; a

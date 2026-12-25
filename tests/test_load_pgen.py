@@ -270,6 +270,23 @@ def test_plink_codes_are_human_contigs_unless_a_chr_set_says_otherwise(tmp_path:
     assert any("declares a chromosome set" in w for w in cattle.warnings)
 
 
+def test_split_par_names_are_the_x_pseudo_autosomal_region(tmp_path: Path) -> None:
+    """RM360: `plink2 --split-par` moves X's PAR rows to `PAR1` and `PAR2`, which PLINK reads as its code 25 (XY).
+    They load on `XY`, the contig PLINK's 25 maps to, placed on X by `resolve_ref` and read as PAR by `karyotype`,
+    with their names in `contig_map`; under a `##chrSet` they stay as named, as the codes do."""
+    variants = [
+        Variant("PAR1", 60001, "p1", "A", "G", [HET]),
+        Variant("X", 2781480, "x1", "C", "T", [HOM_ALT]),
+        Variant("PAR2", 155701383, "p2", "G", "A", [HET]),
+    ]
+    human = load(write_fileset(tmp_path, "par", variants, ["S"]))
+    assert human.calls.collect().select("chrom", "pos").rows() == [("X", 2781480), ("XY", 60001), ("XY", 155701383)]
+    contig_map = human.facets.collect()["contig_map"][0].to_list()
+    assert {entry["source"]: entry["chrom"] for entry in contig_map} == {"PAR1": "XY", "PAR2": "XY", "X": "X"}
+    other = load(write_fileset(tmp_path, "set", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
+    assert sorted(other.calls.collect()["chrom"].to_list()) == ["PAR1", "PAR2", "X"]
+
+
 def test_phase_is_read_for_hets_only(tmp_path: Path) -> None:
     variants = [
         Variant("1", 100, "rs1", "A", "G", [HET, HET, HOM_ALT], alt_first=[False, True]),

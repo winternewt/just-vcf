@@ -511,7 +511,7 @@ def _load_pgen_rows(
         "callset_type": kind.value if kind else None,
         "absence_means": callset.absence_means(kind, False).value,
         **classes,
-        "contig_map": contig_map(counts["source_chroms"], plink_codes=human),
+        "contig_map": pgen.contig_map_of(counts["source_chroms"], human),
         "header_contigs": pvar.contigs,
         "dropped_fields": pgen.dropped_fields(pvar, psam),
     }

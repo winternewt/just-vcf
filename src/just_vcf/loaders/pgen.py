@@ -38,7 +38,7 @@ import polars_bio as pb
 
 from just_vcf.loaders.text import GT_INDEX_MAX, UNPLACED_CHROMS, ids_expr, single_position_end
 from just_vcf.loaders.vcf import MultiSampleError, NoSampleError, read_header
-from just_vcf.schema import CALLS, EvidenceBasis, RefCheck, canonical_chrom_expr, conform, source_ref_read_at_load
+from just_vcf.schema import CALLS, EvidenceBasis, RefCheck, canonical_chrom_expr, conform, contig_map, source_ref_read_at_load
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,17 @@ PVAR_FIXED = ("CHROM", "POS", "ID", "REF", "ALT")
 
 _BIM_ORDER = {5: ["CHROM", "ID", "POS", "ALT", "REF"], 6: ["CHROM", "ID", "CM", "POS", "ALT", "REF"]}
 """A headerless `.pvar`'s columns by width (PLINK 2's BIM order, as polars-bio reads it)."""
+
+SPLIT_PAR_NAMES: dict[str, str] = {"PAR1": "XY", "PAR2": "XY"}
+"""`plink2 --split-par`'s names for X's pseudo-autosomal rows, which PLINK reads as its code 25 (RM360): read as
+`XY`, the contig `schema.PLINK_CONTIG_CODES` maps 25 to (placed on X by `resolve_ref`, PAR to `karyotype`), under the
+same rule as the codes, only where the `.pvar` declares no chromosome set. The name is kept in `contig_map`."""
+
+
+def contig_map_of(source_chroms: list[str], human: bool) -> list[dict[str, str]]:
+    """The facet's `contig_map`: PLINK's codes and the split-PAR names read as the rows read them."""
+    return [{**entry, "chrom": SPLIT_PAR_NAMES.get(entry["source"], entry["chrom"]) if human else entry["chrom"]} for entry in contig_map(source_chroms, plink_codes=human)]
+
 
 _BLOCK_VARIANTS = 1 << 16
 """Variants per block of a variable-width `.pgen` header."""
@@ -294,9 +305,14 @@ def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> 
         )
         .filter(~pl.col("source_chrom").is_in(sorted(UNPLACED_CHROMS)))
         .with_columns(
-            # PLINK's codes 23 to 26 (`schema.PLINK_CONTIG_CODES`) only where the `.pvar` declares no chromosome
-            # set: under a `##chrSet` a code is a contig of its own, as written (RM357).
-            canonical_chrom_expr("source_chrom", plink_codes=human).alias("chrom"),
+            # PLINK's codes 23 to 26 (`schema.PLINK_CONTIG_CODES`) and `--split-par`'s PAR1 and PAR2 (`SPLIT_PAR_NAMES`)
+            # only where the `.pvar` declares no chromosome set: under a `##chrSet` each is a contig of its own, as
+            # written (RM357, RM360).
+            (
+                pl.when(pl.col("source_chrom").is_in(list(SPLIT_PAR_NAMES))).then(pl.lit("XY")).otherwise(canonical_chrom_expr("source_chrom", plink_codes=True))
+                if human
+                else canonical_chrom_expr("source_chrom")
+            ).alias("chrom"),
             ids_expr("id").alias("ids"),
             # Guarded: a `list.gather` over a batch of null genotypes makes a list of a Null inner type (CLAUDE.md §5).
             # A missing hardcall is a no-call of both alleles, as VCF's `./.` reads: `[null, null]`, not unreadable.

@@ -216,6 +216,21 @@ bases before the check. (3) gtars 0.12.1 panics on a byte that is not UTF-8 in a
 correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dispersion counts (`data/output/atlas_dispersion/`)
 on the rebuilt store with a fresh cache, about four hours.
 
+## RM376 — PLINK residuals after RM368
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
+
+(1) `resolve_ref` refuses a PLINK 1.9 VCF (`length_mismatch` on the autosomes) because PLINK writes a contig's length as
+its last position plus one: read such a header's lengths as a lower bound where `schema.plink_numbered_vcf` holds, and check
+the contigs by name and bases instead. (2) `contig_names=source` on a `--output-chr chr26` file writes `X` beside `chr1`:
+write the source's own spelling for the coded contigs too. (3) Read `chrXY` (from `--output-chr chrM`) and PLINK 2's
+`PAR1`/`PAR2` names in a `.pvar`. (4) A VCF PLINK wrote with no coded row still reads `23` as contig 23 in `query`, since
+its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code reads `23` as X (pinned): both need a facet
+field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
+(5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
+coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

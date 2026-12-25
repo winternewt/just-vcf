@@ -593,17 +593,22 @@ gtars 0.12.1).
 
 - **Every minted id is the same.** All 602,801 indel alleles of the CGI facet and all 864,481 of the freeBayes facet
   get the same VRS id under both gtars versions, and the same 12 and 36 get none.
-- **The counts are the same.** The gtars 0.10.0 build gives 987,583 carried indels and 405,091 called both
-  (`carried_pass`, region `all`), as RM327's run did, not October's 987,570 and 405,102. So the change predates RM319, and lies in what both rebuilds share.
-- **What they share is a damaged store.** Both read `/data/just-dna-cache/rm327/reference`, a store RM327 used because
-  the October one went with /data's reformat. Its GRCh37 chromosome 7 no longer matches its own md5: recomputed from
+- **The counts are the same.** Both builds give 987,583 carried indels and 405,091 called both (`carried_pass`,
+  region `all`), as RM327's run did, not October's 987,570 and 405,102; every count of every class, scope and band is
+  equal between them. So the change predates RM319, and lies in what both rebuilds share.
+- **What they share is a damaged store.** Both read `/data/just-dna-cache/rm327/reference`, as RM327's run did; the
+  path the October plans name, `/data/just-dna-cache/reference/store`, no longer exists, and when the store read here
+  was damaged is not known (its directory is dated 2026-10-22). Its GRCh37 chromosome 7 no longer matches its own md5: recomputed from
   the bases it returns, the md5 is 9c02691b…, where the store and GRCh37 say 618366e9…, and the sequence holds 11,455
   letters no DNA reference has (`R`, `Y`, and `U`), with plain substitutions beside them. Every other contig over a
-  megabase, and MT, matches its md5, in both of the store's collections (GRCh37 and GRCh38). The damage sits between
-  111.8 and 143.8 Mb: all 47 REF mismatches `resolve_ref` reports on the CGI facet are there (October's build had 3,
-  against IUPAC codes), and so are all 12 and 36 indel alleles left without an id (`ref_mismatch`). An allele with no
-  id meets nothing, so an indel both files called there is counted once on each side: 13 alleles that met in October
-  (11 called both, 2 uncalled) became 26 one-sided ones on hu1B2689's pair.
+  megabase, and MT, matches its md5, in both of the store's collections (GRCh37 and GRCh38). The non-DNA letters run
+  from 111,848,154 to 143,840,544: all 47 REF mismatches `resolve_ref` reports on the CGI facet are in that span
+  (October's build had 3, against IUPAC codes), and so are all 12 and 36 indel alleles left without an id
+  (`ref_mismatch`). An allele with no id meets the other side only where it is spelled alike there, `(chrom, pos, REF,
+  ALT)` (`concordance`'s fallback): an SNV is, which is why the SNV counts barely move, and none of these 48 indels is,
+  since CGI and freeBayes spell indels differently. That fits what changed: 13 alleles that met in October (11 called
+  both, 2 uncalled) are now 26 one-sided ones on hu1B2689's pair. It is consistent with the damage, not shown allele by
+  allele: no intact chromosome 7 was at hand to mint them again.
 - **Which counts are right:** the published ones. The October build read an intact store (3 mismatches, all IUPAC);
   the December counts carry the damaged chromosome 7. The per-chromosome SNV counts of RM327 step 1 above are off by
   one SNV at most (3,278,623 against 3,278,624 called both), and the block intervals built on them stand; the indel

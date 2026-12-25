@@ -16,13 +16,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   base the two assemblies differ at, its silence (weak reference) says the person has the source's base, a variant on
   the target: written as the row a reference block gives there (RM355), homozygous at the ploidy of the calls either
   side, marked `evidence_basis = inferred_from_silence` (a new member, in `DERIVED_EVIDENCE`), with no `gq` or `dp`.
+  Never on a target base the chain reaches from two source regions: refused, counted as `SilenceRead.two_images`.
   Off by default: the lift counts those bases in `Lifted.silence` and one warning. Refused for an array, an exome, a
   panel, imputed content, a gVCF, a filtered file and unknown silence (`SilenceNotReferenceError`, the reason
-  `absence_support`'s; `force` does not open it). Graded `inferred_from_silence`, below a block; written as INFO
-  `JUST_VCF_EVIDENCE=inferred_from_silence` and read back; flagged by `concordance`, weighed by `consensus` with the
-  silence error. Measured first on Illumina's public 2014 plain HG002 VCF (chr21 and chr22, GRCh37 to GRCh38) against
-  GIAB's benchmarks: 919 rows, of which 342 agree and 11 do not inside both confident regions (3.1%), 566 outside
-  them; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
+  `absence_support`'s; `force` does not open it). Graded `inferred_from_silence` (a label: no number orders it under a
+  block); written as INFO `JUST_VCF_EVIDENCE=inferred_from_silence` and read back; flagged by `concordance`, weighed by
+  `consensus` with the silence error. Measured first on Illumina's public 2014 plain HG002 VCF (chr21 and chr22, GRCh37
+  to GRCh38) against GIAB's benchmarks, before the two-region refusal: 11 of 353 rows false inside both confident
+  regions (3.1%); 566 of 919 rows unjudged, 160 of those on a no-call or filtered block of the run's own gVCF against 7
+  of the 353 judged. The false rate outside the confident regions is likely higher and not measured. The refusal takes
+  out 96 rows, all unjudged; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
   `tests/test_liftover_silence_hg002.py` repeats it. A store migrates by a cast. **Values change**: every lifted
   facet's `facet_id`. Minor.
 - **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever

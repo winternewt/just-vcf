@@ -1688,14 +1688,17 @@ holding that collection and the target.
    (3a). `liftover(..., from_silence=True)` writes it: REF the target's base, ALT the source's (complemented on a minus
    strand), every haplotype that ALT, `evidence_basis = inferred_from_silence` (a new `EvidenceBasis` member, in
    `DERIVED_EVIDENCE`), no `gq`, `dp`, `filters` or likelihood: nobody measured the base. Off by default: the lift then
-   writes none, counts them in `Lifted.silence` (`SilenceRead`: the reason, `sites`, `no_ploidy`) and says so in one
-   warning. The silence is cut into stretches and lifted as one-base `ref` blocks are (the same chain axis, a base in
+   writes none, counts them in `Lifted.silence` (`SilenceRead`: the reason, `sites`, `no_ploidy`, `two_images`) and says so
+   in one warning. The silence is cut into stretches and lifted as one-base `ref` blocks are (the same chain axis, a base in
    a one-base gap read as aligned, 2a; a base no block or two mappings cover, or on a contig the target lacks, gives
    nothing), and only the derived bases are kept. One base: a gap of the chain is not filled, so an indel between the
    assemblies is never inferred (RM356). The ploidy is that of the last call before the stretch and the first after
    it, each its GT's length, where they agree; the one there is at a contig's end; and where they disagree (a male's
-   X calls haploid beside its diploid PAR) the base is not written, counted as `no_ploidy`. A contig the facet wrote
-   no call on gives nothing. Anything else is refused with `SilenceNotReferenceError`, carrying `absence_support`'s
+   X calls haploid beside its diploid PAR) the base is not written, counted as `no_ploidy`. A target base the chain
+   reaches from another source base too (a block of any chain, or a one-base gap's base read as aligned, sends a second
+   source region there: a stretch the source holds twice and the target once) is not written, on or off, and is
+   counted as `two_images`, apart from `sites`: the silence of one region says nothing of the person's base there,
+   which the other region may hold otherwise. A contig the facet wrote no call on gives nothing. Anything else is refused with `SilenceNotReferenceError`, carrying `absence_support`'s
    reason: an array, an exome, a panel, imputed content, a callset of unknown type, a gVCF (`outside_blocks`: its
    blocks state its reference, and 3a reads them), a file filtered to one kind of variant (`content_filter_held`,
    `class_cut_by_filter`). `force` does not open it: it is never passed.
@@ -1703,20 +1706,21 @@ holding that collection and the target.
    Measured before building (the proposal's test), and repeated through the option by the opt-in
    `tests/test_liftover_silence_hg002.py`: Illumina's public 2014 HiSeq run of HG002 (GATK 1.6 UnifiedGenotyper's plain
    VCF, which the loader reads as `wgs`, `weak_reference`; docs/PROVENANCE.md), GRCh37 to GRCh38 through UCSC's
-   hg19ToHg38 chain, chr21 and chr22, against GIAB HG002 v4.2.1's benchmarks. The option writes 919 rows (no silent base there lacks a ploidy, though the run calls 73 sites haploid on the two
-   contigs). Inside both builds' confident regions 342 agree with GIAB's GRCh38 benchmark, every one of RM355's 342 GIAB
-   reference sites (3a), and 11 do not (3.1%): at each of the 11 GIAB's GRCh37 benchmark has a variant the caller
-   missed, and the run's own gVCF has there a PASS reference block at 5, a filtered one at 3 and a no-call at 3, which a
-   plain VCF cannot show. 566 of the 919 rows lie outside a confident region (or beside an indel), where nothing checks
-   them; 160 of those sit on a gVCF no-call or filtered reference block, against 7 of the 353 judged. The control, the
-   same facet less its rows on chr21:33,000,000-43,000,000, invents 161 rows inside the stretch, where HG002 carries a
-   variant the cut silenced, and none of them real (GIAB's 71 reference sites on chr21 lie within 20 kb of 46 Mb). A row inferred from
-   silence is as right as the caller's silence: about 3 in 100 are false where they can be checked, and the share is
-   likely higher where the caller's coverage was poor. 88 of the 919 stand on a target base the chain gives two source
-   images (two source regions sent to one place, which 3b does not refuse, as blocks lifted there are both kept); 12 of
-   those share it with a caller's SNV lifted from the other image, both rows kept, and no base is inferred twice. All
-   88 lie outside GIAB's confident regions, so none is judged; whether a row there should be refused, as
-   `multiple_targets` refuses a source base with two targets, is open. Decisions, each with what was rejected:
+   hg19ToHg38 chain, chr21 and chr22, against GIAB HG002 v4.2.1's benchmarks. Before the refusal of bases two source
+   regions reach, the option wrote 919 rows (no silent base there lacks a ploidy, though the run calls 73 sites
+   haploid on the two contigs). **Inside both builds' confident regions 11 of 353 are false (3.1%)**: 342 agree with
+   GIAB's GRCh38 benchmark, every one of RM355's 342 GIAB reference sites (3a), and 11 do not; at each of the 11
+   GIAB's GRCh37 benchmark has a variant the caller missed, and the run's own gVCF has there a PASS reference block at
+   5, a filtered one at 3 and a no-call at 3, which a plain VCF cannot show. **566 of the 919 rows are unjudged**,
+   outside a confident region (or beside an indel), where nothing checks them, and **160 of those 566 lie on a no-call
+   or filtered reference block of the run's gVCF, against 7 of the 353 judged**. The false rate outside the
+   confident regions is likely higher than 3.1%, and it is not measured. The control, the same facet less its rows
+   on chr21:33,000,000-43,000,000, invents 161 rows inside the stretch, where HG002 carries a variant the cut
+   silenced, and none of them real (GIAB's 71 reference sites on chr21 lie within 20 kb of 46 Mb). Of the 919, 96
+   stood on a target base two source regions reach (12 of them beside a caller's SNV lifted from the other region);
+   all 96 are unjudged and 93 of them lie on a gVCF no-call or filtered block. The refusal takes them out: 823 rows
+   remain, the 353 judged unchanged, 470 unjudged, 67 of those on such a block. A row inferred from silence is as
+   right as the caller's silence. Decisions, each with what was rejected:
    - Off by default, written only when asked, and marked (D13). Rejected: recovering by default, where most people's
      file would gain rows no caller wrote and some of them false; and leaving plain VCFs out, where they lose these
      variants.
@@ -1741,6 +1745,10 @@ holding that collection and the target.
      the whole HG002 file with chr21 and chr22 in the store (the silence of 99 Mb of GRCh37 compared, two threads, the machine
      busy with other work): 134 s with the silence counted, against 129 s for the same facet with its silence unread.
      Rejected: counting only when asked, which leaves a plain-VCF user no sign of what the lift passed over.
+   - A target base two source regions reach is refused, where 3a keeps both blocks lifted there (charter 8): a
+     block is a caller's statement about its own region, silence is not even that. Rejected: writing the row beside
+     whatever the other region gives, which on HG002 put 12 inferred rows beside a caller's SNV at one target base,
+     and 93 of the 96 such rows on a base the run's own gVCF did not call.
 
 4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
    `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
@@ -5596,8 +5604,8 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 - **0.0.30** (2026-12-25, RM367, D13: a variant inferred from a whole-genome VCF's silence): `EvidenceBasis` gains
   `inferred_from_silence`, appended last, so `calls.evidence_basis` widens (a store migrates by a cast, no caveat), and
   it joins `DERIVED_EVIDENCE`. `liftover` takes `from_silence` (off by default): where a whole-genome VCF's silence
-  reads as reference and the target writes another base, it writes the variant a block would give, marked so
-  ("Lifting", step 3b; `LIFT_VERSION` 26); off, it counts those bases in the new `Lifted.silence` (`SilenceRead`) and
+  reads as reference and the target writes another base, it writes the variant a block would give, marked so, but
+  never on a target base the chain reaches from two source regions ("Lifting", step 3b; `LIFT_VERSION` 26); off, it counts those bases in the new `Lifted.silence` (`SilenceRead`) and
   one warning; asked of a facet whose silence does not read as reference, it raises `SilenceNotReferenceError`.
   `genotype_evidence` grades such a row `inferred_from_silence` (a new `GradeBasis` member, asserted, below a block);
   `write_vcf` and `write_vcf_zarr` write its mark, `load` reads it back, `concordance` flags it and `consensus` weighs it

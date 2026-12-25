@@ -12,7 +12,8 @@ to chr21 and chr22 reads as a callset of unknown type, which `from_silence` refu
 chr22, so only they lift.
 
 1. **Off**, the lift counts the bases where the run's silence reads as reference and GRCh38 writes another base,
-   and writes none. **On** (`from_silence=True`), it writes one row at each, and each is judged against GIAB's
+   and writes none. **On** (`from_silence=True`), it writes one row at each but those on a target base the chain
+   reaches from two source regions (refused, counted apart), and each is judged against GIAB's
    benchmarks at the sites the chain says the references differ by one base: inside both builds' confident
    regions, `real` where GRCh38's benchmark has the inferred genotype, `invented` where it does not, each split by
    what GRCh37's benchmark says HG002 carries there (the source's base twice, or a variant the caller missed) and
@@ -150,10 +151,13 @@ def test_a_plain_hg002_vcfs_silence_infers_grch38s_variants(inputs: Inputs, plai
     written = on.loaded.calls.filter(pl.col("evidence_basis") == "inferred_from_silence").select(pl.len()).collect().item()
     assert off.loaded.calls.filter(pl.col("evidence_basis") == "inferred_from_silence").select(pl.len()).collect().item() == 0
     assert off.silence.sites == on.silence.sites == written > 0, (off.silence, on.silence, written)
-    assert off.silence.no_ploidy == on.silence.no_ploidy
+    assert off.silence.no_ploidy == on.silence.no_ploidy and off.silence.two_images == on.silence.two_images
     verdicts, _ = judge(inputs, on, gvcf)
     found = totals(verdicts)
-    print(f"\nRM367 HG002 plain VCF: {written} inferred rows, {on.silence.no_ploidy} silent bases with no one ploidy; {dict(found)}")
+    print(
+        f"\nRM367 HG002 plain VCF: {written} inferred rows, {on.silence.no_ploidy} silent bases with no one ploidy, "
+        f"{on.silence.two_images} refused on a target base two source regions reach; {dict(found)}"
+    )
     for key in sorted(verdicts):
         print("  ", key, verdicts[key])
     judged = found["real"] + found["invented"]

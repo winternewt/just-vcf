@@ -226,8 +226,8 @@ where the row was `ref_mismatch_after_lift`, or `gap_in_change` for an indel in 
 beside RM355's 24, and merged after it, where a `0/0` naming an ALT that gains the target's REF is marked
 `evidence_basis = ref_block`, as step 3a marks a reference call re-spelled; 26: a whole-genome VCF's silence
 where the target writes another base is counted, passed over in a warning and `Lifted.silence`, or, asked for with
-`from_silence=True`, written as the variant D9 writes from a block, marked `evidence_basis = inferred_from_silence`
-(RM367, D13; schema 0.0.30).
+`from_silence=True`, written as the variant D9 writes from a block, marked `evidence_basis = inferred_from_silence`,
+but never on a target base the chain reaches from two source regions (RM367, D13; schema 0.0.30).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -422,8 +422,8 @@ class SilenceRead(BaseModel):
 
     A base no row and no block of the parent covers, on a contig it wrote calls on, that the target writes
     otherwise than the source: where the facet's silence reads as reference, the person has the source's base
-    there, a variant on the target. `sites` and `no_ploidy` are counted only where it reads so; under any other
-    `reason` they are None, not looked for (a gVCF states its reference in blocks, whose bases D9 derives)."""
+    there, a variant on the target. `sites`, `no_ploidy` and `two_images` are counted only where it reads so; under
+    any other `reason` they are None, not looked for (a gVCF states its reference in blocks, whose bases D9 derives)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -437,6 +437,9 @@ class SilenceRead(BaseModel):
     both assemblies."""
     no_ploidy: int | None = None
     """Such bases never written: the calls either side of the silence give two ploidies."""
+    two_images: int | None = None
+    """Such bases never written: the chain sends another source base to the same target base (two source regions
+    aligned to one place), so the silence of one region says nothing of the person's base there. Not in `sites`."""
 
 
 class SilenceNotReferenceError(ValueError):
@@ -774,13 +777,18 @@ def liftover(
     one warning. Only where `absence_support` reads the facet's silence as reference for an SNV; anything else
     (an array, an exome, a panel, imputed content, a filtered file, a gVCF, unknown silence) is refused with
     `SilenceNotReferenceError`, which `force` does not open. One base only: a gap between the assemblies is not
-    filled. Measured on public GIAB HG002 (Illumina's 2014 HiSeq run, GATK 1.6's plain VCF, chr21 and chr22,
-    GRCh37 to GRCh38): of the rows it writes inside both builds' confident regions, 342 agree with GIAB's GRCh38
-    benchmark and 11 do not (3.1%); 6 of those 11 lie where the run's own gVCF has a no-call or a filtered
-    reference block, which a plain VCF cannot show. 566 of its 919 rows lie outside the confident regions, where
-    nothing checks them, and 160 of those sit on such a no-call or filtered block. A row inferred from silence is
-    as right as the caller's silence: filter on `evidence_basis` (INFO `JUST_VCF_EVIDENCE` in a written VCF) where
-    that is not enough.
+    filled. A base the chain reaches from two source regions is never written (`SilenceRead.two_images`): the
+    silence of one says nothing of the other.
+
+    Measured on public GIAB HG002 (Illumina's 2014 HiSeq run, GATK 1.6's plain VCF, chr21 and chr22, GRCh37 to
+    GRCh38), before that refusal: 919 rows. Inside both builds' confident regions 11 of 353 are false (3.1%): 342
+    agree with GIAB's GRCh38 benchmark, 11 do not. 566 of the 919 are unjudged, outside a confident region, and 160
+    of those 566 lie on a no-call or filtered reference block of the run's own gVCF, against 7 of the 353 judged.
+    The false rate outside the confident regions is likely higher, and it is not measured. The refusal of bases two
+    source regions reach takes out 96 rows, all unjudged, 93 of them on such a no-call or filtered block: 823 rows
+    remain, the 353 judged unchanged, 470 unjudged, 67 of those on such a block. A row inferred from silence is as
+    right as the caller's silence: filter on `evidence_basis` (INFO `JUST_VCF_EVIDENCE` in a written VCF) where that
+    is not enough.
     """
 
     def chain_positions() -> tuple[Chain, _Positions]:
@@ -864,7 +872,8 @@ def _lift(
     silence_parts = done.files("silence")
     counted = pl.read_parquet(silence_parts).row(0, named=True) if silence_parts else {}
     silence_read = SilenceRead(
-        reason=silence_support.reason, recovered=silence == "write", sites=counted.get("sites"), no_ploidy=counted.get("no_ploidy")
+        reason=silence_support.reason, recovered=silence == "write", sites=counted.get("sites"), no_ploidy=counted.get("no_ploidy"),
+        two_images=counted.get("two_images"),
     )
 
     present = pl.concat([calls.select("chrom"), lifted_blocks.select("chrom")]).unique().collect()["chrom"].to_list()
@@ -1146,11 +1155,14 @@ def _lift_blocks_into(
 
 
 _DERIVED = pl.Schema(
-    {"chrom": pl.String, "_q": pl.Int64, "ref": pl.String, "_alt": pl.String, "_ploidy": pl.Int64, "gq": BLOCKS["gq"], "dp_min": BLOCKS["dp_min"]}
-)
+    {
+        "chrom": pl.String, "_q": pl.Int64, "ref": pl.String, "_alt": pl.String, "_ploidy": pl.Int64, "gq": BLOCKS["gq"], "dp_min": BLOCKS["dp_min"],
+        "_src": pl.String, "_s": pl.Int64,
+    }
+)  # fmt: skip
 """A base of a `ref` block the target writes otherwise, as `_reference_differs` finds it: the target contig, the
 0-based forward target position, the target's base (REF), the source's base on the target's strand (ALT), the
-block's ploidy, GQ and MIN_DP."""
+block's ploidy, GQ and MIN_DP, and the source contig and 0-based source position it came from."""
 
 
 def _derived_calls(found: pl.DataFrame, facet_id: str, shape: pl.Schema, basis: EvidenceBasis = EvidenceBasis.REF_BLOCK) -> pl.DataFrame:
@@ -1230,10 +1242,48 @@ def _silent_blocks(calls_path: Path, blocks_path: Path, sources: dict[str, Conti
     return stretches.collect().cast(dict(BLOCKS))
 
 
-SILENCE_COUNTS = ("sites", "no_ploidy", "not_base")
+SILENCE_COUNTS = ("sites", "no_ploidy", "not_base", "two_images")
 """What `_silence_derived` counts: the bases where a facet's silence reads as the source's base and the target
-writes another, with a ploidy and both bases A, C, G or T (`sites`), with no ploidy (`no_ploidy`), and with a
-base that is not A, C, G or T (`not_base`)."""
+writes another, with a ploidy and both bases A, C, G or T (`sites`), with no ploidy (`no_ploidy`), with a base
+that is not A, C, G or T (`not_base`), and, of the first kind, those whose target base the chain also reaches
+from another source base (`two_images`, `_other_images`), which are not written and not in `sites`."""
+
+
+def _other_images(found: pl.DataFrame, chain: Chain, gap_bases: bool) -> pl.Series:
+    """Per `_DERIVED` row, whether the chain sends a source base other than the row's own (`_src`, `_s`) to its
+    target base (`chrom`, `_q`): a block of any chain whose image covers it, or, with `gap_bases`, a one-base gap's
+    base read as aligned there (RM351). Two source regions aligned to one target place (a stretch GRCh37 holds twice
+    that GRCh38 holds once) leave the person's base there unsaid by the silence of either (RM367)."""
+    if found.is_empty():
+        return pl.Series("_other", [], dtype=pl.Boolean)
+    rows = found.select("chrom", "_q", "_src", "_s").with_row_index("_row")
+    length = pl.col("t_end") - pl.col("t_start")
+    f0 = pl.when(pl.col("q_minus")).then(pl.col("q_size") - pl.col("q_start") - length).otherwise(pl.col("q_start"))
+    names = {name: canonical_chrom(name) for name in chain.blocks["q_chrom"].unique().to_list()}
+    blocks = chain.blocks.with_columns(
+        pl.col("q_chrom").replace_strict(names, default=None, return_dtype=pl.String).alias("_qc"), f0.alias("_f0"), (f0 + length).alias("_f1")
+    )
+    other: set[int] = set()
+    for (chrom,), mine in rows.partition_by("chrom", as_dict=True).items():
+        held = blocks.filter(pl.col("_qc") == chrom)
+        if held.height:
+            hits = mine.join_where(held, pl.col("_q") >= pl.col("_f0"), pl.col("_q") < pl.col("_f1"))
+            image = pl.when(pl.col("q_minus")).then(pl.col("t_start") + pl.col("_f1") - 1 - pl.col("_q")).otherwise(pl.col("t_start") + pl.col("_q") - pl.col("_f0"))
+            other |= set(hits.filter((pl.col("t_chrom") != pl.col("_src")) | (image != pl.col("_s")))["_row"].to_list())
+        if not gap_bases:
+            continue
+        for source in sorted(set(held["t_chrom"].to_list())):
+            gaps = _contig_gap_bases(chain, source)
+            if gaps.is_empty():
+                continue
+            placed = gaps.join(blocks.select(pl.col("block").alias("gap_block"), "t_start", "_qc", "q_start", "q_size", "q_minus"), on="gap_block").filter(
+                pl.col("_qc") == chrom
+            )
+            q = pl.col("q_start") + pl.col("g") - pl.col("t_start")
+            placed = placed.select(pl.when(pl.col("q_minus")).then(pl.col("q_size") - 1 - q).otherwise(q).alias("_q"), "g")
+            met = mine.join(placed, on="_q").filter((pl.col("_src") != source) | (pl.col("g") != pl.col("_s")))
+            other |= set(met["_row"].to_list())
+    return pl.Series("_other", [index in other for index in range(found.height)], dtype=pl.Boolean)
 
 
 def _silence_derived(
@@ -1266,20 +1316,32 @@ def _silence_derived(
                 derived = _lift_block_contig(frame, chrom, chain, True, targets, facet_id, scratch, store, sources.get(chrom), gap_bases)[2]
                 if derived.height:
                     found.append(derived)
-    counts = {"sites": scratch["derived_block_rows"], "no_ploidy": scratch["derived_block_no_ploidy"], "not_base": scratch["derived_block_not_base"]}
-    rows = _derived_calls(pl.concat(found) if found else pl.DataFrame(schema=_DERIVED), facet_id, calls_shape, EvidenceBasis.INFERRED_FROM_SILENCE)
+    derived = pl.concat(found) if found else pl.DataFrame(schema=_DERIVED)
+    # A target base the chain reaches from another source base too: the silence here says nothing of it (RM367).
+    other = _other_images(derived, chain, gap_bases)
+    two = int(other.sum())
+    counts = {
+        "sites": scratch["derived_block_rows"] - two, "no_ploidy": scratch["derived_block_no_ploidy"], "not_base": scratch["derived_block_not_base"],
+        "two_images": two,
+    }  # fmt: skip
+    rows = _derived_calls(derived.filter(~other), facet_id, calls_shape, EvidenceBasis.INFERRED_FROM_SILENCE)
     return rows, counts
 
 
 def _silence_warnings(counts: dict[str, int], written: bool) -> list[str]:
     """The lift's lines on what the facet's silence gave (RM367): one where it was passed over, one or more where written."""
     if not written:
-        if not counts["sites"]:
+        if not counts["sites"] and not counts["two_images"]:
             return []
         return [
             f"{counts['sites']} base(s) where the facet's silence reads as reference and the target writes another base passed over: no row "
             "or block covers them, so the variant the source's base makes on the target is not written; liftover(..., from_silence=True) "
             "writes each, marked evidence_basis inferred_from_silence (RM367)"
+            + (
+                f"; {counts['two_images']} more would be refused, the chain sending another source base to the same target base"
+                if counts["two_images"]
+                else ""
+            )
         ]
     lines = []
     if counts["sites"]:
@@ -1294,6 +1356,11 @@ def _silence_warnings(counts: dict[str, int], written: bool) -> list[str]:
         )
     if counts["not_base"]:
         lines.append(f"{counts['not_base']} silent base(s) the target writes otherwise not written: a base on either assembly is not A, C, G or T (RM367)")
+    if counts["two_images"]:
+        lines.append(
+            f"{counts['two_images']} silent base(s) the target writes otherwise not written: the chain sends another source base to the same "
+            "target base, so the silence here says nothing of the person's base there (RM367)"
+        )
     return lines
 
 
@@ -1504,7 +1571,10 @@ def _reference_differs(
         for base in hits[piece["_piece"]]:
             chrom, q, target_base, source_base = bases[base]
             if k is not None and target_base in "ACGT" and source_base in "ACGT":
-                derived.append({"chrom": chrom, "_q": q, "ref": target_base, "_alt": source_base, "_ploidy": k, "gq": piece["gq"], "dp_min": piece["dp_min"]})
+                derived.append(
+                    {"chrom": chrom, "_q": q, "ref": target_base, "_alt": source_base, "_ploidy": k, "gq": piece["gq"], "dp_min": piece["dp_min"],
+                     "_src": piece["chrom"], "_s": base}
+                )  # fmt: skip
                 continue
             counts["derived_block_no_ploidy" if k is None else "derived_block_not_base"] += 1
             # Left behind, a base long, at its own place on the target (`_q0` is never read for a piece left behind).

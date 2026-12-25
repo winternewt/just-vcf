@@ -272,3 +272,35 @@ def test_consensus_refuses_an_inferred_facet_beside_its_parent(tmp_path: Path) -
     lifted = liftover(loaded, chain, store, target=target, from_silence=True)
     with pytest.raises(ValueError, match="was made from facet"):
         consensus([loaded, lifted.loaded], atlas=None, default_rate=0.01)
+
+
+def test_a_target_base_two_source_regions_reach_is_refused(tmp_path: Path) -> None:
+    """Two source regions the chain sends to one target place (a stretch the source holds twice, the target once):
+    silence in one says nothing of the person's base there, since the other region may hold it otherwise. Each such
+    base is refused and counted (`two_images`), never written, on or off; a base only one region reaches is written.
+    The source is 300 bases, the target 200: one chain sends source 0-199 to target 0-199, another source 200-299 to
+    target 100-199 again. Calls at 10 and 290 give every stretch a ploidy of two."""
+    n, size = 300, 200
+    local = random.Random(3672)
+    source = "".join(local.choice("ACGT") for _ in range(n))
+    changed = {40, 60, 120, 150}
+    target = "".join(local.choice([b for b in "ACGT" if b != base]) if i in changed else base for i, base in enumerate(source[:size]))
+    store = ReferenceStore.open(tmp_path / "store")
+    s_digest = store.add_fasta(_fasta(tmp_path / "s.fa", source), assembly_label="GRCh37")
+    t_digest = store.add_fasta(_fasta(tmp_path / "t.fa", target), assembly_label="GRCh38")
+    chain = tmp_path / "two.chain"
+    chain.write_text(f"chain 100 1 {n} + 0 200 1 {size} + 0 200 1\n200\n\nchain 50 1 {n} + 200 300 1 {size} + 100 200 2\n100\n\n")
+    called = {10, 290}
+    rows = [f"1\t{i + 1}\tc{i}\t{source[i]}\t{other(source[i])}\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20" for i in sorted(called)]
+    vcf = tmp_path / "plain.vcf"
+    vcf.write_text("\n".join([HEADER[0], f"##contig=<ID=1,length={n}>", *HEADER[2:], *rows]) + "\n")
+    loaded = whole_genome(resolve_ref(load(vcf), store, collection=s_digest))
+    # Read off the sequences: a silent source base whose target base differs, by how many source bases reach it.
+    once = {s + 1 for s in range(0, 100) if source[s] != target[s] and s not in called}
+    twice = [s for s in range(100, 200) if source[s] != target[s]] + [s for s in range(200, 300) if source[s] != target[s - 100] and s not in called]
+    assert once == {41, 61} and len(twice) > 2, "the layout has both kinds"
+    for asked in (False, True):
+        lifted = liftover(loaded, chain, store, target=t_digest, from_silence=asked)
+        assert (lifted.silence.sites, lifted.silence.two_images) == (len(once), len(twice)), asked
+        assert set(inferred(lifted)) == (once if asked else set()), asked
+    assert any("another source base to the same target base" in w for w in lifted.loaded.warnings)

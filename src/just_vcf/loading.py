@@ -470,17 +470,20 @@ def _load_pgen_rows(
     pvar: "pgen.PvarHeader",
 ) -> Loaded:
     """Read the sample's rows once into a working parquet (with what the counts need), count them, and
-    spill the `calls` frame from it."""
-    variants = pgen.scan(sniffed.path, psam.iids[index])
-    pgen.calls_rows(variants, header, pvar).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
-    rows = pl.scan_parquet(rows_path)
-    counts = pgen.stats(variants.select("chrom"), rows)
-    warnings = pgen.warnings_for(counts, header, pvar)
-    spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
+    spill the `calls` frame from it. The build is read first: it places the PARs a male's haploid X and Y
+    rows are read outside of (RM360)."""
     stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
-    warnings += list(hint_warnings)
     contigs = pvar.contigs or []
     label, basis, label_warnings = _assembly_label(stated, contigs)
+    human = pvar.chr_set is None
+    haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
+    variants = pgen.scan(sniffed.path, psam.iids[index])
+    pgen.calls_rows(variants, header, pvar, haploid).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    rows = pl.scan_parquet(rows_path)
+    counts = pgen.stats(variants.select("chrom"), rows)
+    warnings = pgen.warnings_for(counts, header, pvar, haploid)
+    spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
+    warnings += list(hint_warnings)
     warnings += label_warnings
     # Classes are counted at load only where every row states its REF; otherwise `resolve_ref` counts
     # them once it has read REF and derived the ALTs, over every row (RM301).
@@ -494,7 +497,6 @@ def _load_pgen_rows(
     # header names an imputation (a `.pvar` written from an imputed VCF keeps its INFO declarations).
     kind = CallsetType.IMPUTED if imputed_by else None
     logger.info("%s: callset type %s (%s)", facet_id, kind.value if kind else "unknown", imputed_by or "a PLINK 2 fileset states no read evidence")
-    human = pvar.chr_set is None
     facet = {
         "facet_id": facet_id,
         "source_sha256": source_sha256,
@@ -514,6 +516,7 @@ def _load_pgen_rows(
         "contig_map": pgen.contig_map_of(counts["source_chroms"], human),
         "header_contigs": pvar.contigs,
         "dropped_fields": pgen.dropped_fields(pvar, psam),
+        "ploidy_statements": pgen.ploidy_statements(psam, index),
     }
     for warning in warnings:
         logger.warning("%s: %s", facet_id, warning)

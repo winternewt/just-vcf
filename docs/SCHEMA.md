@@ -940,7 +940,7 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `source_sha256`, `source_path`, `member` | what was read. The path is a label, not identity |
 | `format_id`, `family` | from `sniff` |
 | `vendor`, `caller`, `caller_version` | the RM2 `source` detector, from header lines only. Null = not identifiable, never guessed. `vendor` is the party the header names as delivering the file (`##center`, `##generatedby`), falling back to the format's own vendor (`vcf_cgi`); a caller's maker is not a vendor. `caller` is the program that wrote the genotypes; tools that only touched the file afterwards (GATK SelectVariants, ApplyVQSR, bcftools view) are not evidence. Two callers in one header leave both fields null, with a warning; so do two versions of one caller for `caller_version`, compared as written. A `caller_version` written as a path or a file name (`##DeepVariant_version=/home/<name>/…`) is `<path>`, as a step's version in `method_steps` is, and so is each such version a conflict warning quotes. `Strelka2` is named from `##source=strelka` only beside its germline `##content=strelka germline small-variant calls`, its version from `##source_version` (Strelka 2.7.0 on; to 2.6.0 the same program wrote `##source=starling` and reads as `Isaac Variant Caller`). Strelka 1's somatic caller writes the same source line with a 2.0.x version, so a somatic Strelka header, of either generation, leaves `caller` null (RM321) |
-| `ploidy_statements` | the header's ploidy lines verbatim, in header order (RM269 half 1): a meta line whose key names a ploidy or karyotype (DRAGEN `##referenceSexKaryotype=XY`, CGI `##source_MAX_PLOIDY`), and each ploidy option of a recorded command line, prefixed with the line it came from (`GATKCommandLine HaplotypeCaller: --sample-ploidy 2`, `bcftools_callCommand: --ploidy GRCh38`). An option whose value is a path writes `<path>` for it. No vocabulary: reading a model out of these is the karyotype work's job. `[]` = a VCF header with none; null = not a VCF. just-vcf's own shape |
+| `ploidy_statements` | the header's ploidy lines verbatim, in header order (RM269 half 1); for a PLINK 2 fileset, the sample's `.psam` SEX as `SEX=<value>` (RM360): a meta line whose key names a ploidy or karyotype (DRAGEN `##referenceSexKaryotype=XY`, CGI `##source_MAX_PLOIDY`), and each ploidy option of a recorded command line, prefixed with the line it came from (`GATKCommandLine HaplotypeCaller: --sample-ploidy 2`, `bcftools_callCommand: --ploidy GRCh38`). An option whose value is a path writes `<path>` for it. No vocabulary: reading a model out of these is the karyotype work's job. `[]` = a VCF header with none; null = not a VCF. just-vcf's own shape |
 | `sample` | the sample column name, verbatim; for a CGI native file its `#ASSEMBLY_ID`, which CGI's VCF uses as its sample column. **Identifying**: PGP uploads carry real names here. Logs, warnings and error messages name the `facet_id`, never the sample |
 | `assembly_label`, `assembly_label_basis` | e.g. `GRCh37`; basis is `stated` (header), `inferred` or null. A stated label is kept when the lengths disagree, with a warning (RM4, below). `inferred` has three sources: a VCF's contig lengths at load (RM4), an array's own rows scored against the reference by `resolve_ref` (F9, Decision 2), and a lifted facet's target collection (`liftover`, "Lifting"). A consumer tells them apart by `relation = liftover_to` for the third, then by `header_contigs`, which only the first has |
 | `seqcol_digest` | refget Sequence Collection digest (charter 3). Null until computed; the label never stands in for it. No VCF header can give it (below) |
@@ -2733,9 +2733,27 @@ That is an upstream gap, not worked around here.
 **Genotypes.** A PGEN hardcall is two alleles or missing. A missing one is a no-call of both, `[null, null]`, as
 VCF's `./.`. A call over a second ALT (`0/2`, `1/2`, `2/2`, pgenlib's multi-allelic patch track) reads like any
 other, as indices where REF is stated and as letters where it is not (`tests/test_load_pgen.py`, on a record written
-byte by byte from pgenlib_misc.h's layout, RM360). PLINK 2 writes a haploid call (a male's X outside the pseudo-autosomal regions, as the `.psam`'s
-`SEX` says) as a homozygous pair, so `gt` has two entries wherever a call was made: the ploidy is not the file's
-statement, and `ploidy_statements` stays null. `phased` is read for a heterozygous call only, `[true, true]` or
+byte by byte from pgenlib_misc.h's layout, RM360).
+
+**Ploidy is the `.psam`'s SEX, never the pair** (RM360). PLINK 2 writes a haploid call (a male's X outside the
+pseudo-autosomal regions) as a homozygous pair, and polars-bio reads it so (`[1, 1]`): the pair is not the file's
+statement of ploidy, the sample's SEX is. PLINK 2 refuses a VCF with chrX unless a sex is given, so a fileset made
+from a VCF carries one. Read as PLINK 2 reads it: `1`, `M`, `m` male; `2`, `F`, `f` female; anything else (`0`,
+`NA`, no SEX column) unknown, never female. The value is kept verbatim in `ploidy_statements` (`SEX=1`), the
+statement the rows were read by, and SEX leaves `dropped_fields`.
+
+- **Male:** the homozygous and missing calls on X and Y outside the PARs load with one allele (`gt` `[1]`,
+  `gt_alleles` `["T"]`, a no-call `[null]`), counted. The PARs are the build's (`assembly.PAR_BOUNDS`) where the build
+  is known; rows on `XY` (PLINK's 25, `--split-par`'s `PAR1` and `PAR2`) are PAR whatever the build. With no build,
+  X and Y are read as PLINK reads them for a male, haploid throughout, since PLINK keeps a PAR row apart only on
+  XY; where the fileset has no XY row either, a warning says X rows inside the PARs, if any, are read haploid too.
+  A het there keeps its two alleles, counted: one allele cannot hold it. A stored dosage on such a row is left out,
+  counted: its scale on a haploid call is not stated here.
+- **Female:** the pairs are diploid, as written.
+- **Unknown:** the rows are as written, and `karyotype` withholds the X and Y ploidy and heterozygosity of the
+  facet (`ploidy_unstated`), never reading ploidy from the pairs.
+
+`phased` is read for a heterozygous call only, `[true, true]` or
 `[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a
 homozygous call says nothing about phase, and `phased` is null. A phase set (mode 0x11's) is not read: polars-bio
 does not emit it, so every phased het is in its chromosome's implicit set. `dosage` is the ALT dosage the file
@@ -2750,7 +2768,7 @@ null. `callset_type` is `imputed` where the `.pvar` header names an imputation (
 `.pvar` written from an imputed VCF), else null: with no read evidence RM4 types nothing else, so `absence_means`
 is `unknown`. `vendor` is the format's, `PLINK 2`, as `plink_23`'s is `PLINK`. `sample` is the IID.
 `dropped_fields` names the `.pvar` columns polars-bio does not read (`pvar.QUAL`, `pvar.FILTER`, `pvar.INFO`,
-`pvar.CM`) and the `.psam` columns but IID (`psam.SEX`, `psam.PAT`, …); INFO keys are not listed one by one,
+`pvar.CM`) and the `.psam` columns but IID and SEX (`psam.PAT`, `psam.MAT`, …); INFO keys are not listed one by one,
 since no INFO is read. `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
 alleles and the samples are in them.
 
@@ -2902,7 +2920,10 @@ null is VCF's "filters not applied"):
 - A row whose source REF states no base and which spells a sequence ALT (`ref_check = unstated`,
   Decision 2) carries no ALT for the two lines above (2026-10-31): its genotype was spelled against
   the `N`. Its ploidy as written still counts.
-- `caller` and `ploidy_statements`, the facet's own columns, carried through unread.
+- `caller` and `ploidy_statements`, the facet's own columns, carried through unread, but for one rule: a facet of
+  a format that writes every call as two alleles (`PAIRED_HARDCALL_FORMATS`, PLINK 2's `pgen`) whose
+  `ploidy_statements` states no male or female `.psam` SEX has its non-PAR X and Y groups left out of `ploidy`, no
+  heterozygosity, and the reason `ploidy_unstated` (RM360): its pairs say nothing of ploidy.
 
 It answers `x_copies` (`one`, `two_or_more`) and `y_present` separately, so a facet whose Y line is
 unusable still says how many X copies it holds, and `inferred_karyotypic_sex`, a GA4GH Phenopackets

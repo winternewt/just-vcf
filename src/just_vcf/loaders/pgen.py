@@ -19,8 +19,11 @@ reference base, so such a genotype is left unread. A headerless `.pvar` in BIM c
 same way whatever the header says, since BIM's allele columns are A1/A2.
 
 **Genotypes.** A PGEN hardcall is two alleles: PLINK 2 writes a haploid call (a male's X outside the
-pseudo-autosomal regions) as a homozygous pair, so `gt` has two entries wherever a call was made and the
-ploidy is not the file's statement. `phased` is read for a heterozygous call only (PGEN keeps phase for
+pseudo-autosomal regions) as a homozygous pair, so the pair is not the file's statement of ploidy. The
+`.psam`'s SEX is (RM360): for a male (`1`, `M`, `m`) the homozygous and missing calls on X and Y outside the
+PARs are written haploid (`HaploidRule`), a het there keeps its two alleles, counted; a female's (`2`, `F`, `f`)
+pairs are diploid as written; any other value, or no SEX column, states nothing, and `karyotype` withholds the
+X and Y ploidy of such a facet (`ploidy_statements` carries the SEX the rows were read by). `phased` is read for a heterozygous call only (PGEN keeps phase for
 those), `[true, true]` or `[false, false]`; a homozygous call says nothing about phase and has none.
 `dosage` is the ALT dosage the file stores (`DS_STORED`), on a biallelic row whose REF is known; polars-bio's
 `DS` derives one from the hardcall where none is stored, which is not the file's and is not read.
@@ -29,13 +32,14 @@ those), `[true, true]` or `[false, false]`; a homozygous call says nothing about
 import io
 import logging
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
 import polars as pl
 import polars_bio as pb
 
+from just_vcf.assembly import PAR_BOUNDS
 from just_vcf.loaders.text import GT_INDEX_MAX, UNPLACED_CHROMS, ids_expr, single_position_end
 from just_vcf.loaders.vcf import MultiSampleError, NoSampleError, read_header
 from just_vcf.schema import CALLS, EvidenceBasis, RefCheck, canonical_chrom_expr, conform, contig_map, source_ref_read_at_load
@@ -136,6 +140,60 @@ class Psam:
     iids: list[str]
     """IID per sample, in file order. They can be real names: treat them as identifying."""
     columns: list[str]
+    sexes: list[str | None] = field(default_factory=list)
+    """The SEX value per sample as the file writes it, in file order; None throughout where there is no SEX column."""
+
+
+class Sex(str, Enum):
+    """What a `.psam` SEX value states (PLINK 2: `1`/`M`/`m` male, `2`/`F`/`f` female, anything else unknown)."""
+
+    MALE = "male"
+    FEMALE = "female"
+    UNKNOWN = "unknown"
+
+
+_SEX_VALUES = {"1": Sex.MALE, "M": Sex.MALE, "m": Sex.MALE, "2": Sex.FEMALE, "F": Sex.FEMALE, "f": Sex.FEMALE}
+
+SEX_STATEMENT = "SEX="
+"""How a facet's `ploidy_statements` carries the `.psam` SEX the rows were read by: `SEX=<value as written>`."""
+
+
+def sex_of(value: str | None) -> Sex:
+    """A SEX value as PLINK 2 reads it; `0`, `NA`, `-9`, an empty field, a word, or no value are unknown, never female."""
+    return _SEX_VALUES.get(value or "", Sex.UNKNOWN)
+
+
+def stated_sex(ploidy_statements: list[str] | None) -> Sex:
+    """The sex a PLINK 2 facet's rows were read by, from its `ploidy_statements` (`SEX_STATEMENT`); unknown
+    where none is there."""
+    found = [line.removeprefix(SEX_STATEMENT) for line in ploidy_statements or () if line.startswith(SEX_STATEMENT)]
+    return sex_of(found[0]) if len(found) == 1 else Sex.UNKNOWN
+
+
+@dataclass(frozen=True)
+class HaploidRule:
+    """Where a male's calls are written haploid (RM360): X and Y outside the PARs. `bounds` are the build's PARs
+    (`assembly.PAR_BOUNDS`) where the build is known; without one, X and Y are read as PLINK reads them for a
+    male, haploid throughout, since PLINK keeps a PAR row apart only on XY (`--split-par`'s PAR1 and PAR2)."""
+
+    bounds: dict[str, tuple[tuple[int, int], tuple[int, int]]] | None
+
+    @classmethod
+    def for_sample(cls, sex: Sex, assembly_label: str | None, human: bool) -> "HaploidRule | None":
+        if sex is not Sex.MALE or not human:
+            return None
+        return cls(bounds=PAR_BOUNDS.get(assembly_label) if assembly_label else None)
+
+    def outside_pars(self) -> pl.Expr:
+        """True on a row of X or Y outside the PARs (or anywhere on them, without bounds)."""
+        chrom, pos = pl.col("chrom"), pl.col("pos")
+        sex_chromosome = chrom.is_in(["X", "Y"])
+        if self.bounds is None:
+            return sex_chromosome
+        inside = pl.lit(False)
+        for name, arms in self.bounds.items():
+            inside = inside | ((chrom == name) & pl.any_horizontal([pos.is_between(start, end) for start, end in arms]))
+        return sex_chromosome & ~inside
 
 
 def fileset(path: Path) -> tuple[Path, Path, Path | None]:
@@ -240,7 +298,10 @@ def read_psam(psam: Path) -> Psam:
     if "IID" not in header:
         raise PgenFilesetError("the .psam names no IID column")
     at = header.index("IID")
-    return Psam(iids=[row[at] for row in rows if len(row) > at], columns=header)
+    kept = [row for row in rows if len(row) > at]
+    sex_at = header.index("SEX") if "SEX" in header else None
+    sexes = [row[sex_at] if sex_at is not None and len(row) > sex_at else None for row in kept]
+    return Psam(iids=[row[at] for row in kept], columns=header, sexes=sexes)
 
 
 def sample_index(psam: Psam, sample: str | None) -> int:
@@ -262,8 +323,16 @@ def sample_index(psam: Psam, sample: str | None) -> int:
 
 def dropped_fields(pvar: PvarHeader, psam: Psam) -> list[str]:
     """The `.pvar` and `.psam` columns no frame column carries, namespaced by file, in file order. The
-    `.pvar`'s INFO keys are not listed one by one: polars-bio reads no INFO, so the column is listed whole."""
-    return [f"pvar.{name}" for name in pvar.columns if name not in PVAR_FIXED] + [f"psam.{name}" for name in psam.columns if name != "IID"]
+    `.pvar`'s INFO keys are not listed one by one: polars-bio reads no INFO, so the column is listed whole.
+    The `.psam`'s IID and SEX are read (SEX into `ploidy_statements` and the rows' ploidy, RM360)."""
+    return [f"pvar.{name}" for name in pvar.columns if name not in PVAR_FIXED] + [f"psam.{name}" for name in psam.columns if name not in ("IID", "SEX")]
+
+
+def ploidy_statements(psam: Psam, index: int) -> list[str] | None:
+    """The facet's `ploidy_statements`: the sample's SEX as the `.psam` writes it (`SEX_STATEMENT`), the statement
+    its X and Y rows were read by; None where the `.psam` has no SEX column."""
+    value = psam.sexes[index] if psam.sexes else None
+    return None if value is None else [f"{SEX_STATEMENT}{value}"]
 
 
 def scan(path: Path, sample: str) -> pl.LazyFrame:
@@ -271,9 +340,11 @@ def scan(path: Path, sample: str) -> pl.LazyFrame:
     return pb.scan_pgen(str(path), genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
 
 
-def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> pl.LazyFrame:
+def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader, haploid: HaploidRule | None = None) -> pl.LazyFrame:
     """`calls` rows (without `facet_id`) for the one sample `variants` holds, plus `source_chrom`; rows on
-    chromosome 0 are left out (`stats` counts them)."""
+    chromosome 0 are left out (`stats` counts them). With `haploid` (a male's sample), the homozygous and
+    missing calls on X and Y outside the PARs are written with one allele, and a stored dosage there is
+    withheld: its scale on a haploid call is not stated here."""
     if pvar.bim_order or header.provisional in (Provisional.ALL, Provisional.UNSTATED):
         provisional: pl.Expr = pl.lit(True)
     elif header.provisional is Provisional.PER_VARIANT:
@@ -330,6 +401,7 @@ def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> 
             pl.when(known & (pl.col("_alt").list.len() == 1)).then(pl.col("_ds_stored").cast(pl.Float32)).alias("dosage"),
             pl.lit(EvidenceBasis.ASSAY.value).alias("evidence_basis"),
         )
+        .with_columns(_haploid_columns(haploid))
         .with_columns(
             pl.when(known)
             .then((pl.col("pos").cast(pl.Int64) + pl.col("_ref").str.len_chars() - 1).cast(pl.UInt32))
@@ -338,6 +410,26 @@ def calls_rows(variants: pl.LazyFrame, header: PgenHeader, pvar: PvarHeader) -> 
         )
     )
     return rows
+
+
+def _haploid_columns(haploid: HaploidRule | None) -> list[pl.Expr]:
+    """`gt`, `gt_alleles` and `dosage` cut to one allele where `haploid` says (homozygous or missing calls on X
+    and Y outside the PARs), with `_haploid` (written so), `_het_haploid` (a het there, kept as two alleles) and
+    `_dosage_haploid` (a stored dosage withheld there) for the counts; nothing changes without a rule."""
+    if haploid is None:
+        return [pl.lit(False).alias(name) for name in ("_haploid", "_het_haploid", "_dosage_haploid")]
+    region = haploid.outside_pars()
+    first, second = pl.col("_gt16").list.get(0, null_on_oob=True), pl.col("_gt16").list.get(1, null_on_oob=True)
+    het = pl.col("_gt16").is_not_null() & (first != second)
+    write = region & ~het
+    return [
+        pl.when(write).then(pl.col("gt").list.head(1)).otherwise(pl.col("gt")).alias("gt"),
+        pl.when(write).then(pl.col("gt_alleles").list.head(1)).otherwise(pl.col("gt_alleles")).alias("gt_alleles"),
+        pl.when(region).then(None).otherwise(pl.col("dosage")).alias("dosage"),
+        (write & pl.col("gt_alleles").is_not_null()).alias("_haploid"),
+        (region & het).alias("_het_haploid"),
+        (region & pl.col("dosage").is_not_null()).alias("_dosage_haploid"),
+    ]
 
 
 def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:
@@ -358,13 +450,35 @@ def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:
         (stored & provisional).sum().alias("dosage_provisional"),
         (stored & ~provisional & (pl.col("_alt").list.len() > 1)).sum().alias("dosage_multiallelic"),
         (stored & pl.col("_gt16").is_null()).sum().alias("dosage_only"),
+        pl.col("_haploid").sum().alias("haploid"),
+        pl.col("_het_haploid").sum().alias("het_haploid"),
+        pl.col("_dosage_haploid").sum().alias("dosage_haploid"),
+        (pl.col("chrom") == "X").sum().alias("x_rows"),
+        (pl.col("chrom") == "XY").sum().alias("xy_rows"),
     )
     first, second = pl.collect_all([scanned, counted])
     return {**first.row(0, named=True), **second.row(0, named=True)}
 
 
-def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader) -> list[str]:
+def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader, haploid: HaploidRule | None = None) -> list[str]:
     found = []
+    if counts["haploid"]:
+        found.append(
+            f"{counts['haploid']} row(s) on X and Y outside the pseudo-autosomal regions written haploid, as the .psam's SEX "
+            "(male) states: plink2 writes a haploid call as a homozygous pair"
+        )
+    if counts["het_haploid"]:
+        found.append(
+            f"{counts['het_haploid']} heterozygous call(s) on X and Y outside the pseudo-autosomal regions kept as two alleles, "
+            "though the .psam's SEX is male: one allele cannot hold them"
+        )
+    if counts["dosage_haploid"]:
+        found.append(f"{counts['dosage_haploid']} stored dosage(s) on X and Y outside the pseudo-autosomal regions of a male left out: their scale on a haploid call is not stated")
+    if haploid is not None and haploid.bounds is None and counts["x_rows"] and not counts["xy_rows"]:
+        found.append(
+            "the build is unknown and the fileset's PARs are not split (no PAR1, PAR2 or XY rows): a male's X is read haploid "
+            "throughout, as PLINK reads it, so X rows inside the PARs, if any, are read haploid too"
+        )
     if counts["unplaced"]:
         found.append(f"{counts['unplaced']} row(s) on chromosome 0 (variants with no mapped position) dropped")
     if counts["provisional"]:

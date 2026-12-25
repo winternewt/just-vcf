@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A PLINK 2 fileset's ploidy comes from the `.psam`'s SEX, never from the pair** (RM360 item 2). plink2 writes a
+  male's haploid call as a homozygous pair, so a male's X read diploid: `karyotype` counted it in `ploidy` as two
+  haplotypes and among the diploid X calls. For a male (`1`, `M`, `m`) the homozygous and missing calls on X and Y
+  outside the PARs now load with one allele (PARs by the build where known; `XY` rows are PAR; with no build, X is
+  haploid throughout as PLINK reads it, with a warning); a het there keeps two alleles and a stored dosage there is
+  left out, each counted. A female's pairs stay diploid. The SEX is kept as `ploidy_statements` (`SEX=1`) and leaves
+  `dropped_fields`. A facet whose SEX is not male or female has its X and Y ploidy and heterozygosity withheld by
+  `karyotype`, a new reason `ploidy_unstated` (`PAIRED_HARDCALL_FORMATS`). `PAR_BOUNDS` moved to `just_vcf.assembly`
+  (still importable from `karyotype`). **Values change** on male filesets. Patch.
 - **A PLINK 2 fileset's `PAR1` and `PAR2` rows load on `XY`** (RM360). `plink2 --split-par` (just-dna-lite's real
   fileset used `--split-par hg38`) names X's pseudo-autosomal rows so, and PLINK reads them as its code 25; they
   loaded as contigs named `PAR1` and `PAR2`, which `resolve_ref` could not place and `karyotype` did not read. They

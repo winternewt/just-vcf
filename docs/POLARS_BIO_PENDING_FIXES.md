@@ -171,6 +171,7 @@ so read `gh api repos/<owner>/<repo>/issues/<n>/comments` for any hit before rel
 | P31 VCF Zarr: missing and fill sentinels read as values, not null (2026-12-24) | dbf's zarr reader appends raw values (`zarr/arrays.rs:1349`, `build_primitive_list_array`): an integer `-1`/`-2` reads as a number, a float sentinel as NaN; the VCF reader gives null for `.` | not filed: synthetic only, held behind dbf's real reports (desk #848's rule); datafusion-bio-formats |
 | P32 VCF Zarr: the frame's header metadata has no contigs (2026-12-24) | dbf's zarr schema metadata (`zarr/schema.rs:251-263`) carries version, coordinate system and samples, never `contig_id`/`contig_length`; `scan_vcf` gives them from `##contig` | feature request, not filed; held with P30; datafusion-bio-formats |
 | P33 VCF Zarr: a store without `vcf_meta_information` reports `VCFv4.3` (2026-12-24) | `zarr/schema.rs:492` defaults the version; the spec makes the attribute optional and states no default | intended, undocumented; not filed alone, rides with P32 |
+| P34 PLINK 2: a scan holds the parsed `.pvar` twice, and a site list cannot reach the reader (2026-12-25) | polars-bio keeps PGEN's scan-time registration (`io.py:5355`) beside each collect's own (`io.py:4953`), each a whole `PvarTable` (`fileset.rs:300`); dbf's exact filters have no OR and test IN by a linear scan of the list per variant at plan time (`filter.rs:127`, `table_provider.rs:220`) | not filed; polars-bio (the registration) and datafusion-bio-formats (the filters) |
 
 ## Verdicts by kind (2026-09-30)
 
@@ -213,6 +214,7 @@ another path is named.
 | P32 | a VCF Zarr store's contigs (`contig_id`, `contig_length`) in the frame's header metadata, as `scan_vcf` gives `##contig` | datafusion-bio-formats | RM359's loader reads both arrays itself (`loaders/vcf_zarr.py` `contigs`; unreleased) |
 | P33 | no version stated where the store states none, instead of `VCFv4.3` | datafusion-bio-formats | RM359's loader reads `fileformat` from the attribute itself |
 | P21 | name the key in every INFO/FORMAT parse error, as the list-valued paths already do | datafusion-bio-formats | the retry without a named key (`loaders/vcf.py:262`, `:609`); a keyless refusal still refuses the file |
+| P34 | lease PGEN's scan-time registration as Cool's is (or share one parsed fileset between a scan and its collects); test a pushed IN with a hash set; a way to select variants by (chrom, start) pairs, so a site list reaches `VariantSelection` and only those records are read | polars-bio; datafusion-bio-formats | RM372: one scan-side pass, a site list met by a join after the scan (`loaders/pgen.py` `restrict`), CLAUDE.md §5's rule against `is_in` on a scan; the floor and the full decode stay |
 | P23 | `replace` and `replace_strict` streamed batch by batch, as an elementwise map is | pola-rs/polars | `schema.canonical_chrom_expr` maps per batch (`map_batches(..., is_elementwise=True)`, `85dcebd`); `tests/test_spill_streams.py` flips when polars streams it, and does on 2.2.0 |
 | P24 | a grouped `median` over a column filtered by a `concat_list` mask must not panic when the list column is all null | pola-rs/polars (#31086, another user's; fix #31088 open) | none yet: the lock stays on polars 2.1.0; `karyotype.measure` (`karyotype.py:951`, `sequence_alt`) panics on 2.2.0 |
 | P5 | document the `fmt_` rename, and that one sample gives flat columns while several give a `genotypes` struct | polars-bio (docs) | map columns by the header's own namespace (done) |
@@ -1284,6 +1286,45 @@ the mandatory `vcf_header` (`:198`), so a 0.4 store from another writer may carr
 default, not a defect in what is read. Not filed alone; a line in P32's request (state no version, or document the default).
 Gates: docs not run, trackers not run
 Filed: not filed · Last checked: 2026-12-24, reproduced on 0.37.0 and 0.38.0
+
+## P34 — PLINK 2: a scan holds the parsed `.pvar` twice, and a site list cannot reach the reader
+
+Seen with polars-bio 0.37.0 (2026-12-25) by the lead (RM372, F44), on the PGS Catalog's HGDP+1kGP release
+(`pgsc_HGDP+1kGP_v1`, GRCh38: 84,325,213 variants, 3,942 samples, a 13.2 GB `.pgen` beside a 1.9 GB `.pvar.zst`, written
+by PLINK v2.00a4; public, docs/PROVENANCE.md) and on synthetic filesets of the same shape (`chrom:pos:ref:alt` ids).
+
+**1. The floor: two whole `.pvar` tables.** `pb.scan_pgen(path, genotype_fields=("GT", "PHASED", "DS_STORED"),
+samples=[one], use_zero_based=False).select(pl.len()).collect()`, with no genotype decoded, peaked at **9,381 MB**
+(RSS plus swap), 1,328 s wall and 498 s CPU on two threads, on the HGDP+1kGP fileset: about 111 bytes a variant, before
+anything of ours runs. Two copies of the parsed `.pvar` make it. `scan_pgen` registers the fileset when the frame is
+built (`polars_bio/io.py:5355`, `py_register_table(ctx, path, None, …)`) and leaves it registered under its path's
+name; the scan-time lease of `io.py:5342` covers Cool, Stockholm, A2M and A3M only. Each collect then registers it again
+under a lease (`io.py:4953`, "Re-register file-backed sources on each execution"), and every registration parses the
+whole `.pvar` into a `PvarTable` (datafusion-bio-formats `bio-format-pgen/src/fileset.rs:300`, `parse_pvar`;
+`pvar.rs:204`). On a synthetic 5M-variant fileset the scan-time table is 290 MB (58 bytes a variant) and the count
+peaks at 812 MB; with that table deregistered before the collect (an experiment through polars-bio's private
+`ctx.deregister_table`, not used), 559 MB. So a lease for PGEN's scan-time registration would take about half the
+floor away, some 4.7 GB on HGDP+1kGP; each collect still parses the `.pvar` once, about four minutes of CPU there.
+
+**2. A site list cannot reach the reader.** The PGEN provider takes exact filters (`filter.rs:6`, an AND of
+comparisons, BETWEEN and IN on `chrom`, `id`, `start`, `end`; no OR) and tests them on every variant while the scan is
+planned, on one thread (`table_provider.rs:220`), IN by a linear scan of its list (`filter.rs:127`,
+`evaluate_in_list`). polars-bio pushes `pl.col("start").is_in(list)` there. Measured on 1.2M variants, one sample's
+genotypes read: unfiltered 5.7 s; 1,000 positions 14.4 s; 10,000, 94.7 s; 50,000, 713 s: 7 to 12 ns per variant per
+listed value, so the 51,802 sites ancestry reads would cost 8 to 14 hours on HGDP+1kGP. Without OR a list of (contig,
+position) pairs cannot be written at all: `start IN` meets a listed position on every contig.
+
+Mitigation (RM372): the scan-side counts are one pass, not two (one parse fewer per load); a site list is met by a
+join after the scan (`loaders/pgen.py` `restrict`), so only the kept rows are written, counted and sorted; CLAUDE.md
+§5 forbids `is_in` on a scan. Every variant is still decoded, and the floor stays.
+
+*Asks.* (a) polars-bio: lease PGEN's scan-time registration as Cool's is, or let a scan and its collects share one
+parsed fileset. (b) datafusion-bio-formats: test a pushed IN with a hash set (DataFusion's own `InListExpr` does). (c)
+either: a way to select variants by (contig, start) pairs (an OR of conjunctions, or a list of sites or variant indices
+on `scan_pgen`), so the selection reaches `VariantSelection::from_sorted_indices` and only those records are read from
+the `.pgen`. (a) and (b) are defects of cost, (c) a feature request.
+Gates: docs not run, trackers not run
+Filed: not filed · Last checked: 2026-12-25, measured on 0.37.0
 
 ## The batch of 2026-12-16: what is posted and what waits
 

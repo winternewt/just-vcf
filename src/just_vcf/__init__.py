@@ -60,7 +60,7 @@ from just_vcf.loading import (
     table_samples,
     vcf_samples,
 )
-from just_vcf.loaders.pgen import PgenFilesetError
+from just_vcf.loaders.pgen import PgenFilesetError, SiteListError
 from just_vcf.loaders.table import TableLayoutError
 from just_vcf.normalize import normalize
 from just_vcf.probes import AbsenceCause, ChipAbsence, ProbeSet, ProbeSetKind, chip_absence, learn_probe_sets, probe_set
@@ -191,6 +191,7 @@ __all__ = [
     "Pedigree",
     "PedigreeError",
     "PgenFilesetError",
+    "SiteListError",
     "PedigreeAgreement",
     "PEDIGREE_CHECKS",
     "EXPECTED_KINSHIP",

@@ -1,5 +1,6 @@
 """The PLINK 2 fileset loader (`pgen`, RM358), on filesets written byte by byte (`pgen_files`)."""
 
+import re
 import shutil
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,7 @@ from just_vcf import (
     sex_chromosome_evidence,
     sniff,
 )
+from just_vcf import loading as loading_module
 from just_vcf.loaders import pgen as pgen_loader
 from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, scan, sex_of
 from just_vcf.schema import CALLS, FACETS
@@ -287,6 +289,17 @@ def test_split_par_names_are_the_x_pseudo_autosomal_region(tmp_path: Path) -> No
     assert {entry["source"]: entry["chrom"] for entry in contig_map} == {"PAR1": "XY", "PAR2": "XY", "X": "X"}
     other = load(write_fileset(tmp_path, "set", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
     assert sorted(other.calls.collect()["chrom"].to_list()) == ["PAR1", "PAR2", "X"]
+
+
+def test_output_chr_chrm_names_read_as_the_codes(tmp_path: Path) -> None:
+    """RM376 item 3: `plink2 --output-chr chrM` writes chr1 to chr22, chrX, chrY, chrXY and chrM. `chrXY` is code 25
+    (X's PAR), read as `XY` where the codes are read; under a `##chrSet` it stays as named, as the codes do."""
+    variants = [Variant(chrom, 1000 * (i + 1), f"v{i}", "A", "G", [HET]) for i, chrom in enumerate(["chr1", "chrX", "chrY", "chrXY", "chrM"])]
+    human = load(write_fileset(tmp_path, "chrm", variants, ["S"]))
+    assert human.calls.collect()["chrom"].to_list() == ["1", "X", "Y", "MT", "XY"]
+    assert {entry["source"]: entry["chrom"] for entry in human.facets.collect()["contig_map"][0]}["chrXY"] == "XY"
+    other = load(write_fileset(tmp_path, "set", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
+    assert "chrXY" in other.calls.collect()["chrom"].to_list()
 
 
 def test_phase_is_read_for_hets_only(tmp_path: Path) -> None:
@@ -553,6 +566,42 @@ def test_a_male_x_and_y_outside_the_pars_are_haploid_as_the_psam_sex_states(tmp_
         assert all(len(gt) == 2 for gt in gts(other).values()), sample
 
 
+def test_a_coded_contig_too_long_to_be_human_takes_the_haploid_rule_away(tmp_path: Path) -> None:
+    """RM376 item 5: the haploid rule follows `pgen_human` (RM368), not only the `##chrSet` line (RM360). A male's
+    fileset whose contig 26 runs past any human mitochondrion is no human set, so its X keeps the pairs as written:
+    the PARs and X's hemizygosity are the human rule's. The same rows without that contig read X haploid (the
+    control)."""
+    long_mt = [*SEX_ROWS, Variant("26", 1_000_000, "mt", "A", "G", [HOM_ALT] * 3)]
+    male = load(sex_fileset(tmp_path, "long", rows=long_mt), sample="MALE")
+    calls = gts(male)
+    assert calls[("X", 3_000_000)] == [1, 1] and calls[("X", 5_000_000)] == [None, None] and calls[("Y", 3_000_000)] == [1, 1]
+    assert ("26", 1_000_000) in calls
+    assert any("PLINK's codes not read" in w for w in male.warnings)
+    assert not any("written haploid" in w for w in male.warnings)
+    assert male.facets.collect()["ploidy_statements"].to_list() == [["SEX=1"]]
+    control = gts(load(sex_fileset(tmp_path, "short", rows=[*SEX_ROWS, Variant("26", 1_000, "mt", "A", "G", [HOM_ALT] * 3)]), sample="MALE"))
+    assert control[("X", 3_000_000)] == [1] and ("MT", 1_000) in control
+
+
+def test_mt_calls_are_haploid_for_every_sample_of_a_human_set(tmp_path: Path) -> None:
+    """RM369 item 5: PLINK reads MT haploid whatever the sex, and plink2 writes such a call as a homozygous pair. In a
+    human set every sample's homozygous and missing MT calls load with one allele (on code 26 too); a het, a
+    heteroplasmy, keeps both, counted. Under a `##chrSet` 26 is a contig of its own and keeps its pairs."""
+    rows = [
+        Variant("1", 1000, "a", "A", "G", [HOM_ALT] * 3),
+        Variant("MT", 100, "m1", "A", "G", [HOM_ALT] * 3),
+        Variant("MT", 200, "m2", "C", "T", [HET] * 3),
+        Variant("26", 300, "m3", "G", "A", [MISSING] * 3),
+    ]
+    for sample in SEX_SAMPLES:
+        loaded = load(sex_fileset(tmp_path, "mt", rows=rows), sample=sample)
+        assert gts(loaded) == {("1", 1000): [1, 1], ("MT", 100): [1], ("MT", 200): [0, 1], ("MT", 300): [None]}, sample
+        assert any("2 row(s) on MT written haploid" in w for w in loaded.warnings), sample
+        assert any("1 heterozygous call(s) on MT kept as two alleles" in w for w in loaded.warnings), sample
+    other = load(sex_fileset(tmp_path, "set", meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",), rows=rows), sample="FEMALE")
+    assert all(len(gt) == 2 for gt in gts(other).values())
+
+
 def test_karyotype_reads_x_ploidy_only_where_the_psam_states_sex(tmp_path: Path) -> None:
     """A male's X reads haploid (the producer's statement from SEX, never evidence), a female's diploid, and one of
     unstated SEX has its X and Y ploidy withheld (`ploidy_unstated`), never read from pairs."""
@@ -630,6 +679,29 @@ def test_pvar_info_gives_an_svs_end_and_the_imputation_qualities(tmp_path: Path)
     assert facet["callset_type"] == "imputed"
 
 
+def test_pvar_svlen_gives_a_symbolic_allele_without_end_its_extent(tmp_path: Path) -> None:
+    """RM369 item 6: a `.pvar` INFO SVLEN is read by the VCF loader's rule: a symbolic SV allele with no END ends at
+    POS + |SVLEN| (a negative SVLEN read as positive), `svlen` keeps the length as stated, END wins where both are
+    written, and an SVLEN that is not one value per ALT is read by neither, counted. A row of letters (REF not stated)
+    reads no SVLEN, as it reads no END."""
+    meta = (*GRCH37_CONTIGS, '##INFO=<ID=SVLEN,Number=A,Type=Integer,Description="Length">', '##INFO=<ID=END,Number=1,Type=Integer,Description="End">')
+    rows = [
+        Variant("1", 1000, "del", "A", "<DEL>", [HET], info="SVTYPE=DEL;SVLEN=-300"),
+        Variant("1", 2000, "dup", "C", "<DUP>", [HET], info="END=2500;SVLEN=400"),
+        Variant("1", 3000, "bad", "G", "<DEL>", [HET], info="SVLEN=10,20"),
+        Variant("1", 4000, "snv", "T", "C", [HET], info="."),
+    ]
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+    loaded = load(write_fileset(tmp_path, "sv", rows, ["S"], meta=meta, pvar_columns=columns, variable=True))
+    calls = loaded.calls.collect()
+    assert calls.select("pos", "end_pos").rows() == [(1000, 1300), (2000, 2500), (3000, 3000), (4000, 4000)]
+    assert calls["svlen"].to_list() == [[300], [400], None, None]
+    assert any("1 INFO SVLEN value(s) not one per ALT" in w for w in loaded.warnings)
+    assert "pvar.INFO/SVLEN" not in loaded.facets.collect()["dropped_fields"][0]
+    letters = load(write_fileset(tmp_path, "svp", rows, ["S"], meta=meta, pvar_columns=columns, variable=True, provisional=2)).calls.collect()
+    assert letters["svlen"].null_count() == letters.height and letters["end_pos"].to_list()[1:3] == [None, None]
+
+
 def test_pvar_info_is_not_read_where_the_pvar_has_none(tmp_path: Path) -> None:
     """No INFO column (or a headerless `.pvar`): every row keeps REF's own extent and no imputation quality."""
     plain = load(write_fileset(tmp_path, "plain", PVAR_INFO_ROWS, ["S"], meta=GRCH37_CONTIGS, variable=True)).calls.collect()
@@ -657,3 +729,155 @@ def test_pvar_info_meets_its_rows_past_one_batch(tmp_path: Path) -> None:
     calls = calls_of(write_fileset(tmp_path, "long", variants, ["S"], meta=meta, pvar_columns=("CHROM", "POS", "ID", "REF", "ALT", "INFO")))
     assert calls.height == count
     assert ((calls["imputation_r2"] * 1_000_000).round().cast(pl.Int64) == calls["pos"].cast(pl.Int64)).all()
+
+
+# --- A load restricted to a site list (RM372) ---
+
+SITE_META = (
+    "##contig=<ID=1,length=248956422>",
+    "##contig=<ID=2,length=242193529>",
+    '##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated imputation accuracy">',
+)
+SITE_COLUMNS = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+
+
+def site_rows(count: int) -> tuple[list[Variant], list[bool]]:
+    """`count` variants over contigs 1, 2 and 23 (X under PLINK's codes), each R2 its own `.pvar` line index, and
+    every third REF flagged provisional: whatever a restricted load reads at a row has to be that row's own."""
+    contigs = ["1"] * (count // 2) + ["2"] * (count // 3) + ["23"] * (count - count // 2 - count // 3)
+    variants = [
+        Variant(chrom, 1000 + index, f"v{index}", "ACGT"[index % 4], "ACGT"[(index + 1) % 4], [(HOM_REF, HET, HOM_ALT, MISSING)[index % 4]], info=f"R2={index / count:.6f}")
+        for index, chrom in enumerate(contigs)
+    ]
+    return variants, [index % 3 == 0 for index in range(count)]
+
+
+def restricted(full: pl.DataFrame, sites: pl.DataFrame) -> pl.DataFrame:
+    """The rows of a whole load at `sites`, in their order, without `facet_id`."""
+    return full.join(sites.select("chrom", "pos"), on=["chrom", "pos"], how="semi", maintain_order="left").drop("facet_id")
+
+
+@pytest.mark.parametrize("count", [40, 150_001])
+def test_a_site_list_keeps_the_rows_a_whole_load_has_at_those_sites(tmp_path: Path, count: int) -> None:
+    """RM372: rows at sites that are no prefix of the fileset (every seventh, from the fifth on, and past polars-bio's
+    100,000-row batches at 150,001) read as a load of the whole fileset reads them: their per-variant REF flags,
+    their INFO R2 and their genotype are their own, met by the `.pvar` index taken before the restriction."""
+    variants, flags = site_rows(count)
+    path = write_fileset(tmp_path, "sites", variants, ["S"], meta=SITE_META, pvar_columns=SITE_COLUMNS, provisional=3, flags=flags, variable=count < 65_536)
+    full = load(path).calls.collect()
+    sites = full.select("chrom", "pos").gather_every(7, offset=5).sample(fraction=1.0, shuffle=True, seed=372)
+    loaded = load(path, sites=sites)
+    calls = loaded.calls.collect()
+    assert calls.height == sites.height > 0
+    assert calls.drop("facet_id").equals(restricted(full, sites))
+    # The control on the meeting: every row's R2 is its own line index, and its REF is read only where unflagged.
+    index = calls["pos"].cast(pl.Int64) - 1000
+    assert ((calls["imputation_r2"] * count).round().cast(pl.Int64) == index).all()
+    assert calls["source_ref_read"].to_list() == [not flags[i] for i in index.to_list()]
+    assert set(calls["chrom"]) == {"1", "2", "X"}
+    assert not any("names another CHROM or POS" in w for w in loaded.warnings)
+    assert any(f"load restricted to {sites.height} listed site(s): {sites.height} row(s) kept, 0 listed site(s) with no row" in w for w in loaded.warnings)
+
+
+def test_a_site_list_reads_contigs_as_the_rows_read_them(tmp_path: Path) -> None:
+    """PLINK's 23 is X in a human fileset's rows, so a site on X is met and a site naming contig 23 is not (the list's
+    own names are read without PLINK's codes): counted, never read as the other."""
+    variants, _ = site_rows(40)
+    path = write_fileset(tmp_path, "codes", variants, ["S"], meta=SITE_META, pvar_columns=SITE_COLUMNS, variable=True)
+    on_x = [v.pos for v in variants if v.chrom == "23"][:3]
+    loaded = load(path, sites=pl.DataFrame({"chrom": ["X", "X", "23"], "pos": [on_x[0], on_x[1], on_x[2]]}))
+    assert loaded.calls.collect().select("chrom", "pos").rows() == [("X", on_x[0]), ("X", on_x[1])]
+    assert any("3 listed site(s): 2 row(s) kept, 1 listed site(s) with no row" in w for w in loaded.warnings)
+
+
+def test_a_site_list_with_alleles_keeps_rows_carrying_both(tmp_path: Path) -> None:
+    """With `ref` and `alt`, a row is kept where both of the site's alleles are among its own, in either order: a
+    swapped pair is kept, another variant at the same position is not, and a multi-allelic row two pairs meet is kept
+    once."""
+    variants = [
+        Variant("1", 100, "snv", "A", "G", [HET]),
+        Variant("1", 100, "indel", "A", "AT", [HOM_REF]),
+        Variant("1", 200, "multi", "C", "T,G", [HET]),
+        Variant("1", 300, "other", "G", "A", [HOM_ALT]),
+    ]
+    path = write_fileset(tmp_path, "alleles", variants, ["S"], meta=GRCH37_CONTIGS, variable=True)
+    sites = pl.DataFrame({"chrom": ["1", "1", "1", "1"], "pos": [100, 200, 200, 300], "ref": ["G", "C", "C", "G"], "alt": ["A", "T", "G", "C"]})
+    calls = load(path, sites=sites).calls.collect()
+    assert calls.select("pos", "ids").rows() == [(100, ["snv"]), (200, ["multi"])]
+
+
+def test_a_restricted_facet_is_its_own_and_says_so(tmp_path: Path) -> None:
+    """The site list enters `facet_id` and `derivation_inputs`, so a restricted load never shares a spill with the
+    whole one or with another list; a frame, a tab-separated file and a parquet file of the same sites are one list,
+    whatever their order and repeats; and no content filter is inferred from the sites a caller chose."""
+    variants, _ = site_rows(40)
+    path = write_fileset(tmp_path, "facet.snp", variants, ["S"], meta=SITE_META, pvar_columns=SITE_COLUMNS, variable=True)
+    whole = load(path).facets.collect().row(0, named=True)
+    frame = pl.DataFrame({"chrom": ["1", "2", "1"], "pos": [variants[3].pos, variants[25].pos, variants[3].pos]})
+    tsv, parquet = tmp_path / "sites.tsv", tmp_path / "sites.parquet"
+    frame.reverse().with_columns(pl.col("chrom").str.replace("^", "chr")).write_csv(tsv, separator="\t")
+    frame.write_parquet(parquet)
+    facets = [load(path, sites=sites).facets.collect().row(0, named=True) for sites in (frame, tsv, parquet, frame.lazy())]
+    assert len({facet["facet_id"] for facet in facets}) == 1 and facets[0]["facet_id"] != whole["facet_id"]
+    other = load(path, sites=frame.head(1)).facets.collect().row(0, named=True)
+    assert other["facet_id"] not in (whole["facet_id"], facets[0]["facet_id"])
+    (entry,) = facets[0]["derivation_inputs"]
+    assert entry["role"] == "site_list" and entry["name"] is None and len(entry["sha256"]) == 64
+    assert whole["derivation_inputs"] is None
+    assert whole["content_filter"] == "snv_only" and facets[0]["content_filter"] is None
+    assert facets[0]["variant_classes"] == [{"variant_class": "snv", "alleles": 2}]
+
+
+def test_a_restricted_load_reads_the_fileset_s_contigs_from_every_variant(tmp_path: Path) -> None:
+    """Whether PLINK's codes are human's is decided on the whole fileset (RM368: a coded contig longer than any human
+    X), so sites on contig 1 alone read the fileset as the whole load does: 23 kept as contig 23, with the warning."""
+    variants = [Variant("1", 100, "a", "A", "G", [HET]), Variant("23", 200_000_000, "b", "C", "T", [HET])]
+    path = write_fileset(tmp_path, "long", variants, ["S"], pvar_columns=())
+    whole, restricted_load = load(path), load(path, sites=pl.DataFrame({"chrom": ["1"], "pos": [100]}))
+    assert restricted_load.facets.collect()["contig_map"].to_list() == whole.facets.collect()["contig_map"].to_list()
+    assert [entry["chrom"] for entry in whole.facets.collect()["contig_map"][0]] == ["1", "23"]
+    assert any("PLINK's codes not read" in w for w in restricted_load.warnings)
+
+
+def test_a_restricted_load_flushes_its_working_rows_in_small_groups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM372: a kept row holds its scan batch's buffers until it is written, so a restricted load's working sink
+    flushes every `RESTRICTED_ROW_GROUP` rows; a whole load keeps the spill's row group."""
+    seen: list[int | None] = []
+    real = pl.LazyFrame.sink_parquet
+
+    def spy(self: pl.LazyFrame, path: object, *args: object, **kwargs: object) -> object:
+        if Path(str(path)).name == "rows.parquet":
+            seen.append(kwargs.get("row_group_size"))
+        return real(self, path, *args, **kwargs)
+
+    monkeypatch.setattr(pl.LazyFrame, "sink_parquet", spy)
+    path = example_fileset(tmp_path)
+    load(path, sites=pl.DataFrame({"chrom": ["1"], "pos": [752566]}))
+    load(path)
+    assert seen == [pgen_loader.RESTRICTED_ROW_GROUP, loading_module.SPILL_ROW_GROUP]
+    assert pgen_loader.RESTRICTED_ROW_GROUP < loading_module.SPILL_ROW_GROUP
+
+
+@pytest.mark.parametrize(
+    "sites, message",
+    [
+        (pl.DataFrame({"chrom": ["1"]}), "chrom and pos"),
+        (pl.DataFrame({"chrom": ["1"], "pos": [100], "ref": ["A"]}), "both ref and alt"),
+        (pl.DataFrame({"chrom": ["1"], "pos": [0]}), "1 whose position"),
+        (pl.DataFrame({"chrom": ["1"], "pos": ["12.5"]}), "1 whose position"),
+        (pl.DataFrame({"chrom": [" "], "pos": [100]}), "1 row(s) with no contig"),
+        (pl.DataFrame({"chrom": ["1"], "pos": [100], "ref": ["A"], "alt": [None]}, schema_overrides={"alt": pl.String}), "1 with an allele missing"),
+        ([("1", 100)], "polars frame or a path"),
+    ],
+)
+def test_a_site_list_that_cannot_be_read_is_refused(tmp_path: Path, sites: object, message: str) -> None:
+    with pytest.raises(pgen_loader.SiteListError, match=re.escape(message)):
+        load(example_fileset(tmp_path), sites=sites)
+
+
+def test_a_site_list_for_another_format_is_refused_before_the_file_is_read(tmp_path: Path) -> None:
+    """Never the whole file in place of the sites asked for: a VCF given `sites` is refused."""
+    vcf = tmp_path / "one.vcf"
+    vcf.write_text("##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\n")
+    with pytest.raises(pgen_loader.SiteListError, match="PLINK 2 fileset's load only"):
+        load(vcf, sites=pl.DataFrame({"chrom": ["1"], "pos": [100]}))

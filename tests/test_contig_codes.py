@@ -359,10 +359,13 @@ def test_plink_chr26_codes_read_as_the_bare_codes(tmp_path: Path, source: str) -
     assert reads_plink_codes(facet["contig_map"])
     assert not [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
     assert [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w], loaded.warnings
-    # Under `source` the coded names are written by name, as the bare codes are, so the file reloads on X.
+    # Under `source` the coded names are written by name, as the bare codes are, so the file reloads on X; by the
+    # file's own prefixed name (RM376 item 2: `chrX` beside `chr1`, not `X`), and `XY`, which has no such name.
     out = tmp_path / "out.vcf"
     written = write_vcf(loaded, out, contig_names=ContigNames.SOURCE, compress=False)
-    assert [w for w in written.warnings if "chr23→X" in w], written.warnings
+    assert [w for w in written.warnings if "chr23→chrX" in w and "chr25→XY" in w and "chr26→chrM" in w], written.warnings
+    chroms = {line.split("\t", 1)[0] for line in out.read_text().splitlines() if not line.startswith("#")}
+    assert chroms == {*(f"chr{n}" for n in range(1, 23)), "chrX", "chrY", "chrM", "XY"}
     assert _chroms(load(out)) == _chroms(loaded)
 
 
@@ -643,3 +646,16 @@ def test_a_cgi_file_that_states_a_whole_genome_keeps_it_past_22(tmp_path: Path) 
     loaded = load(path)
     assert [w for w in loaded.warnings if "numbered past 22" in w]
     assert loaded.facets.collect()["callset_type"].to_list() == ["wgs"]
+
+
+def test_a_plink_vcf_naming_chrxy_reads_it_as_xy_and_says_so(tmp_path: Path) -> None:
+    """RM376 item 3: `--output-chr chrM` writes code 25 as `chrXY`. A VCF PLINK wrote so reads it as `XY`, and the
+    facet's map shows the codes read, so the load says so as it does for `23`; a VCF PLINK did not write keeps it."""
+    contigs = [*(f"chr{n}" for n in range(1, 23)), "chrX", "chrY", "chrXY", "chrM"]
+    loaded = load(plink_vcf(tmp_path / "chrm.vcf", "PLINKv2.0", contigs=contigs))
+    facet = loaded.facets.collect().row(0, named=True)
+    assert {entry["source"]: entry["chrom"] for entry in facet["contig_map"]}["chrXY"] == "XY"
+    assert reads_plink_codes(facet["contig_map"])
+    assert [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w], loaded.warnings
+    other = load(plink_vcf(tmp_path / "other.vcf", None, contigs=contigs))
+    assert "chrXY" in set(other.calls.collect()["chrom"])

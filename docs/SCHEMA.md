@@ -1086,7 +1086,7 @@ Provenance that is constant across a file lives once in a `facets` frame. Each r
 | `dropped_fields` | INFO/FORMAT keys present in the file but not carried (Decision 9); a key `keep_fields` read into `calls.extra` is carried and not listed, one it asked for and could not read still is. For a delimited table, the file's own column names that no frame column carries (a Final Report's `GenCall Score`), or, where the file names none, the format's names for them; for CGI's native files and the key=value table, their columns and keys. `[]` = the loader read the file's fields and dropped none (every 23andMe-layout table: its four fields are all carried; `load_rows`, which refuses a column it does not carry). Null = the format has no notion of fields; no loaded format is one today. A derived facet keeps its parent's |
 | `split_marker` | the declared split-marker INFO key(s), comma-joined, when any record was tagged as split off a multi-allelic site (vt's `OLD_MULTIALLELIC`, `write_vcf`'s `JUST_VCF_SPLIT`, a bcftools `--old-rec-tag` key). Null = no record was tagged, which is not "not split": see `split_signal` |
 | `gl_source` | which FORMAT key a VCF facet's `gl` is read from, by the header's declarations: `gl`, `pl`, or `gl_over_pl` where both are declared (a row's `gl` is its GL, and its PL only where the GL is missing or does not fit the genotypes; which key a given row took is not kept). A key declared with a fixed count or a refused Type is not read, so it does not count; one the rows use undeclared, which the loader declares, does. CGAPipeline's phred-unit GL is `gl`: the value names the key, the scale is in a load warning. Null = the facet carries no likelihoods: not a VCF, or a header with neither key, and then `gl` is null on every row. A derived facet keeps its parent's. just-vcf's own shape |
-| `derivation_inputs` | `list[struct{role, name, sha256}]`: the files a derived facet was made with besides its parent and its reference collection (`ref_seqcol_digest`). A liftover writes its chain (`role = chain`, the file's name, not its path, and the sha256 of its bytes). Null on a facet read from a file. just-vcf's own shape |
+| `derivation_inputs` | `list[struct{role, name, sha256}]`: the files a derived facet was made with besides its parent and its reference collection (`ref_seqcol_digest`). A liftover writes its chain (`role = chain`, the file's name, not its path, and the sha256 of its bytes). Null on a facet read from a file, but for a PLINK 2 fileset's load restricted to a site list (RM372), which writes the list (`role = site_list`, `name` null, `sha256` its digest, "A site list" under PLINK 2 filesets). just-vcf's own shape |
 | `chip`, `chip_basis` | the genotyping chip an array export came from (RM4, `just_vcf.chip`), and how it is known: `stated` (the header names it: AncestryDNA's array version, a Final Report's `Content` manifest, Living DNA's genotype chip) or `inferred` (a 23andMe export's row count and internal-id profile both point at one generation; a preamble-less table in its layout is read so when it carries 23andMe's `i…` ids; an FTDNA or MyHeritage export, or a Final Report that names no manifest, whose rsids one Illumina manifest clearly holds, by marker overlap, its recall measured over the chromosomes the export carries, so an FTDNA X-only export reads its chip). An open vocabulary: `23andme_v1_v2` (the two are not told apart), `23andme_v3`, `23andme_v4`, `23andme_v5`, `ancestrydna_v1`, `ancestrydna_v2`, `living_dna_sirius`, `illumina:<manifest>` as a Final Report names it, and the platform families `illumina_gsa` and `illumina_omniexpress`, which only marker overlap names: a stated value carries the manifest, an inferred one the family. The overlap compares with every GRCh37 manifest of each family (GSA v1.0, v2.0 and v3.0; OmniExpress-12 v1.0 and v1.1, OmniExpress-24 v1.0 to v1.4; `chip.CHIP_VERSIONS`) and takes each family's best, but names the family: a family's versions share 92-100% of their sampled rsids, so the overlap does not tell versions apart, and the warning names the best manifest without claiming it. Null = unknown (a statement with no entry is quoted in a warning; an overlap that names no chip says why in one) or not an array. just-vcf's own shape |
 | `strand_check` | `forward` or `mixed`: what `resolve_ref` found about the strand an array's genotypes are written on (F13, Decision 2). Null = not checked: not an array, REF not read yet, or too few heterozygous rows. Never read as forward |
 | `subject` | the person the facet belongs to, as the caller labels them (RM273): supplied at `load(..., subject=...)`, never read from the file, never a sample name, never inferred. Null = not supplied. Every derived step's facet inherits its parent's. It is a claim, not identity: `facet_id` does not digest it, so one file loaded under two subjects gives one `facet_id` twice. It identifies a person if the caller makes it so: logs, warnings and errors name the `facet_id`, never the subject. Grouping by it and the check of the claim are under "Facets of one person" below. just-vcf's own shape |
@@ -2447,8 +2447,11 @@ who wrote them; the docs do not show the header, but plink-ng's source does (rea
 rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
 file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes the codes with a prefix ("'chr' followed
 by a numeric code", cog-genomics.org/plink/2.0/data): `chr23` to `chr26`, read under the same rule as the bare codes
-(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; the writer writes them by name under
-`contig_names=source`, as it does the bare codes. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
+(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; `--output-chr chrM` (or `chrMT`)
+writes code 25 as `chrXY`, read as `XY` under the same rule (`schema.PLINK_CHR_NAMES`, RM376; its `chrX`, `chrY` and
+`chrM` are names every reader takes). Under `contig_names=source` the writer writes a coded contig by name, as it does
+the bare codes, and a prefixed one by its prefixed name where every reader takes one (`chr23` as `chrX`, `chr26` as
+`chrM`; RM376), so the file keeps the source's one spelling; `XY` has none and is written `XY`. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
 rule: a contig numbered past 26, in the header or the rows, says the set is not human's, and every contig then stays as
 named, with the past-22 warning. **Lengths tell some of the rest** (RM368). A coded contig whose stated length is longer
 than any human contig its code numbers is no human X, Y, XY or MT (`assembly.codes_longer_than_human`, against the
@@ -3111,6 +3114,9 @@ statement the rows were read by, and SEX leaves `dropped_fields`.
 - **Female:** the pairs are diploid, as written.
 - **Unknown:** the rows are as written, and `karyotype` withholds the X and Y ploidy and heterozygosity of the
   facet (`ploidy_unstated`), never reading ploidy from the pairs.
+- **MT, any sex** (RM369): PLINK reads MT haploid for every sample, so in a human set (`pgen_human`, code 26 too) the
+  homozygous and missing MT calls load with one allele, counted; a het, a heteroplasmy PLINK keeps, keeps both,
+  counted, and a stored dosage there is left out. Under a `##chrSet` 26 is a contig of its own and keeps its pairs.
 
 `phased` is read for a heterozygous call only, `[true, true]` or
 `[false, false]` (PGEN keeps phase for hets alone; a fixed-width file has none, so its hets read unphased); a
@@ -3131,7 +3137,7 @@ its index and checked by its CHROM and POS (a line that names another is not rea
 whitespace as polars-bio splits them, a value of `.` missing: INFO END is a symbolic allele's extent where REF is
 stated, by the VCF loader's rule (`end_pos`), and R2 or DR2 and ER2 fill `imputation_r2` and
 `imputation_empirical_r2` on every row (an r² does not depend on which allele is REF), several values on one row
-withheld and counted, as for a VCF. SVLEN is not read, so a symbolic allele without END keeps REF's extent. A
+withheld and counted, as for a VCF. SVLEN is read too where REF is stated (RM369): a symbolic SV allele without END ends at POS + |SVLEN|, and `svlen` keeps the length as stated, by the VCF loader's rules (an SVLEN that is not one value per ALT read by neither, counted). A
 `.pvar.zst` or a headerless `.pvar` has no INFO read. `dropped_fields` names the `.pvar` columns not read
 (`pvar.QUAL`, `pvar.FILTER`, `pvar.CM`), each INFO key the header declares and the loader does not read
 (`pvar.INFO/AF`), or `pvar.INFO` whole where the header declares none, and the `.psam` columns but IID and SEX
@@ -3159,6 +3165,21 @@ code (PLINK 2 names X `X` by default): `23` is X unless the facet shows another 
 The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no code and nothing past 26
 (a mouse's) reads as human there, where before RM368 `23` was contig 23 in it; and a VCF PLINK wrote keeps no trace of its `##source`, so its facet with no coded row reads
 `23` as contig 23. Either would take a facet field recording the reading.
+**A site list** (RM372): `load(path, sample=..., sites=...)` keeps only the rows at a list of sites, a frame or a
+parquet or tab-separated file of `chrom` and `pos` (1-based) and optionally both `ref` and `alt`. Contigs are met as
+the rows read them (`schema.canonical_chrom` on the list; PLINK's codes are not read there, so a list naming `23`
+names contig 23, and a fileset's 23 is met as X where its rows read it so). With alleles, a row is kept where both of
+the site's are among its REF and ALTs as the `.pvar` writes them, in either order, so a swapped pair is kept and
+another variant at the position is not. Each kept row reads as it does in a load of the whole fileset: its `.pvar`
+index, which the per-variant REF flags and the INFO lines are met by, is taken before the restriction, and how the
+fileset's contigs are read (`pgen_human`, the codes) is decided on every variant. The facet is another facet: the
+list's digest enters `facet_id` and `derivation_inputs` (`role = site_list`), `variant_classes` counts the kept rows
+and no `content_filter` is inferred from them, and a warning counts the rows kept and the listed sites with no row.
+Every variant is still decoded: polars-bio's PGEN reader can be handed no list of sites it reads in time (its
+pushed-down `is_in` checks each variant against the list one value at a time, 7 to 12 ns per variant per value,
+docs/POLARS_BIO_PENDING_FIXES.md P34), so the list is a join after the scan, and what it saves is everything after:
+the rows not kept are never written, counted or sorted. Any other format given `sites` is refused (`SiteListError`)
+before it is read, never loaded whole in its place.
 `plink2 --split-par` names X's pseudo-autosomal rows `PAR1` and `PAR2`, which PLINK reads as its code 25: under the
 same rule they load on `XY`, the contig code 25 maps to, so `resolve_ref` places them on X and `karyotype` reads
 them as PAR; `contig_map` keeps the names (RM360). They are not mapped to X with a flag column: `XY` is that flag
@@ -5752,6 +5773,10 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-25, RM372): no column changes. `facets.derivation_inputs`, null on every facet read
+  from a file until now, holds the site list (`role = site_list`) on a PLINK 2 fileset's facet loaded with `sites`
+  ("A site list" under PLINK 2 filesets). A load without `sites` is unchanged, so no stored facet changes.
 
 - **0.0.30** (2026-12-25, RM367, D13: a variant inferred from a whole-genome VCF's silence): `EvidenceBasis` gains
   `inferred_from_silence`, appended last, so `calls.evidence_basis` widens (a store migrates by a cast, no caveat), and

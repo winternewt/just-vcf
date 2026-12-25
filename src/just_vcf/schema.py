@@ -730,6 +730,12 @@ PLINK_CHR_CODES: dict[str, str] = {f"chr{code}": name for code, name in PLINK_CO
 PLINK_CODE_NAMES: dict[str, str] = {**PLINK_CONTIG_CODES, **PLINK_CHR_CODES}
 """Every spelling of a PLINK code (`PLINK_CONTIG_CODES`, `PLINK_CHR_CODES`) → the contig it numbers."""
 
+PLINK_CHR_NAMES: dict[str, str] = {"chrXY": "XY"}
+"""PLINK's code 25 under `--output-chr chrM` (or `chrMT`), which writes "'chr' followed by a letter code"
+(https://www.cog-genomics.org/plink/2.0/data): `chrXY`, X's pseudo-autosomal region (RM376 item 3). The other letter
+codes it writes, `chrX`, `chrY` and `chrM`, are spellings every reader takes (`CONTIG_ALIASES`); this one is read only
+where the codes are (`plink_codes=True`), so a facet that maps it to `XY` read them (`reads_plink_codes`)."""
+
 CHM13_ACCESSIONS: dict[str, str] = {
     # GenBank, GCA_009914755.4: chr1 is CP068277.2 counting down to chr22 CP068256.2 and chrX CP068255.2.
     **{f"CP0682{77 - index:02d}.2": name for index, name in enumerate([*_PRIMARY[:22], "X"])},
@@ -746,9 +752,9 @@ name and are matched against a reference store by `contig_names.scaffold_names`.
 
 CONTIG_ALIASES.update(CHM13_ACCESSIONS)
 CONTIG_ALIASES.update(PRIMARY_ACCESSIONS)
-_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CODE_NAMES}
-"""`CONTIG_ALIASES` with PLINK's codes added, bare and `chr`-prefixed (`PLINK_CODE_NAMES`): what `plink_codes=True`
-reads by."""
+_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CODE_NAMES, **PLINK_CHR_NAMES}
+"""`CONTIG_ALIASES` with PLINK's codes added, bare and `chr`-prefixed (`PLINK_CODE_NAMES`), and `chrXY`
+(`PLINK_CHR_NAMES`): what `plink_codes=True` reads by."""
 
 CONTIG_RANK: dict[str, int] = {name: rank for rank, name in enumerate([*_PRIMARY, "MT", "XY"])}
 """Sort rank of the canonical names; any other contig sorts after them, by name."""
@@ -787,9 +793,9 @@ def contig_map(source_names: list[str], *, plink_codes: bool = False) -> list[di
 
 def reads_plink_codes(mapping: Sequence[dict] | None) -> bool:
     """Whether a facet's `contig_map` shows PLINK's codes read: a code, bare or `chr`-prefixed (`PLINK_CODE_NAMES`),
-    mapped to the contig it numbers (`23` or `chr23` to `X`). Without the codes a code maps to itself, so this is
+    mapped to the contig it numbers (`23` or `chr23` to `X`), or `chrXY` mapped to `XY` (`PLINK_CHR_NAMES`). Without the codes a code maps to itself, so this is
     exact wherever the facet has rows on a coded contig, and False where it has none."""
-    return any(PLINK_CODE_NAMES.get(entry["source"]) == entry["chrom"] for entry in mapping or [])
+    return any(PLINK_CODE_NAMES.get(entry["source"], PLINK_CHR_NAMES.get(entry["source"])) == entry["chrom"] for entry in mapping or [])
 
 
 def header_chrom(name: str, mapping: Sequence[dict] | None) -> str:
@@ -882,12 +888,17 @@ def canonical_order(frame: pl.LazyFrame) -> pl.LazyFrame:
     `pos`, `end_pos`, and for `calls` `source_ref` and `alts`. Nulls sort last. Until a facet's
     sequence collection is known, the rank is the fixed one in `CONTIG_RANK`.
     """
-    names = frame.collect_schema().names()
+    return frame.sort(canonical_keys(frame.collect_schema().names()), nulls_last=True, maintain_order=True)
+
+
+def canonical_keys(names: Sequence[str]) -> list[pl.Expr]:
+    """The sort keys of `canonical_order` for a frame with columns `names` (`source_ref` and `alts` where it
+    has them), to be sorted with nulls last and the input order kept among ties."""
     rank = pl.col("chrom").replace_strict(CONTIG_RANK, default=len(CONTIG_RANK), return_dtype=pl.UInt16)
     keys: list[pl.Expr] = [pl.col("facet_id"), rank, pl.col("chrom"), pl.col("pos"), pl.col("end_pos")]
     if "source_ref" in names:
         keys += [pl.col("source_ref"), pl.col("alts").list.join(",")]
-    return frame.sort(keys, nulls_last=True, maintain_order=True)
+    return keys
 
 
 def empty(schema: pl.Schema) -> pl.LazyFrame:

@@ -537,6 +537,7 @@ def test_a_whole_genome_round_trip_on_a_real_grch38_collection(tmp_path: Path, t
         "##fileformat=VCFv4.2",
         *[f"##contig=<ID=chr{chrom},length={GRCH38[chrom]},assembly={NO_ALT}>" for chrom in [*autosomes, "X", "Y"]],
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">',
         COLUMNS,
     ]
     path = tmp_path / "genome.vcf"
@@ -545,7 +546,7 @@ def test_a_whole_genome_round_trip_on_a_real_grch38_collection(tmp_path: Path, t
     with path.open("a") as handle:
         rows.select(
             "chrom", "pos", pl.lit(".").alias("id"), "ref", pl.when(pl.col("index") % 8 == 0).then(pl.col("ref") + "T").otherwise(alt).alias("alt"),
-            pl.lit("50").alias("qual"), pl.lit("PASS").alias("filter"), pl.lit(".").alias("info"), pl.lit("GT").alias("format"), pl.lit("0/1").alias("S1"),
+            pl.lit("50").alias("qual"), pl.lit("PASS").alias("filter"), pl.lit(".").alias("info"), pl.lit("GT:DP").alias("format"), pl.lit("0/1:30").alias("S1"),
         ).write_csv(handle, separator="\t", include_header=False)  # fmt: skip
     loaded = resolve_ref(load(path), store, collection=digest)
     facet = loaded.facets.collect().row(0, named=True)

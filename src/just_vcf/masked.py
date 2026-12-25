@@ -107,7 +107,12 @@ _EXTENSIONS = frozenset({"fa", "fasta", "fna", "gz", "bgz", "bz2"})
 _BWAKIT = frozenset({"hs38", "hs38a", "hs38dh"})
 """bwakit's GRCh38 references: `run-gen-ref` builds all three from NCBI's full analysis set."""
 _GATK_BUNDLE = ("homo", "sapiens", "assembly38")
-"""The GATK bundle's `Homo_sapiens_assembly38`: its six masked chromosomes' dictionary md5s are NCBI's (docs/PROVENANCE.md)."""
+"""The GATK bundle's `Homo_sapiens_assembly38`: its six masked chromosomes' dictionary md5s are NCBI's (docs/PROVENANCE.md).
+DRAGEN-GATK's `Homo_sapiens_assembly38_masked` is that FASTA with its alt and HLA contigs masked further: its
+dictionary states the same six md5s (RM343)."""
+_MASKED_FURTHER = frozenset({"masked", "maskedgrc", "grc", "exclusions"})
+"""Words that say an edition is masked beyond the analysis sets: GIAB's `maskedGRC` sets (the GRC's exclusions
+on chr9, chr13, chr16, chr21 and chrX, RM343), DRAGEN-GATK's `_masked` (its alt and HLA contigs)."""
 
 
 def names_masked_edition(reference: str | None) -> bool:
@@ -125,7 +130,7 @@ def names_masked_edition(reference: str | None) -> bool:
     words = [word for word in _WORD.split(reference.lower()) if word]
     if any(word in _BWAKIT for word in words):
         return True
-    if tuple(words[:3]) == _GATK_BUNDLE and set(words[3:]) <= _EXTENSIONS:
+    if tuple(words[:3]) == _GATK_BUNDLE and set(words[3:]) <= _EXTENSIONS | {"masked"}:
         return True
     analysis_set = bool({"analysisset", "fullanalysisset"} & set(words)) or any(
         (a, b) == ("analysis", "set") for a, b in zip(words, words[1:])
@@ -214,7 +219,23 @@ def masking(
     found.contigs = tuple(sorted(chosen, key=lambda chrom: CONTIG_RANK[chrom]))
     if not found.contigs:
         found.basis = None
+    elif named and names_masked_further(reference):
+        found.warnings.append(
+            f"{why}, masked further than those sets (GIAB's maskedGRC, DRAGEN-GATK's _masked): only the sets' own spans are "
+            "read as no-call; its other masked spans are not known here, and the silence there reads as before"
+        )
     return found
+
+
+def names_masked_further(reference: str | None) -> bool:
+    """Whether `reference` names an edition built from the analysis sets and masked beyond them (RM343):
+    GIAB's `maskedGRC` sets, which add the GRC's exclusions (on chr9, chr13, chr16, chr21 and chrX), and
+    DRAGEN-GATK's `Homo_sapiens_assembly38_masked`, which masks its alt and HLA contigs. Such an edition
+    holds the 49 spans, since masking further only adds `N`; what else it masks is not in the package."""
+    if not names_masked_edition(reference) or reference is None:
+        return False
+    words = {word for part in reference.split("/") for word in _WORD.split(part.lower()) if word}
+    return bool(_MASKED_FURTHER & words)
 
 
 def span_block() -> pl.Expr:

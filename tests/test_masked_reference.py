@@ -20,6 +20,8 @@ from just_vcf import (
     Loaded,
     ReferenceStore,
     VcfWritten,
+    concordance,
+    consensus,
     load,
     query,
     reference_support,
@@ -29,10 +31,12 @@ from just_vcf import (
 )
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.callset import MIN_WGS_SITES
-from just_vcf.masked import DEFLINES_FILE, MASKS_FILE, masked_contigs, names_masked_edition
+from just_vcf.masked import DEFLINES_FILE, MASKS_FILE, masked_contigs, names_masked_edition, names_masked_further, rows_inside
+from just_vcf.relatedness import packaged_panel
 from just_vcf.schema import BLOCKS, conform
 from just_vcf.site_genotypes import SiteBasis, facet_of, panel_sites, read_site_genotypes
 from just_vcf.source import detect_source
+from test_consensus import TRIANGLE, rows_of
 
 GRCH38 = {chrom: next(iter(lengths)) for chrom, lengths in ASSEMBLY_LENGTHS["GRCh38"].items()}
 GRCH37 = {chrom: next(iter(lengths)) for chrom, lengths in ASSEMBLY_LENGTHS["GRCh37"].items()}
@@ -133,6 +137,7 @@ def test_the_packaged_masks_are_ncbis() -> None:
         "hs38DH.fa",
         "hs38.fa",
         "Homo_sapiens_assembly38.fasta",
+        "Homo_sapiens_assembly38_masked.fasta",
     ],
 )
 def test_the_masked_editions_are_named_by_the_sets_they_were_built_from(name: str) -> None:
@@ -156,6 +161,8 @@ def test_names_joined_by_a_slash_state_a_masked_edition_where_one_of_them_does(n
         None, "<file>", "hg38.fa", "Homo_sapiens.GRCh38.dna.primary_assembly.fa", "chm13v2.0_maskedY_rCRS.fa.gz", "hs37d5.fa", "GRCh38.fa",
         # Names RM340 keeps whole (`source._joined_names`): neither states the analysis sets.
         "GRCh38/hg38", "GRCh37/Mito:rCRS",
+        # GIAB's other masked GRCh38 and DRAGEN's own hg38: nothing fetched says they are built from the sets (RM343).
+        "GRCh38_masked_v2_decoy_gene.fasta.gz", "hg38-alt_masked.cnv.graph.hla.rna-8-1667497097-2",
     ],
 )
 def test_a_name_that_does_not_state_a_masked_edition_is_not_one(name: str | None) -> None:
@@ -586,3 +593,101 @@ def test_a_whole_genome_round_trip_on_a_real_grch38_collection(tmp_path: Path, t
         assert _support(again, [*inside, *beside, *on_y]) == before
         assert presence(again) == expected
 
+
+# --------------------------------------------------------------------------------------------------
+# RM343
+
+
+def test_the_dragen_gatk_masked_edition_and_giabs_masked_sets_are_named(tmp_path: Path) -> None:
+    """DRAGEN-GATK's `Homo_sapiens_assembly38_masked` (its dictionary states NCBI's six md5s; it masks
+    only alt and HLA contigs further) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's exclusions
+    masked too) hold the 49 spans: their names reach `facets.reference` and state them, with a warning that
+    what else they mask is not read."""
+    for name in (
+        "Homo_sapiens_assembly38_masked.fasta",
+        "GRCh38_GIABv3_no_alt_analysis_set_maskedGRC_decoys_MAP2K3_KMT2C_KCNJ18.fasta.gz",
+        "GCA_000001405.15_GRCh38_no_alt_analysis_set_maskedGRC_exclusions_v2.fasta.gz",
+    ):
+        assert detect_source([f"##reference=/refs/{name}"]).reference == name
+        assert names_masked_edition(name) and names_masked_further(name)
+        loaded = _load(tmp_path / "further.vcf", _header(name), rows=ROWS[:1])
+        assert set(_spans(loaded)) == set(masked_contigs())
+        assert [w for w in loaded.warnings if "masked further than those sets" in w]
+    assert not names_masked_further(NO_ALT) and not names_masked_further("hg38.fa")
+
+
+def test_ensembls_masked_chr_y_is_ncbis_by_md5(tmp_path: Path) -> None:
+    """Ensembl's releases 79 to 109 write chrY with its PARs as `N`, and its md5 is NCBI's masked chrY's
+    (measured, docs/PROVENANCE.md). Its file name states no release, so only the md5 tells: an Ensembl header
+    stating it masks Y; the same name with release 110's unmasked md5 masks nothing."""
+    name = "Homo_sapiens.GRCh38.dna.primary_assembly.fa"
+    masked_y = _load(tmp_path / "e105.vcf", _header(name, md5s={"Y": CHR_Y_M5}), rows=ROWS[:1])
+    assert _spans(masked_y) == {"Y": list(Y_PARS)}
+    unmasked_y = _load(tmp_path / "e110.vcf", _header(name, md5s={"Y": CHR_Y_UNMASKED_M5}), rows=ROWS[:1])
+    assert _spans(unmasked_y) == {}
+
+
+def test_no_packaged_relatedness_site_falls_in_a_span() -> None:
+    """RM343 item 4: somalier's `--unknown` reads a weak reference's silence as hom-ref and never sees the
+    spans; none of the packaged GRCh38 sites falls inside them, so nothing reads wrong today. The control: a
+    site put inside chr5's span is counted by the same check."""
+    panel = packaged_panel("GRCh38")
+    assert panel is not None
+    sites = panel.sites.select("chrom", "pos", pl.lit(None, dtype=pl.UInt32).alias("end_pos"))
+    assert rows_inside(sites.lazy(), tuple(masked_contigs())) == 0
+    planted = pl.concat([sites, pl.DataFrame({"chrom": ["5"], "pos": [CHR5_MASK[0] + 1], "end_pos": [None]}, schema=sites.schema)])
+    assert rows_inside(planted.lazy(), tuple(masked_contigs())) == 1
+
+
+def test_concordance_reads_a_masked_facets_silence_as_unknown(tmp_path: Path) -> None:
+    """RM343 item 6: `a` carries an SNV inside chr5's span; `b`, a whole genome on the analysis set, is
+    silent there: its silence is a no-call block. The control, `b` on UCSC's unmasked hg38, reads it as reference."""
+    a = _load(tmp_path / "a.vcf", _header("hg38.fa"), rows=[f"chr5\t{CHR5_MASK[0] + 10}\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"])
+    inside_b = _genome(_load(tmp_path / "b.vcf", _header(NO_ALT), rows=ROWS[:1]))
+    plain_b = _genome(_load(tmp_path / "c.vcf", _header("hg38.fa"), rows=ROWS[:1]))
+    for b, expected in ((inside_b, "no_call_block"), (plain_b, "reference")):
+        sites = concordance(a, b).sites.collect().filter(pl.col("pos") == CHR5_MASK[0] + 10)
+        assert sites.select("agreement", "absence").rows() == [("only_a", expected)]
+
+
+def test_consensus_counts_a_masked_facets_silence_as_silent(tmp_path: Path) -> None:
+    """RM343 item 6: the same pair through `consensus`. Inside the mask `y` neither supports nor contradicts
+    `x`'s allele; on the unmasked control its silence contradicts it."""
+    def facet(name: str, reference: str, rows: list[str], caller: str) -> Loaded:
+        loaded = _genome(_load(tmp_path / f"{name}.vcf", _header(reference), rows=rows))
+        return Loaded(facets=loaded.facets.with_columns(pl.lit(caller).alias("caller"), pl.lit("1").alias("caller_version")), calls=loaded.calls, blocks=loaded.blocks)
+
+    x = facet("x", "hg38.fa", [f"chr5\t{CHR5_MASK[0] + 10}\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"], "X")
+    for reference, expected in ((NO_ALT, (1, 0, 1)), ("hg38.fa", (1, 1, 0))):
+        y = facet(f"y_{reference}", reference, ROWS[:1], "Y")
+        (row,) = [r for r in rows_of(consensus([x, y], atlas=TRIANGLE)) if r["pos"] == CHR5_MASK[0] + 10]
+        assert (row["s_supported"], row["s_contradicted"], row["s_silent"]) == expected, reference
+
+
+def test_the_store_lists_its_masked_sequences_by_md5(tmp_path: Path) -> None:
+    """RM343 item 1, the negative: a collection none of whose sequences is a masked chromosome lists none,
+    whatever they are named (`chrY`, `chr5`)."""
+    store = ReferenceStore.open(tmp_path / "store")
+    fasta = tmp_path / "y.fa"
+    fasta.write_text(">chrY\n" + "ACGT" * 25 + "\n>chr5\n" + "TTGCA" * 20 + "\n")
+    digest = store.add_fasta(fasta, assembly_label="GRCh38")
+    assert store.masked_contigs(digest) == {}
+
+
+def test_the_masked_sequences_hold_n_over_the_spans(test_reference_dir: Path) -> None:
+    """RM343 item 1 on a real store (`JUST_VCF_TEST_REFERENCE_DIR`): every sequence `masked_contigs` lists
+    is `N` at the start, middle and end of each masked span, and every other GRCh38 collection's sequence of
+    those chromosomes holds a base there. With an unmasked store (Ensembl) only the second half runs."""
+    store = ReferenceStore.open(test_reference_dir)
+    table = masked_contigs()
+    for digest in store.collections():
+        if store.assembly_label(digest) != "GRCh38":
+            continue
+        listed = store.masked_contigs(digest)
+        assert set(listed) in (set(), set(table)), "an analysis-set edition masks all six"
+        for chrom, served in store.contigs_by_chrom(digest).items():
+            if chrom not in table or len(served) != 1:
+                continue
+            probes = [(p - 1, p) for start, end in table[chrom].spans for p in (start, (start + end) // 2, end)]
+            bases = set(store.fetch(served[0], probes))
+            assert (bases == {"N"}) is (chrom in listed), (digest, chrom)

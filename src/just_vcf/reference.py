@@ -48,7 +48,7 @@ import polars as pl
 from gtars.refget import RefgetStore
 
 from just_vcf.assembly import RowsInference, infer_assembly_from_rows, sample_snv_rows
-from just_vcf import cache, callset
+from just_vcf import cache, callset, masked
 from just_vcf.contig_names import scaffold_names
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches
 from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS
@@ -329,6 +329,23 @@ class ReferenceStore:
         for chrom, served_by in _REF_SPAN_FOR.items():
             by_canonical[chrom] = by_canonical.get(served_by, [])
         return by_canonical
+
+    def masked_contigs(self, digest: str) -> dict[str, Contig]:
+        """The collection's sequences that are a hard-masked GRCh38 analysis set's chromosome, by canonical
+        `chrom` (RM343): those whose md5 is NCBI's `M5:` for that chromosome (`masked.masked_contigs`), so
+        `N` covers its masked spans. Read-only, from the store's metadata, never its bases; empty for a
+        collection that holds none (an unmasked edition, another assembly). A chromosome the collection
+        serves twice is listed where one of its sequences is the masked one.
+
+        It says which sequences are masked, never which edition or release a collection is: the store
+        records neither, and `masked.masking` does not read it (a facet's mask is what its header states)."""
+        table = masked.masked_contigs()
+        found: dict[str, Contig] = {}
+        for contig in self.contigs(digest):
+            chrom = canonical_chrom(contig.name)
+            if chrom in table and contig.md5.lower() == table[chrom].md5:
+                found.setdefault(chrom, contig)
+        return found
 
     def assembly_label(self, digest: str) -> str | None:
         """The collection's assembly: from contig 1's length, else the one label asserted for it."""

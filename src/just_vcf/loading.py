@@ -68,10 +68,12 @@ order. A contig over the bound is a part of its own; contigs under it share one,
 with a few rows each costs a few files, not one each (F24). The sort at load holds one part in memory."""
 
 _IMPUTED_FORMATS = frozenset({"genes_for_good_imputed"})
-_UNKNOWN_CALLSET_FORMATS = frozenset({"plink_23", "genos", "color_genotypes"})
+_UNKNOWN_CALLSET_FORMATS = frozenset({"plink_23", "genos", "color_genotypes", "dna_land"})
 """Formats whose callset type the file does not say. PLINK's 23andMe layout is written from any source
 (the one real file looks imputed or sequenced). Genos reports exome sequencing at a request list of
-sites, and Color does not say which assay its trait SNPs come from; RM4 infers either."""
+sites, and Color does not say which assay its trait SNPs come from; RM4 infers either. DNA.Land imputed
+the uploads it took, and its 23andMe-layout file does not say whether it holds those or the measured
+calls (RM325)."""
 
 
 class UnsupportedFormatError(ValueError):

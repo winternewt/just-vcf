@@ -1,7 +1,7 @@
 """Load the vendor genotype tables that are not 23andMe-shaped into `calls` rows.
 
-Covers AncestryDNA, FamilyTreeDNA (both comma and space-separated exports), the vendor-neutral
-`RSID,CHROMOSOME,POSITION,RESULT` table (MyHeritage and Vitagene exports land there), Color
+Covers AncestryDNA, FamilyTreeDNA (both comma and space-separated exports), MyHeritage, the vendor-neutral
+`RSID,CHROMOSOME,POSITION,RESULT` table (Vitagene exports, and MyHeritage's without its preamble), Color
 `discovery_genotypes.csv`, deCODEme, Genos, and Illumina GenomeStudio Final Reports. Every format is read
 through its `FormatSpec`: where the column names are, their alias spellings, the delimiter, the
 coordinate convention and the no-call spellings. Columns are found by name, never by position, except
@@ -50,6 +50,7 @@ FORMATS: frozenset[str] = frozenset(
         "ftdna",
         "ftdna_space",
         "rsid_result_csv",
+        "myheritage",
         "color_genotypes",
         "decodeme",
         "genos",
@@ -60,7 +61,7 @@ FORMATS: frozenset[str] = frozenset(
 
 _COMPLEMENT = {"A": "T", "C": "G", "G": "C", "T": "A"}
 
-_NO_CALL_WIDTH: dict[str, int] = {"ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "illumina_final_report": 2}
+_NO_CALL_WIDTH: dict[str, int] = {"ftdna": 2, "ftdna_space": 2, "rsid_result_csv": 2, "myheritage": 2, "illumina_final_report": 2}
 """Formats whose no-call spelling is a token in a field that holds two letters on every called row
 (`---`, a Final Report's `-`): it stands for two missing alleles. See `one_field_alleles`."""
 
@@ -69,6 +70,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "ftdna": ("rsid", "chromosome", "position", "genotype"),
     "ftdna_space": ("rsid", "chromosome", "position", "genotype"),
     "rsid_result_csv": ("rsid", "chromosome", "position", "genotype"),
+    "myheritage": ("rsid", "chromosome", "position", "genotype"),
     "color_genotypes": ("rsid", "chromosome", "position", "genotype"),
     "decodeme": ("rsid", "chromosome", "position", "strand", "genotype"),
     "genos": ("chromosome", "begin", "end", "rsid", "genotype"),

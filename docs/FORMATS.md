@@ -72,14 +72,23 @@ it is registered too late or detects too loosely.
 | Loader | Formats |
 |---|---|
 | `loaders.vcf` | `vcf`, `vcf_cgi`, `vcf_freebayes_varscan2`, `vcf_no_meta`, `bcf` |
-| `loaders.rsid_table` | `23andme`, `23andme_csv`, `living_dna`, `selfdecode`, `plink_23`, `genes_for_good`, `genes_for_good_imputed`, `rsid_table`, `rsid_table_headerless` |
-| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report` |
+| `loaders.rsid_table` | `23andme`, `23andme_csv`, `living_dna`, `selfdecode`, `plink_23`, `genes_for_good`, `genes_for_good_imputed`, `wegene`, `23mofang`, `dna_land`, `adntro`, `tellmegen`, `rsid_table`, `rsid_table_headerless` |
+| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `myheritage`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report` |
 | `loaders.keyvalue` | `freebayes_varscan2_keyvalue`: one facet per caller (SCHEMA Decision 8) |
 | `loaders.cgi` | `cgi_var`, `cgi_master_var`: Complete Genomics loci into calls and blocks |
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
 | `loaders.nirvana` | `nirvana_json`: the VCF records Illumina's Annotation Engine annotated, one facet per sample |
 | `loaders.pgen` | `pgen`: a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) through polars-bio, one facet per sample |
 | `loaders.vcf_zarr` | `vcf_zarr`: a VCF Zarr 0.4 store, read by polars-bio and made rows by the VCF loader's rules |
+
+**A vendor is claimed only where the file names one** (RM325). WeGene, 23Mofang, DNA.Land, ADNTRO and tellmeGen
+write the 23andMe layout under a vendor line; each has its own id, read by `loaders.rsid_table`, so the facet's
+`vendor` is that vendor, and WeGene's and ADNTRO's stated build 37 is read. The same rows under no vendor line stay
+`rsid_table`, vendor null. These were specified from the synthetic samples of the `snps` package (apriha/snps at
+e5f50eb7, read and never run; docs/PROVENANCE.md), whose headers are shortened, so each signature is the vendor line
+the sample opens with, anchored to line 1; none was checked on a real file, since PGP-HMS holds none in these layouts.
+tellmeGen's ids are mostly GSA probe names (`1:752566`), kept as written, and `.` is no id. A DNA.Land file's callset
+type is unknown: DNA.Land imputed what it was given, and the file does not say which it holds.
 
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,
@@ -92,9 +101,9 @@ spellings. Columns the frames do not carry are listed by their file names in `fa
 its format needs is refused with `TableLayoutError`. A Final Report's plus-strand alleles are read from
 one field (`Alleles - Plus`) or from one column per allele (`Allele1 - Plus`, `Allele2 - Plus`, RM333),
 as the file states them; a report with only Forward, Design or Top alleles is refused, since putting
-those on the plus strand needs the manifest. MyHeritage exports load as `rsid_result_csv`
-(the `ftdna` spec excludes them), with the vendor left unclaimed; no MyHeritage file was available to
-check that against. A table with a sample column (a Final Report of several samples, Color) loads one
+those on the plus strand needs the manifest. A MyHeritage export whose preamble names MyHeritage loads as
+`myheritage` (RM325); the same table without that line is `rsid_result_csv`, its vendor unclaimed (the `ftdna`
+spec excludes both). No real MyHeritage file was available to check either against. A table with a sample column (a Final Report of several samples, Color) loads one
 sample at a time: `load(path, sample=…)`, with `just_vcf.table_samples(path)` listing the ids in the
 order they first appear, as `vcf_samples` does for a VCF.
 

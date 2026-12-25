@@ -395,6 +395,36 @@ FTDNA_SPACE = FormatSpec(
     ),
 )
 
+MYHERITAGE = FormatSpec(
+    id="myheritage",
+    family=Family.GENOTYPE_TABLE,
+    vendor="MyHeritage",
+    description="MyHeritage DNA raw data CSV: the `RSID,CHROMOSOME,POSITION,RESULT` table under a preamble naming MyHeritage.",
+    detection=Detection(patterns=(r"^#[^\n]*\bMyHeritage\b", rf"^{_RSID_RESULT_HEADER}")),
+    comment_prefix="#",
+    delimiter=",",
+    header=HeaderMode.LINE,
+    columns=_RSID_RESULT_COLUMNS,
+    genotype_encoding="two allele letters in one field, every field double-quoted",
+    no_call=("--",),
+    notes=(
+        "Specified from the synthetic samples of the `snps` package (apriha/snps at e5f50eb7), whose preamble is "
+        "one line; the PGP-HMS uploads labelled MyHeritage are not on disk (RM325). No build hint is declared, "
+        "since no real preamble was available to check its wording.",
+        "A newer variant doubles every quote inside the row (`\"rs4477212\"\",\"\"1\"\",…`): stripping the quotes "
+        "around each comma-separated field reads it as the plain one.",
+        "Without a comment naming MyHeritage the same table is `rsid_result_csv`, vendor unclaimed.",
+    ),
+    example=(
+        "# MyHeritage DNA raw data.\n"
+        "RSID,CHROMOSOME,POSITION,RESULT\n"
+        '"rs4477212","1","82154","AA"\n'
+        '"rs3094315","1","752566","AG"\n'
+        '"rs3131972","1","752721","--"\n'
+        '"rs12562034","1","768448","GG"\n'
+    ),
+)
+
 RSID_RESULT_CSV = FormatSpec(
     id="rsid_result_csv",
     family=Family.GENOTYPE_TABLE,
@@ -439,6 +469,7 @@ SPECS: tuple[FormatSpec, ...] = (
     GENOGRAPHIC_GENO2,
     FTDNA,
     FTDNA_SPACE,
+    MYHERITAGE,
 )
 GENOGRAPHIC_GENO2_HEADERLESS = replace(
     GENOGRAPHIC_GENO2,

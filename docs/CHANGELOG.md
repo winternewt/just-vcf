@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Exports whose first line names their vendor get that vendor** (RM325, from the pm's survey of the `snps`
+  package's sample inputs). New format ids `wegene`, `23mofang`, `dna_land`, `adntro` and `tellmegen` (the 23andMe
+  layout under a vendor line, read by `loaders.rsid_table`) and `myheritage` (the `RSID,CHROMOSOME,POSITION,RESULT`
+  table under a comment naming MyHeritage, read by `loaders.table`, its chip inferred by marker overlap as
+  `rsid_result_csv`'s is). WeGene's and ADNTRO's stated build 37 is now read. ADNTRO's space-separated column line
+  and tellmeGen's commented form (GSA probe names as ids, `.` for none) were refused and now load. A DNA.Land file's
+  `callset_type` is null: the file does not say whether it holds imputed calls. **Values change** on such files:
+  WeGene, 23Mofang and DNA.Land exports loaded as `rsid_table` and MyHeritage's as `rsid_result_csv`, with vendor
+  null; their `format_id`, `vendor` and therefore `facet_id` change. The signatures come from `snps`' synthetic
+  samples, whose headers are shortened; no real export of these vendors was available to check them.
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

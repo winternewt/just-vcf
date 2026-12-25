@@ -37,6 +37,7 @@ LAYOUTS: dict[str, Layout] = {
     "ftdna": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=","),
     "ftdna_space": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=" "),
     "rsid_result_csv": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=","),
+    "myheritage": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), delimiter=","),
     "color_genotypes": Layout(rsid=3, chrom=1, pos=2, genotype=(4,), offset=1, delimiter=","),
     "decodeme": Layout(rsid=0, chrom=2, pos=3, genotype=(5,), delimiter=","),
     "genos": Layout(rsid=3, chrom=0, pos=1, genotype=(4,), offset=1, header=False),

@@ -1707,7 +1707,10 @@ holding that collection and the target.
      one ploidy, which this run's 73 haploid calls on chr21 and chr22 would leave unknown everywhere; the contig's
      majority, which writes a male's non-PAR X diploid.
    - The count when off is the same work as when on: the whole silent genome is compared once between the two
-     assemblies per lift of a plain whole-genome VCF, as a gVCF's blocks are (3a). It is cached with the lift.
+     assemblies per lift of a plain whole-genome VCF, as a gVCF's blocks are (3a), and cached with the lift. Timed on
+     the whole HG002 file with chr21 and chr22 in the store (the silence of 99 Mb of GRCh37 compared, two threads, the machine
+     busy with other work): 134 s with the silence counted, against 129 s for the same facet with its silence unread.
+     Rejected: counting only when asked, which leaves a plain-VCF user no sign of what the lift passed over.
 
 4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
    `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's

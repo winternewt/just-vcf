@@ -63,7 +63,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM377 — Store and masked-edition residuals after RM375 and RM370
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm377-store-residuals · **Owner:** lead
 
 Severity: low · Status: not started; RM375's and RM370's residuals
 

@@ -128,6 +128,20 @@ derived rows (341 of 341), and decide what becomes of the RM355 merge's `ref_blo
 target REF, 53edd08) and the older swap case (a `0/0` whose target base is its ALT becomes `1/1`) by the same evidence. Tests
 fail on main first; SCHEMA "Lifting", the CHANGELOG and `tests/test_liftover_derived_hg002.py` say it. Before 0.3.0.
 
+## RM379 — Check what just-vcf keeps on /data against stored digests (the 2026-12-24 copy from the old NTFS disk)
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; october-mx/sysadmin, 2026-12-25: /data's Btrfs scrub is clean (desk #1313), so the
+rm327 chr7 damage came in with the 2026-12-24 copy from the old NTFS disk, and anything else copied that day is suspect
+
+Check, read-only, everything under /data/just-dna-cache that just-vcf or its tests read, against a digest kept apart from
+the file: the GIAB downloads (rm337, rm351, rm355) against GIAB's published md5s; the refget stores by `just-vcf
+verify-reference` (rm351 checked 4/4 on 2026-12-25); the chains against UCSC's md5sum.txt; RM322's 12 HG002 facets
+(rm322) and the default cache's `frames/`, `pgen/` and `stats/` against their manifests' digests where the manifests keep
+one (where they do not, say so: a cache entry is rebuilt by `clear_cache`, a download is fetched again). Anything damaged is
+fetched again onto /cache and its paths moved in PROVENANCE and the tests. Where a manifest keeps no content digest, file
+that as its own item.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

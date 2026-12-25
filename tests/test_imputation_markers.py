@@ -498,17 +498,20 @@ def test_resolved_codes_keep_their_kind_and_the_tested_alternate_is_read_from_a_
 ) -> None:
     """A1, A3: DESIGN 3 rows 9 to 12 on the loader's own rows. A pair on the minus strand is turned to the plus one, and one
     without the reference base names no alternate."""
-    first, second, third = CONTIG[99], CONTIG[199], CONTIG[299]
+    # One reference base on each side of its sorted pair (A or C, G or T).
+    one = next(pos for pos in range(100, 200) if CONTIG[pos - 1] in "AC")
+    two = next(pos for pos in range(200, 300) if CONTIG[pos - 1] in "GT")
+    first, second, third = CONTIG[one - 1], CONTIG[two - 1], CONTIG[299]
     turn = {"A": "T", "C": "G", "G": "C", "T": "A"}
     others = [base for base in "ACGT" if base != third]
     manifest = [
-        probe_row("rs100", f"[{first}/{SWAP[first]}]", "1", 100, "TOP", "ACGT[A/G]TTGA"),
-        probe_row("GSA-rs200", f"[{turn[SWAP[second]]}/{turn[second]}]", "1", 200, "TOP", "ACGT[A/G]TTGA", ref_strand="-"),
+        probe_row("rs100", f"[{first}/{SWAP[first]}]", "1", one, "TOP", "ACGT[A/G]TTGA"),
+        probe_row("GSA-rs200", f"[{turn[SWAP[second]]}/{turn[second]}]", "1", two, "TOP", "ACGT[A/G]TTGA", ref_strand="-"),
         probe_row("rs300", f"[{others[0]}/{others[1]}]", "1", 300, "TOP", "ACGT[A/G]TTGA"),
         probe_row("rs500", "[I/D]", "1", 501, "PLUS", deletion(500, 3)[1], build="38"),
         probe_row("rs1000", "[D/I]", "1", 1001, "PLUS", insertion(1000, "TTGCAG"), build="38"),
     ]
-    rows = [("rs100", "1", 100, first * 2), ("rs200", "1", 200, second * 2), ("rs300", "1", 300, third * 2), ("rs400", "1", 400, CONTIG[399] * 2),
+    rows = [("rs100", "1", one, first * 2), ("rs200", "1", two, second * 2), ("rs300", "1", 300, third * 2), ("rs400", "1", 400, CONTIG[399] * 2),
             ("rs500", "1", 501, "DI"), ("rs1000", "1", 1001, "DD")]  # fmt: skip
     path = coded_export(tmp_path, rows)
     assert tested_alleles(resolve_ref(on_grch38(path), store)) is None, "no manifest configured: not known, not none"
@@ -524,15 +527,15 @@ def test_resolved_codes_keep_their_kind_and_the_tested_alternate_is_read_from_a_
         return next(other for other in "ACGT" if other not in (base, SWAP[base]))
 
     records = sites(
-        *[(pos, CONTIG[pos - 1], alt, ac, "1") for pos in (100, 200) for alt, ac in ((SWAP[CONTIG[pos - 1]], 1), (rarer(CONTIG[pos - 1]), 50))],
+        *[(pos, CONTIG[pos - 1], alt, ac, "1") for pos in (one, two) for alt, ac in ((SWAP[CONTIG[pos - 1]], 1), (rarer(CONTIG[pos - 1]), 50))],
         (300, third, others[1], 9, "1"), (400, CONTIG[399], SWAP[CONTIG[399]], 9, "1"),
         (501, CONTIG[500:504], CONTIG[503], 9, "1"), (1001, CONTIG[1000], SWAP[CONTIG[1000]], 9, "1"),
     )  # fmt: skip
     fit = fit_markers(loaded, records, tested=known)
     assert_adds_up(fit, loaded)
     assert fit.target.select("pos", "alt", "copies").rows() == [
-        (100, SWAP[first], 0), (200, SWAP[second], 0), (300, others[1], 0), (400, SWAP[CONTIG[399]], 0), (501, CONTIG[503], 1),
+        (one, SWAP[first], 0), (two, SWAP[second], 0), (300, others[1], 0), (400, SWAP[CONTIG[399]], 0), (501, CONTIG[503], 1),
     ]  # fmt: skip
     assert fit.report.filter(pl.col("pos") == 1001).select("reason", "valid_call").row(0) == ("tested_allele_unknown", True)
     without = fit_markers(loaded, records)
-    assert without.target.filter(pl.col("pos") == 100)["alt"].item() == rarer(first), "the control: untold, the commonest is sent"
+    assert without.target.filter(pl.col("pos") == one)["alt"].item() == rarer(first), "the control: untold, the commonest is sent"

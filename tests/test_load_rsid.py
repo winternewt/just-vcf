@@ -52,7 +52,8 @@ def test_every_loadable_example_round_trips(tmp_path: Path, format_id: str) -> N
     assert facet["format_id"].to_list() == [format_id]
     assert calls.height == len(rows)
     assert sorted(calls["source_gt"].to_list()) == sorted(r[3] for r in rows)
-    assert set(calls["ids"].list.first().to_list()) == {r[0] for r in rows}
+    # An id of `.` is no id (`text.ids_expr`): tellmeGen writes it where a probe has none.
+    assert set(calls["ids"].list.first().to_list()) == {None if r[0] == "." else r[0] for r in rows}
     assert sorted(zip(calls["chrom"], calls["pos"])) == sorted((canonical_chrom(r[1], plink_codes=True), int(r[2])) for r in rows)
     no_calls = {r[0] for r in rows if r[3] in spec.no_call}
     all_null = calls.filter(pl.col("gt_alleles").list.eval(pl.element().is_null()).list.all())
@@ -386,7 +387,8 @@ def test_real_23andme_export(pgp_participants: Path) -> None:
     assert calls.filter(pl.col("gt_alleles").list.eval(pl.element().is_null()).list.all()).height == sum(
         r[3].strip() == "--" for r in rows
     )
-    assert set(calls["ids"].list.first().to_list()) == {r[0] for r in rows}
+    # An id of `.` is no id (`text.ids_expr`): tellmeGen writes it where a probe has none.
+    assert set(calls["ids"].list.first().to_list()) == {None if r[0] == "." else r[0] for r in rows}
     assert calls["pos"].to_list() == canonical_positions(calls)
     assert loaded.facets.collect()["assembly_label"][0] in {"GRCh36", "GRCh37"}
 

@@ -5509,6 +5509,16 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **Formats added, still 0.0.29** (2026-12-25, RM325: the layouts the `snps` package reads): no column changes, so
+  `SCHEMA_VERSION` stays. Thirteen format ids load into the frames as they are (docs/FORMATS.md): `wegene`, `23mofang`,
+  `dna_land`, `adntro`, `tellmegen`, `myheritage`, `named_genotype_table`, `mapmygenome`, `diagnomics`,
+  `23andme_alleles`, `ftdna_famfinder`, `circledna`, `genomestudio_table`. `vendor` is filled where line 1 names the
+  vendor and null for `named_genotype_table`; `callset_type` is null for `dna_land`, `named_genotype_table`,
+  `diagnomics` and `circledna` (CircleDNA's table is sequencing output, never `array`, never `wgs`), so `absence_means`
+  stays `unknown`. `chip` is inferred by marker overlap for `myheritage`, `ftdna_famfinder` and `genomestudio_table`.
+  **Values change** on WeGene, 23Mofang and DNA.Land files (were `rsid_table`) and MyHeritage files (were
+  `rsid_result_csv`): `format_id`, `vendor`, WeGene's `assembly_label`, DNA.Land's `callset_type`, and so `facet_id`.
+
 - **No version change** (2026-12-25, RM352 with RM355, at their merge): no column changes. A `0/0` naming an ALT
   whose lift adds the target's REF (step 3) is marked `evidence_basis = ref_block`, a reference call re-spelled
   ("Lifting", step 3a; `LIFT_VERSION` 25), and the report says `lift_derived` beside `lift_ref_added`. **Values

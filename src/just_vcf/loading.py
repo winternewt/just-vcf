@@ -74,10 +74,23 @@ order. A contig over the bound is a part of its own; contigs under it share one,
 with a few rows each costs a few files, not one each (F24). The sort at load holds one part in memory."""
 
 _IMPUTED_FORMATS = frozenset({"genes_for_good_imputed"})
-_UNKNOWN_CALLSET_FORMATS = frozenset({"plink_23", "genos", "color_genotypes"})
+_UNKNOWN_CALLSET_FORMATS = frozenset(
+    {"plink_23", "genos", "color_genotypes", "dna_land", "named_genotype_table", "diagnomics", "circledna"}
+)
 """Formats whose callset type the file does not say. PLINK's 23andMe layout is written from any source
 (the one real file looks imputed or sequenced). Genos reports exome sequencing at a request list of
-sites, and Color does not say which assay its trait SNPs come from; RM4 infers either."""
+sites, and Color does not say which assay its trait SNPs come from; RM4 infers either. DNA.Land imputed
+the uploads it took, and its 23andMe-layout file does not say whether it holds those or the measured
+calls (RM325). A table found by its column line comes from anywhere (Sano's says its rows come from a VCF),
+and Diagnomics does not say which assay its calls come from, while its no-call `.` is VCF's spelling, not an
+array export's. CircleDNA's table is sequencing output (an exome
+by `snps`' reading), never an array, and the file does not say whether exome or genome: null, so absence never
+reads as reference.
+
+The rule for every other genotype table is `array`: a vendor export of one genotype per site in an array export's
+layout, its rows from a chip unless the file or its layout points elsewhere (an imputation, a VCF's spelling, a
+source that may be anything). RM325's 23Mofang, tellmeGen (GSA probe names as ids), Mapmygenome, ADNTRO, WeGene,
+MyHeritage, 23andMe's and Family Finder's allele layouts and the GenomeStudio table are `array` by it."""
 
 
 class UnsupportedFormatError(ValueError):
@@ -327,7 +340,9 @@ def _load_table(sniffed: Sniffed, sample: str | None) -> Loaded:
     build = read.build if read.rows_state_build else sniffed.build or _sibling_build(sniffed)
     options = {} if read.sample_index is None else {"sample_index": read.sample_index}
     extra = {"sample": read.sample, "dropped_fields": read.dropped_columns, **_chip(sniffed.format, data, read.calls, read.warnings)}
-    return _array_loaded(sniffed, _array_facet(sniffed, read.calls, read.warnings, build=build, options=options, extra=extra), read.warnings)
+    plink_codes = sniffed.format not in table.SEQUENCED
+    facet = _array_facet(sniffed, read.calls, read.warnings, build=build, options=options, extra=extra, plink_codes=plink_codes)
+    return _array_loaded(sniffed, facet, read.warnings)
 
 
 def _load_site_table(sniffed: Sniffed) -> Loaded:
@@ -860,6 +875,7 @@ def _array_facet(
     build: str | None,
     options: dict,
     extra: dict,
+    plink_codes: bool = True,
 ) -> tuple[dict, pl.LazyFrame]:
     """One facet of a genotype table: an array-like facet row and its calls, in canonical order; a warning
     on its contigs goes to `warnings`."""
@@ -885,8 +901,9 @@ def _array_facet(
         "assembly_label_basis": AssemblyLabelBasis.STATED.value if build else None,
         "callset_type": callset.value if callset else None,
         "absence_means": AbsenceMeans.UNKNOWN.value,
-        # An array export's 23 to 26 are PLINK's codes, as its rows were read (`text.chrom_columns`).
-        "contig_map": _contigs(calls["source_chrom"].unique().to_list(), warnings, plink_codes=True),
+        # An array export's 23 to 26 are PLINK's codes, as its rows were read (`text.chrom_columns`); a sequenced
+        # table's are not (`table.SEQUENCED`).
+        "contig_map": _contigs(calls["source_chrom"].unique().to_list(), warnings, plink_codes=plink_codes),
         **{name: value for name, value in extra.items() if value is not None},
     }
     return facet, canonical_order(rsid_table.to_calls_frame(calls, facet_id))

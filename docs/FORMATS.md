@@ -76,14 +76,63 @@ it is registered too late or detects too loosely.
 | Loader | Formats |
 |---|---|
 | `loaders.vcf` | `vcf`, `vcf_cgi`, `vcf_freebayes_varscan2`, `vcf_no_meta`, `bcf` |
-| `loaders.rsid_table` | `23andme`, `23andme_csv`, `living_dna`, `selfdecode`, `plink_23`, `genes_for_good`, `genes_for_good_imputed`, `rsid_table`, `rsid_table_headerless` |
-| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report` |
+| `loaders.rsid_table` | `23andme`, `23andme_csv`, `living_dna`, `selfdecode`, `plink_23`, `genes_for_good`, `genes_for_good_imputed`, `wegene`, `23mofang`, `dna_land`, `adntro`, `tellmegen`, `rsid_table`, `rsid_table_headerless` |
+| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `myheritage`, `23andme_alleles`, `ftdna_famfinder`, `circledna`, `mapmygenome`, `diagnomics`, `named_genotype_table`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report`, `genomestudio_table` |
 | `loaders.keyvalue` | `freebayes_varscan2_keyvalue`: one facet per caller (SCHEMA Decision 8) |
 | `loaders.cgi` | `cgi_var`, `cgi_master_var`: Complete Genomics loci into calls and blocks |
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
 | `loaders.nirvana` | `nirvana_json`: the VCF records Illumina's Annotation Engine annotated, one facet per sample |
 | `loaders.pgen` | `pgen`: a PLINK 2 fileset (`.pgen`, `.pvar`, `.psam`) through polars-bio, one facet per sample |
 | `loaders.vcf_zarr` | `vcf_zarr`: a VCF Zarr 0.4 store, read by polars-bio and made rows by the VCF loader's rules |
+
+**A vendor is claimed only where the file names one** (RM325). WeGene, 23Mofang, DNA.Land, ADNTRO and tellmeGen
+write the 23andMe layout under a vendor line; each has its own id, read by `loaders.rsid_table`, so the facet's
+`vendor` is that vendor, and WeGene's and ADNTRO's stated build 37 is read. The same rows under no vendor line stay
+`rsid_table`, vendor null. These were specified from the synthetic samples of the `snps` package (apriha/snps at
+e5f50eb7, read and never run; docs/PROVENANCE.md), whose headers are shortened, so each signature is the vendor line
+the sample opens with, anchored to line 1; none was checked on a real file, since PGP-HMS holds none in these layouts.
+tellmeGen's ids are mostly GSA probe names (`1:752566`), kept as written, and `.` is no id. A DNA.Land file's callset
+type is unknown: DNA.Land imputed what it was given, and the file does not say which it holds.
+
+**A column line that is not a comment** (RM325): `named_genotype_table` is the fallback for a table whose first
+line that is neither blank nor a `#` comment names an id, a chromosome, a position, and a genotype or two allele
+columns, in that order and in any case (`rsid\tChromosome\tposition\tgenotype`, `rsID\tCHROM\tPOS\tGENOTYPE`,
+`rsid chromosome position allele_1 allele_2`). It covers tellmeGen's export without a preamble, the table `snps`
+calls PLINK text, Sano's export and hand-made tables; Mapmygenome's current export (build 37 stated) and Diagnomics'
+have their own ids where line 1 names the vendor. `loaders.table` reads the delimiter off the column line (tab, else
+comma, else runs of blanks) and the genotype from the one field or the two allele columns the file names; `--` and
+`.` in the genotype field, and `-`, `0` or `.` in an allele column, are no-calls. A wider column line (a fifth
+column) or names in another order are not matched. The vendor is unclaimed and the callset type unknown, except
+Mapmygenome's, an array.
+
+**A commented column line over one allele per column** (RM325): 23andMe's export written as
+`# rsid\tchromosome\tposition\tallele1\tallele2` (`23andme_alleles`, detected by 23andMe's own first line, its build
+read as for `23andme`) and FamilyTreeDNA Family Finder's `# name,chromosome,position,allele1,allele2` under a line naming it
+(`ftdna_famfinder`). `loaders.table` reads a `HeaderMode.COMMENTED` column line as the last comment line before the
+data, matched by name as a `LINE` one is; `source_gt` is the two letters joined and `-` is a missing allele. `snps`'
+sample of the first opens with a shortened `# 23andMe`, which is not taken as 23andMe's.
+
+**CircleDNA** (`circledna`, RM325) writes sequencing genotypes as `# MARKERNAME\tCHROM\tPOS\tGT`, `chr`-prefixed
+contigs and alleles joined by `/` (`A/G`), under a line naming Circle. One base per allele is read and `.` is a
+missing allele; an indel's `AT/A` keeps its text with `gt_alleles` null, since no REF is written to give its span.
+`snps` reads the file as an exome; the file says neither exome nor genome, so `callset_type` is null (never `wgs`,
+never `array`) and an absent site is unknown. Its contigs are named as a pipeline names them, so PLINK's 23 to 26
+are not read (`table.SEQUENCED`). Rows without an rsid keep their `chrom:pos:allele` name as id.
+
+**A GenomeStudio table with R's column names** (`genomestudio_table`, RM325): `SNP Name` or `SNP.Name`,
+`Allele1...Plus`, `Chr`, `Position`, `Sample.ID` and the other columns of a Full Data Table, with no `[Header]` or
+`[Data]` section, as `snps` reads Mapmygenome's older export. The file names no vendor, so the facet claims
+GenomeStudio's (`Illumina`), as a Final Report's does. It is read as a Final Report with one plus-strand allele per
+column is: only the Plus columns, refused (`TableLayoutError`) where the export has only Top, Forward or Design;
+the id is `rsID` where the export has that column, else `SNP Name`; the sample comes from `Sample.ID`; the chip is
+inferred by marker overlap; no build is stated.
+
+**Doubled tabs are read past in one place only.** `loaders.rsid_table` reads a row whose one extra field is an
+empty one right after the id as if it were not there (F2); any other row of the wrong width, in either array
+loader, is dropped and counted. `snps` removes one empty field wherever it sits. Measured on the PGP-HMS exports
+(2026-12-25, RM325): 2 of 479 23andMe exports have such rows (49), all after the id; none of 41 AncestryDNA, 11
+Genes for Good, 1 Living DNA and 5 preamble-less exports does, apart from F3's one stray row. With no real file
+showing an empty field elsewhere, the rule is not widened.
 
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,
@@ -96,9 +145,9 @@ spellings. Columns the frames do not carry are listed by their file names in `fa
 its format needs is refused with `TableLayoutError`. A Final Report's plus-strand alleles are read from
 one field (`Alleles - Plus`) or from one column per allele (`Allele1 - Plus`, `Allele2 - Plus`, RM333),
 as the file states them; a report with only Forward, Design or Top alleles is refused, since putting
-those on the plus strand needs the manifest. MyHeritage exports load as `rsid_result_csv`
-(the `ftdna` spec excludes them), with the vendor left unclaimed; no MyHeritage file was available to
-check that against. A table with a sample column (a Final Report of several samples, Color) loads one
+those on the plus strand needs the manifest. A MyHeritage export whose preamble names MyHeritage loads as
+`myheritage` (RM325); the same table without that line is `rsid_result_csv`, its vendor unclaimed (the `ftdna`
+spec excludes both). No real MyHeritage file was available to check either against. A table with a sample column (a Final Report of several samples, Color) loads one
 sample at a time: `load(path, sample=…)`, with `just_vcf.table_samples(path)` listing the ids in the
 order they first appear, as `vcf_samples` does for a VCF.
 

@@ -4,6 +4,46 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **Doubled tabs: still read past only after the id** (RM325). The `snps` package removes one empty field wherever
+  it sits; just-vcf keeps F2's rule after measuring every PGP-HMS 23andMe, AncestryDNA, Genes for Good, Living DNA
+  and preamble-less export: the 49 rows in 2 of 479 23andMe files all have it after the id, and no AncestryDNA export
+  (41) has one at all. A test pins that an AncestryDNA row with an extra empty field is dropped and counted.
+- **A GenomeStudio table with R's column names loads** (RM325): `genomestudio_table`, Mapmygenome's older export in
+  `snps`' samples (`SNP.Name`, `Allele1...Plus`, `Chr`, `Position`, with or without `rsID`), was refused. Read as a
+  Final Report's plus-strand allele columns are, Top, Forward and Design never; the id is `rsID` where present; vendor
+  `Illumina` (the file names no other), chip by marker overlap, build unknown. An export without Plus columns is
+  refused with `TableLayoutError`.
+- **CircleDNA's sequencing table loads** (RM325): `circledna`, `# MARKERNAME\tCHROM\tPOS\tGT` with `A/G` genotypes,
+  was refused. One base per allele is read (`text.slashed_alleles`), an indel's multi-base alleles stay text with
+  `gt_alleles` null, and the facet's `callset_type` is null: the file is sequencing output and says neither exome nor
+  genome, so it is never typed `array` or `wgs` and absence is never reference. PLINK's 23 to 26 are not read into its
+  contigs (`table.SEQUENCED`).
+- **23andMe's allele-per-column export and FamilyTreeDNA Family Finder's commented CSV load** (RM325). New ids
+  `23andme_alleles` (`# rsid\tchromosome\tposition\tallele1\tallele2` under 23andMe's first line, its build read as
+  `23andme`'s) and `ftdna_famfinder` (`# name,chromosome,position,allele1,allele2` under a line naming Family Finder or
+  FamilyTreeDNA, chip by marker overlap as `ftdna`'s), both refused before. `loaders.table` now reads a commented
+  column line by name (`HeaderMode.COMMENTED`).
+- **A genotype table whose column line is not a comment loads** (RM325). The new fallback `named_genotype_table`
+  takes a table whose first non-comment line names an id, a chromosome, a position, and a genotype or two allele
+  columns (any case; tab, comma or blank separated): tellmeGen's bare export, the "PLINK" text table and Sano's export
+  in the `snps` samples, and hand-made tables, all refused before. Vendor, build and callset type stay unknown.
+  Mapmygenome's current export (`mapmygenome`, build 37 read from its preamble, an array) and Diagnomics' (`diagnomics`,
+  no-call `.`) get their vendor from line 1. `loaders.table` reads a column line separated by blanks, and a format's
+  allele columns may carry their own no-call spellings (`-`, `0`, `.` here).
+- **Exports whose first line names their vendor get that vendor** (RM325, from the pm's survey of the `snps`
+  package's sample inputs). New format ids `wegene`, `23mofang`, `dna_land`, `adntro` and `tellmegen` (the 23andMe
+  layout under a vendor line, read by `loaders.rsid_table`) and `myheritage` (the `RSID,CHROMOSOME,POSITION,RESULT`
+  table under a comment naming MyHeritage, read by `loaders.table`, its chip inferred by marker overlap as
+  `rsid_result_csv`'s is). WeGene's and ADNTRO's stated build 37 is now read. ADNTRO's space-separated column line
+  and tellmeGen's commented form (GSA probe names as ids, `.` for none) were refused and now load. A DNA.Land file's
+  `callset_type` is null: the file does not say whether it holds imputed calls. **Values change** on such files:
+  WeGene, 23Mofang and DNA.Land exports loaded as `rsid_table` and MyHeritage's as `rsid_result_csv`, with vendor
+  null; their `format_id`, `vendor` and therefore `facet_id` change. A DNA.Land facet is no longer read as an array
+  downstream: `karyotype` gives it no letter-count lines (`not_wgs`, type unknown) and its rows are not read per probe
+  (`callset.reads_per_probe`). A named vendor also appears in `karyotype`'s `vendor_asserted` detail, where "the vendor
+  is unknown" stood; none of these vendors is in `ARRAY_Y_VENDORS`, so whether Y is read does not change. The
+  signatures come from `snps`' synthetic samples, whose headers are shortened; no real export of these vendors was
+  available to check them.
 - **A PLINK 2 fileset's `.pvar` INFO gives an SV's END and the imputation qualities** (RM360 item 3). polars-bio reads
   no `.pvar` INFO; the loader now reads the column itself, met with polars-bio's rows by index and checked by CHROM
   and POS: INFO END is a symbolic

@@ -96,6 +96,9 @@ What is written, and the rules it follows:
   at what a load of the file will infer, so a whole genome its header states (a CGI `var` file's) is
   refused even where its rows are too few for a load to call them one. A facet of any other callset
   type is written as before: a load infers the type from the rows, which do not show a whole genome.
+  A whole-genome gVCF (`absence_means = blocks`) is refused so even without a no-call block (RM383):
+  its positions outside every block are unknown, and a load of a file without blocks reads them as
+  weak reference too (`NoCallSpansError.outside_blocks`); `drop_no_calls=True` leaves them out as well.
 - **A hard-masked edition** (RM332) is written as `##reference=`, the facet's `reference` as held (a
   base name, `<file>`, names joined by `/`), beside the `##contig` md5s the facet stated, so a load of
   the file reads the same edition (RM342). The no-call blocks `load` made over its masked spans are not
@@ -162,6 +165,7 @@ from just_vcf.schema import (
     EXTRA,
     SCHEMA_VERSION,
     VCF_KEY,
+    AbsenceMeans,
     BlockKind,
     CallsetType,
     EvidenceBasis,
@@ -413,17 +417,21 @@ class UnsortedRowsError(ValueError):
 
 
 class NoCallSpansError(ValueError):
-    """A whole genome's no-call blocks that the file would leave out while it holds no block at all
-    (RM382). A load of such a file reads its silence as a whole genome's, so their positions would come
-    back as weak reference where the facet reads them as no call. `blocks=True`, with the reference store
-    REF was read from, writes them; `drop_no_calls=True` leaves them out on purpose."""
+    """A whole genome's positions it reads as no call or unknown that a file holding no block at all would leave
+    out (RM382, RM383). A load of such a file reads its silence as a whole genome's, so they would come back as
+    weak reference: its no-call blocks (`count`) and, on a gVCF (`absence_means = blocks`), every position outside
+    its blocks, which it reads as unknown (`outside_blocks`). `blocks=True`, with
+    the reference store REF was read from, writes the blocks, and a load of a file with blocks reads its
+    silence outside them as unknown again; `drop_no_calls=True` leaves them out on purpose."""
 
-    def __init__(self, facet_id: str, count: int) -> None:
+    def __init__(self, facet_id: str, count: int, outside_blocks: bool = False) -> None:
         self.count = count
+        self.outside_blocks = outside_blocks
+        what = f"{count} no-call block(s)" + (" and the positions outside every block of a gVCF" if outside_blocks else "")
         super().__init__(
-            f"{facet_id}: {count} no-call block(s) of a whole genome would not be written, and a load of a file that "
-            "holds no block reads their positions as weak reference; pass blocks=True with the reference store REF was "
-            "read from to write them, or drop_no_calls=True to leave them out"
+            f"{facet_id}: {what} of a whole genome would not be written, and a load of a file that holds no block "
+            "reads their positions as weak reference; pass blocks=True with the reference store REF was read from to "
+            "write the blocks, or drop_no_calls=True to leave them out"
         )
 
 
@@ -506,8 +514,10 @@ def write_vcf(
     A whole genome's no-call blocks (`callset_type = wgs`) are refused with `NoCallSpansError` where the
     file would hold no block at all (`blocks=False`, or every block `block_ref_unread`) and they would not
     be restated: a load of the file reads its silence as a whole genome's, weak reference, where the facet
-    reads them as no call (RM382). `blocks=True` writes them; `drop_no_calls=True` leaves them out, with a
-    warning that says what a load of the file then reads there.
+    reads them as no call (RM382). So is a whole-genome gVCF (`absence_means = blocks`), blocks or none, since
+    every position outside its blocks is unknown there and a load of the file reads it as weak reference too
+    (RM383). `blocks=True` writes them; `drop_no_calls=True` leaves them out, with a warning that says what
+    a load of the file then reads there.
     """
     path = Path(path)
     if index and not compress:
@@ -555,12 +565,18 @@ def write_vcf(
     # whole-genome facet's do: its no-call blocks left out would read as weak reference
     # there, stronger than the caller said (RM382). Writing them as `./.` records needs a REF base, and
     # makes the file a gVCF whose silence everywhere else is unknown, so they are refused instead.
+    # A gVCF's positions outside every block are unknown in the facet too, and read as weak reference from such
+    # a file just the same (RM383). Read from the facet's own `absence_means`, never from a count of gaps: the
+    # positions past a contig's last block, and every contig with no block, are outside them too, and a
+    # contig's length is not always stated.
     dropped_no_calls = 0
+    outside_blocks = False
     if not blocks_written and facet["callset_type"] == CallsetType.WGS.value:
         own_no_calls = own_blocks.filter(pl.col("kind") == BlockKind.NO_CALL.value).select(pl.len()).collect().item()
         dropped_no_calls = own_no_calls + unrestated
-    if dropped_no_calls and not drop_no_calls:
-        raise NoCallSpansError(facet_id, dropped_no_calls)
+        outside_blocks = facet["absence_means"] == AbsenceMeans.BLOCKS.value
+    if (dropped_no_calls or outside_blocks) and not drop_no_calls:
+        raise NoCallSpansError(facet_id, dropped_no_calls, outside_blocks)
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
     if stats["n_vectors_dropped"]:
@@ -631,11 +647,14 @@ def write_vcf(
             f"{own_count} reference/no-call block(s) not written: pass blocks=True, with the reference store REF "
             "was read from, to write them as gVCF reference blocks"
         )
-    if dropped_no_calls:
+    if dropped_no_calls or outside_blocks:
+        left_out = " and ".join(
+            [*([f"{dropped_no_calls} no-call block(s)"] if dropped_no_calls else []), *(["the positions outside every block"] if outside_blocks else [])]
+        )
+        read_here = "as no call" if not outside_blocks else "as no call or, outside every block, unknown" if dropped_no_calls else "as unknown"
         warnings.append(
-            f"{dropped_no_calls} no-call block(s) of a whole genome not written (drop_no_calls=True): the file holds no "
-            "block, so a load reads its silence as a whole genome's and their positions as weak reference, where this "
-            "facet reads them as no call"
+            f"{left_out} of a whole genome not written (drop_no_calls=True): the file holds no block, so a load reads its "
+            f"silence as a whole genome's and their positions as weak reference, where this facet reads them {read_here}"
         )
     if unrestated and blocks_written:
         warnings.append(

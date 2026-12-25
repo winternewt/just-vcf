@@ -4,6 +4,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`write_vcf` refuses a whole-genome gVCF written without blocks too** (RM383). A gVCF's position outside every
+  block is unknown (`reference_support` reads `none`), and RM382's guard did not cover it, since no no-call block is
+  involved: written with `blocks=False`, the file reloaded as a whole genome's silence and the position as weak
+  reference (`absence`). A facet whose `callset_type` is `wgs` and whose `absence_means` is `blocks` (a gVCF, a CGI
+  `var` or `masterVar` file) now raises `NoCallSpansError` wherever the file would hold no block, with or without
+  no-call blocks; the error's new `outside_blocks` says so beside `count`. `drop_no_calls=True` leaves them out, its
+  warning naming the positions outside every block; `convert` exits 16 unless `--gvcf` or `--drop-no-calls`. The
+  guard reads the facet's `absence_means`, never a count of gaps: the positions past a contig's last block and every
+  contig with no block are outside them too, and a contig's length is not always stated. Writing the gaps as `./.`
+  records was rejected for RM382's reasons (a REF base each; the file then reads as a gVCF). **Breaks** a
+  `write_vcf(loaded, path)` of a whole-genome gVCF cut to its reference blocks, which wrote before. A whole genome
+  read as `weak_reference` or `reference` writes as before: its silence already reads as reference, and the reference
+  blocks a file without blocks leaves out reload weaker.
 - **`write_vcf` refuses to leave out a whole genome's no-call blocks where the file would hold no block** (RM382).
   A load of a VCF without blocks reads its silence as a whole genome's, so a no-call span left out by `blocks=False`
   came back as weak reference where the facet read it as no call: stronger than the caller said. On a whole-genome

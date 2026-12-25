@@ -863,9 +863,15 @@ genome's silence everywhere else, its `ref` blocks' bases included, reloads as u
 masked spans are restated rather than written as records (below). A refusal changes no file and names both
 ways out; the caller who drops the spans has said so.
 
-A gVCF's positions outside every block are unknown in the facet and also reload as weak reference from a file
-written without blocks; this refusal does not cover them (no no-call block is involved), so a gVCF without
-no-call blocks but with gaps between its blocks still writes without blocks, its gaps reloading stronger.
+A gVCF's positions outside every block are unknown in the facet too, and reload as weak reference from a file
+written without blocks just the same, no no-call block involved (RM383). So a whole-genome facet whose `absence_means`
+is `blocks` (a gVCF, a CGI `var` or `masterVar` file) is refused wherever the file would hold no block, whether or not
+it holds a no-call block (`NoCallSpansError.outside_blocks`), and `drop_no_calls=True` leaves those positions out with
+the rest. The guard reads `absence_means`, not a count of the gaps between blocks: the positions past a contig's last
+block, and every contig with no block, are outside them too, and a contig's length is not always stated, so a count
+could not show that none is left. Writing the gaps as `./.` records was rejected for the reasons above. A whole genome
+read as `weak_reference` or `reference` is not refused for its reference blocks: its silence already reads as
+reference, and those blocks reload as the weaker `absence`.
 
 **Recommendation: B.** The charter's "one frame out" is amended to name the three frames (facets,
 calls, blocks): a gVCF cannot fit in one calls frame. Every format lands in the same `calls` schema, and

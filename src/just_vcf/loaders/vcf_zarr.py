@@ -512,6 +512,7 @@ def records(store: Store, parsed: Header, sample: str) -> Records:
     kept = kept_keys(parsed)
     info = [key for key in INFO_KEYS if key in parsed.info and key != "END"] + sorted(parsed.split_markers)
     info += [name.split("/", 1)[1] for name in kept if name.startswith("INFO/")]
+    info = list(dict.fromkeys(info))
     fmt = [key for key in FORMAT_KEYS if key in parsed.format] + [name.split("/", 1)[1] for name in kept if name.startswith("FORMAT/")]
     end_array = "END" in parsed.info
     if end_array:

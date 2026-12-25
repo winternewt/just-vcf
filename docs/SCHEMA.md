@@ -3903,7 +3903,7 @@ sites-only store is refused with `NoSampleError`, and several samples need `samp
 `extra` as a VCF's keys are read (RM362): `info.DB` is `variant_DB`, `format.JDP` is `call_JDP`, each with
 the declaration the header below writes for it (`Loaded.extra_declarations`), its sentinels read as nulls
 and its list cut to the row's count by that Number; a key the store has no array for is all null, with a
-warning. The text reader's refusals of a declared Type do not apply, since the arrays are typed. A Number
+warning, and a key its header reads as a split marker is refused, as for a VCF. The text reader's refusals of a declared Type do not apply, since the arrays are typed. A Number
 the store's dimensions do not name (a fixed count such as 2) is declared `.`, so a round trip through
 `write_vcf_zarr` gives such a key back with `Number=.`. The arrays not kept are named in `dropped_fields`
 (`INFO/DB`, `FORMAT/JDP`).

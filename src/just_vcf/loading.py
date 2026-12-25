@@ -1298,6 +1298,8 @@ def _load_vcf_zarr(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] =
     header = vcf_zarr.header(store, sample_ids, store_contigs)
     # `keep_fields` reads the store's own INFO and FORMAT arrays into `extra` as a VCF's keys are read (RM362).
     header.keep = tuple(vcf.header_name(name) for name in keep)
+    if markers := [vcf.keep_name(name) for name in header.keep if name.startswith("INFO/") and name.split("/", 1)[1] in header.split_markers]:
+        raise vcf.KeepFieldsError(f"keep_fields: {', '.join(repr(name) for name in markers)} marks a split record in this store, which calls.split_signal carries")
     warnings: list[str] = []
     if undeclared := vcf.undeclared_kept(header):
         warnings.append(

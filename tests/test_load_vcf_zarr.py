@@ -26,6 +26,7 @@ import pytest
 from just_vcf import ContigNames, KeepFieldsError, MultiSampleError, NoSampleError, VcfZarrStoreError, load, sniff, vcf_samples, write_vcf_zarr
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.formats import get_spec
+from just_vcf.loaders import vcf as vcf_loader
 from just_vcf.loaders import vcf_zarr as vcf_zarr_loader
 from just_vcf.loaders.vcf_zarr import contigs, filter_flag_counts, open_store, store_sha256
 from just_vcf.loading import Loaded
@@ -676,3 +677,17 @@ def test_a_zipped_store_is_recognised_and_refused_by_name(tmp_path: Path, prefix
     with zipfile.ZipFile(beside, "a") as archive:
         archive.writestr("notes.txt", "a note\n")
     assert sniff(beside).format != "vcf_zarr"
+
+
+def test_keep_fields_refuses_a_stores_split_marker(tmp_path: Path) -> None:
+    """As for a VCF: a kept key the store's header reads as a split marker (bcftools norm's `--old-rec-tag`
+    Description, here written onto a kept array's attributes) is refused, since `calls.split_signal` carries it."""
+    path = tmp_path / "kept.vcf"
+    path.write_text(vcf_text(["1\t100\t.\tA\tG\t50\tPASS\tXO=1|50|A|G,T|1\tGT\t0/1"], fmt=("GT",)).replace(
+        "#CHROM", '##INFO=<ID=XO,Number=1,Type=String,Description="Old record">\n#CHROM'))
+    store = write_vcf_zarr(load(path, keep_fields=["info.XO"]), tmp_path / "kept.vcz").path
+    attrs = json.loads((store / "variant_XO" / ".zattrs").read_text())
+    (store / "variant_XO" / ".zattrs").write_text(json.dumps({**attrs, "description": vcf_loader.BCFTOOLS_OLD_REC}))
+    assert load(store).facets.collect()["split_marker"].to_list() == ["XO"], "the store's header reads XO as the marker"
+    with pytest.raises(KeepFieldsError, match="marks a split record"):
+        load(store, keep_fields=["info.XO"])

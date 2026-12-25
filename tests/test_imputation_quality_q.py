@@ -39,19 +39,31 @@ def test_q_is_the_chance_of_being_wrong_at_every_printed_value(decimals: int) ->
     out = q_frame(rows, decimals)
     for row, q, at_least in zip(rows, out["q"], out["at_least"], strict=True):
         wrong = 1 - max(row)
-        assert at_least is (wrong == 0)
-        expected = float(-10 * (wrong if wrong else Decimal(5).scaleb(-decimals - 1)).log10())
+        unit = Decimal(1).scaleb(-decimals)
+        assert at_least is (wrong <= unit)
+        expected = float(-10 * max(wrong, unit).log10())
         assert q == pytest.approx(expected, abs=1e-3)
 
 
 @pytest.mark.parametrize("decimals", [0, 1, 2, 3, 6])
 def test_a_certain_genotype_reads_at_least_the_cap_and_never_infinity(decimals: int) -> None:
-    """Q3: the cap is where half a unit of the last printed place would be all that is left."""
+    """Q3: the cap is where one unit of the last printed place is left: Q20 with two decimals."""
     out = q_frame([(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 1, None)], decimals)
     assert out["at_least"].to_list() == [True] * 4
     assert out["q"].is_finite().all()
     for q in out["q"]:
-        assert 10 ** (-q / 10) == pytest.approx(0.5 * 10.0**-decimals)
+        assert 10 ** (-q / 10) == pytest.approx(10.0**-decimals)
+    assert q_cap(2) == 20
+
+
+def test_at_least_holds_for_a_printed_certainty_however_the_engine_rounds() -> None:
+    """Q3: why the cap is a whole unit. Rounded up, 0.9901 is printed as 1: half a unit would claim too much of it."""
+    given = q_frame([(1, 0, 0)], 2)["q"].item()
+    true = [0.99 + step / 10_000 for step in range(1, 100)]
+    nearest, up = [p for p in true if round(p, 2) == 1], [p for p in true if math.ceil(p * 100) == 100]
+    assert nearest and len(up) == len(true)
+    assert all(-10 * math.log10(1 - p) >= given for p in (*nearest, *up))
+    assert any(-10 * math.log10(1 - p) < given + 10 * math.log10(2) for p in up)
 
 
 def test_every_value_that_is_not_at_least_lies_below_the_cap() -> None:
@@ -63,8 +75,9 @@ def test_more_printed_decimals_raise_the_cap_and_change_no_other_value() -> None
     rows = printed(2)
     two, three = q_frame(rows, 2), q_frame(rows, 3)
     sure = two["at_least"]
-    assert sure.equals(three["at_least"])
-    assert (three.filter(sure)["q"] > two.filter(sure)["q"]).all()
+    certain = pl.Series([max(row) == 1 for row in rows])
+    assert three["at_least"].equals(certain) and (sure | ~certain).all() and sure.sum() > certain.sum()
+    assert (three.filter(certain)["q"] > two.filter(certain)["q"]).all()
     assert (three.filter(~sure)["q"] - two.filter(~sure)["q"]).abs().max() < 1e-9
 
 

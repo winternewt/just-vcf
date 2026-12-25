@@ -1,35 +1,53 @@
-"""One person's chip through an engine, and what may be read from the result (RM366).
+"""A chip facet run through an engine, and the reading of each place afterwards (RM366).
 
-`impute_chip` fits the chip to the panel, runs the engine once per contig and keeps what it printed. `joined_view`
-answers for places: each position and alternate allele is measured by the chip, imputed with the chance of each genotype,
-or not visible, with exactly one of the three (C4). `imputed_facet` gives the engine's rows as a facet of its own.
+`impute_chip` does the runs, `joined_view` reads off one place after another, and `imputed_facet` turns the engine's rows into
+a facet. This text is about the reading: whether the chip, the engine or nobody speaks for an alternate allele (C3, C4).
 
-**Who answers** belongs to a position and one alternate, and base changes are judged apart from insertions and deletions.
-In the order they are looked at:
+The chip comes first. Its valid calls make two sorts of statement:
 
-1. *measured*: a valid call at the position shows an allele other than the reference, and the alternate asked about is of the
-   same kind (its copies are counted, none for an alternate that was not seen); or the call shows the reference alone and the
-   alternate is the one the chip tests, or the one the marker was sent as (no copies).
-2. *imputed*: otherwise, where the panel holds the record and its contig was imputed.
-3. *not visible*, `chromosome_not_imputed`: the panel holds the record, or nothing at all on that contig, and the contig was not
-   imputed. The detail is the contig's failure, or `not_requested` where the caller left the contig out.
-4. *not visible*, `tested_allele_unknown`: the chip read the reference alone, which alternate it tests is not known,
-   and the panel lacks the one asked about.
-5. *not visible*, `not_in_panel`: everything else.
+- *about one allele*: how many copies a call shows of each allele in it. A call of the reference alone states none of the
+  alternate its probe tests, and none of the panel record it was sent on.
+- *about a place*: a call with an allele other than the reference has used up what the probe could see, so any further
+  alternate of that kind there has no copies. Base changes are one kind, insertions and deletions the other.
 
-So an engine's value is never shown for a place that was sent, or beside a valid call that answers (C3). A row left out of
-an answer never means the reference: a place nobody asked about has no row.
+A place either sort covers is `measured`. The engine is asked about the rest, and speaks for the records of the panel on
+contigs that ran: `imputed`. What is left is `not_visible`, with the first reason that fits:
 
-Autosomes only for now: X, Y and MT come back as not imputed (`sex_chromosome_copies`).
+| Reason | When |
+|---|---|
+| `chromosome_not_imputed` | the panel has the record, or nothing on a contig that was skipped, and no run finished there; the detail says why |
+| `tested_allele_unknown` | the chip saw the reference alone at a probe whose alternate nobody has told us |
+| `not_in_panel` | any other place |
+
+An engine's value for something the chip states is therefore never handed out, and a missing row is no statement at all.
+
+**One variant, one answer.** An insertion or deletion in a repeat can be written at several positions, and any allele with
+more reference around it than it needs. Alleles are compared by `markers.allele_keys`, never by their text, so every spelling
+gets the same state. Moving one through a repeat takes the reference sequence: pass `reference`. Without it only
+the surplus bases are taken off, and the run record says how many calls that concerns.
+
+**A marker of unknown kind answers nothing.** A lift that dropped the file's codes leaves a call of one reference base that may be a base
+probe's or an insertion probe's. `fit_markers` calls it unresolved, so its place is read as if the chip had been silent, for both
+kinds, and `note` says that a marker was there. No base change is measured by it.
+
+**"Reference" is a claim about every allele.** A record of A and C says how likely a copy of C is. No copy of C can still
+be a G. So `chance_reference` is given only where nothing else can stand in the record's span: every other panel record that
+overlaps it is printed with certainty as absent, and the chip shows no other allele there. Elsewhere it is null.
+
+**`may_state_chance` has three answers**, a deliberate refinement of a yes or no: null where there is no chance to state (a measured
+place, or one that is not visible), so that false always means that a chance exists and is held back, with its reason.
+
+X, Y and MT are not run yet: `sex_chromosome_copies`.
 """
 
 import hashlib
 import logging
 from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 import polars as pl
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from just_vcf.cache import file_sha256
 from just_vcf.imputation import state_imputed_from
@@ -56,10 +74,11 @@ from just_vcf.imputation.contract import (
 )
 from just_vcf.imputation.engine_io import check_engine_rows
 from just_vcf.imputation.genetic_map import GeneticMap
-from just_vcf.imputation.markers import MarkerFit, fit_markers, tested_alleles
+from just_vcf.imputation.markers import MarkerFit, allele_keys, fit_markers, panel_contig, tested_alleles
 from just_vcf.imputation.quality import chance_of, frequency_band, phred
 from just_vcf.imputation.runner import job_folder
 from just_vcf.loading import Loaded
+from just_vcf.reference import ReferenceStore
 from just_vcf.rows import load_rows
 from just_vcf.schema import CALLS, CONTIG_RANK, FACETS, CallsetType, PhaseSetKind, canonical_chrom, canonical_chrom_expr, canonical_order
 from just_vcf.site_genotypes import AUTOSOMES
@@ -77,6 +96,13 @@ NO_LIMITS = "the share of markers that disagree with the panel and the number of
 
 _ALLELE = ["chrom", "pos", "ref", "alt"]
 _PLACE = ["chrom", "pos", "_kind"]
+_KEY = ["chrom", "key_pos", "key_ref", "key_alt"]
+_KINDS = [kind.value for kind in AlleleKind]
+_FARTHEST_SHIFT = 10_000
+"""Bases within which two spellings of one insertion or deletion are looked for. No repeat a chip probes is that long."""
+_ENGINE_NEVER_RAN = frozenset({FailureReason.ENGINE_NOT_FOUND, FailureReason.ENGINE_CHANGED, FailureReason.INPUT_INVALID, FailureReason.NO_ISOLATION})
+NOT_RUN = "not_run"
+"""In `RunRecord.markers`: markers that fit a panel record on a contig no engine was started for."""
 _DUPLICATES = [MarkerReason.DUPLICATE_UNCALLED.value, MarkerReason.DUPLICATE_SAME.value, MarkerReason.DUPLICATE_CONFLICT.value]
 _NOT_CARRIED = ["INFO/IMP", "FORMAT/AP1", "FORMAT/AP2"]
 """What an engine's row holds and `calls` has no column for, spelled as a VCF load lists its `dropped_fields`."""
@@ -84,14 +110,13 @@ _NOT_CARRIED = ["INFO/IMP", "FORMAT/AP1", "FORMAT/AP2"]
 CHIP_ALLELES = pl.Schema(
     {
         "source_row": pl.UInt32,
-        "kind": pl.Enum([kind.value for kind in AlleleKind]),
         "ref": pl.String,
         "called": pl.List(pl.String),
         "tested": pl.List(pl.String),
     }
 )
 """What the marker report cannot say of a marker that was not sent, one row per row of the report: the reference
-allele, the alleles read, and the alternates the chip tests there (empty where not known). `kind` is null where nothing was read.
+allele, the alleles read, and the alternates the chip tests there (empty where not known).
 It holds genotypes, as the report does."""
 
 
@@ -101,6 +126,8 @@ class Imputed(BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     fit: MarkerFit
+    """The fit of the whole facet. Its `sent` says that a marker fits a record, also on a contig that was not run: `record.markers`
+    counts what an engine was given."""
     alleles: pl.DataFrame
     """`CHIP_ALLELES`."""
     rows: pl.DataFrame
@@ -110,6 +137,10 @@ class Imputed(BaseModel):
     failed: dict[str, FailureReason]
     """Each contig that was not imputed, and why. One the caller left out is not here."""
     record: RunRecord
+    reference: ReferenceStore | None = Field(default=None, repr=False)
+    """The store the markers were fitted with, which `joined_view` compares alleles by unless it is given another."""
+    collection: str | None = None
+    """The digest of the collection in it that the facet's REF was read from."""
 
 
 # --- the run ----------------------------------------------------------------------------------------
@@ -126,12 +157,14 @@ def impute_chip(
     threads: int = 1,
     memory_gb: float = 8.0,
     folder: Path | None = None,
+    reference: ReferenceStore | None = None,
 ) -> Imputed:
     """One array facet imputed from `panel` by `engine`, one run per autosome of the panel, or of `contigs`.
 
     The facet is on the panel's assembly with its REF read (`resolve_ref`); it is not changed (A8). A contig whose run
     fails is recorded with its reason and the others stand (B5). Job folders are made under `folder` (default: the
-    runner's own choice) and removed on success and on failure (B6).
+    runner's own choice) and removed on success and on failure (B6). `reference` is the store the facet's REF was read from:
+    with it an insertion or deletion written elsewhere in a repeat still meets its panel record.
 
     Refused with `ValueError`: an engine that gives no per-haplotype probabilities (B8), a facet that is not one array
     facet, one on another assembly or with no REF read, and a contig the panel lacks.
@@ -139,14 +172,14 @@ def impute_chip(
     if not engine.gives_haplotype_probabilities:
         raise ValueError(f"{engine.name} gives no per-haplotype probabilities, which imputing a chip needs (B8)")
     facet = _array_facet(loaded, panel)
-    calls = canonical_order(loaded.calls).select("chrom", "pos", "ids", "ref", "gt_alleles", "source_gt").collect()
+    calls = canonical_order(loaded.calls).select("chrom", "pos", "ids", "ref", "gt_alleles").with_columns(panel_contig().alias("chrom")).collect()
     if calls["ref"].null_count() == calls.height:
         raise ValueError("no row of the facet has a REF read from its assembly; run resolve_ref on it first")
     wanted = _wanted(panel, contigs)
 
     sites = pl.read_parquet(panel.sites)
     tested = tested_alleles(loaded)
-    fit = fit_markers(loaded, sites, tested=tested)
+    fit = fit_markers(loaded, sites, tested=tested, reference=reference)
     alleles = _chip_alleles(calls, fit.report, tested)
 
     runs: list[ContigRun] = []
@@ -191,13 +224,27 @@ def impute_chip(
         panel_release=panel.release,
         panel_digest=panel.digest,
         datasets=maps,
-        markers=fit.totals(),
+        markers=_marker_counts(fit, runs),
         contigs=tuple(runs),
         # One engine under one set of settings prints one precision; a file whose every value is 0 or 1 shows fewer.
         decimals=max(decimals, default=None),
-        warnings=(NO_LIMITS, *(f"contig {chrom} was not imputed: {reason.value}" for chrom, reason in failed.items())),
+        warnings=(NO_LIMITS, *_spelling_warning(fit, reference), *(f"contig {chrom} was not imputed: {reason.value}" for chrom, reason in failed.items())),
     )
-    return Imputed(fit=fit, alleles=alleles, rows=rows, haplotypes=rows.select(HAPLOTYPE_PROBABILITIES.names()), failed=failed, record=record)
+    return Imputed(fit=fit, alleles=alleles, rows=rows, haplotypes=rows.select(HAPLOTYPE_PROBABILITIES.names()), failed=failed, record=record, reference=reference, collection=facet["ref_seqcol_digest"])
+
+
+def _marker_counts(fit: MarkerFit, runs: list[ContigRun]) -> dict[str, int]:
+    """`fit.totals()` with `sent` cut down to what an engine was given, and the rest of it under `NOT_RUN`: the counts still add up."""
+    totals, given = fit.totals(), sum(run.sent for run in runs)
+    return {**totals, "sent": given, NOT_RUN: totals["sent"] - given}
+
+
+def _spelling_warning(fit: MarkerFit, reference: ReferenceStore | None) -> tuple[str, ...]:
+    valid = fit.report.filter("valid_call").select("source_row")
+    count = fit.places.filter(pl.col("kind") == AlleleKind.INDEL.value).join(valid, on="source_row", how="semi").height
+    if reference is not None or not count:
+        return ()
+    return (f"{count} insertion or deletion call(s) were compared without the reference sequence: one written elsewhere in a repeat is taken for another variant",)
 
 
 def _run_contig(
@@ -236,7 +283,8 @@ def _run_contig(
             output = file_sha256(result.vcf) if result.vcf.is_file() else None
     except EngineError as error:
         logger.warning("contig %s was not imputed: %s", contig.chrom, error.reason.value)
-        return ContigRun(chrom=contig.chrom, state=ContigState.FAILED, reason=error.reason, sent=target.height), None, map_digest
+        given = 0 if error.reason in _ENGINE_NEVER_RAN else target.height
+        return ContigRun(chrom=contig.chrom, state=ContigState.FAILED, reason=error.reason, sent=given), None, map_digest
     run = ContigRun(
         chrom=contig.chrom, state=ContigState.DONE, sent=target.height, returned=result.rows.height, runs=(result.run,), output_sha256=output
     )
@@ -269,7 +317,7 @@ def _array_facet(loaded: Loaded, panel: Panel) -> dict:
 
 def _wanted(panel: Panel, contigs: Iterable[str] | None) -> list[str]:
     """The autosomes to run, in contig order."""
-    names = set(panel.contigs) if contigs is None else {canonical_chrom(name) for name in contigs}
+    names = set(panel.contigs) if contigs is None else set(pl.DataFrame({"chrom": [canonical_chrom(name) for name in contigs]}, schema={"chrom": pl.String}).select(panel_contig()).to_series())
     names -= set(NOT_IMPUTED_YET)
     if missing := sorted(names - set(panel.contigs)):
         raise ValueError(f"the panel holds no contig {', '.join(missing)}")
@@ -304,7 +352,7 @@ def _chip_alleles(calls: pl.DataFrame, report: pl.DataFrame, tested: pl.DataFram
     alternate a marker tests; None where the chip's tested alleles are not known."""
     calls = calls.with_row_index("source_row").with_columns(pl.col("source_row").cast(pl.UInt32))
     keys = ["source_row", "chrom", "pos", "ids"]
-    if not calls.select(keys).equals(report.sort("source_row").select(keys)):
+    if not calls.select(keys).equals(report.sort("source_row").with_columns(panel_contig().alias("chrom")).select(keys)):
         raise ValueError("the marker report's rows are not the facet's rows in canonical order; its source_row cannot be read")
     if tested is None:
         listed = pl.DataFrame(schema={"source_row": pl.UInt32, "tested": pl.List(pl.String)})
@@ -317,54 +365,108 @@ def _chip_alleles(calls: pl.DataFrame, report: pl.DataFrame, tested: pl.DataFram
             .agg(pl.col("alt").unique().sort().alias("tested"))
             .with_columns(pl.col("source_row").cast(pl.UInt32))
         )
-    called = pl.col("gt_alleles")
-    single = called.list.eval(pl.element().str.len_chars() == 1).list.all() & (pl.col("ref").str.len_chars() == 1)
-    # A homozygous-reference insertion probe reads as one base for one base; the file's own code says what it is.
-    coded = pl.col("source_gt").str.contains("[ID]").fill_null(False)
-    kind = (
-        pl.when(pl.col("sent")).then(_kind_of(pl.col("sent_ref"), pl.col("sent_alt")))
-        .when(called.list.drop_nulls().list.len().fill_null(0) == 0).then(None)
-        .when(coded).then(pl.lit(AlleleKind.INDEL.value))
-        .when(pl.col("ref").is_null()).then(None)
-        .when(single).then(pl.lit(AlleleKind.SNV.value))
-        .otherwise(pl.lit(AlleleKind.INDEL.value))
-    )  # fmt: skip
     return (
-        calls.join(report.select("source_row", "sent", pl.col("ref").alias("sent_ref"), pl.col("alt").alias("sent_alt")), on="source_row", how="left", maintain_order="left")
-        .join(listed, on="source_row", how="left", maintain_order="left")
+        calls.join(listed, on="source_row", how="left", maintain_order="left")
         .select(
             "source_row",
-            kind.cast(CHIP_ALLELES["kind"]).alias("kind"),
             pl.col("ref").str.to_uppercase(),
-            called.alias("called"),
+            pl.col("gt_alleles").alias("called"),
             pl.col("tested").fill_null(pl.lit([], dtype=pl.List(pl.String))),
         )
     )
 
 
-def _chip_places(imputed: Imputed) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """The valid call at each position and kind, one row each, and the `note` of each position and kind whose
-    marker was not sent (`_kind` null where the marker's kind is not known)."""
+class _Keys(NamedTuple):
+    """`allele_keys` with the store and collection to move insertions and deletions along, where there are any."""
+
+    reference: ReferenceStore | None
+    collection: str | None
+
+    def of(self, frame: pl.DataFrame) -> pl.DataFrame:
+        """`frame` with `_KEY`: an allele that has no key, being no plain sequence, is its own."""
+        keyed = allele_keys(frame, self.reference, collection=self.collection)
+        own = zip(_KEY[1:], _ALLELE[1:], strict=True)
+        return keyed.select(*frame.columns, *(pl.coalesce(key, name).alias(key) for key, name in own))
+
+
+class _Chip(NamedTuple):
+    """What the chip states, by comparison key. `named` holds the alleles as the chip or its panel record spells them."""
+
+    named: pl.DataFrame
+    """`chrom`, `pos`, `ref`, `alt`, the key, `_copies`: every allele a valid call says something of."""
+    alleles: pl.DataFrame
+    """One row per key: `_copies` and `_by`, the call it rests on; `_copies` null where calls disagree. `_given`: it was sent."""
+    places: pl.DataFrame
+    """`chrom`, `pos`, `_kind`, `_read`: where a call showed another allele than the reference, so every further one has no copies."""
+    untold: pl.DataFrame
+    """`chrom`, `pos`, `_kind`: the reference alone was read, and which alternate is tested is not known."""
+    references: pl.DataFrame
+    """`chrom`, `pos`, `_held`: the reference allele at each valid call."""
+    notes: pl.DataFrame
+    """`chrom`, `pos`, `_kind`, `_note`: why the marker there was not sent."""
+
+
+def _either_kind(frame: pl.DataFrame) -> pl.DataFrame:
+    """A row whose kind is not known stands for both: here for a note, or a place it cannot answer, never for a measured one."""
+    kinds = pl.when(pl.col("_kind").is_null()).then(pl.lit(_KINDS)).otherwise(pl.concat_list("_kind"))
+    return frame.with_columns(kinds.alias("_kind")).explode("_kind", empty_as_null=False)
+
+
+def _chip_statements(imputed: Imputed, keys: _Keys) -> _Chip:
     rows = imputed.fit.report.select(
-        "source_row", "chrom", "pos", "call", "sent", pl.col("reason").cast(pl.String), "valid_call", pl.col("ref").alias("_sent_ref"), pl.col("alt").alias("_sent_alt")
+        "source_row", panel_contig().alias("chrom"), "pos", "call", "sent", pl.col("reason").cast(pl.String), "valid_call"
     ).join(
-        imputed.alleles.select("source_row", pl.col("kind").cast(pl.String).alias("_kind"), pl.col("ref").alias("_ref"), "called", "tested"),
-        on="source_row", how="left", maintain_order="left",
-    )  # fmt: skip
+        imputed.alleles.select("source_row", pl.col("ref").alias("_ref"), "called", "tested"), on="source_row", how="left", maintain_order="left"
+    ).join(imputed.fit.places.select("source_row", pl.col("kind").cast(pl.String).alias("_kind")), on="source_row", how="left", maintain_order="left")  # fmt: skip
     # The marker that stands for its group first: the one sent, else the one judged, before its duplicates.
-    rows = rows.sort(~pl.col("sent"), pl.col("reason").is_in(_DUPLICATES).fill_null(False), "source_row")
-    sent = rows.filter("sent").select(_PLACE)
-    notes = (
-        rows.filter(~pl.col("sent")).join(sent, on=_PLACE, how="anti", maintain_order="left")
-        .unique(_PLACE, keep="first", maintain_order=True)
-        .select(*_PLACE, pl.col("reason").alias("_note"))
-    )  # fmt: skip
+    rows = rows.sort(~pl.col("sent"), pl.col("reason").is_in(_DUPLICATES).fill_null(False), "source_row").with_row_index("_rank")
     conflicts = rows.filter(pl.col("reason") == MarkerReason.DUPLICATE_CONFLICT.value).select(_PLACE)
     valid = rows.filter("valid_call").join(conflicts, on=_PLACE, how="anti", maintain_order="left")
-    # Probes that agree may test different alternates: the one call answers for each of them.
-    tested = valid.group_by(_PLACE).agg(pl.col("tested").explode(empty_as_null=False).drop_nulls().unique().sort().alias("_tested"))
-    places = valid.unique(_PLACE, keep="first", maintain_order=True).drop("tested", "source_row", "reason", "sent", "valid_call")
-    return places.join(tested, on=_PLACE, how="left", maintain_order="left"), notes
+    valid = valid.with_columns(pl.col("called").list.drop_nulls().list.eval(pl.element().str.to_uppercase()).alias("called"))
+    other = pl.col("alt") != pl.col("ref")
+    base = ["_rank", "chrom", "pos", "call", "_kind"]
+    shown = (
+        valid.select(*base, pl.col("_ref").alias("ref"), pl.col("called").alias("alt")).explode("alt", empty_as_null=False).filter(other)
+        .group_by([*base, "ref", "alt"], maintain_order=True).agg(pl.len().cast(pl.UInt8).alias("_copies"))
+    )  # fmt: skip
+    plain = valid.join(shown, on="_rank", how="anti", maintain_order="left")
+    tested = (
+        valid.select(*base, pl.col("_ref").alias("ref"), pl.col("tested").alias("alt")).explode("alt", empty_as_null=False).filter(other)
+        .join(shown, on=["_rank", "alt"], how="anti", maintain_order="left")
+    )  # fmt: skip
+    # The record sent may stand at another position than the marker.
+    target = imputed.fit.target.select("source_row", "pos", "ref", "alt", pl.col("copies").alias("_copies"), pl.lit(True).alias("_given"))
+    given = valid.drop("pos").join(target, on="source_row", how="inner", maintain_order="left").select(*base, "ref", "alt", "_copies", "_given")
+    long = pl.concat(
+        [
+            given,
+            shown.with_columns(pl.lit(False).alias("_given")),
+            tested.with_columns(pl.lit(0, dtype=pl.UInt8).alias("_copies"), pl.lit(False).alias("_given")),
+        ]
+    ).sort("_rank", "_given", "alt", descending=[False, True, False])
+    long = keys.of(long)
+
+    first = pl.col("_copies").first()
+    settled = pl.col("_given").any() | (pl.col("_copies").n_unique() == 1)
+    ordered = long.sort(~pl.col("_given"), "_rank", maintain_order=True)
+    alleles = ordered.group_by(_KEY, maintain_order=True).agg(
+        pl.when(settled).then(first).alias("_copies"), pl.col("call").first().alias("_by"), pl.col("_given").any(), pl.lit(True).alias("_stated")
+    )
+
+    # A call written elsewhere in a repeat speaks for the place its alleles are compared at as well as for its own.
+    at_key = _kind_of(pl.col("key_ref"), pl.col("key_alt")).alias("_kind")
+    seen = long.filter(pl.col("_copies") > 0)
+    places = pl.concat([seen.select("_rank", *_PLACE, "call"), seen.select("_rank", "chrom", pl.col("key_pos").alias("pos"), at_key, "call")])
+    places = places.sort("_rank", maintain_order=True).unique(_PLACE, keep="first", maintain_order=True).select(*_PLACE, pl.col("call").alias("_read"))
+    untold = _either_kind(plain.join(long, on="_rank", how="anti", maintain_order="left").select(_PLACE)).unique(maintain_order=True)
+
+    moved = long.join(rows.filter(~pl.col("sent")).select("_rank", "reason"), on="_rank", how="inner", maintain_order="left")
+    unsent = pl.concat([rows.filter(~pl.col("sent")).select("_rank", *_PLACE, "reason"), moved.select("_rank", "chrom", pl.col("key_pos").alias("pos"), at_key, "reason")])
+    notes = (
+        _either_kind(unsent.sort("_rank", maintain_order=True)).join(rows.filter("sent").select(_PLACE), on=_PLACE, how="anti", maintain_order="left")
+        .unique(_PLACE, keep="first", maintain_order=True).select(*_PLACE, pl.col("reason").alias("_note"))
+    )  # fmt: skip
+    return _Chip(named=long.select(*_ALLELE, *_KEY[1:], "_copies"), alleles=alleles, places=places, untold=untold, references=valid.select("chrom", "pos", pl.col("_ref").alias("_held")), notes=notes)
 
 
 # --- the joined view ----------------------------------------------------------------------------------
@@ -376,6 +478,7 @@ def joined_view(
     *,
     asked: pl.DataFrame | None = None,
     passed: Mapping[str, Collection[FrequencyBand | str]] | None = None,
+    reference: ReferenceStore | None = None,
 ) -> pl.DataFrame:
     """`JOINED_VIEW`: one row per position and alternate, in exactly one state each (C4); the module docstring says which.
 
@@ -389,39 +492,98 @@ def joined_view(
     not in it, or not known, gives `chip_not_passed`; with the default no chip has passed. `may_state_chance` and
     `why_no_chance` are null where no chance arises: a measured place, and one that is not visible.
 
+    `reference` is the assembly's sequence, by which two spellings of one insertion or deletion are known for one; left out,
+    the one `impute_chip` was given. A place keeps the spelling it was asked by, whichever record answers.
+
     `q_corrected` is null (no correction exists), and so is `chance_words`. `quality` is the engine's own estimate.
 
     Refused with `ValueError`, with counts only: a pair whose REF and ALT are the same or missing, one whose REF disagrees with
     the panel's or the chip's reference at the position, an engine record with no probabilities, and a place that was
     sent but that no valid call answers for.
     """
-    places, notes = _chip_places(imputed)
-    known = sites.select(*_ALLELE, pl.col("kind").cast(pl.String).alias("_site_kind"), "ac", "an", pl.lit(True).alias("_in_panel"))
-    pairs = _every_pair(known, places) if asked is None else _asked_pairs(asked)
+    keys = _Keys(imputed.reference if reference is None else reference, imputed.collection)
+    chip = _chip_statements(imputed, keys)
+    known = sites.select(*_ALLELE, "ac", "an").with_row_index("_record")
+    wanted = None if asked is None else _asked_pairs(asked)
+    if wanted is not None:
+        known = _near(known, wanted)
+    known = _keyed(known, chip.named if wanted is None else pl.concat([chip.named.select(_ALLELE), wanted]), keys)
+    pairs = _every_pair(known, chip) if wanted is None else keys.of(wanted)
+
+    engine = imputed.rows.select(*_ALLELE, pl.col("sent").alias("_sent"), "gp0", "gp1", "gp2", "engine_r2")
+    records = known.join(engine, on=_ALLELE, how="left", maintain_order="left")
+    if records.height != known.height or records.select(pl.struct(_ALLELE).is_duplicated().any()).item():
+        raise ValueError("the site table or the engine's rows repeat a record")
+    _refuse_other_reference(pairs, known, chip)
     contigs = pl.DataFrame(
         [(run.chrom, run.state is ContigState.DONE, run.reason.value if run.reason else None) for run in imputed.record.contigs],
         schema={"chrom": pl.String, "_done": pl.Boolean, "_failure": pl.String},
         orient="row",
     )
-    engine = imputed.rows.select(*_ALLELE, pl.col("sent").alias("_sent"), "gp0", "gp1", "gp2", "engine_r2")
-    unread_kind = notes.filter(pl.col("_kind").is_null()).select("chrom", "pos", pl.col("_note").alias("_unread_note"))
-
+    # A record is found by its own spelling first, then by any other spelling of the same variant.
+    by_key = known.unique(_KEY, keep="first", maintain_order=True).select(*_KEY, pl.col("_record").alias("_same"))
     rows = (
-        pairs.join(known, on=_ALLELE, how="left", maintain_order="left")
-        .with_columns(pl.col("_in_panel").fill_null(False), pl.coalesce("_site_kind", _kind_of(pl.col("ref"), pl.col("alt"))).alias("_kind"))
-        .join(places, on=_PLACE, how="left", maintain_order="left")
-        .join(notes.filter(pl.col("_kind").is_not_null()), on=_PLACE, how="left", maintain_order="left")
-        .join(unread_kind, on=["chrom", "pos"], how="left", maintain_order="left")
+        pairs.join(known.select(*_ALLELE, "_record"), on=_ALLELE, how="left", maintain_order="left")
+        .join(by_key, on=_KEY, how="left", maintain_order="left")
+        .with_columns(pl.coalesce("_record", "_same").alias("_record"))
+        .join(_crowded(records, chip).drop("chrom"), on="_record", how="left", maintain_order="left")
         .join(contigs, on="chrom", how="left", maintain_order="left")
-        .join(engine, on=_ALLELE, how="left", maintain_order="left")
+        .join(chip.alleles, on=_KEY, how="left", maintain_order="left")
+        .with_columns(_kind_of(pl.col("key_ref"), pl.col("key_alt")).alias("_kind"))
     )
+    at_key = {"left_on": ["chrom", "key_pos", "_kind"], "right_on": _PLACE, "how": "left", "maintain_order": "left"}
+    here = {"on": _PLACE, "how": "left", "maintain_order": "left"}
+    untold = chip.untold.with_columns(pl.lit(True).alias("_untold"))
+    rows = (
+        rows.join(chip.places, **at_key)
+        .join(untold, **here).join(untold.rename({"_untold": "_untold_at_key"}), **at_key)
+        .join(chip.notes, **here).join(chip.notes.rename({"_note": "_note_at_key"}), **at_key)
+    )  # fmt: skip
     if rows.height != pairs.height:
-        raise ValueError(f"{pairs.height} pairs gave {rows.height} rows: the site table or the engine's rows repeat a record")
-    _refuse_other_reference(pairs, known, places)
+        raise RuntimeError(f"{pairs.height} pairs gave {rows.height} rows")
 
     rows = _answered(rows, sites["chrom"].unique().to_list())
     _refuse_unusable(rows)
     return _view_columns(rows, imputed.record, passed)
+
+
+def _near(records: pl.DataFrame, places: pl.DataFrame) -> pl.DataFrame:
+    """The records, in their order, within `_FARTHEST_SHIFT` bases of a place, and some a little farther."""
+    block = pl.col("pos").cast(pl.Int64) // _FARTHEST_SHIFT
+    around = places.select("chrom", pl.concat_list(block + step for step in (-1, 0, 1)).alias("_block")).explode("_block", empty_as_null=False).unique()
+    return records.with_columns(block.alias("_block")).join(around, on=["chrom", "_block"], how="semi", maintain_order="left").drop("_block")
+
+
+def _keyed(records: pl.DataFrame, places: pl.DataFrame, keys: _Keys) -> pl.DataFrame:
+    """`records` in their order with their keys. Reading the reference around every insertion and deletion of a panel is slow,
+    and only a record near an insertion or deletion of `places` can be another spelling of one: the others are keyed without it."""
+    if keys.reference is None:
+        return keys.of(records)
+    moving = places.filter(_kind_of(pl.col("ref"), pl.col("alt")) == AlleleKind.INDEL.value)
+    near = _near(records, moving)
+    far = records.join(near, on="_record", how="anti", maintain_order="left")
+    return pl.concat([keys.of(near), _Keys(None, None).of(far)]).sort("_record")
+
+
+def _crowded(records: pl.DataFrame, chip: _Chip) -> pl.DataFrame:
+    """`records` with `_crowded`: whether another allele than the record's two may stand in its span. That is another
+    record overlapping it that is not printed as certainly absent, or an allele the chip shows."""
+    end = pl.col("pos").cast(pl.Int64) + pl.col("ref").str.len_chars().cast(pl.Int64) - 1
+    start = pl.col("pos").cast(pl.Int64)
+    possible = (pl.col("gp0") < 1 - 1e-6).fill_null(True)
+    spans = records.select("_record", "chrom", start.alias("start"), end.alias("end"), possible.alias("possible"))
+    shown = chip.named.filter(pl.col("_copies") > 0).select("chrom", start.alias("start"), end.alias("end"))
+    counted = []
+    for (chrom,), part in spans.partition_by("chrom", as_dict=True, maintain_order=True).items():
+        for others, own in ((part.filter("possible"), part["possible"].cast(pl.Int64)), (shown.filter(pl.col("chrom") == chrom), 0)):
+            # Those that start by this end, less those that are over before this start.
+            begun = others["start"].sort().search_sorted(part["end"], side="right").cast(pl.Int64)
+            over = others["end"].sort().search_sorted(part["start"], side="left").cast(pl.Int64)
+            counted.append(part.select("_record", (begun - over - own > 0).alias("_crowded")))
+    if not counted:
+        return records.with_columns(pl.lit(None, dtype=pl.Boolean).alias("_crowded"))
+    either = pl.concat(counted).group_by("_record").agg(pl.col("_crowded").any())
+    return records.drop(*_KEY[1:], "pos", "ref", "alt").join(either, on="_record", how="left", maintain_order="left")
 
 
 def _asked_pairs(asked: pl.DataFrame) -> pl.DataFrame:
@@ -429,25 +591,19 @@ def _asked_pairs(asked: pl.DataFrame) -> pl.DataFrame:
         raise ValueError(f"asked has no column {', '.join(missing)}")
     pairs = asked.select(
         canonical_chrom_expr("chrom").alias("chrom"), pl.col("pos").cast(pl.UInt32), pl.col("ref").cast(pl.String).str.to_uppercase(), pl.col("alt").cast(pl.String).str.to_uppercase()
-    )
+    ).with_columns(panel_contig().alias("chrom"))
     bad = pairs.select((pl.any_horizontal(pl.col(name).is_null() for name in _ALLELE) | (pl.col("ref") == pl.col("alt")).fill_null(False)).sum()).item()
     if bad:
         raise ValueError(f"{bad} asked place(s) name no reference and alternate allele; the chance of the reference is chance_reference on an alternate's row")
     return pairs.unique(maintain_order=True)
 
 
-def _every_pair(known: pl.DataFrame, places: pl.DataFrame) -> pl.DataFrame:
-    """Every record of the panel, and what the chip itself names beside them. A sent marker names its panel record."""
-    shown = pl.when(pl.col("_sent_alt").is_null()).then(pl.col("called"))
-    named = (
-        places.select("chrom", "pos", pl.col("_ref").alias("ref"), pl.concat_list(shown.fill_null(pl.lit([], dtype=pl.List(pl.String))), "_tested").alias("alt"))
-        .explode("alt", empty_as_null=False)
-        .filter(pl.col("alt") != pl.col("ref"))
-        .unique()
-        .join(known, on=_ALLELE, how="anti")
-    )
+def _every_pair(known: pl.DataFrame, chip: _Chip) -> pl.DataFrame:
+    """Every record of the panel, and once each the variants only the chip names, with their keys."""
+    named = chip.named.sort(*_KEY, *_ALLELE).unique(_KEY, keep="first", maintain_order=True).join(known, on=_KEY, how="anti")
     rank = pl.col("chrom").replace_strict(CONTIG_RANK, default=len(CONTIG_RANK), return_dtype=pl.UInt16)
-    return pl.concat([known.select(_ALLELE), named.select(_ALLELE)]).sort(rank, *_ALLELE)
+    columns = [*_ALLELE, *_KEY[1:]]
+    return pl.concat([known.select(columns), named.select(columns)]).sort(rank, *_ALLELE)
 
 
 def _same_reference(one: pl.Expr, other: pl.Expr) -> pl.Expr:
@@ -455,50 +611,33 @@ def _same_reference(one: pl.Expr, other: pl.Expr) -> pl.Expr:
     return one.str.starts_with(other) | other.str.starts_with(one)
 
 
-def _refuse_other_reference(pairs: pl.DataFrame, known: pl.DataFrame, places: pl.DataFrame) -> None:
+def _refuse_other_reference(pairs: pl.DataFrame, known: pl.DataFrame, chip: _Chip) -> None:
     """A REF that is not the reference (REF and ALT swapped, another build) would be answered `not_in_panel`, or measured
     with no copies of an allele the person has."""
-    held = pl.concat([known.select("chrom", "pos", pl.col("ref").alias("_held")), places.select("chrom", "pos", pl.col("_ref").alias("_held"))])
+    held = pl.concat([known.select("chrom", "pos", pl.col("ref").alias("_held")), chip.references])
     held = held.drop_nulls().unique(["chrom", "pos"], keep="first", maintain_order=True)
     wrong = pairs.join(held, on=["chrom", "pos"], how="inner").select((~_same_reference(pl.col("ref"), pl.col("_held"))).sum()).item()
     if wrong:
         raise ValueError(f"{wrong} place(s) name another reference allele than the panel or the chip's assembly holds there: REF and ALT swapped, or another build")
 
 
-def _spelled(against: pl.Expr) -> pl.Expr:
-    """The row's `alt` as it is written beside the reference allele `against`, which starts at the same position; null
-    where it cannot be (`A` to `AT` beside `AC` is `ATC`)."""
-    ref, alt = pl.col("ref"), pl.col("alt")
-    extra = ref.str.slice(against.str.len_chars())
-    keep = (alt.str.len_chars().cast(pl.Int64) - extra.str.len_chars().cast(pl.Int64)).clip(lower_bound=0)
-    return (
-        pl.when(against.str.len_chars() >= ref.str.len_chars())
-        .then(pl.concat_str(alt, against.str.slice(ref.str.len_chars())))
-        .when(alt.str.ends_with(extra))
-        .then(alt.str.slice(0, keep))
-    )
-
-
 def _answered(rows: pl.DataFrame, panel_contigs: list[str]) -> pl.DataFrame:
-    """`_state`, `_why`, `_detail` and `_copies` of each row, by the module docstring's order."""
-    called = [pl.col("called").list.get(slot, null_on_oob=True) for slot in (0, 1)]
+    """`_state`, `_why`, `_detail`, `_copies` and `_call` of each row, by the module docstring's order."""
+    stated = pl.col("_stated").fill_null(False)
     rows = rows.with_columns(
-        pl.any_horizontal((allele != pl.col("_ref")).fill_null(False) for allele in called).alias("_shows_other"),
-        pl.sum_horizontal((allele == _spelled(pl.col("_ref"))).fill_null(False).cast(pl.UInt8) for allele in called).cast(pl.UInt8).alias("_seen"),
-        pl.any_horizontal(
-            (_spelled(pl.col("_sent_ref")) == pl.col("_sent_alt")).fill_null(False),
-            pl.col("_tested").list.contains(_spelled(pl.col("_ref"))).fill_null(False),
-        ).alias("_named"),
-        (pl.col("_sent_alt").is_null() & (pl.col("_tested").list.len() == 0)).fill_null(False).alias("_unnamed"),
+        # Calls that disagree about an allele leave it to the engine, whatever is said of the place.
+        pl.when(stated).then("_copies").when(pl.col("_read").is_not_null()).then(pl.lit(0, dtype=pl.UInt8)).alias("_copies"),
+        pl.when(stated).then("_by").otherwise("_read").alias("_call"),
+        (pl.col("_untold").fill_null(False) | pl.col("_untold_at_key").fill_null(False)).alias("_unnamed"),
         pl.col("_done").fill_null(False),
-        pl.col("_ref").is_not_null().alias("_has_call"),
+        pl.col("_record").is_not_null().alias("_in_panel"),
     )
-    measured = pl.col("_has_call") & (pl.col("_shows_other") | pl.col("_named"))
+    measured = pl.col("_copies").is_not_null()
     not_run = ~pl.col("_done") & (pl.col("_in_panel") | (pl.col("_failure").is_not_null() & ~pl.col("chrom").is_in(panel_contigs)))
     why = (
         pl.when(measured | (pl.col("_in_panel") & pl.col("_done"))).then(None)
         .when(not_run).then(pl.lit(NotVisibleReason.CHROMOSOME_NOT_IMPUTED.value))
-        .when(pl.col("_has_call") & pl.col("_unnamed")).then(pl.lit(NotVisibleReason.TESTED_ALLELE_UNKNOWN.value))
+        .when(pl.col("_unnamed")).then(pl.lit(NotVisibleReason.TESTED_ALLELE_UNKNOWN.value))
         .otherwise(pl.lit(NotVisibleReason.NOT_IN_PANEL.value))
     )  # fmt: skip
     rows = rows.with_columns(measured.alias("_measured"), why.alias("_why"))
@@ -507,7 +646,6 @@ def _answered(rows: pl.DataFrame, panel_contigs: list[str]) -> pl.DataFrame:
         .when(pl.col("_why").is_null()).then(pl.lit(PlaceState.IMPUTED.value))
         .otherwise(pl.lit(PlaceState.NOT_VISIBLE.value)).alias("_state"),
         pl.when(pl.col("_why") == NotVisibleReason.CHROMOSOME_NOT_IMPUTED.value).then(pl.coalesce("_failure", pl.lit(FailureReason.NOT_REQUESTED.value))).alias("_detail"),
-        pl.when("_measured").then("_seen").alias("_copies"),
     )  # fmt: skip
 
 
@@ -549,13 +687,13 @@ def _view_columns(rows: pl.DataFrame, record: RunRecord, passed: Mapping[str, Co
         "state": pl.col("_state"),
         "not_visible_reason": pl.col("_why"),
         "not_visible_detail": pl.col("_detail"),
-        "call": pl.when(measured).then("call"),
+        "call": pl.when(measured).then("_call"),
         "copies": pl.col("_copies"),
         "p0": pl.when(imputed).then(p0),
         "p1": pl.when(imputed).then(p1),
         "p2": pl.when(imputed).then(p2),
         "chance_alternate": pl.when(imputed).then(alternate),
-        "chance_reference": pl.when(imputed).then(reference),
+        "chance_reference": pl.when(imputed & ~pl.col("_crowded")).then(reference),
         "q_engine": pl.when(imputed).then(q),
         "q_engine_at_least": pl.when(imputed).then(at_least),
         "frequency_band": band,
@@ -563,7 +701,7 @@ def _view_columns(rows: pl.DataFrame, record: RunRecord, passed: Mapping[str, Co
         "why_no_chance": why,
         "quality": pl.when(imputed).then("engine_r2"),
         "quality_origin": pl.when(imputed & pl.col("engine_r2").is_not_null()).then(pl.lit(ENGINE_ESTIMATE)),
-        "note": pl.when(pl.col("_sent_alt").is_null()).then(pl.coalesce("_note", "_unread_note")),
+        "note": pl.when(~pl.col("_given").fill_null(False)).then(pl.coalesce("_note", "_note_at_key")),
     }
     return rows.select(columns.get(name, pl.lit(None)).cast(dtype).alias(name) for name, dtype in JOINED_VIEW.items())
 

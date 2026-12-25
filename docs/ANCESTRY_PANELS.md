@@ -114,12 +114,47 @@ held-out genotypes are read here, both consented-public:
   processes at a time, each with its own cache directory. The release's `.pvar.zst` states no assembly, so the
   facet's `assembly_label` is null and `infer_ancestry` itself would answer `assembly_unknown` there; the script
   reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects them with the functions it
-  calls, so the numbers are the library's placement, not a second implementation.
+  calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
+  started 2026-12-25 over 45 people in six shards, each shard had read 31 GB after 2.5 hours without finishing its
+  first person (F44), so RM348's first item is still owed from HGDP+1kGP. What is below comes from the AADR fold.
 - **AADR's Human Origins genotypes**, which `aadr_ho` is built from: `scripts/ancestry_aadr_held_out.py` leaves
   every tenth of the individuals `build_aadr_panel` chooses out of a rebuild (2,310 people, 184,784 sites, 20
   components, the same rules) and places the 257 held out on it, beside present-day diploid people of the same
   release from outside its West Eurasia box, whose groups the panel does not hold. That read costs minutes, not
   hours.
+
+**Measured on the AADR fold, 2026-12-25** (the fold panel: 2,310 people, 184,784 sites, 20 components, leaving out
+every tenth chosen individual; 60 of the 257 held out and 60 from outside the box, evenly through the `.ind` order,
+each read at every site the fold panel keeps). The ratio is `neighbour_distance_ratio`, the share of people above
+each cut:
+
+| People | n | median ratio | 90th pct | max | > 1.2 | > 1.3 | > 1.5 | > 1.8 |
+|---|---|---|---|---|---|---|---|---|
+| held out of the fold, whose group it holds | 60 | 0.64 | 0.76 | 0.84 | 0 | 0 | 0 | 0 |
+| present-day, from outside the box | 60 | 1.05 | 5.46 | 5.66 | 0.45 | 0.42 | 0.40 | 0.35 |
+
+**How it moves with coverage.** The same people with 60 % of the panel's sites removed at random (73,900 read of
+184,784): the held-out median goes from 0.64 to 0.66 and still not one is flagged at any cut, and the outside
+people's shares move by at most 0.04 (0.40 flagged at 1.5 either way, their median 1.05 to 1.00). The ratio is
+coverage-stable because both sides of it are read at the same sites: the person's distance grows as sites go, and
+so does the comparison group's. That is what the like-for-like comparison buys, and it is why the cut does not need
+one value per coverage band.
+
+Not one held-out person is flagged at any cut from 1.1 up, which is the measurement the default rests on: these are
+real genotypes, read at a real coverage, of people the panel's groups do hold. The people from outside the box split
+in two. Those whose region the panel has nothing like are flagged far out: every Sub-Saharan African sits at 4.5 to
+5.7 (the panel's nearest group is Northern Africa), and the Latin Americans at 1.75. Those on the edge of a cline the
+panel does reach are not flagged, and should not be: the East and South-East Asians (Han, CHB, JPT, Dai, Akha, Ami,
+Burmese) land in Central Asia at 0.67 to 0.92, beside the panel's own Uyghurs and Kyrgyz, as `aadr_ho`'s own Eastern
+Asian samples do (the leave-one-out table above). Being outside the box is geography; the flag answers distance.
+
+**The default, `DEFAULT_DISTANCE_CUT` = 1.5.** It is above every held-out person's ratio by a factor of 1.8, so on this
+panel its false-flag rate on real genotypes is 0 of 60. On `1000g` with people drawn from `hgdp_1kg`'s factors at the
+24,234 shared sites (2026-12-25, the proposal's trial repeated through `pca.panel_fit`): of 78 people of populations
+`1000g` holds, 2.6 % are flagged (5.1 % at a cut of 1.3), and of 12 Middle Eastern people, whose group it lacks, 11
+are flagged (the twelfth, a Druze placed EUR, sits at 1.30). A cut of 1.3 would catch no more of them and flag twice
+as many people the panel holds, so 1.5 it is. It is a choice on two panels, not a calibration: a caller who wants
+GenoPred's stricter behaviour passes a lower `distance_cut`.
 
 `infer_ancestry` reports the neighbour vote and its margin, the centroid proportions and the projected
 PC coordinates, and by default their uncertainty from a leave-one-chromosome-out jackknife: the facet

@@ -13,7 +13,7 @@ just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF i
 - ✅ **Phasing from a reference panel works in a first trial**, on one public person and one region: GLIMPSE2 joined 0.44% of neighbouring variants wrongly, and none of the 5,965 joins on which all 12 repeat runs agreed.
 
 **Next**
-1. 🚧 0.3.0, one genome as many callsets: lead. The planned pieces are on `main`; what is left is checks of our stored test data after the disk fault, and speed and accuracy checks on large PLINK 2 files.
+1. 🚧 0.3.0, one genome as many callsets: lead. The planned pieces are on `main`; what is left is checks of our stored test data after the disk fault, speed and accuracy checks on large PLINK 2 files, and a repair of the somalier relatedness check, which fails today on whole-genome VCFs (how to repair it is asked on the desk).
 2. ✅ Liftover, on `main`: the four things from bcftools, and variants recovered from a gVCF's reference blocks where the two assemblies differ, marked as derived (decision D9). On two chromosomes of HG002, 341 of 341 such rows were right where the published benchmark could judge them. Single reference calls are no longer turned into variants: too many were false (decision D17). The same from a plain VCF is there too, off by default: 11 of 353 rows that could be judged were false, and more are likely elsewhere (decision D13; two questions on the desk).
 3. ⏳ A build for older processors: waits on polars-bio's answer, looked at 2026-12-29.
 4. ⏳ Version 1.0, a stable interface: after the new variant-identifier standard is in (decisions D7, D8); looked at again 2027-01-15.

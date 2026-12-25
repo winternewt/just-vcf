@@ -296,6 +296,17 @@ gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a743
 (4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
 collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
 
+## RM371 — Measurements RM344 and RM361 owe on real HG002 data
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM344's and RM361's residuals (their runs stalled on /data, 2026-12-25)
+
+On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script is RM361's `readings_mem.py`): (1)
+`readings`'s own peak memory on chr1 over the 12 facets; (2) the block grade's cost on the HG002 pair against the plain call
+(synthetic: about half on top, not the quarter RM339 measured); (3) how many alleles a repeat shift still moves under RM361's
+minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
+row of every facet per contig.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 

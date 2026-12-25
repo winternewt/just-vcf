@@ -15,10 +15,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   facet whose header named the edition but which the load did not mask (a recorded liftover, two references named)
   gets no `##reference` line, with a warning, since the written header carries neither. `write_vcf_zarr` writes the same
   `reference` into `vcf_meta_information` and names the spans apart in a warning and `VcfZarrWritten.blocks_restated`:
-  counted among the blocks a store lacks, they made its reload read absence as unknown. Round trip on a genome-shaped
-  file over the full-length GRCh38 collection (opt-in, `JUST_VCF_TEST_REFERENCE_DIR`): `reference_support` and
-  `query.carries` answer after as before, at three points of each of the 49 spans and beside each, with and without
-  blocks. **Values change**: a written VCF of any facet with a `reference` gains a `##reference` line (new bytes, so a
+  counted among the blocks a store lacks, they made its reload read absence as unknown. The round trip the
+  default suite runs uses a one-contig chrY store for `blocks=True`; the one on a genome-shaped file over a full-length
+  GRCh38 collection (opt-in, `JUST_VCF_TEST_REFERENCE_DIR`), comparing `reference_support` and `query.carries` at three
+  points of each of the 49 spans and beside each, with and without blocks, has not completed a run yet (stopped twice
+  on a saturated disk). **Values change**: a written VCF of any facet with a `reference` gains a `##reference` line (new bytes, so a
   new `facet_id` on reload), and a masked facet's write counts fewer blocks not written. Patch.
 
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,

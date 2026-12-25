@@ -2276,3 +2276,16 @@ Test on a public HG002 gVCF, since the proposal's count read "reference" from co
 control where the assemblies agree (no row). `LIFT_VERSION` bumps; the changelog says values change. Size: a builder's
 day.
 
+
+## RM352 — liftover: the target's base added as REF where it matches no allele
+**Ended:** 2026-12-25 · done in 361d154, residuals: none
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
+
+Severity: low · Status: not started; the pm's proposal, item 3
+
+`G>C` 0/1 on a target `A` is left behind (`ref_mismatch_after_lift`); bcftools writes `A>G,C` 1/2, the same two bases.
+Rare (no SNV in the HG002 count, 27 of 378 indels in a repeat the assemblies differ in). `gl`, `gp` and `ad` stay over
+`source_alleles` and `write_vcf` writes the added allele's slots as missing, so nothing is invented for it. Revisits
+RM335's objection, which the proposal answers: the genotype names no allele the caller did not weigh. `LIFT_VERSION` bumps.
+Size: a few hours.
+

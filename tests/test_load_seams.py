@@ -264,7 +264,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "header names an imputation, which the example's does not."
     ),
     **_each(("pgen",), ("content_filter", "content_filter_basis"), _CONTENT_FILTER),
-    ("pgen", "split_marker"): "polars-bio reads no INFO from a `.pvar`, so no record is read as tagged split off a multi-allelic site.",
+    ("pgen", "split_marker"): "Of a `.pvar`'s INFO only END and the imputation qualities are read, so no record is read as tagged split off a multi-allelic site.",
     ("pgen", "chip"): _NO_CHIP_RULE,
     ("pgen", "chip_basis"): _NO_CHIP_RULE,
     ("pgen", "relation"): _ONE_FACET,

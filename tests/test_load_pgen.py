@@ -586,3 +586,47 @@ def test_sex_spellings(value: str) -> None:
 @pytest.mark.parametrize("value", ["0", "NA", "-9", "", "U", "male", None])
 def test_any_other_sex_value_is_unknown_never_female(value: str | None) -> None:
     assert sex_of(value) is Sex.UNKNOWN
+
+
+PVAR_INFO_META = (
+    *GRCH37_CONTIGS,
+    '##INFO=<ID=END,Number=1,Type=Integer,Description="End position">',
+    '##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated imputation accuracy">',
+    '##INFO=<ID=ER2,Number=1,Type=Float,Description="Empirical imputation accuracy">',
+    '##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">',
+)
+PVAR_INFO_ROWS = [
+    Variant("1", 100, "rs1", "A", "G", [HET], info="R2=0.9;ER2=0.8;AF=0.1"),
+    Variant("1", 200, "del", "C", "<DEL>", [HET], info="END=5000;AF=0.01"),
+    Variant("1", 300, "rs3", "G", "T", [HOM_ALT], info="."),
+    Variant("0", 1, "unplaced", "A", "G", [HET], info="R2=0.1"),
+    Variant("2", 400, "rs4", "T", "C,G", [HET], info="R2=0.5,0.6"),
+    Variant("2", 500, "rs5", "T", "C", [HET], info="AF=0.2;R2=0.7"),
+]
+"""An SNV with imputation qualities, a symbolic deletion with END, an empty INFO, a row on chromosome 0 (dropped:
+the rows after it must still meet their own INFO), a multi-allelic row writing one R2 per ALT, and R2 not first."""
+
+
+def test_pvar_info_gives_an_svs_end_and_the_imputation_qualities(tmp_path: Path) -> None:
+    """RM360 item 3: polars-bio reads no `.pvar` INFO, so the loader reads it: INFO END is a symbolic allele's
+    extent (by the VCF loader's rule), R2/DR2 and ER2 are `imputation_r2` and `imputation_empirical_r2`, several R2
+    on one row are withheld, counted. The keys read leave `dropped_fields`; the others are listed by name."""
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO")
+    path = write_fileset(tmp_path, "info", PVAR_INFO_ROWS, ["S"], meta=PVAR_INFO_META, pvar_columns=columns, variable=True)
+    loaded = load(path)
+    calls = loaded.calls.collect().sort("chrom", "pos")
+    assert calls.select("pos", "end_pos").rows() == [(100, 100), (200, 5000), (300, 300), (400, 400), (500, 500)]
+    r2 = calls["imputation_r2"].to_list()
+    assert r2[0] == pytest.approx(0.9) and r2[1:4] == [None, None, None] and r2[4] == pytest.approx(0.7)
+    assert calls["imputation_empirical_r2"].to_list()[0] == pytest.approx(0.8)
+    assert calls["imputation_empirical_r2"].null_count() == 4
+    assert any("1 INFO R2 value(s) withheld" in w for w in loaded.warnings)
+    facet = loaded.facets.collect().row(0, named=True)
+    assert facet["dropped_fields"] == ["pvar.QUAL", "pvar.FILTER", "pvar.INFO/AF"]
+    assert facet["callset_type"] == "imputed"
+
+
+def test_pvar_info_is_not_read_where_the_pvar_has_none(tmp_path: Path) -> None:
+    """No INFO column (or a headerless `.pvar`): every row keeps REF's own extent and no imputation quality."""
+    plain = load(write_fileset(tmp_path, "plain", PVAR_INFO_ROWS, ["S"], meta=GRCH37_CONTIGS, variable=True)).calls.collect()
+    assert plain["imputation_r2"].null_count() == plain.height and (plain["end_pos"] == plain["pos"]).all()

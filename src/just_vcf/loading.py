@@ -478,7 +478,8 @@ def _load_pgen_rows(
     human = pvar.chr_set is None
     haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
     variants = pgen.scan(sniffed.path, psam.iids[index])
-    pgen.calls_rows(variants, header, pvar, haploid).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
+    pgen.calls_rows(variants, header, pvar, haploid, info).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
     rows = pl.scan_parquet(rows_path)
     counts = pgen.stats(variants.select("chrom"), rows)
     warnings = pgen.warnings_for(counts, header, pvar, haploid)

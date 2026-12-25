@@ -2767,9 +2767,15 @@ every row, there are no blocks, and `caller`, `method_steps`, `phasing_method`, 
 null. `callset_type` is `imputed` where the `.pvar` header names an imputation (an `R2` INFO declaration survives a
 `.pvar` written from an imputed VCF), else null: with no read evidence RM4 types nothing else, so `absence_means`
 is `unknown`. `vendor` is the format's, `PLINK 2`, as `plink_23`'s is `PLINK`. `sample` is the IID.
-`dropped_fields` names the `.pvar` columns polars-bio does not read (`pvar.QUAL`, `pvar.FILTER`, `pvar.INFO`,
-`pvar.CM`) and the `.psam` columns but IID and SEX (`psam.PAT`, `psam.MAT`, …); INFO keys are not listed one by one,
-since no INFO is read. `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
+**`.pvar` INFO** (RM360): polars-bio reads none, so the loader reads the column itself, a row per variant met by
+its index, fields split at whitespace as polars-bio splits them: INFO END is a symbolic allele's extent where REF is
+stated, by the VCF loader's rule (`end_pos`), and R2 or DR2 and ER2 fill `imputation_r2` and
+`imputation_empirical_r2` on every row (an r² does not depend on which allele is REF), several values on one row
+withheld and counted, as for a VCF. SVLEN is not read, so a symbolic allele without END keeps REF's extent. A
+`.pvar.zst` or a headerless `.pvar` has no INFO read. `dropped_fields` names the `.pvar` columns not read
+(`pvar.QUAL`, `pvar.FILTER`, `pvar.CM`), each INFO key the header declares and the loader does not read
+(`pvar.INFO/AF`), or `pvar.INFO` whole where the header declares none, and the `.psam` columns but IID and SEX
+(`psam.PAT`, `psam.MAT`, …). `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
 alleles and the samples are in them.
 
 **The build** is read from the `.pvar` header by the VCF's rules: `##reference=` and `##contig` `assembly=` by

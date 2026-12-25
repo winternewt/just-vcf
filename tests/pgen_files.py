@@ -52,6 +52,8 @@ class Variant:
     """Mode 0x10: per het, in sample order, whether the ALT is on the first haplotype (a phased record)."""
     dosages: dict[int, float] = field(default_factory=dict)
     """Mode 0x10: sample index → stored ALT dosage (a dosage record)."""
+    info: str = "."
+    """The `.pvar` INFO field, where `pvar_columns` has one."""
     pairs: list[tuple[int, int] | None] = field(default_factory=list)
     """Mode 0x10, a site of two ALTs: one allele-index pair per sample (lower index first, None missing), written as
     a multi-allelic record; `codes` is then derived from it and not read."""
@@ -132,12 +134,12 @@ def write_fileset(
     **pgen: object,
 ) -> Path:
     """`<name>.pgen`, `.pvar` and `.psam` under `directory`; returns the `.pgen`. `pvar_columns` beyond the five
-    are written as `.`; `pvar_columns=()` writes a headerless `.pvar` in BIM order (CHROM ID CM POS ALT REF)."""
+    are written as `.`, but INFO, written from each variant's `info`; `pvar_columns=()` writes a headerless `.pvar` in BIM order (CHROM ID CM POS ALT REF)."""
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"{name}.pgen"
     path.write_bytes(pgen_bytes(variants, len(samples), **pgen))
     if pvar_columns:
-        fields = {"CHROM": "chrom", "POS": "pos", "ID": "id", "REF": "ref", "ALT": "alt"}
+        fields = {"CHROM": "chrom", "POS": "pos", "ID": "id", "REF": "ref", "ALT": "alt", "INFO": "info"}
         lines = [*meta, "#" + "\t".join(pvar_columns)]
         lines += ["\t".join(str(getattr(v, fields[c])) if c in fields else "." for c in pvar_columns) for v in variants]
     else:

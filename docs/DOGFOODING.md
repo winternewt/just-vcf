@@ -306,3 +306,28 @@ passes could share one read was not traced.
 A reload of the same file (as `resolve_ref` in another process needs) costs about 42% of the first load's CPU
 by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
 file pays it again each time; starting from the store does not.
+
+## F44 — One sample of the HGDP+1kGP PLINK 2 fileset costs about 9.5 GB and over an hour
+
+Severity: medium · Found 2026-12-25 reading held-out people for RM348 item 1 and RM363.
+
+`load(pgen, sample=IID)` on the PGS Catalog's `pgsc_HGDP+1kGP_v1` GRCh38 fileset (84,325,213 variants, 3,942
+samples, a 13.2 GB `.pgen` beside a 1.9 GB `.pvar.zst`) held, per process, 1.6 GB resident and 8.0 GB swapped,
+about **9.5 GB committed** with a peak resident of 3.5 to 3.8 GB, and after 70 minutes had read 21 GB
+(`rchar`) and written **nothing** to its spill parquet (`wchar` 962 bytes). Six such processes, one per shard of
+the people to read, filled a 62 GB machine and made it swap. Measured on this machine at load 200 to 300, which
+stretches the wall time but not the memory.
+
+What is ruled out: the `.pgen` header states `Provisional.NONE` (control byte `0x41`), so the per-variant
+`is_in` over provisional indices is not in the plan; the facet's variant classes are counted at load only
+because of that, one more pass. What is not traced: whether the memory sits in polars-bio's `scan_pgen`
+generator, in DataFusion's registration of the fileset, or in our own `calls_rows` plan under `sink_parquet`.
+A plan-only probe (`show_graph(engine="streaming", plan_stage="physical")`, nothing collected) did not finish in
+600 seconds, which says registration alone — before a single row is pulled — is minutes of work on this
+fileset, most likely the `.pvar.zst`.
+
+Why each repair from here is wrong without the measurement: *raising `SPILL_ROW_GROUP`* changes what a flush
+costs, not what is held before the first flush; *dropping the stats pass* saves a scan, not the memory of the
+sink; *reading the `.pvar.zst` header* (zstd is not a dependency) would give the build and contigs but nothing
+about the memory. What a caller needs here and cannot ask for is a load restricted to a list of sites: ancestry
+reads 51,802 of the 84 million variants, and there is no way to say so.

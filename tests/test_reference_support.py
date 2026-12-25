@@ -339,14 +339,15 @@ called `G`, and the row there derived from it (`evidence_basis = ref_block`): th
 base, an ALT on the target. A haploid one at 180."""
 
 
-def test_a_row_derived_from_a_reference_call_states_its_alt(tmp_path: Path) -> None:
+@pytest.mark.parametrize("basis", ["ref_block", "inferred_from_silence"])
+def test_a_row_derived_from_a_reference_call_states_its_alt(tmp_path: Path, basis: str) -> None:
     """RM355: a `calls` row marked `ref_block` is a row `liftover` derived from a reference call where the
     assemblies differ. It is a call stating the source's base, an ALT on the target, never a block, and never
     reference: the reference block that made it said the person carries the source's base there."""
     loaded = _vcf(tmp_path, DERIVED)
     loaded = Loaded(
         facets=loaded.facets,
-        calls=loaded.calls.with_columns(pl.lit("ref_block").cast(loaded.calls.collect_schema()["evidence_basis"]).alias("evidence_basis")),
+        calls=loaded.calls.with_columns(pl.lit(basis).cast(loaded.calls.collect_schema()["evidence_basis"]).alias("evidence_basis")),
         blocks=loaded.blocks,
     )
     answer = _support(loaded, [("1", 150), ("1", 180), ("1", 149)])

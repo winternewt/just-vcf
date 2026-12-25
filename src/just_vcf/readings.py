@@ -165,9 +165,9 @@ reading states one (a row's likelihoods or posterior, a block's likelihoods, or 
 over the other copies where its ploidy is known), else null. `block_gq` is the GQ of the `ref` block
 read; over a longer REF span, the least GQ of the `ref` blocks over its bases, which need not be the block
 `confidence` grades by (the weakest by the block rule: under the default, its likelihoods). `derived` is True where
-the row read (`stated` or `site`) is one `liftover` derived from a reference call (`evidence_basis` in
-`DERIVED_EVIDENCE`, RM355): the facet's reference block or `0/0` record re-spelled against the target, read with
-its method's silence error by `consensus`; False for the facet's own record; null for a block, an absence or no row."""
+the row read (`stated` or `site`) is one `liftover` derived (`evidence_basis` in `DERIVED_EVIDENCE`): the facet's
+reference block or `0/0` record (RM355), or its silence (RM367), re-spelled against the target, read with its
+method's silence error by `consensus`; False for the facet's own record; null for a block, an absence or no row."""
 
 READING_FACETS = pl.Schema(
     {

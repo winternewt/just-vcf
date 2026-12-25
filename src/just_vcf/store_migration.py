@@ -179,6 +179,7 @@ _PHASE_SET_KINDS_0017 = pl.List(pl.Enum(["ps", "psl", "cgi_haplink"]))
 _GL_SOURCE_0018 = pl.Enum(["gl", "pl", "gl_over_pl"])
 _SV_CLAIM_0024 = pl.List(pl.Enum(["D", "J", "DJ"]))
 _REF_CHECK_0022 = pl.Enum(["not_run", "match", "mismatch", "unstated"])
+_EVIDENCE_BASIS_0030 = pl.Enum(["assay", "ref_block", "absence", "inferred_from_silence"])
 _SVLEN_ALLELE_0025 = pl.col("alts").list.eval(pl.element().str.contains(r"^<(DEL|DUP|INV|CNV|CN\d+|INS)(:[^>]*)?>$")).list.any().fill_null(False)
 """A row holding an ALT VCF 4.5 defines SVLEN for, as 0.0.25's loader reads it (`loaders.vcf._SVLEN_PATTERN`)."""
 
@@ -478,6 +479,14 @@ MIGRATIONS: tuple[MigrationStep, ...] = (
                 rows=pl.col("kind").cast(pl.String) == "ref",
             ),
         ),
+    ),
+    MigrationStep(
+        "0.0.29",
+        "0.0.30",
+        "a variant liftover inferred from a whole-genome VCF's silence: EvidenceBasis gains inferred_from_silence, widening calls.evidence_basis",
+        # No caveat: no row written before 0.0.30 could hold the value, so every stored one keeps its meaning.
+        frames={"calls": _cast("evidence_basis", _EVIDENCE_BASIS_0030)},
+        retyped=("calls.evidence_basis",),
     ),
 )
 """One step per schema version bump since the store shipped, in order."""

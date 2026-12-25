@@ -4,6 +4,21 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`liftover(..., from_silence=True)` infers a variant from a whole-genome VCF's silence where the target writes
+  another base** (RM367, D13; schema 0.0.30, `LIFT_VERSION` 26). Where a plain whole-genome VCF writes nothing at a
+  base the two assemblies differ at, its silence (weak reference) says the person has the source's base, a variant on
+  the target: written as the row a reference block gives there (RM355), homozygous at the ploidy of the calls either
+  side, marked `evidence_basis = inferred_from_silence` (a new member, in `DERIVED_EVIDENCE`), with no `gq` or `dp`.
+  Off by default: the lift counts those bases in `Lifted.silence` and one warning. Refused for an array, an exome, a
+  panel, imputed content, a gVCF, a filtered file and unknown silence (`SilenceNotReferenceError`, the reason
+  `absence_support`'s; `force` does not open it). Graded `inferred_from_silence`, below a block; written as INFO
+  `JUST_VCF_EVIDENCE=inferred_from_silence` and read back; flagged by `concordance`, weighed by `consensus` with the
+  silence error. Measured first on Illumina's public 2014 plain HG002 VCF (chr21 and chr22, GRCh37 to GRCh38) against
+  GIAB's benchmarks: 919 rows, of which 342 agree and 11 do not inside both confident regions (3.1%), 566 outside
+  them; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
+  `tests/test_liftover_silence_hg002.py` repeats it. A store migrates by a cast. **Values change**: every lifted
+  facet's `facet_id`. Minor.
+
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
   carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`

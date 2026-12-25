@@ -164,11 +164,12 @@ as redundant with ALT; it is read because callers write a type ALT does not say 
 file has no definition for it and is read under its own declaration). And the imputation tools'
 per-site quality (RM287), which VCF does not reserve, with the Number and Type the tools declare: minimac's R2 and ER2, Beagle's DR2
 (`IMPUTATION_QUALITY`). And just-vcf's own `EVIDENCE_INFO_KEY`, which `write_vcf` puts on a row
-`liftover` derived from a reference call, read back into `evidence_basis` (RM355)."""
+`liftover` derived from a reference call or inferred from silence, read back into `evidence_basis` (RM355, RM367)."""
 
 EVIDENCE_INFO_KEY = "JUST_VCF_EVIDENCE"
 """The INFO key `write_vcf` puts on a row `liftover` derived rather than a caller recorded (`evidence_basis` in
-`schema.DERIVED_EVIDENCE`: `ref_block`, a variant restating a reference call, RM355, D9). Its value is the `evidence_basis`; `load` reads it back there. A reader
+`schema.DERIVED_EVIDENCE`: `ref_block`, a variant restating a reference call, RM355, D9; `inferred_from_silence`, the
+same from a whole-genome VCF's silence, RM367, D13). Its value is the `evidence_basis`; `load` reads it back there. A reader
 that ignores the key still reads a valid record, which no caller called a variant."""
 
 IMPUTATION_QUALITY: dict[str, str] = {"R2": "imputation_r2", "DR2": "imputation_r2", "ER2": "imputation_empirical_r2"}
@@ -1950,7 +1951,7 @@ def _tagged(key: str, kind: str) -> pl.Expr:
 
 def _evidence_basis() -> pl.Expr:
     """`evidence_basis` from just-vcf's own INFO key (`EVIDENCE_INFO_KEY`, RM355): its value where it is one of
-    `DERIVED_EVIDENCE` (`ref_block`: `write_vcf` marked a row `liftover` derived from a reference call), else
+    `DERIVED_EVIDENCE` (`ref_block` or `inferred_from_silence`: `write_vcf` marked a row `liftover` derived), else
     `assay`, the caller's own record. Any other
     value is none just-vcf writes; such a record is read as the caller's, counted in a warning (`scan_stats`'
     `evidence_unknown`)."""

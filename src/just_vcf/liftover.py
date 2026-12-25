@@ -58,6 +58,13 @@ short:
    target's base, ALT the source's, every haplotype that ALT, marked `evidence_basis = ref_block`
    (`_derived_sites`); the report says `lift_derived`. A `0/0` naming an ALT the target's base is not gains the
    target's REF (RM352, above) and is marked `ref_block` alike, `lift_ref_added` and `lift_derived` both.
+   **Silence over a base the target writes otherwise** (3b, RM367, D13): where a whole-genome VCF's silence reads as
+   reference (`absence_support`, never forced), every base no row and no block covers is the source's base; where the
+   target writes another, `from_silence=True` writes the variant a block there would give (`_silent_blocks`, lifted
+   as `ref` blocks are by `_silence_derived`), at the ploidy of the calls either side, marked
+   `evidence_basis = inferred_from_silence`, with no GQ or depth; off (the default) those bases are counted in
+   `Lifted.silence` and one warning. A facet whose silence does not read as reference is refused when asked
+   (`SilenceNotReferenceError`).
 4. **Blocks.** A reference or no-call block's span is cut wherever the chain's mapping changes
    (the same axis as step 2): each piece inside one block with one target lifts, with the block's
    `kind`, `gq`, `dp_min` and `gl` unchanged; the pieces in no block, in more than one target, or on
@@ -141,6 +148,7 @@ from pydantic import BaseModel, ConfigDict
 
 from just_vcf import cache
 from just_vcf.breakends import parse_breakend, turned
+from just_vcf.callset import AbsenceReason, absence_support
 from just_vcf.links import LIFTOVER_TO, derived_links
 from just_vcf.loaders.vcf import FORMATS as VCF_FORMATS, _SV_LENGTH_TYPES
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, cache_dir, canonical_batches, canonical_parts
@@ -157,6 +165,7 @@ from just_vcf.schema import (
     EvidenceBasis,
     ExtraDeclaration,
     RefCheck,
+    VariantClass,
     array_row,
     array_row_unknown,
     calls_columns,
@@ -178,7 +187,7 @@ from just_vcf.schema import (
 
 logger = logging.getLogger(__name__)
 
-LIFT_VERSION = 25
+LIFT_VERSION = 26
 """Part of the derived `facet_id`: bumped whenever the rule changes what `liftover` emits (3: a swapped
 row's `alt_copy_numbers` withheld; 4: F19's scaffold aliases on the target; 5: schema 0.0.15's
 `phase_set_ordinals` and `phase_set_qualities` carried, null with the phase on another contig;
@@ -215,7 +224,10 @@ ALT, where it was withheld on every swapped row (RM353); a `*` beside a sequence
 `allele_not_sequence` (RM354); a target REF that is none of a row's alleles added as REF, every allele kept as an ALT,
 where the row was `ref_mismatch_after_lift`, or `gap_in_change` for an indel in a repeat (RM352); each built as 24
 beside RM355's 24, and merged after it, where a `0/0` naming an ALT that gains the target's REF is marked
-`evidence_basis = ref_block`, as step 3a marks a reference call re-spelled.
+`evidence_basis = ref_block`, as step 3a marks a reference call re-spelled; 26: a whole-genome VCF's silence
+where the target writes another base is counted, passed over in a warning and `Lifted.silence`, or, asked for with
+`from_silence=True`, written as the variant D9 writes from a block, marked `evidence_basis = inferred_from_silence`
+(RM367, D13; schema 0.0.30).
 How `liftover` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter `facet_id`,
 so neither does what a step does with it (RM312's per-allele lists changed it without one); the spill's
 key covers it instead (the declarations and `EXTRA_RULE` are in its key)."""
@@ -399,6 +411,45 @@ class Lifted(BaseModel):
     block_reasons: dict[str, int] = {}
     """Bases of the parent's `blocks` left behind, per reason (the `UNLIFTED_REASONS` a position can
     have), sorted by reason. A block partly lifted counts only its unlifted part here."""
+    silence: "SilenceRead | None" = None
+    """What the parent's silence gave where the target writes another base (RM367, D13): the bases counted, and
+    whether they were written as variants (`from_silence=True`) or passed over."""
+
+
+class SilenceRead(BaseModel):
+    """What `liftover` read from a facet's silence where the two assemblies differ (RM367, D13; docs/SCHEMA.md
+    "Lifting", step 3b).
+
+    A base no row and no block of the parent covers, on a contig it wrote calls on, that the target writes
+    otherwise than the source: where the facet's silence reads as reference, the person has the source's base
+    there, a variant on the target. `sites` and `no_ploidy` are counted only where it reads so; under any other
+    `reason` they are None, not looked for (a gVCF states its reference in blocks, whose bases D9 derives)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    reason: AbsenceReason
+    """What the facet's silence says for an SNV (`absence_support`, never forced): `whole_genome_silence` or
+    `omitted_called_reference` where it reads as reference."""
+    recovered: bool
+    """Whether `sites` were written as rows (`from_silence=True`), or passed over (the default)."""
+    sites: int | None = None
+    """Such bases with a ploidy to write them at (the calls either side agree on one): one-base, A, C, G or T on
+    both assemblies."""
+    no_ploidy: int | None = None
+    """Such bases never written: the calls either side of the silence give two ploidies."""
+
+
+class SilenceNotReferenceError(ValueError):
+    """`liftover(..., from_silence=True)` on a facet whose silence does not read as reference (RM367, D13): an
+    array, an exome or panel, imputed content, a file filtered to one kind of variant, a gVCF (its blocks state
+    its reference), or silence whose meaning is unknown. `reason` is `absence_support`'s, never forced."""
+
+    def __init__(self, facet_id: str, reason: AbsenceReason) -> None:
+        self.reason = reason
+        super().__init__(
+            f"facet {facet_id}: its silence does not read as reference ({reason.value}), so no variant is inferred from it; "
+            "from_silence takes a whole-genome VCF without reference blocks, and force does not open it"
+        )
 
 
 @dataclass(frozen=True)
@@ -707,6 +758,7 @@ def liftover(
     reference: "ReferenceStore | Path | str | None" = None,
     *,
     target: str | None = None,
+    from_silence: bool = False,
 ) -> Lifted:
     """The facet lifted to another assembly through `chain`, as a derived facet, and a report of every row.
 
@@ -714,17 +766,36 @@ def liftover(
     default the store at `reference_dir()`) holding that collection and the target. `target` names the
     target collection's digest; without it, the one collection whose contig sizes match the chain's
     target side on every primary contig is used, and anything else is refused. The input is not changed.
+
+    `from_silence` (off by default; RM367, D13; docs/SCHEMA.md "Lifting", step 3b): where a whole-genome VCF
+    without reference blocks writes nothing at a base the target writes otherwise, write the variant a block there
+    would give (D9): REF the target's base, ALT the source's, homozygous at the ploidy of the calls either side,
+    `evidence_basis = inferred_from_silence`, no `gq` or `dp`. Off, those bases are counted in `Lifted.silence` and
+    one warning. Only where `absence_support` reads the facet's silence as reference for an SNV; anything else
+    (an array, an exome, a panel, imputed content, a filtered file, a gVCF, unknown silence) is refused with
+    `SilenceNotReferenceError`, which `force` does not open. One base only: a gap between the assemblies is not
+    filled. Measured on public GIAB HG002 (Illumina's 2014 HiSeq run, GATK 1.6's plain VCF, chr21 and chr22,
+    GRCh37 to GRCh38): of the rows it writes inside both builds' confident regions, 342 agree with GIAB's GRCh38
+    benchmark and 11 do not (3.1%); 6 of those 11 lie where the run's own gVCF has a no-call or a filtered
+    reference block, which a plain VCF cannot show. 566 of its 919 rows lie outside the confident regions, where
+    nothing checks them, and 160 of those sit on such a no-call or filtered block. A row inferred from silence is
+    as right as the caller's silence: filter on `evidence_basis` (INFO `JUST_VCF_EVIDENCE` in a written VCF) where
+    that is not enough.
     """
 
     def chain_positions() -> tuple[Chain, _Positions]:
         read = chain if isinstance(chain, Chain) else read_chain(chain)
         return read, _ChainPositions(read)
 
-    return _lift(loaded, chain_positions, reference, target)
+    return _lift(loaded, chain_positions, reference, target, from_silence)
 
 
 def _lift(
-    loaded: Loaded, chain_positions: Callable[[], "tuple[Chain, _Positions]"], reference: "ReferenceStore | Path | str | None", target: str | None
+    loaded: Loaded,
+    chain_positions: Callable[[], "tuple[Chain, _Positions]"],
+    reference: "ReferenceStore | Path | str | None",
+    target: str | None,
+    from_silence: bool = False,
 ) -> Lifted:
     """`liftover`'s body, its positions from `chain_positions()`: the chain (whose name, digest and contig
     sizes check it against both assemblies) and where its positions come from (`_Positions`). It is called
@@ -737,6 +808,12 @@ def _lift(
     source_digest = facet["ref_seqcol_digest"]
     if source_digest is None:
         raise ValueError(f"facet {facet['facet_id']}: REF has not been read; run resolve_ref first, then liftover")
+    # What the facet's silence says, never forced (RM367): read as reference, its bases where the assemblies differ
+    # are counted, and written where asked; otherwise not looked for, and asking for them is refused.
+    silence_support = absence_support(facet, VariantClass.SNV)
+    if from_silence and not silence_support:
+        raise SilenceNotReferenceError(facet["facet_id"], silence_support.reason)
+    silence = ("write" if from_silence else "count") if silence_support else None
     store, _ = _store_for(reference)
     if source_digest not in store.collections():
         raise ReferenceMismatchError(f"facet {facet['facet_id']}: the store does not hold collection {source_digest}, which REF was read from")
@@ -745,7 +822,7 @@ def _lift(
     target_digest = _choose_target(chain, store, target, facet["facet_id"])
     target_contigs = _target_contigs(chain, store, target_digest)
 
-    facet_id = _derived_id(facet["facet_id"], chain.sha256, target_digest, positions.keyed)
+    facet_id = _derived_id(facet["facet_id"], chain.sha256, target_digest, {**positions.keyed, **({"silence": "inferred"} if from_silence else {})})
     entry = cache_dir() / "frames" / f"{facet_id}-{SCHEMA_VERSION}"
     with cache.spilling(entry, cache.LIFT_SPILL, _VERSIONS, cache.derived_origin(facet, facet_id), _GROUPS) as spill:
         # Streamed to parquet once, so each group of contigs below is a filtered scan; its bytes key the result,
@@ -761,13 +838,13 @@ def _lift(
         declared = loaded.extra_declarations if EXTRA in loaded.calls.collect_schema() else ()
         carried = {"_extra_declarations": [d.model_dump() for d in declared], "_extra_rule": EXTRA_RULE} if declared else {}
         own = {**positions.keyed, **positions.spill_keyed}
-        keyed = {**facet, "_lift": named, **carried, **({"_positions": own} if own else {})}
+        keyed = {**facet, "_lift": named, **carried, **({"_positions": own} if own else {}), **({"_silence": silence} if silence else {})}
         key = spill.key([staged, staged_blocks], keyed)
         done = spill.find(key)
         if done is None:
             done = _lift_into(
                 spill, key, staged, staged_blocks, chain, source_ok, store, target_contigs, facet_id, source_digest, target_digest, declared,
-                vcf=facet["format_id"] in VCF_FORMATS, positions=positions,
+                vcf=facet["format_id"] in VCF_FORMATS, positions=positions, silence=silence,
             )
     calls_parts = done.files("calls")
     report_parts = done.files("report")
@@ -784,6 +861,11 @@ def _lift(
     warnings = done.warnings
     for warning in warnings:
         logger.warning("%s: %s", facet_id, warning)
+    silence_parts = done.files("silence")
+    counted = pl.read_parquet(silence_parts).row(0, named=True) if silence_parts else {}
+    silence_read = SilenceRead(
+        reason=silence_support.reason, recovered=silence == "write", sites=counted.get("sites"), no_ploidy=counted.get("no_ploidy")
+    )
 
     present = pl.concat([calls.select("chrom"), lifted_blocks.select("chrom")]).unique().collect()["chrom"].to_list()
     names = {chrom: contig.name for chrom, contig in target_contigs.items()}
@@ -825,7 +907,7 @@ def _lift(
         schema_version=loaded.schema_version,
         extra_declarations=loaded.extra_declarations,
     )
-    return Lifted(loaded=derived, report=report, reasons=reasons, block_reasons=block_reasons)
+    return Lifted(loaded=derived, report=report, reasons=reasons, block_reasons=block_reasons, silence=silence_read)
 
 
 LIFT_LAYOUT = 1
@@ -841,7 +923,7 @@ version finds it, and the sweep retires such an entry once it is unused past the
 _VERSIONS = {"SCHEMA_VERSION": SCHEMA_VERSION, "LIFT_VERSION": LIFT_VERSION, "SPILL_LAYOUT": cache.SPILL_LAYOUT, "LIFT_LAYOUT": LIFT_LAYOUT}
 """The version keys of a lift spill, in its cache manifest."""
 
-_GROUPS = ("calls", "report", "blocks", "block_report", "mate_contigs")
+_GROUPS = ("calls", "report", "blocks", "block_report", "mate_contigs", "silence")
 """The file groups of a lift's generation, which its key covers with `_VERSIONS` (`cache.Spill.key`)."""
 
 
@@ -860,6 +942,7 @@ def _lift_into(
     declarations: tuple[ExtraDeclaration, ...] = (),
     vcf: bool = False,
     positions: _Positions | None = None,
+    silence: str | None = None,
 ) -> cache.Committed:
     """Lift the staged `calls` and `blocks` into the spill's stage, and commit it as the generation `key`.
 
@@ -867,12 +950,19 @@ def _lift_into(
     filtered scan, its report one file; the lifted rows are then written in canonical order in parts of
     whole target contigs (`canonical_parts`). Within a group a contig the chain covers is lifted on its
     own, through its own chain blocks; the rows of the group's other contigs take their reason together
-    (`_lift_group`), with no pass of their own (F24). `positions` places them (default the chain's own blocks)."""
+    (`_lift_group`), with no pass of their own (F24). `positions` places them (default the chain's own blocks).
+
+    `silence` (RM367): None, the facet's silence not read; `count`, the bases where it reads as the source's base
+    and the target writes another counted (`_silence_derived`); `write`, those bases written as rows too."""
     positions = positions if positions is not None else _ChainPositions(chain)
     source = pl.scan_parquet(staged)
     sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
     calls_shape = calls_schema(source.collect_schema())
     sources = _single(store, source_digest)
+    silent_path = spill.stage / "silent.parquet"
+    if silence is not None:
+        # Read before the staged rows and blocks are consumed below: every base neither covers is silent.
+        _silent_blocks(staged, staged_blocks, sources, facet_id).write_parquet(silent_path, row_group_size=SPILL_ROW_GROUP)
     counts: Counter[str] = Counter()
     lifted_parts: list[Path] = []
     report_parts: list[Path] = []
@@ -895,20 +985,36 @@ def _lift_into(
         # The variants derived from `ref` blocks (RM355) go in with the lifted rows, sorted with them below.
         lifted_parts.append(spill.stage / "lifted-derived.parquet")
         derived.write_parquet(lifted_parts[-1], row_group_size=SPILL_ROW_GROUP)
+    silence_parts: list[Path] = []
+    silence_lines: list[str] = []
+    if silence is not None:
+        inferred, silence_counts = _silence_derived(
+            silent_path, chain, source_ok, target_contigs, facet_id, store, sources, isinstance(positions, _ChainPositions), calls_shape
+        )
+        silent_path.unlink()
+        if silence == "write" and inferred.height:
+            lifted_parts.append(spill.stage / "lifted-silence.parquet")
+            inferred.write_parquet(lifted_parts[-1], row_group_size=SPILL_ROW_GROUP)
+        silence_parts.append(spill.stage / "silence.parquet")
+        pl.DataFrame([silence_counts], schema={name: pl.UInt64 for name in silence_counts}).write_parquet(silence_parts[-1])
+        silence_lines = _silence_warnings(silence_counts, silence == "write")
     calls_parts = _target_parts(lifted_parts, spill.stage / "lifted.parquet", "calls")
     block_report_parts: list[Path] = []
     if block_report.height:
         block_report_parts.append(spill.stage / "block-report.parquet")
         block_report.write_parquet(block_report_parts[-1])
     reasons = {reason: counts[f"reason:{reason}"] for reason in sorted(UNLIFTED_REASONS) if counts[f"reason:{reason}"]}
-    warnings = _warnings(counts, reasons, block_report, chain, store, source_digest, target_digest, positions)
+    warnings = _warnings(counts, reasons, block_report, chain, store, source_digest, target_digest, positions) + silence_lines
     # The canonical target contigs lifted breakends name as mates, for the facet's `contig_map`.
     mate_contigs = sorted(key.removeprefix("bnd_mate_chrom:") for key in counts if key.startswith("bnd_mate_chrom:"))
     mate_parts: list[Path] = []
     if mate_contigs:
         mate_parts.append(spill.stage / "mate-contigs.parquet")
         pl.DataFrame({"chrom": mate_contigs}, schema={"chrom": pl.String}).write_parquet(mate_parts[-1])
-    groups = {"calls": calls_parts, "report": report_parts, "blocks": blocks_parts, "block_report": block_report_parts, "mate_contigs": mate_parts}
+    groups = {
+        "calls": calls_parts, "report": report_parts, "blocks": blocks_parts, "block_report": block_report_parts, "mate_contigs": mate_parts,
+        "silence": silence_parts,
+    }  # fmt: skip
     return spill.commit(key, groups, warnings)
 
 
@@ -1047,11 +1153,12 @@ _DERIVED = pl.Schema(
 block's ploidy, GQ and MIN_DP."""
 
 
-def _derived_calls(found: pl.DataFrame, facet_id: str, shape: pl.Schema) -> pl.DataFrame:
+def _derived_calls(found: pl.DataFrame, facet_id: str, shape: pl.Schema, basis: EvidenceBasis = EvidenceBasis.REF_BLOCK) -> pl.DataFrame:
     """The `calls` rows derived from `ref` blocks' bases (RM355, D9), in `shape`: REF the target's base, ALT the
     source's, every haplotype at the block's ploidy that ALT, `gq` the block's and `dp` its MIN_DP (the least
     depth over the block, so at this base a floor), `evidence_basis = ref_block`; no likelihood (the block's
-    are over `[REF, <*>]` of the source, no vector over these two alleles), no filter, no phase."""
+    are over `[REF, <*>]` of the source, no vector over these two alleles), no filter, no phase. From silence
+    (RM367) the blocks are `_silent_blocks`', with no GQ or MIN_DP, and `basis` is `inferred_from_silence`."""
     rows = found.select(
         pl.lit(facet_id).alias("facet_id"),
         "chrom",
@@ -1062,13 +1169,132 @@ def _derived_calls(found: pl.DataFrame, facet_id: str, shape: pl.Schema) -> pl.D
         pl.concat_list(pl.col("_alt")).alias("alts"),
         pl.col("_alt").repeat_by(pl.col("_ploidy")).alias("gt_alleles"),
         pl.lit(1, dtype=pl.UInt8).repeat_by(pl.col("_ploidy")).alias("gt"),
-        pl.lit(EvidenceBasis.REF_BLOCK.value).alias("evidence_basis"),
+        pl.lit(basis.value).alias("evidence_basis"),
         "gq",
         pl.col("dp_min").alias("dp"),
     )
     return rows.select(
         [pl.col(name).cast(dtype) if name in rows.columns else pl.lit(None, dtype=dtype).alias(name) for name, dtype in shape.items()]
     )
+
+
+def _silent_blocks(calls_path: Path, blocks_path: Path, sources: dict[str, Contig], facet_id: str) -> pl.DataFrame:
+    """The facet's silence as `ref` blocks, for `_silence_derived` (RM367): on each source contig the facet wrote
+    calls on, every stretch no `calls` row (`pos` to `end_pos`) and no `blocks` row covers, from the contig's first
+    base to its last. A stretch's `ploidy` is that of the last call before it and the first after it (each its GT's
+    length) where they agree, the one there is at a contig's end, and null where they disagree: a male's X calls
+    haploid beside its diploid PAR, and the silence between says neither. Never assumed (2 is bcftools' default), and
+    never the contig's majority. No GQ, MIN_DP or likelihood: nobody measured the silence."""
+    lengths = pl.LazyFrame({"chrom": list(sources), "_length": [contig.length for contig in sources.values()]}, schema={"chrom": pl.String, "_length": pl.Int64})
+    calls = pl.scan_parquet(calls_path).select(
+        "chrom",
+        pl.col("pos").cast(pl.Int64),
+        pl.coalesce("end_pos", "pos").cast(pl.Int64).alias("_end"),
+        pl.when(pl.col("gt").list.len() > 0).then(pl.col("gt").list.len()).cast(pl.Int64).alias("_k"),
+    )
+    blocks = pl.scan_parquet(blocks_path).select("chrom", pl.col("pos").cast(pl.Int64), pl.col("end_pos").cast(pl.Int64).alias("_end"), pl.lit(None, dtype=pl.Int64).alias("_k"))
+    called = calls.filter(pl.col("_k").is_not_null()).select("chrom").unique()
+    spans = (
+        pl.concat([calls, blocks])
+        .join(called, on="chrom", how="semi")
+        .join(lengths, on="chrom", how="inner")
+        .sort("chrom", "pos", "_end")
+        .with_columns(
+            pl.col("_end").cum_max().over("chrom").alias("_reach"),
+            pl.col("pos").shift(-1).over("chrom").alias("_next"),
+            pl.col("_k").forward_fill().over("chrom").alias("_before"),
+            pl.col("_k").shift(-1).backward_fill().over("chrom").alias("_after"),
+            pl.col("_k").backward_fill().over("chrom").alias("_first"),
+            pl.int_range(pl.len()).over("chrom").alias("_i"),
+        )
+    )
+    after = spans.select(
+        "chrom", (pl.col("_reach") + 1).alias("pos"), pl.coalesce(pl.col("_next") - 1, "_length").alias("end_pos"), "_before", "_after", "_length"
+    )
+    head = spans.filter(pl.col("_i") == 0).select(
+        "chrom", pl.lit(1, dtype=pl.Int64).alias("pos"), (pl.col("pos") - 1).alias("end_pos"), pl.lit(None, dtype=pl.Int64).alias("_before"),
+        pl.col("_first").alias("_after"), "_length",
+    )  # fmt: skip
+    before, later = pl.col("_before"), pl.col("_after")
+    ploidy = pl.when(before.is_null()).then(later).when(later.is_null() | (later == before)).then(before)
+    stretches = (
+        pl.concat([head, after])
+        .with_columns(pl.min_horizontal("end_pos", "_length").alias("end_pos"))
+        .filter(pl.col("end_pos") >= pl.col("pos"))
+        .sort("chrom", "pos")
+        .select(
+            pl.lit(facet_id).alias("facet_id"), "chrom", "pos", "end_pos", pl.lit(BlockKind.REF.value).alias("kind"), pl.lit(None).alias("gq"),
+            pl.lit(None).alias("dp_min"), pl.lit(None).alias("gl"), ploidy.alias("ploidy"),
+        )  # fmt: skip
+    )
+    return stretches.collect().cast(dict(BLOCKS))
+
+
+SILENCE_COUNTS = ("sites", "no_ploidy", "not_base")
+"""What `_silence_derived` counts: the bases where a facet's silence reads as the source's base and the target
+writes another, with a ploidy and both bases A, C, G or T (`sites`), with no ploidy (`no_ploidy`), and with a
+base that is not A, C, G or T (`not_base`)."""
+
+
+def _silence_derived(
+    silent_path: Path,
+    chain: Chain,
+    source_ok: dict[str, bool],
+    targets: dict[str, Contig],
+    facet_id: str,
+    store: ReferenceStore,
+    sources: dict[str, Contig],
+    gap_bases: bool,
+    calls_shape: pl.Schema,
+) -> tuple[pl.DataFrame, dict[str, int]]:
+    """The rows a facet's silence gives where the target writes another base (RM367), in `calls_shape`, and their
+    counts (`SILENCE_COUNTS`). The silent stretches (`_silent_blocks`) are lifted as `ref` blocks are, through the
+    same cut at every chain segment and the same comparison of the two assemblies (`_lift_block_contig`,
+    `_reference_differs`), so a base in a one-base gap is read as aligned where a block's is (`gap_bases`) and a base
+    the chain leaves out, sends to two places or to a contig the target lacks gives nothing; only the derived bases
+    are kept, marked `inferred_from_silence`, with no GQ or depth. The pieces lifted and left behind are not the
+    facet's and are dropped, their counts with them."""
+    scratch: Counter[str] = Counter()
+    source = pl.scan_parquet(silent_path)
+    sizes = dict(source.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows())
+    found: list[pl.DataFrame] = []
+    for batch in canonical_batches(sizes):
+        rows = _by_contig(source, batch)
+        for chrom in batch:
+            frame = rows.pop(chrom)
+            if source_ok.get(chrom):
+                derived = _lift_block_contig(frame, chrom, chain, True, targets, facet_id, scratch, store, sources.get(chrom), gap_bases)[2]
+                if derived.height:
+                    found.append(derived)
+    counts = {"sites": scratch["derived_block_rows"], "no_ploidy": scratch["derived_block_no_ploidy"], "not_base": scratch["derived_block_not_base"]}
+    rows = _derived_calls(pl.concat(found) if found else pl.DataFrame(schema=_DERIVED), facet_id, calls_shape, EvidenceBasis.INFERRED_FROM_SILENCE)
+    return rows, counts
+
+
+def _silence_warnings(counts: dict[str, int], written: bool) -> list[str]:
+    """The lift's lines on what the facet's silence gave (RM367): one where it was passed over, one or more where written."""
+    if not written:
+        if not counts["sites"]:
+            return []
+        return [
+            f"{counts['sites']} base(s) where the facet's silence reads as reference and the target writes another base passed over: no row "
+            "or block covers them, so the variant the source's base makes on the target is not written; liftover(..., from_silence=True) "
+            "writes each, marked evidence_basis inferred_from_silence (RM367)"
+        ]
+    lines = []
+    if counts["sites"]:
+        lines.append(
+            f"{counts['sites']} row(s) inferred from the facet's silence where the target writes another base: REF the target's base, ALT "
+            "the source's, every haplotype that ALT at the ploidy of the calls either side, evidence_basis inferred_from_silence, no gq or "
+            "dp; no caller called them, and silence may also mean the place was never read (RM367)"
+        )
+    if counts["no_ploidy"]:
+        lines.append(
+            f"{counts['no_ploidy']} silent base(s) the target writes otherwise not written: the calls either side give two ploidies (RM367)"
+        )
+    if counts["not_base"]:
+        lines.append(f"{counts['not_base']} silent base(s) the target writes otherwise not written: a base on either assembly is not A, C, G or T (RM367)")
+    return lines
 
 
 def _lift_block_contig(

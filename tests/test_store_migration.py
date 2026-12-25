@@ -42,7 +42,7 @@ from test_unstated_ref import RECORDS
 from test_unstated_ref import vcf as unstated_vcf
 from test_unstated_ref import write_fasta as unstated_fasta
 
-VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29")
+VERSIONS = ("0.0.14", "0.0.15", "0.0.16", "0.0.17", "0.0.18", "0.0.19", "0.0.20", "0.0.21", "0.0.22", "0.0.23", "0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29", "0.0.30")
 """Every schema version a store can have been written under: the store shipped under 0.0.14 (merge
 6830fb7, 2026-10-23, between 0.0.14's merge 04c5db3 and 0.0.15's 8b72a46)."""
 
@@ -73,6 +73,9 @@ KINDS_BEFORE_0017 = pl.List(pl.Enum(["ps", "psl"]))
 
 REF_CHECK_BEFORE_0022 = pl.Enum(["not_run", "match", "mismatch"])
 """`calls.ref_check` before 0.0.22 added `unstated`."""
+
+EVIDENCE_BEFORE_0030 = pl.Enum(["assay", "ref_block", "absence"])
+"""`calls.evidence_basis` before 0.0.30 added `inferred_from_silence` (RM367)."""
 
 SCHEMAS = dict(zip(FRAMES, (FACETS, CALLS, BLOCKS, LINKS)))
 
@@ -142,6 +145,8 @@ def _shaped(name: str, frame: pl.DataFrame, version: str) -> pl.DataFrame:
         frame = frame.with_columns(pl.col("phase_set_kinds").cast(KINDS_BEFORE_0017))
     if name == "calls" and _key(version) < _key("0.0.22"):
         frame = frame.with_columns(pl.col("ref_check").cast(REF_CHECK_BEFORE_0022))
+    if name == "calls" and _key(version) < _key("0.0.30"):
+        frame = frame.with_columns(pl.col("evidence_basis").cast(EVIDENCE_BEFORE_0030))
     return frame
 
 
@@ -391,7 +396,7 @@ def test_an_sv_facet_migrated_to_0024_has_its_claims_named_not_read(tmp_path: Pa
     facet_id = claims.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29"]
+    assert [step.to_version for step in report.steps] == ["0.0.24", "0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29", "0.0.30"]
     # Its <DEL> and <DUP> rows are named again by the step to 0.0.25: svlen was not kept before it.
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.24", "calls", ("sv_claim",), (facet_id,)),
@@ -415,7 +420,7 @@ def test_an_sv_facet_migrated_to_0025_has_its_lengths_named_not_kept(tmp_path: P
     facet_id = lengths.facets.collect()["facet_id"].item()
 
     report = migrate_store(root)
-    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29"]
+    assert [step.to_version for step in report.steps] == ["0.0.25", "0.0.26", "0.0.27", "0.0.28", "0.0.29", "0.0.30"]
     assert [(entry.version, entry.frame, entry.columns, entry.facet_ids) for entry in report.filled_unknown] == [
         ("0.0.25", "calls", ("svlen",), (facet_id,))
     ]

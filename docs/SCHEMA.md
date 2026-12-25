@@ -785,6 +785,20 @@ are. The store's collection
 is not a source for this: `ref_seqcol_digest` is matched to the facet by length unless the header states
 md5s, and where it does those md5s answer.
 
+**Written out, the edition is restated, not the spans (RM342).** `write_vcf` writes the facet's `reference` as
+`##reference=` (as held: a base name, `<file>`, names joined by `/`) beside the `##contig` md5s the facet
+stated, and declares every masked contig, row or not. The span blocks are never written as records, with
+`blocks=True` or not: written as `./.` blocks they would be blocks of the file's own, which a load reads as a
+gVCF (`absence_means = blocks`), turning the silence everywhere else unknown. Where they are the facet's only
+blocks, a load of the file derives the same blocks from the header (`VcfWritten.blocks_restated`); beside
+blocks of the facet's own it derives none and reads the spans as outside its blocks, unknown either way, and
+they are counted in `blocks_not_written` with a warning. A facet whose header named the edition but that the
+load did not mask (a recorded liftover, two references named; the written header carries neither) gets no
+`##reference` line, with a warning, so the reload reads the spans as the facet does. `write_vcf_zarr` writes the
+same `reference` into `vcf_meta_information` and names the spans apart from the blocks a store lacks
+(`blocks_restated`), since a store lacking any block reads its absence as unknown; it keeps no md5, so spans
+stated by md5 alone are among the blocks it lacks.
+
 **Absence is per variant class.** `weak_reference` and `reference` hold only for the classes in the facet's
 `variant_classes`; for any other class, absence is unknown. A small-variant caller that wrote no
 symbolic ALT says nothing about SVs. And a whole genome cut down to one class keeps

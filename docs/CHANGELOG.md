@@ -4,6 +4,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A written facet keeps its edition, and a load of the file reads the same masked spans** (RM342, RM343 item 7).
+  `write_vcf` wrote no `##reference`, so a facet loaded from a hard-masked GRCh38 edition (RM332) came back from its own
+  VCF without its spans, reading 14.2 Mb as reference; with `blocks=True` the spans went out as `./.` blocks, and the
+  reload read the file as a gVCF (`absence_means = blocks`), the silence everywhere else unknown. Now the header writes
+  the facet's `reference` as `##reference=` beside the `##contig` md5s it stated, and declares every masked contig, row
+  or not. The span blocks are never written as records: where they are the facet's only blocks the header restates them
+  and a load derives the same blocks again (`VcfWritten.blocks_restated`, not counted in `blocks_not_written`); beside
+  blocks of the facet's own the file reads as a gVCF either way, and they are counted as not written, with a warning. A
+  facet whose header named the edition but which the load did not mask (a recorded liftover, two references named)
+  gets no `##reference` line, with a warning, since the written header carries neither. `write_vcf_zarr` writes the same
+  `reference` into `vcf_meta_information` and names the spans apart in a warning and `VcfZarrWritten.blocks_restated`:
+  counted among the blocks a store lacks, they made its reload read absence as unknown. Round trip on a genome-shaped
+  file over the full-length GRCh38 collection (opt-in, `JUST_VCF_TEST_REFERENCE_DIR`): `reference_support` and
+  `query.carries` answer after as before, at three points of each of the 49 spans and beside each, with and without
+  blocks. **Values change**: a written VCF of any facet with a `reference` gains a `##reference` line (new bytes, so a
+  new `facet_id` on reload), and a masked facet's write counts fewer blocks not written. Patch.
+
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

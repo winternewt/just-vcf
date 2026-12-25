@@ -11,7 +11,11 @@ is needed. polars-bio's reader takes `gzip` (and no compressor); it refuses `zli
 
 **Blocks are not representable.** The VCF Zarr spec has no reference or no-call blocks (a gVCF's
 `<*>` records): a facet's `blocks` stay in the parquet store (`just_vcf.store`) and are counted in
-`blocks_not_written` and a warning, never written as calls.
+`blocks_not_written` and a warning, never written as calls. A load of the store reads its absence as
+unknown wherever that count is not zero. The no-call blocks `load` made over a hard-masked edition's spans
+(RM332) are named apart, in `blocks_restated` and a warning of their own, and not counted there: the
+store's `reference` restates the edition, and a load derives them again (RM343). The store keeps no
+contig md5, so spans stated by md5 alone are not restated and count among the blocks it lacks.
 
 What is written:
 
@@ -58,7 +62,8 @@ Missing values are the spec's: `-1` for integers, the NaN `0x7F800001` for float
 strings; padding is `-2`, the NaN `0x7F800002` and `""`. The root's attributes name the facet
 (`facet_id`, `source_sha256`, `format_id`, `derived_from`, the schema version) and never its
 `source_path`; `vcf_meta_information` gives the `fileformat` `write_vcf` would write for the facet
-(VCF 4.5 where a row holds a PSL phase set, else 4.3).
+(VCF 4.5 where a row holds a PSL phase set, else 4.3), and its `reference` where `write_vcf` writes one
+(RM342), so a load reads the same edition.
 """
 
 import gzip
@@ -76,6 +81,7 @@ from pathlib import Path
 import polars as pl
 from pydantic import BaseModel, ConfigDict
 
+from just_vcf import masked
 from just_vcf.breakends import mate_renamed
 from just_vcf.loaders.vcf import SPLIT_INFO_KEY
 from just_vcf.loading import Loaded
@@ -141,10 +147,13 @@ class VcfZarrWritten(BaseModel):
     rows_skipped: dict[str, int]
     """Rows left out under `resolved_only=True`, per reason. Empty when nothing was left out."""
     blocks_not_written: int
-    """Every block of the facet: VCF Zarr has no reference or no-call blocks."""
+    """Every block of the facet but those `blocks_restated` counts: VCF Zarr has no reference or no-call blocks."""
     arrays: tuple[str, ...]
     """The arrays written, sorted."""
     warnings: tuple[str, ...] = ()
+    blocks_restated: int = 0
+    """The no-call blocks over a hard-masked edition's spans (RM332) that the store's `reference` restates,
+    so a load derives them again (RM343): they are not counted among the blocks the store lacks."""
 
 
 def write_vcf_zarr(
@@ -189,14 +198,19 @@ def write_vcf_zarr(
     rows = (calls.filter(pl.col("_unwritable").is_null()) if skipped else calls).select(columns).collect()
     _check_order(rows)
     block_count = loaded.blocks.select(pl.len()).collect().item()
+    held = masked.span_blocks(loaded.blocks)
 
     # A breakend's mate is a contig of the store too: named inside `variant_allele` as CHROM is, and
     # listed in `contig_id`, as `write_vcf` names and declares it (F32). `_mate_chroms` reads the rows
     # written, and leaves out a mate on a contig of the assembly file, which `mate_renamed` keeps as held.
     brackets = rows.select(pl.col("_alleles").list.eval(_bracketed(pl.element())).list.any().any()).item()
     mates = _mate_chroms(calls) if brackets else []
-    chroms = sorted({*rows["chrom"].unique().to_list(), *(chrom for chrom, _ in mates)})
+    # A masked contig is listed even without a row, since `load` masks only the listed ones (RM342).
+    chroms = sorted({*rows["chrom"].unique().to_list(), *(chrom for chrom, _ in mates), *held})
     names = _contig_names(contig_names, facet, chroms, mates)
+    # The store keeps no contig md5 (`contig_id`, `contig_length`), so a load decides by the name alone.
+    restated = masked.restate(facet, held, [{**contig, "md5": None} for contig in names.contigs], other_blocks=False)
+    lacking = block_count - restated.blocks
     if mates:
         rows = rows.with_columns(pl.col("_alleles").list.eval(mate_renamed(pl.element(), names.mapping)))
     # By written name: two canonical names written as one share one `contig_id` entry (`_contig_names`).
@@ -207,9 +221,16 @@ def write_vcf_zarr(
     rows = rows.with_columns(kept_columns)
     if skipped:
         warnings.append(f"{sum(skipped.values())} row(s) not written: " + ", ".join(f"{n} {r}" for r, n in skipped.items()))
-    if block_count:
+    warnings += restated.warnings
+    if lacking:
         warnings.append(
-            f"{block_count} reference/no-call block(s) not written: VCF Zarr has no blocks; they stay in the parquet store"
+            f"{lacking} reference/no-call block(s) not written: VCF Zarr has no blocks; they stay in the parquet store"
+            + (f" (the {restated.blocks} over hard-masked spans apart)" if restated.blocks else "")
+        )
+    if restated.blocks:
+        warnings.append(
+            f"{restated.blocks} no-call block(s) over the hard-masked spans of the {masked.EDITION} on {', '.join(restated.restated)} "
+            "not written as blocks: the store's reference restates the edition, and a load derives them again"
         )
     vectors_dropped = rows.filter(pl.col("_has_vector") & ~pl.col("_indexable")).height
     if vectors_dropped:
@@ -245,7 +266,7 @@ def write_vcf_zarr(
     shutil.rmtree(partial, ignore_errors=True)
     try:
         fileformat = VCF_VERSION_PSL if counts["v45"] else VCF_VERSION
-        written = _write_store(partial, rows, facet, sample_name, names, contig_index, block_count, variants_chunk_size, fileformat, kept)
+        written = _write_store(partial, rows, facet, sample_name, names, contig_index, lacking, variants_chunk_size, fileformat, kept, restated.reference)
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
@@ -256,9 +277,10 @@ def write_vcf_zarr(
         path=path,
         rows_written=rows.height,
         rows_skipped=skipped,
-        blocks_not_written=block_count,
+        blocks_not_written=lacking,
         arrays=tuple(sorted(written)),
         warnings=tuple(warnings),
+        blocks_restated=restated.blocks,
     )
 
 
@@ -358,8 +380,10 @@ def _write_store(
     chunk: int,
     fileformat: str,
     kept: list["_KeptArray"],
+    reference: str | None = None,
 ) -> list[str]:
-    """Every array of the store under `root`; returns their names."""
+    """Every array of the store under `root`; returns their names. `block_count` is the blocks the store
+    lacks, `reference` the facet's reference as `write_vcf` writes it (`masked.restate`)."""
     root.mkdir(parents=True)
     _write_json(root / ".zgroup", {"zarr_format": 2})
     _write_json(
@@ -367,7 +391,7 @@ def _write_store(
         {
             "vcf_zarr_version": VCF_ZARR_VERSION,
             "source": f"just-vcf-{version('just-vcf')}",
-            "vcf_meta_information": [["fileformat", fileformat]],
+            "vcf_meta_information": [["fileformat", fileformat], *([["reference", reference]] if reference else [])],
             "just_vcf": {
                 "schema_version": SCHEMA_VERSION,
                 "facet_id": facet["facet_id"],

@@ -19,12 +19,12 @@ pysam raises an `ImportError` naming the extra. Shared types are in `just_vcf.im
 | `contract` | vocabularies, frame schemas, `Panel`, `EngineJob`, `EngineResult`, `Engine`, `RunRecord`, `EngineError` |
 | `panel` | `fetch_contig(chrom, folder) -> Path`; `build_panel(sources, people, folder, *, name, release, exclude=(), min_ac=2, threads=1) -> Panel`; `open_panel(folder) -> Panel`; `subset_panel(panel, folder, *, exclude=None, keep=None, relatives=True, threads=1) -> Panel`; `scramble_panel(panel, folder, *, seed) -> Panel` (the control: each place's haplotypes shuffled among people); `relatives_of(people, samples) -> frozenset[str]`; `read_people(population_file, pedigree_file) -> DataFrame` |
 | `genetic_map` | `GeneticMap.from_plink(path)`, `.cm(chrom, positions: Series) -> Series`, `.length_cm(chrom)`, `.write(path, chrom, map_format, contig_name)`; `x_region(pos) -> Expr`; `test_chromosomes(map, *, seed, share=0.25) -> tuple[str, ...]` |
-| `runner` | `job_folder(root=None)` (context manager, removed on success and on failure); `offline_prefix() -> list[str]`; `run_program(argv, *, folder, env=None, timeout_s=None) -> ProgramRun` (raises `EngineError`); `program_digest(path) -> str` |
+| `runner` | `job_folder(root=None)` (context manager: a private folder of its own under `root`, removed on success and on failure); `offline_prefix() -> list[str]`; `run_program(argv, *, folder, env=None, timeout_s=None) -> ProgramRun` (adds the prefix itself; raises `EngineError`; leaves the program's own words in `run-<n>.stderr` and `.stdout` in the folder, for an adapter to read and never to repeat); `program_digest(path) -> str` |
 | `engine_io` | `write_target(target, path, *, contig_name, likelihoods=False) -> Path` (BGZF and `.tbi`, sample `sample`); `check_target(target, sites) -> None`; `read_engine_rows(path, target, *, chrom) -> tuple[DataFrame, int \| None]`; `check_engine_rows(rows, sites, decimals, *, need_haplotypes) -> None` |
 | `beagle` | `Beagle(jar=None, java="java")`, an `Engine` |
 | `glimpse` | `Glimpse2(folder=None)`, an `Engine` that phases |
-| `phase` | `phase_from_panel(loaded, panel, engine, *, genetic_map, seed, repeats=12, contigs=None, silence_as_reference=False, calibration=None, reads=None, threads=1, memory_gb=8.0, folder=None) -> Phased` (`loaded`, `sites`, `joins`, `record`); `cut_weak_joins(phased, min_quality) -> Phased`; `fit_join_calibration(joins_with_truth) -> DataFrame` |
-| `markers` | `fit_markers(loaded, sites, *, tested=None, one_copy=None) -> MarkerFit` (`report`, `target`, `counts`); `tested_alleles(loaded) -> DataFrame \| None` |
+| `phase` | takes one facet that went through `resolve_ref` and `normalize`; FILTER is not read, so the caller passes the calls that count. `phase_from_panel(loaded, panel, engine, *, genetic_map, seed, repeats=12, contigs=None, silence_as_reference=False, calibration=None, reads=None, threads=1, memory_gb=8.0, folder=None) -> Phased` (`loaded`, `sites`, `joins`, `record`); `cut_weak_joins(phased, min_quality) -> Phased`; `fit_join_calibration(joins, *, engine=, engine_version=, repeats=) -> DataFrame` (`JOINS` with a boolean `right`; a table that names no engine is never applied) |
+| `markers` | `fit_markers(loaded, sites, *, tested=None, one_copy=None) -> MarkerFit` (`report`, `target`, `counts` per contig, `totals()`); `tested_alleles(loaded) -> DataFrame \| None` (`source_row`, `alt`). Insertions and deletions match the panel only as it spells them |
 | `view` | `impute_chip(loaded, panel, engine, *, genetic_map, seed, contigs=None, threads=1, memory_gb=8.0, folder=None) -> Imputed` (`fit`, `rows`, `haplotypes`, `failed`, `record`); `joined_view(imputed, sites, *, asked=None) -> DataFrame`; `imputed_facet(imputed, chip) -> Loaded` |
 | `quality` | `phred(p0, p1, p2, decimals) -> tuple[Expr, Expr]` (value, at-least flag); `chance_of(p0, p1, p2) -> tuple[Expr, Expr]`; `frequency_band(ac, an) -> Expr` |
 | `marks` | the honesty gap, information and their intervals over people |
@@ -52,6 +52,9 @@ Measured on 2026-12-25 on public data (HG002, 1000 Genomes, chr22).
 | Phasing output | `GT` alone, every genotype written with `\|` | `GT:DS:GP`, every genotype written with `\|` |
 | Probabilities | `GP`, `AP1`, `AP2`, `DS` with `gp=true ap=true`; at most 2 decimals, trailing zeros dropped | `GP`, `DS`; at most 3 decimals; no per-haplotype ones |
 | Site quality | INFO `DR2` | INFO `INFO` |
+| Order | the panel's | moves records of one position about when it fills in the panel's other places (1,279 of 130,036) |
+| Regions | `chrom=` | the phased file covers the whole `--input-region`; `--output-region` does not trim it |
+| Linking two windows | its own | `GLIMPSE2_ligate` joins them whatever the shared places say, and does not tell when it guessed: the adapter checks each border |
 | Header | declares no contig; the file has no index | contig declared, `.csi` beside it |
 | 5 million bases, 130,036 panel places, 2 threads, machine at load 90 to 180 | phasing 113 s; imputing from 650 places 65 s | 2 to 3 min |
 
@@ -68,5 +71,13 @@ Cutting those 5 million bases out of the publisher's chr22 file with pysam's bcf
 | 2026-12-25 | Zenodo record 18156285 (HGDP and 1000 Genomes, phased) | file list and contents only; not downloaded | CC BY 4.0 |
 | 2026-12-25 | GIAB v4.2.1 README and file lists, https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/release/ | which phased keys exist | public |
 | 2026-12-25 | Human Pangenome Reference Consortium, https://github.com/human-pangenomics/hpp_pangenome_resources and hprc_intermediate_assembly | that multi-sample GRCh38 VCFs and a sample table exist; not used | not used |
+
+| 2026-12-25 | GRCh38.p14 assembly regions, https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/000/001/405/GCA_000001405.29_GRCh38.p14/GCA_000001405.29_GRCh38.p14_assembly_regions.txt | X's pseudo-autosomal boundaries | NCBI, public |
+| 2026-12-25 | GLIMPSE v2.1.0 source archive, https://github.com/odelaneau/GLIMPSE: changelog, documentation, the phase and ligate source | behaviour, defaults, error conditions; no code copied | MIT |
+| 2026-12-25 | Byrska-Bishop et al. 2022, https://pmc.ncbi.nlm.nih.gov/articles/PMC9439720/ | that it sets no upper length for its indels | open access |
+| 2026-12-25 | UCSC hg19 and hg38 chr20 to 22 and hg19ToHg38 chain, https://hgdownload.soe.ucsc.edu/goldenPath/ | a trial of the go/no-go's preparation; deleted since | terms not checked |
+
+For whoever does the independence check: three workers printed too much of docs/DECISIONS.md and so read D11 (it names GenoPred, on ancestry, with nothing on imputation) or its title; two searched `docs/` without
+leaving the excluded files out and saw nothing from them. No worker reported having read an imputation service's or pipeline's source or notes.
 
 Seen in passing, 2026-12-25: a listing of running programs showed another session's engine command lines (file names, seeds, threads). Nothing here rests on it.

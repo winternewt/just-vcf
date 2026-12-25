@@ -470,7 +470,7 @@ class RunRecord(BaseModel):
     datasets: dict[str, str]
     """Every other dataset used, by name: its release or digest."""
     markers: dict[str, int]
-    """Counts: `total`, `sent`, and one per reason."""
+    """Counts: `total`, `sent` (given to an engine), `not_run` (would fit, on a contig no engine ran), and one per reason."""
     contigs: tuple[ContigRun, ...]
     decimals: int | None = None
     calibration: str | None = None

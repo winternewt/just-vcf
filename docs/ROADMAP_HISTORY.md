@@ -2713,3 +2713,23 @@ Keep the no-call spans in the written file even when reference blocks are left o
 `blocks=False` on a facet that has no-call spans unless the caller asks to drop them, and say which in SCHEMA; a test writes
 a whole-genome facet with one no-call span, reloads it, and must find that span unknown, failing on the current code.
 
+
+## RM381 — After RM379: the chain's edition, the locations gone from /data, and content digests in manifests (F45)
+**Ended:** 2026-12-25 · done in 6b4fb0a, residuals: none (vcf/ rewrites and stats/ carry no digest yet, and no CLI store verify: noted in DOGFOODING by RM381)
+**State:** building; built on branch rm381-chain-digests (f6cd8fd), merging on merge-rm381 · **Owner:** lead
+
+Severity: medium · Status: not started; RM379's residuals (docs/DATA_DIGESTS.md)
+
+(1) UCSC replaced `hg19ToHg38.over.chain.gz` on 2026-12-15 (now 225,277 bytes, md5 `b98bdc3f…`); ours (md5 `35887f73…`,
+the edition archived 2024-12-09 to 2026-02-14) is intact and every lift measurement so far (RM337, RM351, RM352, RM355,
+RM367) was made on it. Record the edition in PROVENANCE beside each measurement, fetch the new edition onto /cache, diff
+the two chains (blocks added, moved, removed; how many HG002 rows lift differently), and move the tests to the new one only
+with the measurements rerun on it, saying which figures changed. (2) Six locations PROVENANCE and the docs name are gone
+from /data (`reference/` with store, store-ncbi36, store-chm13, hg18, chm13; `liftover/`; `manifests/`; `t2t-1kgp/`;
+`zenodo/`; `just-vcf/dogfood-chm13/`): refetch onto /cache what an opt-in test needs, verified against its source's digest,
+and point PROVENANCE and the tests there; the rest PROVENANCE marks as not on this machine. (3) F45: neither a store's
+`manifest.json` nor a cache entry's manifest keeps a digest of its own files, and a bit flip in a parquet part reads back as
+changed rows with no error (176 of 200 single-bit flips in RM379's probe): add a content digest per written file, checked on
+reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC), with a test that flips a bit and must be
+refused.
+

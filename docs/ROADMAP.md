@@ -79,24 +79,6 @@ key with a fixed Number above 1; RM376's (1) PLINK 1.9 VCF contig lengths as low
 codes were read, each built only where its cost holds up. (5) RM372's after-figure on one real person (HGDP00557), alone on
 a quiet machine, against a whole-fileset load measured the same way.
 
-## RM381 — After RM379: the chain's edition, the locations gone from /data, and content digests in manifests (F45)
-**State:** building; built on branch rm381-chain-digests (f6cd8fd), merging on merge-rm381 · **Owner:** lead
-
-Severity: medium · Status: not started; RM379's residuals (docs/DATA_DIGESTS.md)
-
-(1) UCSC replaced `hg19ToHg38.over.chain.gz` on 2026-12-15 (now 225,277 bytes, md5 `b98bdc3f…`); ours (md5 `35887f73…`,
-the edition archived 2024-12-09 to 2026-02-14) is intact and every lift measurement so far (RM337, RM351, RM352, RM355,
-RM367) was made on it. Record the edition in PROVENANCE beside each measurement, fetch the new edition onto /cache, diff
-the two chains (blocks added, moved, removed; how many HG002 rows lift differently), and move the tests to the new one only
-with the measurements rerun on it, saying which figures changed. (2) Six locations PROVENANCE and the docs name are gone
-from /data (`reference/` with store, store-ncbi36, store-chm13, hg18, chm13; `liftover/`; `manifests/`; `t2t-1kgp/`;
-`zenodo/`; `just-vcf/dogfood-chm13/`): refetch onto /cache what an opt-in test needs, verified against its source's digest,
-and point PROVENANCE and the tests there; the rest PROVENANCE marks as not on this machine. (3) F45: neither a store's
-`manifest.json` nor a cache entry's manifest keeps a digest of its own files, and a bit flip in a parquet part reads back as
-changed rows with no error (176 of 200 single-bit flips in RM379's probe): add a content digest per written file, checked on
-reuse at a cost that holds up (size and a fast hash, or parquet's own page CRC), with a test that flips a bit and must be
-refused.
-
 ## RM383 — After RM382: a gVCF's gaps on write, an end-to-end CLI refusal, and somalier over masked spans
 **State:** blocked: desk #1336 (item 3, somalier); items 1 and 2 on main as 5cbcd52 · **Owner:** lead
 

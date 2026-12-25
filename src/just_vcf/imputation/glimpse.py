@@ -10,7 +10,8 @@ not trim a VCF). `GLIMPSE2_ligate` then turns each window to match the one befor
 and takes the first half of the shared places from the one and the rest from the other.
 
 **A broken link.** With no shared heterozygote, or as many for as against, ligate joins the windows all the same and does not say
-so. So every join of the linked file is looked up in the windows' own files (`mark_unlinked`): it stands only if a window that
+so. It also changes over halfway whatever the places there say: on HG002 (chr22, 2026-12-25) two windows sharing 283 heterozygotes agreed on 149 of
+them, the change-over fell among the others, and the join made there was given by neither window and wrong by the family-based key. So every join of the linked file is looked up in the windows' own files (`mark_unlinked`): it stands only if a window that
 phased both places gave it that way. One that no window gave is a guess, and the heterozygote after it gets `phased` False in
 `EngineResult.rows`. **That value means "not joined to the heterozygote before it": the row starts a new phase set.** A reader that only
 skipped the row and joined its neighbours would restore the guess. `phase_block` numbers the sets. The program itself writes every

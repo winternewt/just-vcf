@@ -2446,3 +2446,18 @@ SV's END, per-row R2), mode 0x11 phase sets, HDS, `PAR1`/`PAR2` names, multi-all
 polars-bio, untested here). (4) A `.pvar` ALT of `.` makes polars-bio 0.37.0 refuse the whole fileset; the correspondence
 seat files it upstream once checked against PLINK 2's spec.
 
+
+## RM362 — VCF Zarr stores after RM359
+**Ended:** 2026-12-25 · done in 5d371ee, residuals: RM369
+**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM359's residuals
+
+1. `keep_fields` is refused for a store (its extra arrays go to `dropped_fields`).
+2. Zipped stores are not recognised.
+3. GL/GP lists at a ploidy above 2 keep their padding as nulls, with no count to cut them to.
+4. The filter-flag count loops over variants in Python, chunk by chunk; a store's stats are not cached as a VCF's are.
+5. No store with samples written by another tool (bio2zarr) has been loaded; the only outside store here is sites-only.
+6. The loader reads contigs and filter flags with its own reader where polars-bio returns none; it goes when polars-bio
+   returns them (the correspondence seat's ledger names the upstream gaps).
+

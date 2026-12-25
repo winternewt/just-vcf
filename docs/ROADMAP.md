@@ -51,19 +51,6 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
-## RM362 — VCF Zarr stores after RM359
-**State:** building; built on branch rm360-362-loader-residuals (13760de), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM359's residuals
-
-1. `keep_fields` is refused for a store (its extra arrays go to `dropped_fields`).
-2. Zipped stores are not recognised.
-3. GL/GP lists at a ploidy above 2 keep their padding as nulls, with no count to cut them to.
-4. The filter-flag count loops over variants in Python, chunk by chunk; a store's stats are not cached as a VCF's are.
-5. No store with samples written by another tool (bio2zarr) has been loaded; the only outside store here is sites-only.
-6. The loader reads contigs and filter flags with its own reader where polars-bio returns none; it goes when polars-bio
-   returns them (the correspondence seat's ledger names the upstream gaps).
-
 ## RM363 — An ancestry estimate says when the person fits none of the panel's groups
 **State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
 

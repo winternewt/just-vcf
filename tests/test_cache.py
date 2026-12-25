@@ -15,6 +15,7 @@ import zipfile
 from datetime import timedelta
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from just_vcf import ReferenceStore, clear_cache, load, normalize, rejoin_split, resolve_ref
@@ -482,3 +483,47 @@ def test_a_module_fixture_writes_under_the_session_temp_never_the_user_cache(
     module_cache_dir: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     assert module_cache_dir.resolve().is_relative_to(tmp_path_factory.getbasetemp().resolve())
+
+
+def flip_silently(part: Path, scratch: Path) -> int:
+    """Flip one bit of the parquet file `part` in place, where polars reads the flipped file back with no
+    error and other rows: the damage F45 measured (176 of 200 single-bit flips read back so). The offset is
+    the first such one from the file's start, so one polars release flips the same bit every run, and the
+    size and the inode stay. Probed on copies; no frame is open over `part` when it is changed."""
+    data = part.read_bytes()
+    expected = pl.read_parquet(part)
+    footer = len(data) - 8 - int.from_bytes(data[-8:-4], "little")
+    scratch.mkdir(parents=True, exist_ok=True)
+    for offset in range(4, footer):
+        flipped = bytearray(data)
+        flipped[offset] ^= 1
+        probe = scratch / f"probe-{offset}.parquet"
+        probe.write_bytes(flipped)
+        try:
+            got = pl.read_parquet(probe)
+        except (Exception, pl.exceptions.PanicException):
+            continue
+        if got.schema == expected.schema and not got.equals(expected):
+            with part.open("r+b") as handle:
+                handle.seek(offset)
+                handle.write(bytes([flipped[offset]]))
+            return offset
+    pytest.fail(f"no single-bit flip of {part.name} reads back silently")
+
+
+def test_a_bit_flipped_in_a_cached_part_is_refused_and_written_again(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """F45: a generation's files are checked against the size and sha256 its `result.json` recorded when it was
+    committed. A part whose bytes changed at rest, here one bit polars reads back as other rows with no error,
+    is not reused: the generation is written again, and the frame gives the rows the first load gave."""
+    path = vcf_zip(tmp_path, "flip", positions=tuple(range(100, 990, 9)))
+    expected = load(path).calls.collect()
+    (part,) = sorted(cache.cache_dir().glob("frames/*/*/calls-*.parquet"))
+    before = part.read_bytes()
+    flip_silently(part, tmp_path / "probes")
+    assert part.read_bytes() != before and part.stat().st_size == len(before)
+    with caplog.at_level(logging.WARNING, logger="just_vcf.cache"):
+        again = load(path).calls.collect()
+    assert again.equals(expected), "the damaged part was read back as rows"
+    assert any("do not match the size and sha256" in r.getMessage() and "calls-00000.parquet" in r.getMessage() for r in caplog.records), caplog.text
+    (rebuilt,) = sorted(cache.cache_dir().glob("frames/*/*/calls-*.parquet"))
+    assert rebuilt.read_bytes() == before, "written again, to the same bytes"

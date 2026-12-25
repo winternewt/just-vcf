@@ -4,6 +4,37 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The opt-in suites read UCSC's hg19ToHg38 chain of 2026-12-15, and the data gone from `/data` is back on `/cache`**
+  (RM381). The new edition maps every base as the old one did and joins 121 chains into 29 on hg19 chr10, 8, 2, X, 4,
+  17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,422, which RM351's rule reads as
+  aligned: a single-base row there lifts through the new edition (to GRCh38 chr2:19,012,647) and stays behind as
+  `no_chain_block` through the old. chr21 and chr22 are the same in both. HG002's benchmark, gVCF and plain VCF on those two contigs lift to the
+  same rows through either edition, the five opt-in HG002 tests print the same figures, and RM337's chain-edge check
+  passes on the whole genome through both, so their runs moved to
+  `JUST_VCF_TEST_CHAIN_DIR=/cache/just-dna-cache/rm381/liftover`. A lift through the new edition gets another
+  `facet_id`, since the id covers the chain's sha256. Fetched again and checked against each publisher's digest:
+  UCSC's `hg38ToHs1`, `hs1ToHg38`, `hg19ToHg18`, `hg18ToHg19` and `hg38ToHg19` chains; the ten Illumina manifests
+  `chip_markers.json` was built from; Zenodo's two public genomes. A store at `/cache/just-dna-cache/rm381/reference`
+  holds GRCh37, GRCh38, GRCh36 (UCSC's hg18 `chromFa.zip`) and T2T-CHM13, the digest `store-chm13` had. The 1000
+  Genomes T2T cuts and the CHM13 dogfood are not on this machine (docs/PROVENANCE.md). Docs and test data only.
+- **The cache and the store check each file they wrote before reading it again** (F45, RM381). A bit flipped in a
+  parquet file at rest reads back through polars mostly as other rows with no error, and neither polars major writes
+  or checks parquet's page CRC. Every spill generation now records each file's size and sha256 in its `result.json`,
+  and a run checks them before it reuses the generation: one whose file differs is removed and written again, with a
+  warning naming the file. That covers `load`, `rejoin_split`, `resolve_ref`, `normalize`, `mint_vrs_ids`,
+  `liftover`, `readings` and `alignment_coverage`. `cache.SPILL_LAYOUT` is 3, so each cached result is computed once
+  more. The sweep removes an entry no run has used since, once unused past the grace period; an entry a run writes
+  into keeps its layout-2 generations beside the new one until `clear_cache`, as RM377's layouts did. A store's manifest records each facet's four files
+  (`StoredFacet.files`), and `Store.loaded()` refuses a facet whose files differ with `StoreDamagedError` (new,
+  exported). `loaded(verify=False)` and `person(verify=False)` check the sizes only. A re-add and `migrate_store`
+  check the held facets first. `Store.verify()` (new, returning `StoreCheck`, exported) reads every file again and
+  reports each facet as verified, damaged or unverified. A file is read for its digest once per process while it is
+  unchanged. A store's costs one read at the first `loaded()` (RM322's 10.5 GB store: 106 s cold, 47 s warm, on a
+  loaded machine). **Store layout 3**: a store is created at it, and an add moves a layout 1 or 2 store to it. A
+  just-vcf that reads only layouts 1 and 2 (every release so far) refuses such a store, since its next add would drop
+  the digests. A facet added before layout 3 is read unverified, with a warning naming it. Its digests are never
+  filled in from its files as they are now. The digest is read back after the write, so it covers damage at rest or
+  in a copy, not a bad first write (docs/PREVIOUS_ISSUES.md F45). Minor.
 - **A test runs `just-vcf convert` on a whole genome** (RM383): the smallest RM4's classifier accepts, a gVCF of
   116,006 indels (a genome cut to its indels needs `MIN_WGS_INDEL_SITES`, 116,000, where an uncut one needs a
   million), exits 16 without `--gvcf` and writes with `--drop-no-calls` (`tests/test_cli.py`).

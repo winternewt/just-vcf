@@ -30,6 +30,15 @@ The cache (`cache_dir()`) holds seven directories of entries:
   (`_STATS_CODE`) (`loaders.vcf.stats_key`). The last four are the entry's version keys, and the
   sweep retires an entry whose code digest differs as it does one an older `STATS_VERSION` wrote.
 
+Every generation of a spill records each of its files' size and sha256 in its `result.json` when it is
+committed, and a run that finds the generation again checks them before it reuses it (F45): a file whose bytes
+changed at rest, as a bit flipped on a disk or in a copy, reads back through polars mostly as other rows with no
+error, so it is caught here or not at all. A generation that fails the check is removed and written again. The
+digest is read back from the file after it was written, so it covers damage after the write (at rest, in a
+copy), not a write that went wrong on its way to the disk. A file is read once per process for the check
+(`mismatched`), unless its size, inode or times change. The rewritten copies under `vcf/`, the working copies and
+`stats/` results carry no digest of their own.
+
 Each entry has two files beside it: `<name>.json`, its manifest (`CacheEntry`: kind, version keys,
 the root source's sha256, the facet it holds and the facet it came from, size, created and last
 used), and `<name>.lock`, an OS file lock its writer holds for as long as it writes. Nothing else
@@ -322,15 +331,57 @@ def writing(entry: Path, kind: str, versions: dict[str, object], origin: Origin)
         _release(handle)
 
 
+class FileDigest(BaseModel):
+    """A written file's size and the sha256 of its bytes, recorded when it was written (F45)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    size: int
+    sha256: str
+
+
+_CHECKED: dict[tuple[int, int, int, int, int], str] = {}
+"""The sha256 of every file this process read for a digest, by the file's identity (device, inode, size,
+modification and change times): a file read once is not read again while none of them changes. Writing into
+a file moves its change time, which no caller can set back, so a file changed since is read again."""
+
+
+def file_digest(path: Path) -> FileDigest:
+    """The size and sha256 of the file at `path`, read now (once per process while it is unchanged, `_CHECKED`)."""
+    found = path.stat()
+    return FileDigest(size=found.st_size, sha256=_checked_sha256(path, found))
+
+
+def mismatched(directory: Path, digests: dict[str, FileDigest], *, read: bool = True) -> list[str]:
+    """The names in `digests`, relative to `directory`, whose file is missing or differs from its recorded
+    digest: in size, or, with `read`, in the sha256 of its bytes. Sorted. A file whose size differs is not read."""
+    bad = []
+    for name, want in sorted(digests.items()):
+        found = _stat(directory / name)
+        if found is None or found.st_size != want.size or (read and _checked_sha256(directory / name, found) != want.sha256):
+            bad.append(name)
+    return bad
+
+
+def _checked_sha256(path: Path, found: os.stat_result) -> str:
+    identity = (found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns, found.st_ctime_ns)
+    if identity not in _CHECKED:
+        _CHECKED[identity] = file_sha256(path)
+    return _CHECKED[identity]
+
+
 class Generation(BaseModel):
-    """`result.json` in one generation of a derived spill: the files its frames read, and the step's
-    own warnings, so a reused generation gives back what the run that wrote it gave."""
+    """`result.json` in one generation of a derived spill: the files its frames read, their digests, and
+    the step's own warnings, so a reused generation gives back what the run that wrote it gave."""
 
     model_config = ConfigDict(frozen=True)
 
     files: dict[str, tuple[str, ...]]
     """Named groups of file names in the generation, each in the order a frame reads them."""
     warnings: tuple[str, ...] = ()
+    digests: dict[str, FileDigest] = {}
+    """Every file of `files`, by name: its size and sha256 when the generation was committed (`SPILL_LAYOUT` 3).
+    Checked before the generation is reused."""
 
 
 class Committed:
@@ -381,19 +432,30 @@ class Spill:
         return content_key(files, {**facet, "_generation": {"versions": self.versions, "groups": sorted(self.groups)}})
 
     def find(self, key: str) -> Committed | None:
-        """The complete generation under `key`, or None. One that cannot be read whole, or holds other
-        groups than the step's, is removed: a frame over it fails already or was never this key's (the
-        key covers the groups), and the run then writes it again."""
+        """The complete, intact generation under `key`, or None. One that cannot be read whole, holds
+        other groups than the step's, or has a file whose size or sha256 differs from what its commit
+        recorded (F45) is removed: a frame over it fails already, reads other rows than were written, or
+        was never this key's (the key covers the groups), and the run then writes it again."""
         path = self.entry / key
         if not path.is_dir():
             return None
         record = _read_generation(path / _RESULT)
+        names = {name for names in record.files.values() for name in names} if record is not None else set()
         if record is not None and set(record.files) != set(self.groups):
             logger.warning("cache: %s/%s holds the groups %s, not this step's %s; written again", self.entry.name, key, sorted(record.files), sorted(self.groups))
-        elif record is not None and all((path / name).is_file() for names in record.files.values() for name in names):
-            return Committed(path, record)
-        else:
+        elif record is None or not all((path / name).is_file() for name in names) or set(record.digests) != names:
             logger.warning("cache: %s/%s is incomplete; written again", self.entry.name, key)
+        elif bad := mismatched(path, record.digests):
+            logger.warning(
+                "cache: %s/%s: %d of its %d file(s) do not match the size and sha256 recorded when they were written (%s); written again",
+                self.entry.name,
+                key,
+                len(bad),
+                len(names),
+                ", ".join(bad),
+            )
+        else:
+            return Committed(path, record)
         shutil.rmtree(path)
         return None
 
@@ -401,9 +463,11 @@ class Spill:
         """Record what `stage` holds and move it into place as the generation `key`."""
         if set(files) != set(self.groups):
             raise ValueError(f"a generation of {self.entry.name} holds the groups {sorted(self.groups)}; this one has {sorted(files)}")
+        named = {group: tuple(path.relative_to(self.stage).as_posix() for path in paths) for group, paths in files.items()}
         record = Generation(
-            files={group: tuple(path.relative_to(self.stage).as_posix() for path in paths) for group, paths in files.items()},
+            files=named,
             warnings=tuple(warnings),
+            digests={name: file_digest(self.stage / name) for names in named.values() for name in names},
         )
         (self.stage / _RESULT).write_text(record.model_dump_json(indent=1) + "\n")
         target = self.entry / key
@@ -415,11 +479,14 @@ class Spill:
             shutil.rmtree(self.stage)
 
 
-SPILL_LAYOUT = 2
-"""How a spill is laid out, a key in its manifest's versions: 2 is one directory per generation
-(`Spill`); 1 wrote the files into the entry itself, so the sweep retires those entries. `load`'s
-spill and `liftover`'s took generations after the other derived steps, at the same layout number:
-their manifests before then carried no `SPILL_LAYOUT` key at all."""
+SPILL_LAYOUT = 3
+"""How a spill is laid out, a key in its manifest's versions: 3 records each file's size and sha256 in
+the generation's `result.json` and checks them before a reuse (F45); 2 is one directory per generation
+(`Spill`) with no digests; 1 wrote the files into the entry itself. The key covers the versions, so a run
+never finds an older layout's generation, and the sweep retires the entries no run has written into since
+(one a run wrote into keeps its older generations beside the new one until `clear_cache`). `load`'s spill and
+`liftover`'s took generations after the other derived steps, at layout 2: their manifests before then
+carried no `SPILL_LAYOUT` key at all."""
 
 _STAGING = ".staging-"
 _RESULT = "result.json"

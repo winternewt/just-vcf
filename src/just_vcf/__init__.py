@@ -3,7 +3,7 @@
 from importlib.metadata import version
 
 from just_vcf.atlas import RegionSet, giab_stratifications, method_atlas, pair_counts, pool_counts
-from just_vcf.cache import CacheClearReport, CacheEntryInfo, clear_cache
+from just_vcf.cache import CacheClearReport, CacheEntryInfo, FileDigest, clear_cache
 from just_vcf.callset import AbsenceReason, AbsenceSupport, absence_is_reference, absence_support
 from just_vcf.coverage import (
     Callability,
@@ -119,7 +119,18 @@ from just_vcf.schema import (
     VariantClass,
 )
 from just_vcf.sniff import Sniffed, SniffOutcome, open_payload, sniff
-from just_vcf.store import Store, StoreAdded, StoreConflictError, StoredFacet, StoreError, StoreManifest, StoreVersionError, migrate_store
+from just_vcf.store import (
+    Store,
+    StoreAdded,
+    StoreCheck,
+    StoreConflictError,
+    StoreDamagedError,
+    StoredFacet,
+    StoreError,
+    StoreManifest,
+    StoreVersionError,
+    migrate_store,
+)
 from just_vcf.store_migration import FilledUnknown, MigrationApplied, StoreMigration
 from just_vcf.vcf_zarr import VCF_ZARR_VERSION, VcfZarrWritten, write_vcf_zarr
 from just_vcf.writing import BlockAllele, ContigNames, NoCallSpansError, UnsortedRowsError, UnwritableRowsError, VcfWritten, write_vcf
@@ -231,12 +242,15 @@ __all__ = [
     "SvClaim",
     "Store",
     "StoreAdded",
+    "StoreCheck",
     "StoreConflictError",
+    "StoreDamagedError",
     "StoreError",
     "StoreManifest",
     "StoreVersionError",
     "StoreVerification",
     "StoredFacet",
+    "FileDigest",
     "StoreMigration",
     "MigrationApplied",
     "FilledUnknown",

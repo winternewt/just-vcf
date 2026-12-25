@@ -12,6 +12,7 @@ import random
 from collections import Counter
 from pathlib import Path
 
+import polars as pl
 import pyliftover
 import pytest
 
@@ -136,7 +137,9 @@ def test_blocks_lift_as_pyliftover_maps_their_bases(store: ReferenceStore, chain
     assert got == expected
     total = sum(end - start + 1 for _, start, end in blocks)
     lifted_bases = sum(r["end_pos"] - r["pos"] + 1 for r in lifted.loaded.blocks.collect().iter_rows(named=True))
-    assert lifted_bases + sum(lifted.block_reasons.values()) == total
+    # A block's base where GRCh38 writes another base leaves the blocks as a calls row derived from it (RM355).
+    derived = lifted.loaded.calls.filter(pl.col("evidence_basis") == "ref_block").select(pl.len()).collect().item()
+    assert lifted_bases + derived + sum(lifted.block_reasons.values()) == total
 
 
 def point_fate(lifter, chrom: str, pos: int) -> tuple[str, int, str] | str | None:

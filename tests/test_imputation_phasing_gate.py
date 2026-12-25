@@ -9,6 +9,7 @@ import importlib.util
 import itertools
 import json
 import math
+import os
 import random
 import sys
 from pathlib import Path
@@ -671,10 +672,23 @@ def test_a_finished_run_is_made_once_and_again_only_when_something_it_rests_on_c
     stubbed.map.write_text("other")
     stubbed.invoke()
     assert len(stubbed.calls) == every
-    stubbed.invoke("--threads", "3")
+    stubbed.invoke("--threads", "1")
     assert len(stubbed.calls) == every
-    stubbed.invoke("--threads", "3")
+    stubbed.invoke("--threads", "1")
     assert stubbed.calls == []
+
+
+def test_runs_side_by_side_never_ask_for_more_cores_than_the_process_has(stubbed: SimpleNamespace, monkeypatch: pytest.MonkeyPatch):
+    """The cores are those `taskset` left, not the machine's: fewer runs at a time, said; a single run too large for them is refused."""
+    assert [gate.at_once(asked, 2, 8) for asked in (1, 3, 4, 9)] == [1, 3, 4, 4]
+    assert gate.at_once(4, 3, 8) == 2
+    assert gate.cores() == len(os.sched_getaffinity(0))
+    monkeypatch.setattr(gate, "cores", lambda: 2)
+    result = stubbed.invoke("--max-parallel", "4")
+    assert result.exit_code == 0 and "1 at a time and not 4" in result.output
+    assert len(stubbed.calls) == len(gate.Plan().runs()), "made one after another, in this process"
+    refused = stubbed.invoke("--threads", "3")
+    assert refused.exit_code == 2 and stubbed.calls == []
 
 
 def test_a_run_whose_files_changed_is_made_again(stubbed: SimpleNamespace):

@@ -1269,11 +1269,14 @@ def run(
     contig: Contigs = list(CONTIGS),
     threads: Annotated[int, typer.Option(min=1, help="Per engine run.")] = 2,
     memory_gb: Annotated[float, typer.Option(help="Per engine run.")] = 8.0,
-    max_parallel: Annotated[int, typer.Option(min=1, help="Runs at the same time; each takes its own threads and memory.")] = 1,
+    max_parallel: Annotated[int, typer.Option(min=1, help="Runs at the same time; each takes its own threads and memory. Lowered to what the cores this process may use allow.")] = 1,
     dry_run: Annotated[bool, typer.Option("--dry-run", help="Say what would run, and stop.")] = False,
 ) -> None:
     """Phase each person with each engine; a finished run is not done again."""
     planned = asked(person, engine, contig).runs()
+    side_by_side = at_once(max_parallel, threads, cores())
+    if side_by_side < max_parallel:
+        typer.echo(f"{side_by_side} at a time and not {max_parallel}: {threads} threads each on the {cores()} cores this process may use")
     base = open_panel(panel)
     absent = sorted({one.contig for one in planned} - set(base.contigs))
     if absent:
@@ -1303,7 +1306,7 @@ def run(
             tasks.append(Task(one, out, used.folder, genetic_map, programs, key, threads, memory_gb))
     typer.echo(f"{len(planned)} runs planned, {len(planned) - len(tasks)} already done")
     failed = 0
-    for i, (name, reason) in enumerate(completed(tasks, max_parallel), start=1):
+    for i, (name, reason) in enumerate(completed(tasks, side_by_side), start=1):
         failed += reason is not None
         typer.echo(f"{i} of {len(tasks)}: {name}: {'done' if reason is None else 'failed, ' + reason}")
     if failed:
@@ -1311,11 +1314,26 @@ def run(
         raise typer.Exit(1)
 
 
+def cores() -> int:
+    """The cores this process may use: what `taskset` or a container left it, which its children inherit, and not the machine's."""
+    return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def at_once(max_parallel: int, threads: int, available: int) -> int:
+    """How many runs may go side by side: no more threads in all than there are cores. One run of more threads than that is refused, not
+    lowered: `threads` is part of what a run is (`run_key`)."""
+    if threads > available:
+        raise typer.BadParameter(f"--threads {threads} is more than the {available} cores this process may use")
+    return min(max_parallel, available // threads)
+
+
 def completed(tasks: Sequence[Task], max_parallel: int) -> Iterable[tuple[str, str | None]]:
-    """Each task's outcome as it ends. Processes, started fresh: polars does not survive a fork."""
+    """Each task's outcome as it ends. Processes, started fresh: polars does not survive a fork. They and the engines they start stay on the
+    cores this process has; each keeps polars to the threads of its run, unless the caller set another number."""
     if max_parallel == 1:
         yield from map(execute, tasks)
         return
+    os.environ.setdefault("POLARS_MAX_THREADS", str(tasks[0].threads if tasks else 1))
     with ProcessPoolExecutor(max_parallel, mp_context=multiprocessing.get_context("spawn")) as pool:
         for done in as_completed([pool.submit(execute, task) for task in tasks]):
             yield done.result()

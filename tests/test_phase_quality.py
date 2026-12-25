@@ -267,8 +267,8 @@ def test_a_rejoined_site_is_one_place_and_one_that_lost_its_phase_is_none(tmp_pa
     ]
     out = rejoin_split(load(vcf(tmp_path, records)))
     assert qualities(out.calls) == {110: 10, 120: 20, 130: 30, 140: None, 150: 50, 160: None, 170: None, 180: 80}
-    # The site at 160, whose own set is gone, and 170, whose place before it was that site.
-    assert any(w.startswith("2 row(s) had their phase_quality set to null") for w in out.warnings)
+    # 170, whose place before it was the site at 160, which has no phase any more and loses its quality with it.
+    assert any(w.startswith("1 row(s) had their phase_quality set to null") for w in out.warnings)
     assert rejoin_split(load(tmp_path / "in.vcf")).warnings == out.warnings, "a spill read again says the same"
 
 

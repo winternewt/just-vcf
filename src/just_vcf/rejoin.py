@@ -31,7 +31,7 @@ from just_vcf.schema import (
     unstated_sequence_alt,
 )
 
-REJOIN_VERSION = 9
+REJOIN_VERSION = 10
 """Part of the derived `facet_id`: bumped whenever the join rule changes what it emits (2: the SV
 columns kept, RM282; 3: schema 0.0.15's `phase_set_ordinals` and `phase_set_qualities` kept where
 the split rows agree; 4: schema 0.0.19's `hq` kept where they agree; 5: `hq` joined per GT slot, so
@@ -39,7 +39,8 @@ the rows `normalize` splits, which keep a score only on their own slots, give it
 with a sequence ALT spelled against a source REF of only `N`, `ref_check = unstated`, kept as written;
 7: schema 0.0.24's per-ALT `sv_claim` joined in `alts` order; 8: schema 0.0.25's per-ALT `svlen`
 joined in `alts` order, a row stating none read as a null per ALT; 9: schema 0.0.29's `phase_quality` kept
-where the split rows agree, null after a joined site that lost its phase).
+where the split rows agree, null after a joined site that lost its phase; 10: a site whose rows name different phase sets, or differ on
+which slots are phased, withholds its phase, where it read as phased in the chromosome's implicit set).
 How `rejoin_split` carries `calls.extra` (keep_fields) is no bump: `keep_fields` does not enter
 `facet_id`, so neither does what a step does with it (RM312's per-allele lists changed it without one);
 the spill's key covers it instead (its key is the result's bytes)."""
@@ -47,8 +48,13 @@ the spill's key covers it instead (its key is the result's bytes)."""
 RELATION = SPLIT_REJOINED
 """The derived facet's `relation`."""
 
-_KEPT_WHEN_EQUAL = ("phased", "phase_sets", "phase_set_kinds", "phase_set_ordinals", "phase_set_qualities", "phase_quality", "dp", "qual", "sv_type", "copy_number")
+_KEPT_WHEN_EQUAL = ("dp", "qual", "sv_type", "copy_number")
 """Columns a joined row keeps only when every row of its group agrees; otherwise null (not known)."""
+
+_NAMES_THE_SET = ("phased", "phase_sets", "phase_set_kinds")
+_ABOUT_THE_SET = ("phase_set_ordinals", "phase_set_qualities", "phase_quality")
+"""The phase columns, which `_phase` joins together: alone, a null `phase_sets` beside a kept `phase_set_kinds` would
+say the chromosome's implicit set, not "not known"."""
 
 _PER_ALT = {"cipos": 2, "ciend": 2, "alt_copy_numbers": 1, "sv_claim": 1}
 """Columns holding this many values per ALT: a joined row concatenates them in its `alts` order."""
@@ -145,7 +151,7 @@ def rejoin_split(loaded: Loaded) -> Loaded:
                 if marks:
                     # A part holds whole contigs, so whole PS sets, in the order the rows will stand in.
                     if lost := sum(_settle(part) for part in parts):
-                        settled.append(phase_quality.lost_warning(lost, "a split site lost its phase set when its rows were joined"))
+                        settled.append(phase_quality.lost_warning(lost, "a split site before it lost its phase when joined"))
                 done = spill.commit(key, {"calls": parts}, warnings + settled)
         # Counted while the parts were written: a reused spill gives the count of the run that wrote it.
         warnings += [line for line in done.warnings if phase_quality.LOST in line]
@@ -253,6 +259,7 @@ def _join(rows: list[dict]) -> dict | str:
     for name in _KEPT_WHEN_EQUAL:
         values = [row[name] for row in rows]
         joined[name] = values[0] if all(value == values[0] for value in values) else None
+    joined.update(_phase(rows))
     joined["hq"] = _per_slot_hq(rows, gt)
     for name, width in _PER_ALT.items():
         joined[name] = _per_alt(rows, extended, alts, name, width)
@@ -262,6 +269,21 @@ def _join(rows: list[dict]) -> dict | str:
     svlen = _per_alt(stated, extended, alts, "svlen", 1)
     joined["svlen"] = svlen if svlen is not None and any(value is not None for value in svlen) else None
     return joined
+
+
+def _phase(rows: list[dict]) -> dict:
+    """The joined row's phase columns. Rows that name one set (`_NAMES_THE_SET` alike) give it, with what they agree
+    on about it. Rows that do not leave the set unknown, and the phase is withheld as the VCF loader withholds one
+    whose PS it cannot read: `phased` null on each slot a row says is phased, false where every row says not, and
+    no set, so the row is never read as one in its chromosome's implicit set."""
+
+    def agreed(name: str) -> object | None:
+        return rows[0][name] if all(row[name] == rows[0][name] for row in rows) else None
+
+    if all(row[name] == rows[0][name] for row in rows for name in _NAMES_THE_SET):
+        return {name: agreed(name) for name in (*_NAMES_THE_SET, *_ABOUT_THE_SET)}
+    flags = zip(*(row["phased"] or [None] * len(row["gt"]) for row in rows))
+    return {**dict.fromkeys((*_NAMES_THE_SET, *_ABOUT_THE_SET)), "phased": [False if set(slot) == {False} else None for slot in flags]}
 
 
 def _joined_extra(rows: list[dict], joined: dict, lists: frozenset[str], per_allele: dict[str, str], withheld: Counter[str]) -> dict:

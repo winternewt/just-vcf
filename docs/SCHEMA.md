@@ -1257,10 +1257,15 @@ parquet spill of `calls`, three columns, so they cost no second parse of the VCF
   a score copied whole to every row (bcftools copies a `Number=2` field) and one kept on a row's own
   slot only (vt's `.`, `normalize`) read alike (`REJOIN_VERSION` 5; before, `hq` was kept only when
   every row's whole list agreed, which `normalize`'s rows never do at a heterozygous site).
-- `ids` and `filters` are unions (sorted; `PASS` only when no row failed a filter); `phased`, the phase
-  sets, `phase_quality`, `dp`, `qual`, `sv_type` and `copy_number` are kept when every row agrees and null
-  otherwise. A site whose phase is null for it is no place any more, so the row after it in the phase set has
-  `phase_quality` null (Decision 2, `REJOIN_VERSION` 9).
+- `ids` and `filters` are unions (sorted; `PASS` only when no row failed a filter); `dp`, `qual`, `sv_type` and
+  `copy_number` are kept when every row agrees and null otherwise.
+- The phase columns are joined together (2026-12-25, `REJOIN_VERSION` 10). Rows that agree on `phased`, `phase_sets`
+  and `phase_set_kinds` give them, with the ordinals, qualities and `phase_quality` they agree on. Rows that do not
+  (`PS` 7 beside `PS` 8, or a phased row beside an unphased one) leave the set unknown, so the phase is withheld as the
+  loader withholds one whose PS it cannot read (Decision 2): `phased` null but where every row says unphased, and no
+  set. Before, each column was compared alone, and a null `phase_sets` beside a kept kind `ps` put the site in its
+  chromosome's implicit set, which no row had named. A site with its phase withheld is no place any more, so the row
+  after it in the phase set has `phase_quality` null.
 - The per-ALT columns, `cipos`, `ciend` (two values per ALT), `alt_copy_numbers` and `sv_claim` (one), are each
   row's values concatenated in the joined `alts` order; null when a row does not state them for each
   of its ALTs, or two rows giving one ALT disagree. `svlen` (one) is joined the same way, except that a
@@ -5227,6 +5232,12 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **Rule change, still 0.0.29** (2026-12-25: a re-joined site whose rows name different phase sets): no column
+  changes. `rejoin_split` withholds the phase of a site whose rows disagree on their phase set or on being phased, where
+  it kept `phased` and dropped only the set's name, which reads as the chromosome's implicit set ("Re-joining").
+  **Values change** on such sites, and `cis_phased_blocks` no longer counts them there; re-joined facets get a new
+  `facet_id` (`REJOIN_VERSION` 10). Patch: a wrong value corrected.
 
 - **A calls column, 0.0.29** (2026-12-25, RM365: the phase quality): `calls.phase_quality` (`u16`, after
   `phase_set_qualities`), FORMAT `PQ` on a row in a PS or implicit set (Decision 2, "The phase quality"). The VCF and

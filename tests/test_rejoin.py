@@ -5,7 +5,7 @@ from pathlib import Path
 
 import polars as pl
 
-from just_vcf import load, rejoin_split
+from just_vcf import cis_phased_blocks, load, rejoin_split
 from just_vcf.rejoin import RELATION
 from just_vcf.schema import CALLS
 
@@ -222,3 +222,34 @@ def test_haplotype_qualities_join_per_slot(tmp_path: Path) -> None:
     assert joined[100]["hq"] == joined[200]["hq"] == [51, 40]
     assert joined[300]["hq"] == [None, 40]
     assert joined[400]["gt"] == [1, None] and joined[400]["hq"] == [51, None]
+
+
+def test_rows_that_name_different_phase_sets_leave_the_joined_phase_withheld(tmp_path: Path) -> None:
+    """A null `phase_sets` beside `phased` true and kind `ps` is the chromosome's implicit set, which neither row named:
+    the joined row went into it, beside the calls that really are there. Unknown is `phased` null and no set."""
+    header = [*HEADER[:-1], '##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">', HEADER[-1]]
+    records = {
+        100: ("0|1:.", None),  # a call in the implicit set
+        200: ("1|0:7", "0|1:7"),
+        300: ("1|0:7", "0|1:8"),
+        400: ("1|0:7", "0|1:."),
+        500: ("1|0:7", "0/1:7"),  # the rows disagree on being phased at all
+        600: ("1/0:.", "0/1:."),
+    }
+    lines = [
+        f"1\t{pos}\t.\tA\t{alt}\t50\tPASS\t.\tGT:PS\t{sample}"
+        for pos, samples in records.items() for alt, sample in zip("GT", samples) if sample is not None
+    ]
+    path = tmp_path / "sets.vcf"
+    path.write_text("\n".join([*header, *lines]) + "\n")
+    joined = rejoin_split(load(path))
+    rows = {row["pos"]: (row["phased"], row["phase_sets"], row["phase_set_kinds"]) for row in joined.calls.collect().iter_rows(named=True)}
+    assert joined.calls.collect().height == len(records), "every pair is joined"
+    implicit = ([True, True], [None, None], ["ps", "ps"])
+    withheld = ([None, None], None, None)
+    assert rows == {
+        100: implicit, 200: ([True, True], ["7", "7"], ["ps", "ps"]), 300: withheld, 400: withheld, 500: withheld, 600: ([False, False], None, None),
+    }
+    blocks = cis_phased_blocks(joined).collect()
+    in_implicit = blocks.filter(pl.col("phase_set").is_null())["sites"].to_list()
+    assert set(in_implicit) == {1}, "only the call that is in the implicit set is counted there"

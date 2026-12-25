@@ -4,6 +4,18 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An ancestry estimate says when the person fits none of the panel's groups** (RM363, D11, from a reading of GenoPred's
+  idea, none of its code). `infer_ancestry` always names the nearest group, and still does; it now also gives
+  `neighbour_distance` (the mean distance to the k neighbours that voted), its ratio to the leading group's own
+  people projected on the facet's sites as the facet was (`neighbour_distance_ratio`, `neighbour_distance_rank`,
+  `n_distance_references`), and a Kleene flag, `within_panel`: True at or below `distance_cut`
+  (`DEFAULT_DISTANCE_CUT`), False beyond it, None where the leading group has fewer than `MIN_DISTANCE_REFERENCES`
+  reference samples (`within_panel_reason`, `WITHIN_PANEL_REASONS`). `check_range=False` skips it. `consensus`
+  carries the flag (the Kleene AND of the estimates it read) and sets a far placement's readings aside
+  (`ConsensusWitness.set_aside`) where another estimate is within its own panel's range. Additive, minor. **Values
+  change**: a consensus that combined a far `pca_knn` estimate with one within its range no longer reads the far
+  one, so its `probabilities` and possibly its `estimate` move; every answered `pca_knn` estimate takes k more
+  projections (docs/SCHEMA.md, "Whether a person lies within a panel's range").
 - **A VCF's contigs 23 to 26 stay as named; PLINK's codes are read only where PLINK's numbering is written** (RM357,
   S13 from just-dna-lite). `schema.CONTIG_ALIASES` carried PLINK's codes (23 X, 24 Y, 25 XY, 26 MT) beside the
   spellings, and every reader applied it, so a VCF declaring contigs 1 to 38 and X, or a real cow genome, loaded with

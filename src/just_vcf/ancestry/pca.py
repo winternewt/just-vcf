@@ -83,6 +83,22 @@ error is itself uncertain by a factor of about 1 / sqrt(2 (g - 1)): 0.35 at five
 (`too_few_blocks`). A genome or an array covers all 22 autosomes; a facet below five is a targeted
 panel or a file cut to a few chromosomes. A choice, not a calibration."""
 
+MIN_DISTANCE_REFERENCES = 10
+"""The fewest reference samples a leading group needs for `infer_ancestry` to say whether a person lies within its
+range (`within_panel`). The cut is a ratio to the median of the group's own people's neighbour distances; below
+ten people that median moves by a fifth or more from one draw of them to the next. Fewer: `within_panel` is None
+(`too_few_group_samples`). A choice, not a calibration."""
+
+DISTANCE_SEED = 20261225
+"""The seed of each comparison sample's draw, with the sample's row in the panel: the same sample is drawn the same
+way whichever others are drawn beside it (charter invariant 12)."""
+
+DEFAULT_DISTANCE_CUT = 1.5
+"""`infer_ancestry`'s cut on `neighbour_distance_ratio`: above it a person lies beyond the range of the panel's own
+people of the group named (`within_panel` False). Provisional, read on drawn people (2026-12-25: people of `hgdp_1kg`
+drawn from its factors and placed on `1000g`, those of groups `1000g` holds at most 1.27 at their 90th percentile,
+no Middle Eastern person below 1.39); docs/ANCESTRY_PANELS.md has the held-out measurement it is set from."""
+
 RESOLUTIONS: frozenset[str] = frozenset({"superpop", "population"})
 """`superpop`: the panel's broad groups. `population`: its fine populations, where it has them."""
 
@@ -290,6 +306,8 @@ def infer_ancestry(
     resolution: str = "superpop",
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     jackknife: bool = True,
+    check_range: bool = True,
+    distance_cut: float = DEFAULT_DISTANCE_CUT,
 ) -> AncestryEstimate:
     """Place a facet on a reference-PCA panel: the nearest group by a neighbour vote, and proportions.
 
@@ -306,6 +324,14 @@ def infer_ancestry(
     `proportion_errors`, or `jackknife_reason = too_few_blocks` below `MIN_JACKKNIFE_BLOCKS` autosomes,
     or `too_few_sites_per_block` where a replicate would keep no more sites read than `dim_online`.
     `jackknife=False` skips it (`jackknife_reason = not_requested`).
+
+    With `check_range` (the default) it also says whether the person lies within the range of the panel's own
+    people of the group it names (`panel_fit`, RM363): `neighbour_distance`, its ratio to the group's nearest
+    members' own distances, projected as the facet is on the sites it read, and `within_panel`, True at or
+    below `distance_cut`, False beyond it, None where the group is too small to say. The group is named either
+    way; a caller who wants no answer for a person the panel's groups do not hold withholds on `within_panel`
+    being False. `check_range=False` skips it (`within_panel_reason = not_requested`, the distance still
+    given).
     """
     if resolution not in RESOLUTIONS:
         raise ValueError(f"resolution {resolution!r}; known: {sorted(RESOLUTIONS)}")
@@ -363,6 +389,11 @@ def infer_ancestry(
         if jackknife
         else {"jackknife_reason": "not_requested"}
     )
+    fit = (
+        panel_fit(model, counts.dosage, labels, pcs, leader, cut=distance_cut)
+        if check_range
+        else {"neighbour_distance": neighbour_distance(model.pca.pcs_ref, pcs, model.knn_k), "within_panel_reason": "not_requested"}
+    )
     return AncestryEstimate(
         **measured,
         estimate=leader,
@@ -373,6 +404,7 @@ def infer_ancestry(
         group_to_continental={group: continental_of(rollup.get(group, group)) for group in sorted(set(labels.tolist()))},
         pc_coords=tuple(float(x) for x in pcs),
         **uncertainty,
+        **fit,
     )
 
 
@@ -579,6 +611,97 @@ def chromosome_jackknife(
         "proportion_errors": proportion_errors,
         "error_method": "chromosome_jackknife",
         "n_jackknife_blocks": len(blocks),
+    }
+
+
+def neighbour_distance(ref_pcs: np.ndarray, query: np.ndarray, k: int, exclude: tuple[int, ...] = ()) -> float:
+    """The mean distance from `query` to the `k` reference samples nearest it, the samples `knn_vote` counts,
+    with the rows `exclude` left out of the reference."""
+    distance = np.linalg.norm(ref_pcs - query, axis=1)
+    if exclude:
+        distance[list(exclude)] = np.inf
+    nearest = np.argsort(distance, kind="stable")[:k]
+    return float(distance[nearest].mean())
+
+
+def drawn_dosage(pca: ReferencePCA, sample: int, seed: int = DISTANCE_SEED) -> np.ndarray:
+    """A person drawn from reference sample `sample`'s stored factors: its expected effect-allele count per panel
+    site, `U diag(s) v_sample` unstandardised and clipped to 0..2, and two alleles drawn at half of it. The panel
+    keeps factors, not genotypes, so this is the nearest it holds to the sample's own genotypes: it carries the
+    `dim_online` stored dimensions and binomial noise, nothing of the sample beyond them. Seeded by `seed` and the
+    sample's row, so a sample is drawn alike whatever else is drawn."""
+    expected = np.clip(pca.U @ (pca.s * pca.V[sample]) * pca.std.ravel() + pca.mean.ravel(), 0.0, 2.0)
+    return np.random.default_rng([seed, sample]).binomial(2, expected / 2.0).astype(np.float64)
+
+
+def project_people(pca: ReferencePCA, dosages: list[np.ndarray], keep: np.ndarray) -> list[np.ndarray]:
+    """Each dosage projected on the sites `keep` alone, as `project_dosage` projects a facet that read just those:
+    `project_restricted`, with the kept sites' loadings product taken once for all of them."""
+    keep = np.asarray(keep, dtype=bool)
+    kept = np.flatnonzero(keep)
+    loadings = pca.U[kept]
+    gram = loadings.T @ loadings
+    placed = []
+    for dosage in dosages:
+        target = standardised_target(pca, np.where(keep, dosage, DEFAULT_MISSING)).reshape(-1)
+        kept_target = target[kept]
+        sums = RestrictedSums(gram=gram, cross=loadings.T @ kept_target, norm_sq=float(kept_target @ kept_target), summed=keep)
+        placed.append(project_restricted(pca, target, keep, sums))
+    return placed
+
+
+def panel_fit(
+    model: PcaPanel,
+    dosage: np.ndarray,
+    labels: np.ndarray,
+    pcs: np.ndarray,
+    leader: str,
+    *,
+    cut: float,
+    min_references: int = MIN_DISTANCE_REFERENCES,
+) -> dict:
+    """Whether a placed facet lies within the range of the panel's own people of its leading group, as
+    `AncestryEstimate` fields (RM363, D11).
+
+    The facet's `neighbour_distance` is its mean distance to the k neighbours that voted. The group's own
+    people are read the same way, like for like: the k reference samples labelled `leader` nearest the facet
+    (all of them in a smaller group), each drawn from its stored factors (`drawn_dosage`), projected on the
+    sites the facet read and no others (`project_people`, so at the facet's own coverage), and measured
+    against the reference with its own sample left out. Their stored coordinates are not used: those were
+    never projected, and the proposal found a cut taken from them flagged most people of groups a panel holds;
+    projected on the facet's own sites, the comparison is made at the facet's coverage.
+    The nearest of the group, not a draw through all of it: a group's density varies along it (a broad group
+    holds tight populations and spread ones), and a person is judged against the part of the group they are
+    placed beside. On `1000g` with people of `hgdp_1kg` drawn from that panel's factors (2026-12-25), the ratio
+    to the whole group's median reached 1.6 to 2.4 at the 90th percentile of people `1000g` holds, against a
+    Middle Eastern median of 2.3; to the leading group's members among the neighbours, at most 1.27 at that
+    percentile, and no Middle Eastern person below 1.39.
+
+    `neighbour_distance_ratio` is the facet's distance over the median of theirs, `neighbour_distance_rank` the
+    share of them below it, and `within_panel` is the ratio at or below `cut`. A group of fewer than
+    `min_references` reference samples gives the distance alone, `within_panel` None (`too_few_group_samples`).
+    The cut itself is set on people held out of a panel (docs/ANCESTRY_PANELS.md): drawn people carry only the
+    stored dimensions, and a real person's genotypes sit farther out than a drawn one's.
+    """
+    distance = neighbour_distance(model.pca.pcs_ref, pcs, model.knn_k)
+    members = np.flatnonzero(labels == leader)
+    if members.size < min_references:
+        return {"neighbour_distance": distance, "within_panel_reason": "too_few_group_samples"}
+    to_members = np.linalg.norm(model.pca.pcs_ref[members] - pcs, axis=1)
+    chosen = np.sort(members[np.argsort(to_members, kind="stable")[: model.knn_k]])
+    keep = dosage != DEFAULT_MISSING
+    with threadpool_limits(limits=1, user_api="blas"):
+        placed = project_people(model.pca, [drawn_dosage(model.pca, int(sample)) for sample in chosen], keep)
+    own = np.array(
+        [neighbour_distance(model.pca.pcs_ref, coords, model.knn_k, exclude=(int(sample),)) for sample, coords in zip(chosen, placed, strict=True)]
+    )
+    ratio = distance / float(np.median(own))
+    return {
+        "neighbour_distance": distance,
+        "neighbour_distance_ratio": ratio,
+        "neighbour_distance_rank": float(np.count_nonzero(own < distance)) / float(own.size),
+        "n_distance_references": int(own.size),
+        "within_panel": bool(ratio <= cut),
     }
 
 

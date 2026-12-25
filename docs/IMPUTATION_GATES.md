@@ -5,7 +5,7 @@ and is listed in that gate's report with its reason.
 
 ## C2, phasing (RM365), `scripts/imputation_phasing_gate.py`
 
-- **People:** GIAB's HG002, HG005 and HG001. HG002 and HG005 are not in the panel. HG001 (NA12878) is, so her runs use a panel without her and her relatives.
+- **People:** GIAB's HG002, HG005 and HG001. HG002 and HG005 are not in the panel. HG001 (NA12878) is, so the runs for HG001 use a panel without that person and their relatives.
 - **Where:** chromosome 22 alone. The result rests on one chromosome, and the report says so.
 - **Runs:** both engines, 12 repeats on halves of the panel, seed as in the script, places where the person's file is silent not sent. On HG002 with GLIMPSE2 the same with silence
   sent as reference: reported, never decided on.

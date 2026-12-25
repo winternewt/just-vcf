@@ -4,6 +4,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The weakest-block grade over a span is read once per block, not once per base** (RM344 item 2). `span_blocks`, in
+  the shape `consensus` and `readings` call it, evaluated the block rule's phred of every base's block; it now carries
+  a block row id and grades each block picked over a span once. On a synthetic contig of 20 million blocks and 600,000
+  spans: 84 and 85 CPU s before, 67 and 65 after, the same answer (the plain call 43). Internal. Patch.
 - **`readings` and `consensus` refuse minted facets beside an unminted one that states indels** (RM361 item 4). Alleles
   meet by VRS id, and a row without one by its spelling, so an unminted facet's indel spelled otherwise was two
   alleles, each read where the facet did not write it; it was a warning. Now a `ValueError`, raised before any contig

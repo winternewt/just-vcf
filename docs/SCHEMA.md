@@ -4186,6 +4186,14 @@ GQ to pick the weakest, took 175 s over the same alleles and blocks in the first
 whose plain call took 91 s: the grade adds about a quarter, not the doubling the first run suggested. Joining the
 likelihoods onto the found blocks after `covering` instead of carrying them through its sort was built and measured in
 that later run (133 and 109 s, the same answer) and dropped: the sort of every block was not where the time went.
+Where it went (RM344, measured 2026-12-25 on a synthetic contig of 20 million blocks, 599,947 spans over 6.59 million
+bases, CPU seconds since the machine ran at a load average near 200): the plain call 43 s, carrying GQ alone and
+grading by it 47 s, carrying the likelihoods too 55 s, and grading by them 81 to 84 s, the likelihoods' phred being a
+list evaluation read once for every base's block. The grade is now read once per block over a span, at its earliest
+base (each picked block carries its row id through `covering`, and the picks are cut to one per span and block first):
+67 and 65 s against 84 and 85 s for the same call, back to back in two rounds, the same answer, so the grade's share
+fell from about 41 s to 23 s; peak memory 4.4 to 4.6 GB either way. What is left is carrying the likelihoods through `covering`, about 8 to 12 s; joining them after the pick by the
+row id would read the column of every block again, as the join by coordinates above did.
 
 **The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
 that states the least confidence in hom-ref grades the whole span, where the block over the first base

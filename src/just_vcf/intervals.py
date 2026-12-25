@@ -21,6 +21,7 @@ import polars as pl
 from just_vcf.schema import BlockKind
 
 _REACHES = "_reaches_next"
+_BLOCK = "_block_row"
 
 
 def covering(probes: pl.LazyFrame | pl.DataFrame, intervals: pl.LazyFrame, contigs: Iterable[str], *, at: str, start: str, end: str) -> pl.DataFrame:
@@ -165,13 +166,19 @@ def span_blocks(
     out_schema = {key: probes.schema[key], SPAN: pl.String}
     kinds = pl.col(kind).cast(pl.String)
     keep = [*carry, *least, *[name for item in then if isinstance(item, pl.Expr) for name in item.meta.root_names()], *[item for item in then if isinstance(item, str)]]
-    if weakest is not None:
-        keep += weakest.meta.root_names()
+    graded = weakest is not None and bool(carry)
+    if graded:
+        keep += weakest.meta.root_names()  # type: ignore[union-attr]
+        keep.append(_BLOCK)
     keep = [name for name in dict.fromkeys(keep) if name not in ("chrom", start, end, kind)]
     if probes.is_empty():
         schema = blocks.collect_schema()
         return pl.DataFrame(schema={**out_schema, **{alias: schema[column] for named in (carry, least) for column, alias in named.items()}})
     bases = probes.select(key, "chrom", pl.int_ranges(pl.col(at), pl.col(last) + 1, dtype=pl.Int64).alias("_base")).explode("_base", empty_as_null=False)
+    if graded:
+        # Each block's row id, so the grade is read once per block over a span, not once per base. Cut to
+        # the spans' contigs first: a row index above the scan would keep the contig filter from reaching it.
+        blocks = blocks.filter(pl.col("chrom").is_in(sorted(set(bases["chrom"].to_list())))).with_row_index(_BLOCK)
     if one_base_ref_silent:
         blocks = blocks.filter(~((kinds == BlockKind.REF.value) & (pl.col(start) == pl.col(end))))
     hits = covering(bases, blocks.select("chrom", start, end, kind, *keep), bases["chrom"].unique().to_list(), at="_base", start=start, end=end)
@@ -190,13 +197,18 @@ def span_blocks(
     if least:
         lowest = chosen.filter(kinds == BlockKind.REF.value).group_by(key).agg(*[pl.col(column).min().alias(alias) for column, alias in least.items()])
         read = read.join(lowest, on=key, how="left", maintain_order="left")
-    if weakest is None or not carry:
+    if not graded:
         return read
-    graded = (
+    # The blocks picked over a span's bases, each once at its earliest base (a long span lies in a few
+    # blocks), then graded: the weakness, over a block's likelihoods a list evaluation, is read once per
+    # block where it was read once per base (RM344).
+    weakest_block = (
         chosen.filter(kinds == BlockKind.REF.value)
-        .with_columns(weakest.alias("_weakness"))
+        .sort(key, "_base")
+        .unique([key, _BLOCK], keep="first", maintain_order=True)
+        .with_columns(weakest.alias("_weakness"))  # type: ignore[union-attr]
         .sort([key, "_weakness", "_base"], nulls_last=False, maintain_order=True)
         .unique(key, keep="first", maintain_order=True)
         .select(key, *[pl.col(column).alias(alias) for column, alias in carry.items()])
     )
-    return read.join(graded, on=key, how="left", maintain_order="left")
+    return read.join(weakest_block, on=key, how="left", maintain_order="left")

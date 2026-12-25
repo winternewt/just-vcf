@@ -115,10 +115,10 @@ held-out genotypes are read here, both consented-public:
   scan alone: 9.4 GB), the excess a synthetic run puts on the working sink's held batches, which it no longer holds
   (`pgen.RESTRICTED_ROW_GROUP`; not yet measured on this fileset). Its dosages at both panels' sites equal
   those RM363's whole-fileset load wrote for the same person, bit for bit. Each run still pays the `.pgen` and
-  `.pvar.zst` hashes. The release's `.pvar.zst` header (which has `##contig` lines) is not read, so the
-  facet's `assembly_label` is null and `infer_ancestry` itself would answer `assembly_unknown` there; the script
-  reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects them with the functions it
-  calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
+  `.pvar.zst` hashes. Since RM380 the release's `.pvar.zst` header is read, so the facet's `assembly_label` is
+  GRCh38 (inferred from its `##contig` lengths; before, it was null and `infer_ancestry` would have answered
+  `assembly_unknown`); the script reads the dosages the way `infer_ancestry` reads them (`site_dosages`) and projects
+  them with the functions it calls, so the numbers are the library's placement, not a second implementation. **No curve from this source yet**:
   RM363's 45 people in six shards, on the whole-fileset load, took 3,467 to 11,730 s each, so RM348's first item is
   still owed from HGDP+1kGP. What is below comes from the AADR fold.
   Note who those 45 are held out of: they are HGDP people, so they are outside `1000g`'s reference samples, but 817

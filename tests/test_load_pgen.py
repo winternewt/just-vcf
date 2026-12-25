@@ -18,6 +18,7 @@ from pgen_files import (
     Variant,
     example_fileset,
     write_fileset,
+    zstd_pvar,
 )
 from test_reference import SEQ, contig_lines, other, write_fasta
 from test_reference import base as ref_base
@@ -408,11 +409,56 @@ def test_the_build_comes_from_the_pvar_header(tmp_path: Path) -> None:
     assert headerless["header_contigs"] is None and headerless["assembly_label"] is None
 
 
-def test_a_zstd_pvar_header_is_not_read(tmp_path: Path) -> None:
-    zst = tmp_path / "set.pvar.zst"
-    zst.write_bytes(b"\x28\xb5\x2f\xfd")
-    header = read_pvar_header(zst)
-    assert (header.read, header.contigs, header.meta) == (False, None, [])
+GRCH37_CHR_CONTIGS = tuple(line.replace("ID=", "ID=chr") for line in GRCH37_CONTIGS)
+"""The same lengths under `chr` names, as the HGDP+1kGP `.pvar.zst` writes its `##contig` lines above rows named `1`."""
+
+
+@pytest.mark.parametrize("meta", [GRCH37_CONTIGS, GRCH37_CHR_CONTIGS], ids=["names", "chr_names"])
+def test_a_zstd_pvar_header_is_read(tmp_path: Path, meta: tuple[str, ...]) -> None:
+    """A `.pvar.zst`'s header is read as a plain `.pvar`'s (RM380), so its `##contig` lengths give the build, whether
+    they name the contigs as the rows do or with `chr`; the rows load the same."""
+    plain = load(write_fileset(tmp_path / "plain", "set", VARIANTS, SAMPLES, meta=meta), sample="IND_B")
+    path = write_fileset(tmp_path / "zst", "set", VARIANTS, SAMPLES, meta=meta)
+    zstd_pvar(path)
+    header = read_pvar_header(path.with_suffix(".pvar.zst"))
+    assert (header.read, header.zstd, header.meta, header.columns) == (True, True, list(meta), list(pgen_loader.PVAR_FIXED))
+    loaded = load(path, sample="IND_B")
+    facet, expected = loaded.facets.collect().row(0, named=True), plain.facets.collect().row(0, named=True)
+    assert (facet["assembly_label"], facet["assembly_label_basis"]) == ("GRCh37", "inferred")
+    for name in ("assembly_label", "assembly_label_basis", "sorted_name_length_pairs_digest", "header_contigs", "contig_map", "dropped_fields"):
+        assert facet[name] == expected[name], name
+    columns = [name for name in CALLS if name != "facet_id"]
+    assert loaded.calls.collect().select(columns).equals(plain.calls.collect().select(columns))
+    assert not [warning for warning in loaded.warnings if ".pvar.zst" in warning]
+
+
+def test_a_zstd_pvar_reads_info_only_where_its_header_declares_a_key_read(tmp_path: Path) -> None:
+    """A `.pvar.zst`'s INFO column is read where its header declares END, SVLEN or an imputation quality, and left
+    unread, with a warning, where it declares none of them (RM380), which spares a second pass over the compressed
+    rows; a plain `.pvar` is read either way."""
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+    variants = [Variant("1", 100, "rs1", "A", "G", [HET], info="AC=3;R2=0.5")]
+    r2 = ('##INFO=<ID=R2,Number=1,Type=Float,Description="Estimated Imputation Accuracy">',)
+    ac = ('##INFO=<ID=AC,Number=A,Type=Integer,Description="Alternate allele count">',)
+    read = {}
+    for name, meta, compressed in (("r2", r2, True), ("ac", ac, True), ("ac_plain", ac, False)):
+        path = write_fileset(tmp_path / name, "set", variants, ["S"], meta=meta, pvar_columns=columns)
+        if compressed:
+            zstd_pvar(path)
+        loaded = load(path)
+        read[name] = (loaded.calls.collect()["imputation_r2"].to_list(), [w for w in loaded.warnings if "INFO keys read" in w])
+    assert read["r2"] == ([0.5], [])
+    assert read["ac"][0] == [None] and len(read["ac"][1]) == 1
+    assert read["ac_plain"] == ([0.5], [])
+
+
+def test_a_zstd_pvar_whose_head_is_not_text_is_not_read(tmp_path: Path) -> None:
+    path = write_fileset(tmp_path, "set", ONE, ["S"], meta=GRCH37_CONTIGS)
+    pvar = path.with_suffix(".pvar")
+    pvar.write_bytes(b"##source=\xff\xfe\n" + pvar.read_bytes())
+    zstd_pvar(path)
+    header = read_pvar_header(path.with_suffix(".pvar.zst"))
+    assert (header.read, header.zstd, header.contigs, header.meta) == (False, True, None, [])
 
 
 def test_dropped_fields_name_the_columns_not_carried(tmp_path: Path) -> None:

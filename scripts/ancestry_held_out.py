@@ -8,9 +8,9 @@ Three steps, each re-runnable from the one before:
   positions, so the rows of the 84M variants elsewhere are never written or sorted), and their effect-allele dosage
   at each panel's sites (`site_dosages`, the reading `infer_ancestry` makes) is kept in OUT/<panel>/<IID>.npy, with OUT/read.<shard>.tsv (IID, population,
   broad group, the facet's assembly label, its sites read per panel, the seconds the load took). People already
-  read are skipped. The PGS Catalog's `.pvar.zst` states no build, so the facet's `assembly_label` is null and
-  `infer_ancestry` would answer `assembly_unknown`; the dosages are read the way it reads them, and the steps
-  below project them with the functions it calls (`project_dosage`, `knn_vote`, `pca.panel_fit`).
+  read are skipped. The PGS Catalog's `.pvar.zst` header gives the facet GRCh38 by its `##contig` lengths (RM380;
+  before, its header was not read and the label was null); the dosages are read the way `infer_ancestry` reads them,
+  and the steps below project them with the functions it calls (`project_dosage`, `knn_vote`, `pca.panel_fit`).
 - `curve`: RM346's missing-sites curve on them: at each share of the sites removed at random, the projection on the
   sites read (`project_dosage`) and the one with an unread site at the panel's mean (FRAPOSA's), voted at the fine
   population and the broad group. Printed: the share placed in their own label where the panel has it, and the

@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A `.pvar.zst`'s header is read** (RM380 item 3). A zstd-compressed `.pvar` (told by its magic bytes) had its
+  header skipped, so a fileset like the PGS Catalog's HGDP+1kGP release, whose header carries GRCh38's `##contig`
+  lengths, loaded with no build. Its head alone is now decompressed through polars (`scan_lines`, on both majors) and
+  read by the same rules as a plain `.pvar`'s: HGDP+1kGP's facets get `assembly_label` GRCh38 (inferred from the
+  lengths, though the header names `chr1` above rows named `1`), `header_contigs` and the digest, and a male's X and Y
+  are read haploid outside GRCh38's PARs instead of along the whole of X. Its INFO column is read only where the header
+  declares END, SVLEN or an imputation quality, since reading it decompresses the rows once more (HGDP+1kGP declares
+  none; a warning says so). A head that is not UTF-8 text stays unread, with a warning. **Values change** for such
+  facets' build fields and their males' X and Y PAR rows. Patch.
+
 - **A `pgen` load parses the `.pvar` once, and leaves no table registered** (RM380 item 1, P34). polars-bio's
   `scan_pgen` keeps its scan-time table registered (so `pb.sql` can query it) and registers and parses the `.pvar` again
   at every collect, so each of the load's two passes held two parsed `.pvar` tables, and the scan's stayed registered

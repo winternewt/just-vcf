@@ -3138,7 +3138,9 @@ whitespace as polars-bio splits them, a value of `.` missing: INFO END is a symb
 stated, by the VCF loader's rule (`end_pos`), and R2 or DR2 and ER2 fill `imputation_r2` and
 `imputation_empirical_r2` on every row (an r² does not depend on which allele is REF), several values on one row
 withheld and counted, as for a VCF. SVLEN is read too where REF is stated (RM369): a symbolic SV allele without END ends at POS + |SVLEN|, and `svlen` keeps the length as stated, by the VCF loader's rules (an SVLEN that is not one value per ALT read by neither, counted). A
-`.pvar.zst` or a headerless `.pvar` has no INFO read. `dropped_fields` names the `.pvar` columns not read
+headerless `.pvar` has no INFO read, nor a `.pvar.zst` whose header declares none of END, SVLEN, R2, DR2 and ER2
+(RM380: its rows would be decompressed once more beside polars-bio's own parse, minutes on the 84M-variant
+HGDP+1kGP release; a warning says so). `dropped_fields` names the `.pvar` columns not read
 (`pvar.QUAL`, `pvar.FILTER`, `pvar.CM`), each INFO key the header declares and the loader does not read
 (`pvar.INFO/AF`), or `pvar.INFO` whole where the header declares none, and the `.psam` columns but IID and SEX
 (`psam.PAT`, `psam.MAT`, …). `facet_id` digests the `.pgen` and its companions' bytes (and a `.pgi`'s), since the
@@ -3147,8 +3149,9 @@ alleles and the samples are in them.
 **The build** is read from the `.pvar` header by the VCF's rules: `##reference=` and `##contig` `assembly=` by
 the build hints, `##contig` lengths by RM4's inference, `facets.reference` by the source detector's rule, and
 `header_contigs` and `sorted_name_length_pairs_digest` from the `##contig` lines. A header with none of them, a
-headerless `.pvar` and a `.pvar.zst` (whose header is not read: zstd is not a dependency; a warning says so) leave
-the build unknown, never a default.
+headerless `.pvar` leave the build unknown, never a default. A `.pvar.zst`'s header is read the same way (RM380),
+its head alone decompressed by polars (`scan_lines`, told by its magic bytes); one whose head is not UTF-8 text is
+not read, with a warning, and leaves the build unknown.
 
 **Contig names.** PLINK's codes `23`, `24`, `25` and `26` are X, Y, XY and MT (Decision 7), read by the shared
 PLINK table (`schema.PLINK_CODE_NAMES`, `plink_codes=True`, RM357; `chr23` to `chr26` too, `--output-chr chr26`'s

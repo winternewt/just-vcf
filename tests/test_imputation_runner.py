@@ -77,7 +77,9 @@ def test_a_job_folder_goes_though_a_program_closed_a_directory_in_it_and_a_linke
         (closed / "deeper").chmod(0)
         closed.chmod(0)
     assert list(root.iterdir()) == []
-    assert (outside / "panel").read_text() == "kept" and outside.stat().st_mode & 0o777 == 0o555
+    mode = outside.stat().st_mode & 0o777
+    outside.chmod(0o755)  # So that the test's own folder can be deleted.
+    assert (outside / "panel").read_text() == "kept" and mode == 0o555
 
 
 HOLDER = """

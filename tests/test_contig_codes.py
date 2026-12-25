@@ -444,6 +444,8 @@ def test_codes_longer_than_human_is_an_upper_bound() -> None:
     assert HUMAN_LONGEST == {"X": 156_040_895, "Y": 62_460_029, "MT": 16_571}
     spans = {"26": 16_572, "chr26": 16_573, "25": 156_040_896, "chr23": 156_040_897, "24": 62_460_031, "23": 1_000, "1": 10**9, "MT": 10**6}
     assert codes_longer_than_human(spans) == ["24", "chr23", "chr26"]
+    # PLINK 1.9's length for an unsorted map's contig is no length.
+    assert codes_longer_than_human({"26": 2_147_483_645}) == []
 
 
 def test_a_headerless_bim_of_another_species_keeps_its_codes(tmp_path: Path) -> None:

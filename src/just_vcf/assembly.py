@@ -101,19 +101,25 @@ HUMAN_LONGEST: dict[str, int] = {chrom: max(max(table[chrom]) for table in ASSEM
 chrM): what bounds a contig PLINK's codes would read as one of them (`codes_longer_than_human`)."""
 
 
+PLINK_UNKNOWN_LENGTH = 2_147_483_645
+"""The `##contig` length PLINK writes for a contig it knows no length of (1.9 where a map's positions are unsorted,
+both for contig 0): no length at all."""
+
+
 def codes_longer_than_human(spans: Mapping[str, int | None]) -> list[str]:
     """The contigs named by a PLINK code (`schema.PLINK_CODE_NAMES`, `23` or `chr23`) whose span, a stated length or
     the highest position on it, is longer than any human contig the code numbers (`HUMAN_LONGEST`; XY, the
     pseudo-autosomal region, on X's coordinates), sorted. Such a contig is no human X, Y, XY or MT, so the file's set
     is not human's (RM368): a dog's or a cow's 26 is tens of megabases, a human mitochondrion 16,571 bases at most.
 
-    Only an upper bound: PLINK writes a VCF contig's length as its last position plus one, so a contig shorter
-    than the human one says nothing, and the bound allows that one base. A non-human 23, 24 or 25 within X's or Y's
-    length still cannot be told from a human one."""
+    Only an upper bound: PLINK 1.9 writes a VCF contig's length as its last position plus one (`plink_data.c`, read in
+    plink-ng's source), so a contig shorter than the human one says nothing, and the bound allows that one base; the
+    length it writes where the positions are unsorted, `PLINK_UNKNOWN_LENGTH`, says nothing either. A non-human 23, 24
+    or 25 within X's or Y's length still cannot be told from a human one."""
     longer = []
     for name, span in spans.items():
         code = PLINK_CODE_NAMES.get(name)
-        if code is not None and span is not None and span > HUMAN_LONGEST["X" if code == "XY" else code] + 1:
+        if code is not None and span is not None and span != PLINK_UNKNOWN_LENGTH and span > HUMAN_LONGEST["X" if code == "XY" else code] + 1:
             longer.append(name)
     return sorted(longer)
 

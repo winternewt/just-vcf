@@ -104,7 +104,7 @@ Severity: low · Status: not started; RM346's residuals
    smaller-side branch has no direct test of its own.
 
 ## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
 
 Severity: low · Status: not started; RM351's residuals
 

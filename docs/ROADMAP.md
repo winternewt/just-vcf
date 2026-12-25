@@ -51,22 +51,6 @@ one-to-one substitution inside the change could be read as aligned too; (3) SV e
 (`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
 branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
 
-## RM363 — An ancestry estimate says when the person fits none of the panel's groups
-**State:** building; built on branch rm363-ancestry-no-group (c4b4fc2), default cut 1.5 provisional, merges in the next batch · **Owner:** lead
-
-Severity: medium · Status: not started; the pm's docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md (a reading of GenoPred, GPL-3.0:
-the idea only, no code)
-
-The PCA path always names a group: 40 Middle Eastern people of `hgdp_1kg` placed on `1000g`, which has no such group, all got
-another, 16 with a vote of 0.95 or more. (1) `AncestryEstimate` gains the mean distance to the neighbours that voted and where
-it falls among the panel's own people of the leading group (additive, minor). (2) A Kleene flag from it: within the panel's
-range, outside it, or unknown; the group is still named. (3) `consensus` does not count a far placement as full evidence; at
-least it carries the flag. The cut is made like for like, from people projected as a facet is at a like coverage, and its
-default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel (`pgsc_HGDP+1kGP_v1`, about 16 GB, onto
-/data/just-dna-cache), which is also RM348's first item, so the two are built together. Also the long-range LD and distance
-checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
-Size: a builder's day plus the download.
-
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
 

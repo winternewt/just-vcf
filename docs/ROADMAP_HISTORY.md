@@ -2411,3 +2411,22 @@ Severity: low · Status: not started; RM339's residuals
    where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
+
+## RM361 — The N-way reading after RM323
+**Ended:** 2026-12-25 · done in 5d371ee, residuals: RM371
+**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM323's residuals
+
+1. A facet silent at an allele is read at the least spelling any facet wrote, so adding a facet can change another's
+   reading (`site` became `other_span` where DRAGEN pads REF). Read each silent facet at the allele's VRS-normalised
+   span instead, or state the dependence in docs/SCHEMA.md with the HG002 count.
+2. `covered` maps to state `other` whatever covers the allele, RefCall and `./.` rows included, so "called something
+   else" is not always true; split it by what covers it.
+3. `consensus` still meets indels by spelling where `readings` meets them by VRS id; switch it (a `CONSENSUS_VERSION`
+   bump) so the two agree on real data (RM323 measured 0.7% and 1.2% differences on HG002 chr22, mostly `covered` and
+   spelling).
+4. Mixed minted and unminted facets meet by spelling for the unminted ones, with a warning only.
+5. `readings`'s own memory on a large contig (chr1, 12 facets) is unmeasured; RM323's 6.1 GB peak on chr22 is the
+   whole process's.
+

@@ -34,7 +34,7 @@ nobody had judged, took joins of one block for independent ones, and did not ask
 
 ## Arrays on real people (RM366, D14), `scripts/imputation_pgp_gate.py`
 
-**Changed on 2026-12-25 after an audit and before any result.** No engine had run for this gate and nothing had been scored. The limits are the same; what changed is listed at the end.
+**Changed on 2026-12-25 after two audits and before any result.** No engine had run for this gate and nothing had been scored. The limits are the same; what changed is listed at the end.
 
 - **People:** PGP-HMS participants with a 23andMe file and PGP's own sequencing, drawn by the script's seed: 12 on v3 and 12 on v4 (two more than the 10 a decision needs, against losses
   later on). Only these two chips can decide. v1/v2 (7 usable) and v5 (2) are too few and are reported only.
@@ -45,12 +45,16 @@ nobody had judged, took joins of one block for independent ones, and did not ask
 - **Where:** chromosomes 20, 21 and 22, all three for every person counted, Beagle.
 - **What is scored:** the single-base changes the joined view calls imputed. A second alternate at a position the chip measured is measured, not imputed. Imputed insertions and deletions, told by their
   alleles, are counted, not scored.
+- **Which allele is asked about:** the rarer one, panel-wide. Where that is the reference, its own copies in the genome and its own frequency are used, never "whatever is not the alternate", and the place is
+  scored only where the joined view allows a chance of the reference itself. The others, where a third allele may stand, are left out and counted.
 - **Go:** for v3 or v4 with 10 or more people, at places whose rarer allele is at 5% or more, every honesty gap is at most 5 points and information is at least 0.5, each by its 95%
   interval over people, "open" counting as missed. Information is taken against the panel's frequency and against the best-matching super-population's, the stricter deciding.
 - **Controls that must fail,** both over everyone who decides and both by their interval (information wholly under 0.5): another person's genome as the truth, and each person's chip with its genotypes
   shuffled between places.
-- **Enough to go by:** each person brings at least 10,000 scored places of that band, to the marks and to each control.
-- **Incomplete, which is neither go nor no-go:** a chromosome is not scored, the draw of a chip is not finished, or an admitted person has a step or a run, controls included, still to be done. A person whose
+- **Enough to go by:** each person brings at least 10,000 scored places of that band, and at least 2,000 of them on each of the three chromosomes, to the marks and to each control.
+- **The draw is on record by name** (locally), with everybody it drew from and what became of each person looked at. Scoring takes exactly those it admitted. A trial with a limit, another seed, another number or
+  another order is exploratory and decides nothing.
+- **Incomplete, which is neither go nor no-go:** a chromosome is not scored, the draw of a chip is not finished, or is not the registered one, a pair file is missing, changed or belongs to nobody in the draw, or an admitted person has a step or a run, controls included, still to be done. A person whose
   preparation or run failed is lost, and counted with the reason. A no-go needs both chips gone through to the end.
 - **What is reused:** a run only while the chip file and genome as prepared, panel, map, reference sequences, engine and its digest, seed, threads, memory and the code that makes its rows are the same and its files have the digests
   written with them. All runs of one result share one engine and one set of settings. When scoring, a file must hold exactly the panel's records, and every three chances must sum to 1 within rounding.
@@ -59,3 +63,6 @@ nobody had judged, took joins of one block for independent ones, and did not ask
 *What the audit changed:* every place the engine filled in was scored, also where the chip had measured the position; one chromosome could decide; the shuffled control was one file a chip, read without an interval;
 there was no least number of places; a run was reused if the panel alone was the same; a row with a damaged key was dropped unseen, and chances that sum to nothing were scored; the script drew 10 people a chip, not 12;
 missing depths were not counted.
+
+*What the second audit changed:* no copy of one alternate was scored as two copies of the reference, also in a person with two copies of another alternate; a chromosome with nothing scored still counted as done; a person
+whose pair file went missing was not noticed; a limited trial could decide; chip manifests were known by their folder's path, now by what they hold; chances printed without decimals could sum to nothing.

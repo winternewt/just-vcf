@@ -189,17 +189,22 @@ def group_starts(decimals: int) -> tuple[int, ...]:
     return tuple(starts)
 
 
-def toward_rarer(chances: np.ndarray, copies: np.ndarray, frequencies: Mapping[str, np.ndarray], *, panel: str) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
-    """Chances, true copies and frequencies of the alternate allele, turned to the rarer one's.
+def toward_rarer(
+    chances: np.ndarray, copies: np.ndarray, reference_copies: np.ndarray, alternate: Mapping[str, np.ndarray], reference: Mapping[str, np.ndarray], *, panel: str
+) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """Chances, true copies and frequencies of the rarer allele: the alternate's own, or the reference's where the alternate is in more than
+    half of the panel.
 
-    `chances` has a row per pair: 0, 1 and 2 copies. `frequencies[panel]` decides which allele is rarer, and the others
-    follow it: an allele rare in the panel may be the common one in a super-population. At one half the alternate is kept.
+    `chances` has a row per pair: 0, 1 and 2 copies of the alternate. `copies` and `reference_copies` are what the truth has of each, and
+    `alternate` and `reference` their frequencies by name; `alternate[panel]` decides, for every name. The reference is never taken for
+    "what is not the alternate": a third allele may stand there. The chances are turned round, which reads "no alternate" as two copies of
+    the reference: hand in only pairs where the engine's answer means that.
     """
-    turned = np.asarray(frequencies[panel]) > 0.5
+    turned = np.asarray(alternate[panel]) > 0.5
     return (
         np.where(turned[:, None], chances[:, ::-1], chances),
-        np.where(turned, 2 - np.asarray(copies, dtype=np.int64), copies),
-        {name: np.where(turned, 1 - np.asarray(values), values) for name, values in frequencies.items()},
+        np.where(turned, reference_copies, copies),
+        {name: np.where(turned, reference[name], values) for name, values in alternate.items()},
     )
 
 
@@ -220,8 +225,8 @@ def tally(chances: np.ndarray, copies: np.ndarray, frequencies: Mapping[str, np.
     units = np.minimum(np.rint(chances * top).astype(np.int64), top)
     if np.abs(units / top - chances).max(initial=0) > 1e-3 / top + 1e-6:
         raise ValueError(f"a stated chance has more than {decimals} decimals")
-    # Whole units, so 1.5 lets one unit pass and refuses two. The marks cannot see a damaged row: three zeros read as a sure carrier.
-    if off := int((np.abs(units.sum(axis=1) - top) > SUM_UNITS).sum()):
+    # Whole units, so 1.5 lets one unit pass and refuses two; without decimals nothing was rounded that could miss. The marks cannot see a damaged row: three zeros read as a sure carrier.
+    if off := int((np.abs(units.sum(axis=1) - top) > (SUM_UNITS if decimals else 0)).sum()):
         raise ValueError(f"the three chances of {off} pair(s) do not sum to 1")
     one, two, best = top - units[:, 0], units[:, 2], units.max(axis=1)
     has_one, has_two = copies >= 1, copies == 2

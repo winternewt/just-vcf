@@ -174,13 +174,16 @@ def test_a_mark_that_straddles_its_limit_is_open() -> None:
     assert marks.information["panel"].open_reason is OpenReason.CROSSES_LIMIT
 
 
-def test_the_rarer_allele_is_the_panels_and_the_other_frequencies_follow_it() -> None:
-    """Section 2: chances, copies and every frequency turn together where the reference is the rarer allele panel-wide."""
-    chances = np.array([[0.7, 0.2, 0.1], [0.1, 0.2, 0.7]])
-    turned, copies, frequencies = toward_rarer(chances, np.array([1, 2]), {"panel": np.array([0.2, 0.9]), "best_group": np.array([0.6, 0.4])}, panel="panel")
-    assert turned.tolist() == [[0.7, 0.2, 0.1], [0.7, 0.2, 0.1]]
-    assert copies.tolist() == [1, 0]
-    assert frequencies["panel"] == pytest.approx([0.2, 0.1]) and frequencies["best_group"] == pytest.approx([0.6, 0.6])
+def test_the_rarer_allele_is_the_panels_and_everything_else_follows_it() -> None:
+    """Section 2: where the reference is the rarer allele panel-wide, chances turn round and copies and frequencies are the reference's own."""
+    chances = np.array([[0.7, 0.2, 0.1], [0.1, 0.2, 0.7], [1.0, 0.0, 0.0]])
+    turned, copies, frequencies = toward_rarer(
+        chances, np.array([1, 2, 0]), np.array([1, 0, 0]),
+        {"panel": np.array([0.2, 0.9, 0.6]), "best_group": np.array([0.6, 0.4, 0.6])}, {"panel": np.array([0.8, 0.1, 0.3]), "best_group": np.array([0.4, 0.6, 0.2])}, panel="panel",
+    )
+    assert turned.tolist() == [[0.7, 0.2, 0.1], [0.7, 0.2, 0.1], [0.0, 0.0, 1.0]]
+    assert copies.tolist() == [1, 0, 0], "no copy of the alternate is not two of the reference where a third allele stands"
+    assert frequencies["panel"] == pytest.approx([0.2, 0.1, 0.3]) and frequencies["best_group"] == pytest.approx([0.6, 0.6, 0.2])
 
 
 def test_unreadable_input_is_refused_without_naming_a_value() -> None:
@@ -220,3 +223,12 @@ def test_rounding_alone_does_not_refuse_a_chance() -> None:
     tally(np.array([[0.33, 0.33, 0.33], [0.34, 0.34, 0.33]], dtype=np.float32), np.array([0, 1]), {"panel": np.array([0.3, 0.3])}, decimals=2)
     with pytest.raises(ValueError, match="sum"):
         tally(np.array([[0.33, 0.33, 0.32]]), np.array([0]), {"panel": np.array([0.3])}, decimals=2)
+
+
+def test_chances_without_decimals_sum_to_one_exactly() -> None:
+    """Audit C: rounding leaves whole numbers alone, so the tolerance of printed decimals must not let three zeros through."""
+    q = {"panel": np.array([0.3])}
+    tally(np.array([[0.0, 1.0, 0.0]]), np.array([1]), q, decimals=0)
+    for off in ([0.0, 0.0, 0.0], [1.0, 1.0, 0.0]):
+        with pytest.raises(ValueError, match="sum"):
+            tally(np.array([off]), np.array([1]), q, decimals=0)

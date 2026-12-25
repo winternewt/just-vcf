@@ -41,7 +41,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from enum import Enum
 from functools import cache
 from importlib import metadata, resources
@@ -85,6 +85,8 @@ MIN_PEOPLE_TO_DECIDE = 10
 MIN_PLACES_PER_PERSON = 10_000
 """Scored places of the deciding band each person must bring, to the marks and to each control: a control that failed on a handful of
 places would have shown nothing."""
+MIN_PLACES_PER_CHROMOSOME = 2_000
+"""Of these, at least so many on each test chromosome: a run that finished and left nothing to score there is no evidence for it."""
 MIN_DEPTH = 30.0
 MIN_AGREEMENT = 0.99
 MIN_COMMON_PLACES = DEFAULT_MIN_SITES
@@ -110,10 +112,13 @@ BLOCK_FORMATS = frozenset(TRUTH_FORMATS[:2])
 """Those that write the spans they called reference as rows of their own."""
 SEQUENCING_FOLDERS = ("arvados-", "evidence-")
 
-RUN_RULE = 1
+RUN_RULE = 2
 """Raise it when what `run` sends to the engine or keeps of its answer changes: the runs kept are then made again."""
 RUN_CODE = ("beagle.py", "engine_io.py", "genetic_map.py", "markers.py", "view.py")
 """The modules of `just_vcf.imputation` a run's rows come out of; a change in one makes the runs again."""
+
+EQUAL_HEIGHTS: dict[str, bool] = {} if int(pl.__version__.partition(".")[0]) >= 2 else {"strict": True}
+"""polars 1.x pads the shorter frame of a horizontal concat unless told not to; 2.x never does and deprecates the argument."""
 
 PANEL, BEST_GROUP = "panel", "best_group"
 _ALLELE = ["chrom", "pos", "ref", "alt"]
@@ -191,6 +196,15 @@ def _write_parquet(path: Path, frame: pl.DataFrame) -> None:
     os.replace(part, path)
 
 
+def pair_path(work: Path, person: str, chip: str) -> Path:
+    return work / "pairs" / f"{person}-{chip}.json"
+
+
+def pair_digest(pair: Pair) -> str:
+    """The pair as it was settled."""
+    return _digest(pair.model_dump(mode="json"))
+
+
 @contextmanager
 def passing_cache() -> Iterator[Path]:
     """just-vcf's cache in a folder of its own for as long as one pair is looked at, removed whatever happens. Nothing lazy that was read
@@ -239,11 +253,11 @@ def rule_versions() -> dict[str, str]:
 
 
 def prepared(work: Path, pair: Pair) -> Prepared | None:
-    """The pair as `prepare` left it, or None where it did not, or did under other rules than this just-vcf's."""
+    """The pair as `prepare` left it, or None where it did not, or did under other rules than this just-vcf's or from another admission."""
     path = work / "prepared" / pair.key / "done.json"
     if not path.is_file() or "key" not in (kept := json.loads(path.read_text())):
         return None
-    return Prepared.model_validate(kept) if rule_versions().items() <= kept["key"].items() else None
+    return Prepared.model_validate(kept) if {**rule_versions(), "pair": pair_digest(pair)}.items() <= kept["key"].items() else None
 
 
 def prepared_pairs(work: Path) -> list[Pair]:
@@ -390,15 +404,27 @@ def facets_apart(loaded: Loaded) -> list[Loaded]:
 
 
 def known_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.Series:
-    """Copies of `effect_allele` in the person's genome at each site (`PANEL_SITE_COLUMNS`), null where it does not say. Of two callers
-    either one's answer is taken, and where they differ the genome does not say."""
-    each = [_facet_copies(one, truth, sites).alias(str(at)) for at, one in enumerate(facets_apart(genome))]
-    lowest, highest = pl.min_horizontal(pl.all()), pl.max_horizontal(pl.all())
-    return pl.DataFrame(each).select(pl.when(lowest == highest).then(lowest).alias("copies")).to_series()
+    """Copies of `effect_allele` in the person's genome at each site (`PANEL_SITE_COLUMNS`), null where it does not say."""
+    return known_genotypes(genome, truth, sites)["copies"]
 
 
-def _facet_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.Series:
-    """`known_copies` of one facet.
+def known_genotypes(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.DataFrame:
+    """At each site the `copies` of `effect_allele` and of the `reference` in the person's genome, both null where it does not say. They may
+    add up to less than two: the rest is a third allele. Of two callers either one's answer is taken, and where they differ the genome does
+    not say."""
+    each = [_facet_copies(one, truth, sites).rename(lambda name, at=at: f"{name} {at}") for at, one in enumerate(facets_apart(genome))]
+    names = {name: pl.col([f"{name} {at}" for at in range(len(each))]) for name in ("copies", "reference")}
+    agree = pl.all_horizontal(pl.min_horizontal(one) == pl.max_horizontal(one) for one in names.values())
+    return pl.concat(each, how="horizontal", **EQUAL_HEIGHTS).select(pl.when(agree).then(pl.min_horizontal(one)).alias(name) for name, one in names.items())
+
+
+def truth_array(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> np.ndarray:
+    """`known_genotypes` at the panel's sites: a row per site, copies of the alternate and of the reference, `UNKNOWN` where it does not say."""
+    return known_genotypes(genome, truth, as_places(sites)).fill_null(UNKNOWN).to_numpy()
+
+
+def _facet_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.DataFrame:
+    """`known_genotypes` of one facet.
 
     just-vcf's own panel reading, with two changes. A place with no row is reference only inside a block the source called reference, whatever
     the facet says of silence: a lifted facet says nothing of it, since the chain has gaps, but its lifted blocks still state what they stated. A row holding
@@ -421,13 +447,15 @@ def _facet_copies(genome: Loaded, truth: Truth, sites: pl.DataFrame) -> pl.Serie
     )
     counted = (
         beyond.join(rows, on=["chrom", "pos"], how="inner")
-        .select("site", "effect_allele", pl.col("gt_alleles").list.get(0).alias("_a"), pl.col("gt_alleles").list.get(1).alias("_b"))
-        .select("site", (pl.col("_a") == pl.col("effect_allele")).cast(pl.UInt8).add((pl.col("_b") == pl.col("effect_allele")).cast(pl.UInt8)).alias("_beyond"))
+        .select("site", "ref_allele", "effect_allele", pl.col("gt_alleles").list.get(0).alias("_a"), pl.col("gt_alleles").list.get(1).alias("_b"))
+        .select("site", *[
+            (pl.col("_a") == pl.col(allele)).cast(pl.UInt8).add((pl.col("_b") == pl.col(allele)).cast(pl.UInt8)).alias(name)
+            for name, allele in (("_beyond", "effect_allele"), ("_beyond_reference", "ref_allele"))
+        ])
     )
     return (
         read.join(counted, on="site", how="left", maintain_order="left")
-        .select(pl.coalesce("count", "_beyond").cast(pl.UInt8).alias("copies"))
-        .to_series()
+        .select(pl.coalesce("count", "_beyond").cast(pl.UInt8).alias("copies"), pl.coalesce(2 - pl.col("count"), "_beyond_reference").cast(pl.UInt8).alias("reference"))
     )
 
 
@@ -534,26 +562,97 @@ def survey(participants: Path, limit: int | None, work: Path) -> tuple[dict[str,
     return found, counts
 
 
-class Admission(BaseModel):
-    """How far a chip's draw got."""
+class Looked(BaseModel):
+    """One person of a draw, as settled."""
 
     model_config = ConfigDict(frozen=True)
 
-    drawn_from: int
-    admitted: int
-    looked_at: int
-    whole: bool
-    """Every participant's folder was surveyed."""
+    person: str
+    state: PairState
+    pair: str
+    """`pair_digest` of the pair file."""
+
+
+def registered_order(pool: Mapping[str, bool], chip: str, seed: int = SEED) -> list[str]:
+    """The order people are looked at in. `pool`: everybody with both files, and whether their genome states reference: those come first,
+    since only they can decide."""
+    order = draw_order(pool, chip, seed)
+    return [name for name in order if pool[name]] + [name for name in order if not pool[name]]
+
+
+def looked_at(work: Path, chip: str, people: Iterable[str]) -> tuple[Looked, ...]:
+    """The people whose pair is settled, from their files."""
+    found = [Pair.model_validate_json(pair_path(work, name, chip).read_text()) for name in people]
+    return tuple(Looked(person=pair.person, state=pair.state, pair=pair_digest(pair)) for pair in found)
+
+
+class Admission(BaseModel):
+    """One chip's draw: from whom, by which rule, and everybody it looked at. Local only: it names participants."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chip: str
+    seed: int
+    wanted: int
+    limit: int | None
+    """A trial's `--limit`: it saw a part of the participants."""
+    pool: dict[str, bool]
+    """Everybody with both files; true where the genome states reference."""
+    looked_at: tuple[Looked, ...]
+
+    @property
+    def admitted(self) -> int:
+        return sum(one.state is PairState.ADMITTED for one in self.looked_at)
+
+    @property
+    def registered(self) -> bool:
+        """Whether this is the draw the rule names: everybody surveyed, the script's seed and number, people taken in that order. Any other
+        is exploratory and decides nothing."""
+        wanted = len(self.pool) if self.chip in TAKE_EVERYONE else PEOPLE_PER_CHIP
+        in_order = [one.person for one in self.looked_at] == registered_order(self.pool, self.chip)[: len(self.looked_at)]
+        return self.limit is None and self.seed == SEED and self.wanted == wanted and in_order
 
     @property
     def finished(self) -> bool:
         """Enough were admitted, or there is nobody left to look at."""
-        return self.admitted >= PEOPLE_PER_CHIP or (self.whole and self.looked_at >= self.drawn_from)
+        return self.admitted >= self.wanted or len(self.looked_at) == len(self.pool)
 
 
 def admission(work: Path, chip: str) -> Admission | None:
+    """The chip's draw, or None where there is none, or one of a version that did not name its people."""
     path = work / "admission" / f"{chip}.json"
-    return Admission.model_validate_json(path.read_text()) if path.is_file() else None
+    if not path.is_file() or "pool" not in (kept := json.loads(path.read_text())):
+        return None
+    return Admission.model_validate(kept)
+
+
+def cohort(work: Path, chip: str) -> tuple[list[Pair], Counter[str]]:
+    """The admitted people of the chip's draw, and what is wrong with the draw or the files behind it: while anything is, the chip has no result."""
+    wrong: Counter[str] = Counter()
+    drawn = admission(work, chip)
+    if drawn is None:
+        wrong["no record of the draw of people"] += 1
+        return [], wrong
+    if not drawn.registered:
+        wrong["the draw is exploratory, not the registered one"] += 1
+    if not drawn.finished:
+        wrong["the draw of people is not finished"] += 1
+    files = {path.name for path in (work / "pairs").glob(f"*-{chip}.json")}
+    named = {pair_path(work, one.person, chip).name for one in drawn.looked_at}
+    if stray := len(files - named):
+        wrong["a pair file of nobody the draw names"] += stray
+    found = []
+    for one in drawn.looked_at:
+        path = pair_path(work, one.person, chip)
+        if path.name not in files:
+            wrong["the pair file of a person in the draw is missing"] += 1
+            continue
+        pair = Pair.model_validate_json(path.read_text())
+        if (pair.person, pair.chip, pair.state, pair_digest(pair)) != (one.person, chip, one.state, one.pair):
+            wrong["a pair file is not the one the draw recorded"] += 1
+        elif pair.state is PairState.ADMITTED:
+            found.append(pair)
+    return found, wrong
 
 
 @app.command()
@@ -570,14 +669,13 @@ def pairs(
     found, counts = survey(participants, limit, work)
     for chip in only_chip:
         wanted = len(found[chip]) if chip in TAKE_EVERYONE else per_chip
-        drawn = draw_order(found[chip], chip)
-        # People whose genome can say no come first: only they can decide.
-        states = [name for name in drawn if found[chip][name][1][0].format in BLOCK_FORMATS]
-        admitted = looked_at = 0
-        for person in states + [name for name in drawn if name not in set(states)]:
+        pool = {name: truths[0].format in BLOCK_FORMATS for name, (_, truths) in found[chip].items()}
+        seen: list[str] = []
+        admitted = 0
+        for person in registered_order(pool, chip):
             if admitted >= wanted:
                 break
-            path = work / "pairs" / f"{person}-{chip}.json"
+            path = pair_path(work, person, chip)
             if path.is_file():
                 pair = Pair.model_validate_json(path.read_text())
             else:
@@ -587,9 +685,10 @@ def pairs(
                 _write_json(path, pair)
                 logger.info("%s: %s, %s, %.0f s", chip, pair.state.value, pair.truth.value if pair.truth else "truth not read", pair.seconds)
             admitted += pair.state is PairState.ADMITTED
-            looked_at += 1
+            seen.append(person)
         logger.info("%s: %d people with both files, %d admitted of %d wanted", chip, len(found[chip]), admitted, wanted)
-        _write_json(work / "admission" / f"{chip}.json", Admission(drawn_from=len(found[chip]), admitted=admitted, looked_at=looked_at, whole=limit is None))
+        record = Admission(chip=chip, seed=SEED, wanted=wanted, limit=limit, pool=pool, looked_at=looked_at(work, chip, seen))
+        _write_json(work / "admission" / f"{chip}.json", record)
     _write_json(work / "survey.json", {**counts, **{f"people_{chip}": len(found[chip]) for chip in CHIPS}})
     table = [pair.model_dump(mode="json") for pair in read_pairs(work)]
     if table:
@@ -617,16 +716,32 @@ def to_target(loaded: Loaded, store: ReferenceStore, chains: Mapping[str, Chain]
     return there, dict(left)
 
 
+def manifests_digest() -> str:
+    """What the chip manifests insertion and deletion codes are read with hold, by the files' bytes; `none` where none are configured."""
+    configured = os.environ.get("JUST_VCF_MANIFESTS_DIR")
+    if not configured:
+        return "none"
+    files = [path for path in sorted(Path(configured).iterdir()) if path.is_file()]
+    return _digest([[path.name, _bytes_digest(path, path.stat().st_size, path.stat().st_mtime_ns)] for path in files])
+
+
+@cache
+def _bytes_digest(path: Path, size: int, mtime_ns: int) -> str:
+    """A file's digest, read once while its size and time stay."""
+    return file_sha256(path)
+
+
 def preparation_key(pair: Pair, store: ReferenceStore, chains: Mapping[str, Chain]) -> dict[str, str]:
     """Everything a prepared pair's rows depend on: the source files, just-vcf's rules, the chains, the reference sequences and the chip
     manifests insertion and deletion codes are read with."""
     sources = {name: Path(path).stat() for name, path in (("chip_file", pair.chip_path), ("genome_file", pair.truth_path))}
     return {
         **rule_versions(),
+        "pair": pair_digest(pair),
         **{name: f"{stat.st_size} {stat.st_mtime_ns}" for name, stat in sources.items()},
         **{f"chain {build}": chain.sha256 for build, chain in chains.items()},
         **{f"reference {build}": store.collection_for(build) for build in (*chains, TARGET_BUILD)},
-        "manifests": os.environ.get("JUST_VCF_MANIFESTS_DIR", ""),
+        "manifests": manifests_digest(),
     }
 
 
@@ -725,12 +840,23 @@ def _one_base() -> pl.Expr:
     return (pl.col("ref").str.len_chars() == 1) & (pl.col("alt").str.len_chars() == 1)
 
 
+_COUNTS = ("", *(f"_{group}" for group in SUPER_POPULATIONS))
+
+
 def only_snvs(records: pl.DataFrame) -> pl.DataFrame:
-    """The single-base records, told by their alleles, with `site` their number and the band of each."""
+    """The single-base records, told by their alleles, with `site` their number, `rc` the copies of the reference itself (in `rc_AFR` and so
+    on by group: whoever holds none of the position's alternates) and the band of the rarer of alternate and reference."""
     other = records.filter(_one_base() != (pl.col("kind").cast(pl.String) == AlleleKind.SNV.value)).height
     if other:
         raise ValueError(f"the panel's site table calls {other} record(s) another kind than their alleles say")
-    return records.filter(_one_base()).with_columns(frequency_band(pl.col("ac"), pl.col("an")).cast(pl.String).alias("band")).with_row_index("site")
+    alternates = [pl.col(f"ac{of}").cast(pl.Int64).sum().over("chrom", "pos") for of in _COUNTS]
+    counted = records.with_columns((pl.col(f"an{of}").cast(pl.Int64) - taken).clip(lower_bound=0).alias(f"rc{of}") for of, taken in zip(_COUNTS, alternates, strict=True))
+    rarer = pl.when(_reference_is_rarer()).then(frequency_band(pl.col("rc"), pl.col("an"))).otherwise(frequency_band(pl.col("ac"), pl.col("an")))
+    return counted.filter(_one_base()).with_columns(rarer.cast(pl.String).alias("band")).with_row_index("site")
+
+
+def _reference_is_rarer() -> pl.Expr:
+    return pl.col("ac").cast(pl.Float64) / pl.col("an") > 0.5
 
 
 def snv_sites(panel: Panel, contigs: Sequence[str]) -> pl.DataFrame:
@@ -925,8 +1051,9 @@ def _run_file(folder: Path, contig: str, name: str) -> Path:
 
 
 def with_states(view: pl.DataFrame, records: pl.DataFrame) -> pl.DataFrame:
-    """The joined view's state and chances for every one of the panel's `records`, in their order. A record it does not answer is refused."""
-    answers = view.select(*_ALLELE, pl.col("state").cast(pl.String), "p0", "p1", "p2")
+    """The joined view's state and chances for every one of the panel's `records`, in their order, and whether it allows a chance of the
+    reference itself there (`literal`). A record it does not answer is refused."""
+    answers = view.select(*_ALLELE, pl.col("state").cast(pl.String), "p0", "p1", "p2", pl.col("chance_reference").is_not_null().alias("literal"))
     rows = records.select(_ALLELE).join(answers, on=_ALLELE, how="left", maintain_order="left")
     if rows.height != records.height or rows["state"].null_count():
         raise ValueError(f"the joined view answers {rows.height - rows['state'].null_count()} times for {records.height} panel records")
@@ -959,14 +1086,15 @@ def run_contig(
 
     try:
         # A store of its own: runs go side by side, and nothing says one opened store may be read from several threads.
+        sequences = ReferenceStore.open(reference)
         done = impute_chip(
-            chip, panel, engine, reference=ReferenceStore.open(reference), genetic_map=genetic_map, seed=identity.seed, contigs=(chrom,), threads=identity.threads,
+            chip, panel, engine, reference=sequences, genetic_map=genetic_map, seed=identity.seed, contigs=(chrom,), threads=identity.threads,
             memory_gb=identity.memory_gb, folder=scratch,
         )
         of_contig = next(one for one in done.record.contigs if one.chrom == chrom)
         if of_contig.state is not ContigState.DONE:
             return leave(ContigState.FAILED, of_contig.reason.value if of_contig.reason else None, record=done.record)
-        rows = with_states(joined_view(done, records), records)
+        rows = with_states(joined_view(done, records, reference=sequences), records)
     except EngineError as error:
         return leave(ContigState.FAILED, error.reason.value)
     except ValueError as error:
@@ -1063,7 +1191,12 @@ class Filled(BaseModel):
 
     site: np.ndarray
     chances: np.ndarray
-    frequencies: dict[str, np.ndarray]
+    literal: np.ndarray
+    """Where the joined view allows a chance of the reference itself: nowhere else does "no alternate" mean two copies of it."""
+    alternate: dict[str, np.ndarray]
+    """The alternate's frequency, in the panel and in the person's best-matching super-population."""
+    reference: dict[str, np.ndarray]
+    """The reference's own, which is less than what the alternate leaves where a position has several."""
     group: str
     snvs: dict[str, int]
     """The panel's single-base records by the state the joined view gives them."""
@@ -1090,32 +1223,54 @@ def read_filled(folder: Path, records: pl.DataFrame, sites: pl.DataFrame, contig
     at = snvs.join(sites, on=_ALLELE, how="inner", maintain_order="left")
     if at.height != snvs.height:
         raise ValueError(f"{snvs.height} imputed single-base places gave {at.height} in the site table")
-    frequency = {PANEL: pl.col("ac") / pl.col("an"), BEST_GROUP: pl.col(f"ac_{group}") / pl.col(f"an_{group}")}
+    return as_filled(at, group, dict(sorted(rows.filter(_one_base()).group_by("state").len().iter_rows())), imputed.height - snvs.height)
+
+
+def as_filled(at: pl.DataFrame, group: str, snvs: dict[str, int], indels: int) -> Filled:
+    """`Filled` from the imputed single-base rows `at`, each beside its site's columns."""
+    shares = {
+        name: {of: at.select((pl.col(f"{count}{own}").cast(pl.Float64) / pl.col(f"an{own}")).alias("q")).to_series().to_numpy() for of, own in ((PANEL, ""), (BEST_GROUP, f"_{group}"))}
+        for name, count in (("alternate", "ac"), ("reference", "rc"))
+    }
     return Filled(
-        site=at["site"].to_numpy(), chances=at.select("p0", "p1", "p2").to_numpy(), group=group,
-        frequencies={name: at.select(expr.alias("q")).to_series().to_numpy() for name, expr in frequency.items()},
-        snvs=dict(sorted(rows.filter(_one_base()).group_by("state").len().iter_rows())), indels=imputed.height - snvs.height,
+        site=at["site"].to_numpy(), chances=at.select("p0", "p1", "p2").to_numpy(), literal=at["literal"].fill_null(False).to_numpy(), group=group, snvs=snvs, indels=indels, **shares
     )
 
 
-def tallies(filled: Filled, truth: np.ndarray, bands: np.ndarray, decimals: int) -> dict[FrequencyBand, Tally]:
-    """One person's sums per band, over the filled places where `truth` (copies per site, `UNKNOWN` where the genome does not say) is known."""
-    copies = truth[filled.site]
+@dataclass(frozen=True)
+class Tallied:
+    """One person's sums, and what they rest on in the deciding band."""
+
+    bands: dict[FrequencyBand, Tally]
+    withheld: int
+    """Known places left out: the reference is the rarer allele, and the engine's answer says nothing about it alone."""
+    places: dict[str, int]
+    """Scored places by chromosome."""
+
+
+def tallies(filled: Filled, truth: np.ndarray, sites: pl.DataFrame, decimals: int) -> Tallied:
+    """One person's sums per band, over the filled places where `truth` (`truth_array`) is known. Where the reference is the rarer allele it
+    is asked about, by its own copies and frequency, and only where the joined view allows a chance of it."""
+    known, bands = truth[filled.site], sites["band"].to_numpy()[filled.site]
+    turned = filled.alternate[PANEL] > 0.5
+    usable, answered = known[:, 0] != UNKNOWN, ~turned | filled.literal
     found = {}
     for band in FrequencyBand:
-        take = (copies != UNKNOWN) & (bands[filled.site] == band.value)
-        chances, rarer, frequencies = toward_rarer(filled.chances[take], copies[take], {name: values[take] for name, values in filled.frequencies.items()}, panel=PANEL)
-        found[band] = tally(chances, rarer, frequencies, decimals=decimals)
-    return found
+        take = usable & answered & (bands == band.value)
+        cut = [{name: values[take] for name, values in shares.items()} for shares in (filled.alternate, filled.reference)]
+        found[band] = tally(*toward_rarer(filled.chances[take], known[take, 0], known[take, 1], *cut, panel=PANEL), decimals=decimals)
+    deciding = usable & (bands == DECIDING_BAND.value)
+    chroms = sites["chrom"].to_numpy()[filled.site[deciding & answered]]
+    return Tallied(bands=found, withheld=int((deciding & ~answered).sum()), places={chrom: int((chroms == chrom).sum()) for chrom in sites["chrom"].unique().sort()})
 
 
-def carried_places(filled: Filled, truth: np.ndarray, bands: np.ndarray) -> dict[FrequencyBand, tuple[int, float, int]]:
+def carried_places(filled: Filled, truth: np.ndarray, sites: pl.DataFrame) -> dict[FrequencyBand, tuple[int, float, int]]:
     """Of the filled places where sequencing shows a rarer alternate: how many, the sum of the chances stated for it, and how many got at
     least one half. The only thing a genome of variant rows can answer; with a rarer reference its silence hides the carriers."""
-    copies = truth[filled.site]
-    shown = (copies != UNKNOWN) & (copies >= 1) & (filled.frequencies[PANEL] <= 0.5)
+    copies, bands = truth[filled.site, 0], sites["band"].to_numpy()[filled.site]
+    shown = (copies != UNKNOWN) & (copies >= 1) & (filled.alternate[PANEL] <= 0.5)
     stated = 1 - filled.chances[:, 0].astype(np.float64)
-    takes = {band: shown & (bands[filled.site] == band.value) for band in FrequencyBand}
+    takes = {band: shown & (bands == band.value) for band in FrequencyBand}
     return {band: (int(take.sum()), float(stated[take].sum()), int((stated[take] >= 0.5 - 1e-6).sum())) for band, take in takes.items()}
 
 
@@ -1146,6 +1301,10 @@ class ChipScore(BaseModel):
     lowest_depth: float | None = None
     fewest_places: int | None = None
     """The fewest scored places of the deciding band one person brings, to the marks or to a control."""
+    fewest_on: dict[str, int] = {}
+    """The same on each chromosome."""
+    withheld: int = 0
+    """Known places of that band left out: the rarer allele is the reference, and the engine's answer says nothing about it alone."""
     marks: dict[FrequencyBand, Marks] = {}
     another_genome: Marks | None = None
     """Control, common places: each person's chances against the next person's genome."""
@@ -1180,8 +1339,7 @@ def score(work: Path = typer.Option(...), panel: Path = typer.Option(...), conti
     contig = _known_contigs(contig)
     reference = open_panel(panel)
     records = panel_records(reference, contig)
-    admitted = [pair for pair in read_pairs(work) if pair.state is PairState.ADMITTED]
-    each = [score_chip(work, chip, [pair for pair in admitted if pair.chip == chip], records, contig, reference.digest) for chip in CHIPS]
+    each = [score_chip(work, chip, records, contig, reference.digest) for chip in CHIPS]
     protocols = {_digest(one): one for _, found in each for one in found}
     if len(protocols) > 1:
         raise typer.BadParameter("the kept runs were not all made alike (engine, map, seed, threads or settings): run again with one set")
@@ -1215,13 +1373,12 @@ def person_runs(work: Path, pair: Pair, contigs: Sequence[str], panel_digest: st
     return kept, None, None
 
 
-def score_chip(work: Path, chip: str, group: Sequence[Pair], records: pl.DataFrame, contigs: Sequence[str], panel_digest: str) -> tuple[ChipScore, list[dict[str, str]]]:
-    """One chip's marks and controls, and the protocol of every run they rest on. One person's rows are held at a time."""
+def score_chip(work: Path, chip: str, records: pl.DataFrame, contigs: Sequence[str], panel_digest: str) -> tuple[ChipScore, list[dict[str, str]]]:
+    """One chip's marks and controls over the people its draw names, and the protocol of every run they rest on. One person's rows are held
+    at a time."""
     sites = only_snvs(records)
-    bands = sites["band"].to_numpy()
-    waiting, lost = Counter(), Counter()
-    if (drawn := admission(work, chip)) is None or not drawn.finished:
-        waiting["the draw of people is not finished"] += 1
+    lost: Counter[str] = Counter()
+    group, waiting = cohort(work, chip)
     counted: list[tuple[Pair, list[RunState]]] = []
     for pair in group:
         kept, still, why = person_runs(work, pair, contigs, panel_digest)
@@ -1238,38 +1395,41 @@ def score_chip(work: Path, chip: str, group: Sequence[Pair], records: pl.DataFra
     if None in printed:
         raise ValueError("a run does not say how many decimals its engine printed")
     decimals = max(printed)
-    truths = [known_copies(_prepared(work, pair, "truth"), pair.truth, as_places(sites)).fill_null(UNKNOWN).to_numpy() for pair, _ in counted]
+    truths = [truth_array(_prepared(work, pair, "truth"), pair.truth, sites) for pair, _ in counted]
     deciding = [at for at, (pair, _) in enumerate(counted) if pair.truth is Truth.REFERENCE_STATED]
     after = dict(zip(deciding, deciding[1:] + deciding[:1], strict=True))
-    own: list[dict[FrequencyBand, Tally]] = []
-    another: list[Tally] = []
-    shuffled: list[Tally] = []
+    own: list[Tallied] = []
+    another: list[Tallied] = []
+    shuffled: list[Tallied] = []
     shown: dict[Truth, list[dict[FrequencyBand, tuple[int, float, int]]]] = {}
     groups, snvs, totals = Counter(), Counter(), Counter()
     for at, (pair, _) in enumerate(counted):
         filled, truth = read_filled(_run_folder(work, pair, False), records, sites, contigs), truths[at]
         groups[filled.group] += 1
-        shown.setdefault(pair.truth, []).append(carried_places(filled, truth, bands))
+        shown.setdefault(pair.truth, []).append(carried_places(filled, truth, sites))
         if at not in after:
             continue
-        own.append(tallies(filled, truth, bands, decimals))
+        own.append(tallies(filled, truth, sites, decimals))
         snvs.update(filled.snvs)
-        totals.update(filled=len(filled.site), known=int((truth[filled.site] != UNKNOWN).sum()), indels=filled.indels)
+        totals.update(filled=len(filled.site), known=int((truth[filled.site, 0] != UNKNOWN).sum()), indels=filled.indels)
         if len(deciding) > 1:
-            another.append(tallies(filled, truths[after[at]], bands, decimals)[DECIDING_BAND])
-        shuffled.append(tallies(read_filled(_run_folder(work, pair, True), records, sites, contigs), truth, bands, decimals)[DECIDING_BAND])
+            another.append(tallies(filled, truths[after[at]], sites, decimals))
+        shuffled.append(tallies(read_filled(_run_folder(work, pair, True), records, sites, contigs), truth, sites, decimals))
     carried = {
         kind: {band: _carried([one[band] for one in people]) for band in FrequencyBand} for kind, people in sorted(shown.items(), key=lambda item: item[0].value)
     }
+    every = [*own, *another, *shuffled]
     depths = [counted[at][0].depth for at in deciding]
     memory = [one.peak_memory_mb for _, kept in counted for one in kept if one.peak_memory_mb is not None]
     times = [sum(one.seconds for one in kept if not one.identity.shuffled) for _, kept in counted]
     scored = ChipScore(
         **state, people=len(deciding), people_variants_only=len(counted) - len(deciding), depth_not_stated=depths.count(None),
         lowest_depth=min((depth for depth in depths if depth is not None), default=None),
-        fewest_places=min((one.pairs for one in [*(one[DECIDING_BAND] for one in own), *another, *shuffled]), default=None),
-        marks={band: judge([one[band] for one in own], seed=SEED) for band in FrequencyBand} if own else {},
-        another_genome=judge(another, seed=SEED) if another else None, shuffled=judge(shuffled, seed=SEED) if shuffled else None,
+        fewest_places=min((sum(one.places.values()) for one in every), default=None), withheld=sum(one.withheld for one in own),
+        fewest_on={contig: min(one.places.get(contig, 0) for one in every) for contig in contigs} if every else {},
+        marks={band: judge([one.bands[band] for one in own], seed=SEED) for band in FrequencyBand} if own else {},
+        another_genome=judge([one.bands[DECIDING_BAND] for one in another], seed=SEED) if another else None,
+        shuffled=judge([one.bands[DECIDING_BAND] for one in shuffled], seed=SEED) if shuffled else None,
         carried=carried, groups=dict(sorted(groups.items())), places_filled=totals["filled"], places_known=totals["known"], snvs=dict(sorted(snvs.items())),
         indels_filled=totals["indels"], seconds_per_person=float(np.mean(times)), peak_memory_mb=max(memory, default=None),
     )
@@ -1310,6 +1470,7 @@ def why_not(one: ChipScore) -> list[str]:
             reasons.append(f"control with {name} did not fail")
     if one.fewest_places is not None and one.fewest_places < MIN_PLACES_PER_PERSON:
         reasons.append(f"a person brings {one.fewest_places} scored places, {MIN_PLACES_PER_PERSON} needed")
+    reasons += [f"a person brings {n} scored places on chromosome {contig}, {MIN_PLACES_PER_CHROMOSOME} needed" for contig, n in one.fewest_on.items() if n < MIN_PLACES_PER_CHROMOSOME]
     return reasons
 
 
@@ -1357,7 +1518,7 @@ def report_text(scored: Score, states: Mapping[str, Mapping[str, int]], ties: Ma
         f"**{decision.value}.** {ending[decision]}", "",
         f"Chances imputed from a 23andMe file were held against the same person's own genome, on chromosomes {', '.join(scored.contigs)}, at single-base places the chip did not "
         f"measure. A chip passes with at least {MIN_PEOPLE_TO_DECIDE} people if, where the rarer allele has a frequency of 5% or more, every group of stated chances is at most 5 points off, "
-        f"information is at least 0.5, both by their 95% interval over people, and both controls fail by theirs, each person bringing at least {MIN_PLACES_PER_PERSON} scored places. "
+        f"information is at least 0.5, both by their 95% interval over people, and both controls fail by theirs, each person bringing at least {MIN_PLACES_PER_PERSON} scored places and {MIN_PLACES_PER_CHROMOSOME} on every chromosome. "
         "An interval that crosses its limit counts as missed. Only "
         f"{' and '.join(DECIDING_CHIPS)} can decide.",
     ]
@@ -1386,9 +1547,10 @@ def report_text(scored: Score, states: Mapping[str, Mapping[str, int]], ties: Ma
         ],
     )
     lines += _table(
-        ["Chip", "Single-base records by state", "Imputed", "of them known in the genome", "Fewest scored for a person", "Insertions and deletions, not scored", "Seconds a person", "Peak memory, MB"],
+        ["Chip", "Single-base records by state", "Imputed", "of them known in the genome", "Fewest scored for a person", "on each chromosome", "Left out: reference rarer, a third allele possible", "Insertions and deletions, not scored", "Seconds a person", "Peak memory, MB"],
         [
-            [one.chip, ", ".join(f"{name} {n}" for name, n in one.snvs.items()) or "-", one.places_filled, one.places_known, "-" if one.fewest_places is None else one.fewest_places, one.indels_filled,
+            [one.chip, ", ".join(f"{name} {n}" for name, n in one.snvs.items()) or "-", one.places_filled, one.places_known, "-" if one.fewest_places is None else one.fewest_places,
+             ", ".join(f"{contig}: {n}" for contig, n in one.fewest_on.items()) or "-", one.withheld, one.indels_filled,
              _cell(one.seconds_per_person, ".0f"), _cell(one.peak_memory_mb, ".0f")]
             for one in scored.chips
         ],

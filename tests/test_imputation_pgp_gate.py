@@ -91,9 +91,18 @@ def as_prepared(work: Path, pair: gate.Pair, chip: Loaded, genome: Loaded, *, ke
     folder = work / "prepared" / pair.key
     for name, one in (("chip", chip), ("truth", genome)):
         Store.open(folder / "made" / name, subject=pair.person).add(one.model_copy(update={"facets": one.facets.with_columns(pl.lit(pair.person).alias("subject"))}))
-    done = gate.Prepared(key=key or gate.rule_versions(), folder="made", rows={}, chip_left_behind={}, truth_left_behind={}, seconds=1.0)
+    done = gate.Prepared(key=key or {**gate.rule_versions(), "pair": gate.pair_digest(pair)}, folder="made", rows={}, chip_left_behind={}, truth_left_behind={}, seconds=1.0)
     gate._write_json(folder / "done.json", done)
+    gate._write_json(gate.pair_path(work, pair.person, pair.chip), pair)
     gate._write_json(gate._tie_path(work, pair, DIGEST), {"tie": "none_close", "made_from": gate._tie_basis(work, pair)})
+
+
+def drawn(work: Path, people: list[str], *, chip: str = CHIP, **more: object) -> gate.Admission:
+    """The record `pairs` leaves of a draw that looked at everybody in `people`; `more` changes it."""
+    order = gate.registered_order(dict.fromkeys(people, True), chip)
+    record = gate.Admission(**{"chip": chip, "seed": gate.SEED, "wanted": gate.PEOPLE_PER_CHIP, "limit": None, "pool": dict.fromkeys(people, True), "looked_at": gate.looked_at(work, chip, order), **more})
+    gate._write_json(work / "admission" / f"{chip}.json", record)
+    return record
 
 
 def a_pair(name: str = "p", truth: gate.Truth = gate.Truth.REFERENCE_STATED, **more: object) -> gate.Pair:
@@ -290,6 +299,7 @@ def left_by_run(work: Path, pair: gate.Pair, records: pl.DataFrame, chances: np.
     rows = records.select(gate._ALLELE).with_columns(
         pl.Series("state", np.where(measured, PlaceState.MEASURED.value, PlaceState.IMPUTED.value)), pl.Series("copies", copies, dtype=pl.UInt8),
         *[pl.when(~pl.Series(measured)).then(pl.Series(chances[:, i], dtype=pl.Float32)).alias(name) for i, name in enumerate(("p0", "p1", "p2"))],
+        literal=pl.Series(~measured),
     )
     for (contig,), part in rows.group_by("chrom", maintain_order=True):
         gate._write_parquet(gate._run_file(folder, contig, "rows"), part.drop("copies"))
@@ -329,7 +339,7 @@ def make_crowd(work: Path, people: int = 10, *, truth: gate.Truth = gate.Truth.R
         if truth is gate.Truth.REFERENCE_STATED:
             left_by_run(work, pair, records, chances[rng.permutation(records.height)], copies, shuffled=True)
         pairs.append(pair)
-    gate._write_json(work / "admission" / f"{CHIP}.json", gate.Admission(drawn_from=people, admitted=people, looked_at=people, whole=True))
+    drawn(work, [pair.person for pair in pairs])
     return work, pairs, records
 
 
@@ -342,11 +352,19 @@ def crowd(tmp_path_factory: pytest.TempPathFactory) -> Crowd:
 def few_places(monkeypatch: pytest.MonkeyPatch) -> None:
     """A synthetic person brings hundreds of places, not a real one's hundreds of thousands."""
     monkeypatch.setattr(gate, "MIN_PLACES_PER_PERSON", 500)
+    monkeypatch.setattr(gate, "MIN_PLACES_PER_CHROMOSOME", 100)
 
 
 def score(crowd: Crowd, people: int = 10, contigs: tuple[str, ...] = gate.TEST_CONTIGS) -> gate.ChipScore:
     work, pairs, records = crowd
-    return gate.score_chip(work, CHIP, pairs[:people], records.filter(pl.col("chrom").is_in(contigs)), contigs, DIGEST)[0]
+    for at, pair in enumerate(pairs):
+        path = gate.pair_path(work, pair.person, pair.chip)
+        if at < people:
+            gate._write_json(path, pair)
+        else:
+            path.unlink(missing_ok=True)
+    drawn(work, [pair.person for pair in pairs[:people]])
+    return gate.score_chip(work, CHIP, records.filter(pl.col("chrom").is_in(contigs)), contigs, DIGEST)[0]
 
 
 def whole_score(*chips: gate.ChipScore, contigs: tuple[str, ...] = gate.TEST_CONTIGS) -> gate.Score:
@@ -481,7 +499,7 @@ def test_a_changed_output_or_a_chip_prepared_again_makes_the_run_again(one_perso
 def test_runs_made_with_two_settings_are_not_scored_together(one_person: Crowd) -> None:
     work, [pair], records = one_person
     rewrite_state(work, pair, CONTIG, threads=8)
-    protocols = gate.score_chip(work, CHIP, [pair], records, gate.TEST_CONTIGS, DIGEST)[1]
+    protocols = gate.score_chip(work, CHIP, records, gate.TEST_CONTIGS, DIGEST)[1]
     assert {one["threads"] for one in protocols} == {"1", "8"}
 
 
@@ -555,6 +573,59 @@ def test_a_second_alternate_at_a_measured_place_is_measured_and_not_scored(tmp_p
     assert set(scored.iter_rows()) == set(records.filter(pl.col("kind") == "snv").join(measured, on=gate._ALLELE, how="anti").select(gate._ALLELE).iter_rows())
 
 
+# --- the rarer allele is the reference ---------------------------------------------------------------------------
+
+
+def multi_allelic(chance_g: float, literal: bool) -> tuple[gate.Filled, pl.DataFrame]:
+    """A>C at 60% and A>G at 10%, so the reference, at 30%, is rarer than C. The engine is sure that C is absent."""
+    share = {"an": 1_000, **{f"an_{group}": 200 for group in SUPER_POPULATIONS}}
+    rows = [{"chrom": CONTIG, "pos": 1_100, "ref": "A", "alt": alt, "kind": "snv", "ac": 10 * n, **{f"ac_{group}": 2 * n for group in SUPER_POPULATIONS}, **share} for alt, n in (("C", 60), ("G", 10))]
+    sites = gate.only_snvs(pl.DataFrame(rows).select(PANEL_SITES.names()).cast(dict(PANEL_SITES)))
+    at = sites.with_columns(pl.Series("p0", [1.0, 1 - chance_g]), pl.lit(0.0).alias("p1"), pl.Series("p2", [0.0, chance_g]), pl.Series("literal", [literal, False]))
+    return gate.as_filled(at, "EUR", {}, 0), sites
+
+
+def test_no_copy_of_one_alternate_is_not_two_copies_of_the_reference(tmp_path: Path) -> None:
+    """Audit C (C2 to C4): the person is G/G. Asked about the rarer reference, "C is absent" was scored as certain and right."""
+    genome = with_ref_read(write_genome(tmp_path / "g.vcf", [(1_100, "A", "C,G", "2/2")], blocks=None))
+    filled, sites = multi_allelic(1.0, literal=False)
+    truth = gate.truth_array(genome, gate.Truth.REFERENCE_STATED, sites)
+    withheld = gate.tallies(filled, truth, sites, 2)
+    assert withheld.withheld == 1 and withheld.bands[FrequencyBand.COMMON].pairs == 1, "G itself, the rarer allele of its record, is still scored"
+    # Where the view does allow a reference chance, because the engine is sure that G is absent too, both answers are wrong and count so.
+    filled, sites = multi_allelic(0.0, literal=True)
+    wrong = gate.tallies(filled, truth, sites, 2)
+    assert wrong.withheld == 0 and wrong.bands[FrequencyBand.COMMON].pairs == 2 and wrong.bands[FrequencyBand.COMMON].error == pytest.approx(2.0)
+    assert filled.reference["panel"][0] == pytest.approx(0.3), "the reference's own frequency, not all that is not C"
+
+
+def test_the_references_copies_are_read_from_the_genome(tmp_path: Path) -> None:
+    genome = with_ref_read(write_genome(tmp_path / "g.vcf", [(1_100, "A", "C,G", "2/2"), (1_200, "A", "G", "0/1"), (1_300, "A", "C", "1/1")], blocks=[(1_400, 1_500)]))
+    asked = places([(pos, "A", "C") for pos in (1_100, 1_200, 1_300, 1_400, 1_600)])
+    read = gate.known_genotypes(genome, gate.Truth.REFERENCE_STATED, asked)
+    assert read["copies"].to_list() == [0, 0, 2, 0, None] and read["reference"].to_list() == [0, 1, 0, 2, None]
+
+
+def test_a_chromosome_without_scored_places_is_no_evidence(crowd: Crowd, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit C (D15): runs finished on all three chromosomes, everything scored on one of them."""
+    read = gate.read_filled
+
+    def one_only(*given: object) -> gate.Filled:
+        filled, chroms = read(*given), gate.only_snvs(crowd[2])["chrom"].to_numpy()
+        kept = chroms[filled.site] == CONTIG
+        cut = {name: {key: values[kept] for key, values in getattr(filled, name).items()} for name in ("alternate", "reference")}
+        return filled.model_copy(update={"site": filled.site[kept], "chances": filled.chances[kept], "literal": filled.literal[kept], **cut})
+
+    whole = score(crowd)
+    assert set(whole.fewest_on) == set(gate.TEST_CONTIGS) and gate.why_not(whole) == []
+    monkeypatch.setattr(gate, "MIN_PLACES_PER_PERSON", 100)
+    monkeypatch.setattr(gate, "read_filled", one_only)
+    scored = score(crowd)
+    assert scored.fewest_on == {"20": 0, "21": 0, CONTIG: whole.fewest_on[CONTIG]}
+    assert len([reason for reason in gate.why_not(scored) if "chromosome" in reason]) == 2
+    assert gate.decide(whole_score(nobody(), scored))[0] is gate.Decision.NO_GO
+
+
 # --- two callers, and what is prepared again ----------------------------------------------------------------------------
 
 
@@ -601,6 +672,19 @@ def test_a_chip_lifted_under_another_rule_is_prepared_again(one_person: Crowd) -
     assert list(score(one_person).waiting) == ["not prepared"]
 
 
+def test_manifests_are_known_by_what_they_hold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit C (B7): the directory's path stays while a manifest in it is replaced."""
+    (tmp_path / "one.zip").write_bytes(b"one")
+    monkeypatch.setenv("JUST_VCF_MANIFESTS_DIR", str(tmp_path))
+    first = gate.manifests_digest()
+    (tmp_path / "one.zip").write_bytes(b"two")
+    assert gate.manifests_digest() != first
+    (tmp_path / "one.zip").write_bytes(b"one")
+    assert gate.manifests_digest() == first
+    monkeypatch.setenv("JUST_VCF_MANIFESTS_DIR", "")
+    assert gate.manifests_digest() == "none"
+
+
 # --- the survey ---------------------------------------------------------------------------------------------------------
 
 
@@ -644,12 +728,78 @@ def test_a_pairs_cache_is_gone_when_the_pair_is_settled(tmp_path: Path, monkeypa
     assert gate.cache_dir() == tmp_path and not any(tmp_path.rglob("*.parquet"))
 
 
-def test_a_draw_is_finished_when_enough_are_admitted_or_nobody_is_left() -> None:
-    def draw(**more: object) -> bool:
-        return gate.Admission(**{"drawn_from": 40, "admitted": 11, "looked_at": 13, "whole": True, **more}).finished
+def settled(work: Path, admitted: int, refused: int = 0) -> list[str]:
+    """Pair files of so many people, admitted and turned away."""
+    names = [f"p{n}" for n in range(admitted + refused)]
+    for n, name in enumerate(names):
+        state = gate.PairState.ADMITTED if n < admitted else gate.PairState.ANOTHER_PERSON
+        gate._write_json(gate.pair_path(work, name, CHIP), a_pair(name).model_copy(update={"state": state}))
+    return names
 
+
+def test_a_draw_is_finished_when_enough_are_admitted_or_nobody_is_left(tmp_path: Path) -> None:
     assert gate.PEOPLE_PER_CHIP == 12
-    assert not draw() and draw(admitted=12) and draw(looked_at=40) and not draw(looked_at=40, whole=False)
+    names = settled(tmp_path, 11, 2)
+    whole = drawn(tmp_path, names)
+    assert whole.registered and whole.finished, "everybody was looked at"
+    assert not drawn(tmp_path, names, looked_at=whole.looked_at[:-1]).finished
+    enough = drawn(tmp_path, settled(tmp_path, 12))
+    assert enough.registered and enough.finished
+
+
+def test_a_trial_or_another_draw_never_decides(crowd: Crowd) -> None:
+    """Audit C (D15): a trial with `--limit` that admits enough people drew them from a part of the pool."""
+    work, pairs, records = crowd
+    names = [pair.person for pair in pairs]
+    good = score(crowd)
+    assert good.waiting == {}
+    whole = drawn(work, names)
+    others: list[dict[str, object]] = [
+        {"limit": 40}, {"seed": 7}, {"wanted": 10}, {"looked_at": whole.looked_at[::-1]}, {"looked_at": whole.looked_at[1:]}, {"pool": {**whole.pool, "p99": True, "p98": True, "p97": True}},
+    ]
+    for other in others:
+        drawn(work, names, **other)
+        scored = gate.score_chip(work, CHIP, records, gate.TEST_CONTIGS, DIGEST)[0]
+        assert scored.waiting, other
+        assert gate.decide(whole_score(nobody(), scored)) == (gate.Decision.INCOMPLETE, []), other
+
+
+@pytest.mark.parametrize("harm", ["missing", "another", "changed", "not prepared", "not run", "no record"])
+def test_a_person_the_draw_admitted_cannot_go_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harm: str) -> None:
+    """Audit C: one admitted person's pair file removed from a finished draw of eleven left ten who passed, and a "go"."""
+    monkeypatch.setattr(gate, "MIN_PEOPLE_TO_DECIDE", 1)
+    work, pairs, records = make_crowd(tmp_path, 2)
+    path = gate.pair_path(work, pairs[0].person, CHIP)
+    if harm == "missing":
+        path.unlink()
+    elif harm == "another":
+        gate._write_json(gate.pair_path(work, "p9", CHIP), a_pair("p9"))
+    elif harm == "changed":
+        gate._write_json(path, pairs[0].model_copy(update={"state": gate.PairState.ANOTHER_PERSON}))
+    elif harm == "not prepared":
+        (work / "prepared" / pairs[0].key / "done.json").unlink()
+    elif harm == "not run":
+        (gate._run_folder(work, pairs[0], True) / "20.json").unlink()
+    else:
+        (work / "admission" / f"{CHIP}.json").unlink()
+    scored = gate.score_chip(work, CHIP, records, gate.TEST_CONTIGS, DIGEST)[0]
+    assert sum(scored.waiting.values()) == 1 and scored.lost == {}
+    assert gate.decide(whole_score(nobody(), scored))[0] is gate.Decision.INCOMPLETE
+
+
+def test_a_draws_record_is_written_from_the_pair_files_that_are_there(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pairs admitted by an earlier version stand: no file is read again for the record."""
+    names = settled(tmp_path, 12, 3)
+    chip = Sniffed(path=tmp_path / "chip.txt", outcome=SniffOutcome.DETECTED, format="23andme", build="GRCh37")
+    genome = Sniffed(path=tmp_path / "var-GS1-ASM.tsv", outcome=SniffOutcome.DETECTED, format="cgi_var", build="GRCh37")
+    found = {one: {} for one in gate.CHIPS} | {CHIP: {name: (chip, [genome]) for name in names}}
+    monkeypatch.setattr(gate, "survey", lambda *given: (found, gate.Counter()))
+    monkeypatch.setattr(gate, "check_pair", lambda *given, **more: pytest.fail("a settled pair was read again"))
+    gate.pairs(work=tmp_path, participants=tmp_path, per_chip=gate.PEOPLE_PER_CHIP, limit=None, only_chip=[CHIP])
+    record = gate.admission(tmp_path, CHIP)
+    assert record.registered and record.finished and record.admitted == 12
+    gate.pairs(work=tmp_path, participants=tmp_path, per_chip=gate.PEOPLE_PER_CHIP, limit=30, only_chip=[CHIP])
+    assert not gate.admission(tmp_path, CHIP).registered
 
 
 # --- the report -----------------------------------------------------------------------------------------------

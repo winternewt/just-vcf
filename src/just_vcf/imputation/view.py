@@ -12,7 +12,7 @@ In the order they are looked at:
    alternate is the one the chip tests, or the one the marker was sent as (no copies).
 2. *imputed*: otherwise, where the panel holds the record and its contig was imputed.
 3. *not visible*, `chromosome_not_imputed`: the panel holds the record, or nothing at all on that contig, and the contig was not
-   imputed. The detail is the contig's failure; it is null where the caller left the contig out.
+   imputed. The detail is the contig's failure, or `not_requested` where the caller left the contig out.
 4. *not visible*, `tested_allele_unknown`: the chip read the reference alone, which alternate it tests is not known,
    and the panel lacks the one asked about.
 5. *not visible*, `not_in_panel`: everything else.
@@ -227,7 +227,8 @@ def _run_contig(
             map_digest = file_sha256(map_path)
             result = engine.run(
                 EngineJob(
-                    panel=contig, target=target, genetic_map=map_path, folder=job, impute=True, seed=seed, threads=threads, memory_gb=memory_gb
+                    panel=contig, target=target, genetic_map=map_path, folder=job, impute=True, seed=seed, threads=threads, memory_gb=memory_gb,
+                    sites=sites,
                 )
             )
             _refuse_broken_promises(result.rows)
@@ -510,7 +511,7 @@ def _answered(rows: pl.DataFrame, panel_contigs: list[str]) -> pl.DataFrame:
         pl.when("_measured").then(pl.lit(PlaceState.MEASURED.value))
         .when(pl.col("_why").is_null()).then(pl.lit(PlaceState.IMPUTED.value))
         .otherwise(pl.lit(PlaceState.NOT_VISIBLE.value)).alias("_state"),
-        pl.when(pl.col("_why") == NotVisibleReason.CHROMOSOME_NOT_IMPUTED.value).then("_failure").alias("_detail"),
+        pl.when(pl.col("_why") == NotVisibleReason.CHROMOSOME_NOT_IMPUTED.value).then(pl.coalesce("_failure", pl.lit(FailureReason.NOT_REQUESTED.value))).alias("_detail"),
         pl.when("_measured").then("_seen").alias("_copies"),
     )  # fmt: skip
 

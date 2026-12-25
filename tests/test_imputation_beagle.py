@@ -302,11 +302,11 @@ def test_a_single_copy_is_written_twice(engine: Beagle, job: EngineJob, people: 
     panel, haplotypes = people
     one = [max(a, b) for a, b in zip(*haplotypes[PERSON], strict=True)]
     fake_run.lines = _output_lines(pl.read_parquet(panel.sites), single, [one, one], impute=True)
-    engine.run(job.model_copy(update={"target": single}), one_copy=True)
+    engine.run(job.model_copy(update={"target": single, "one_copy": True}))
     written = [line.split("\t")[9].split(":")[0].replace("|", "/") for line in fake_run.target_text.splitlines() if not line.startswith("#")]
     assert written == ["1/1" if copies else "0/0" for copies in single["copies"]]
     twos = job.target.filter(pl.col("copies") == 2)["source_row"].to_list()
-    refused = _refused(engine, job, one_copy=True)
+    refused = _refused(engine, job.model_copy(update={"one_copy": True}))
     assert refused.reason is FailureReason.INPUT_INVALID and list(refused.source_rows) == twos and twos
 
 
@@ -465,7 +465,7 @@ def test_the_real_beagle_imputes_and_phases_a_synthetic_person(imputation_dir: P
     assert (phased["hap1"] + phased["hap2"]).to_list() == job.target["copies"].to_list()
 
     single = job.target.with_columns(pl.col("copies").clip(upper_bound=1))
-    one = engine.run(job.model_copy(update={"target": single}), one_copy=True).rows.filter("sent")
+    one = engine.run(job.model_copy(update={"target": single, "one_copy": True})).rows.filter("sent")
     assert (one["hap1"] == one["hap2"]).all() and one["hap1"].to_list() == single["copies"].to_list()
 
 

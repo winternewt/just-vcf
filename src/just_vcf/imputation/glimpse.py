@@ -28,7 +28,7 @@ from typing import NamedTuple
 
 import polars as pl
 
-from just_vcf.imputation.contract import EngineError, EngineJob, EngineResult, FailureReason, ProgramRun
+from just_vcf.imputation.contract import EngineError, EngineJob, EngineResult, FailureReason, ProgramRun, heterozygous
 from just_vcf.imputation.engine_io import check_engine_rows, check_target, read_engine_rows, write_target
 from just_vcf.imputation.runner import program_digest, run_program
 
@@ -118,7 +118,7 @@ class Glimpse2:
         # The panel's site table is not in the job. What this can check is the target against itself; whether a place is in the
         # panel shows in the output, which holds only the places the program found in both files.
         sites = target.select(_ALLELE)
-        check_target(target, sites)
+        check_target(target, sites if job.sites is None else job.sites)
         folder = job.folder.resolve()
         sent = write_target(target, folder / "glimpse_target.vcf.gz", contig_name=job.panel.contig_name, likelihoods=True)
 
@@ -145,7 +145,7 @@ class Glimpse2:
             runs.append(run_program(ligate_command(ligate_program, job, listing=listing, out=vcf), folder=folder, timeout_s=budget.left()))
             linked, decimals = read_engine_rows(_written(vcf, LIGATE_PROGRAM), target, chrom=chrom)
             rows = mark_unlinked(linked, [read_engine_rows(path, target, chrom=chrom)[0] for path in files])
-            unlinked = rows.select((_het() & ~pl.col("phased")).sum()).item()
+            unlinked = rows.select((heterozygous() & ~pl.col("phased")).sum()).item()
         if rows.is_empty():
             raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, "GLIMPSE2 returned no place")
         check_engine_rows(rows, sites, decimals, need_haplotypes=False)
@@ -309,16 +309,6 @@ def _buffered(places: list[int], ladder: Ladder, starts: list[int], last: int, b
 # --- the links between windows ----------------------------------------------------------------------
 
 
-def _het() -> pl.Expr:
-    return (pl.col("hap1") != pl.col("hap2")).fill_null(False)
-
-
-def phase_block() -> pl.Expr:
-    """Over one contig's `ENGINE_ROWS` in order: the number of the phase set each row is in. It steps up at a heterozygote with
-    `phased` False, which starts a set. Two heterozygotes are joined by the engine only where their numbers are equal."""
-    return (_het() & ~pl.col("phased")).cum_sum().alias("phase_block")
-
-
 def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame]) -> pl.DataFrame:
     """`linked` (`ENGINE_ROWS` of the linked file) with `phased` False on each heterozygote whose join to the one before it no
     window gave. `parts`: the windows' own rows, in order.
@@ -339,10 +329,10 @@ def mark_unlinked(linked: pl.DataFrame, parts: list[pl.DataFrame]) -> pl.DataFra
     ):
         raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, "GLIMPSE2's linked file does not hold the places and genotypes of its windows")
 
-    hets = linked.with_row_index("row").filter(_het() & pl.col("phased")).select("row", *record, "hap1")
+    hets = linked.with_row_index("row").filter(heterozygous() & pl.col("phased")).select("row", *record, "hap1")
     given = pl.repeat(False, hets.height, dtype=pl.Boolean, eager=True)
     for part in parts:
-        own = part.filter(_het() & pl.col("phased")).select(*record, pl.col("hap1").alias("own"))
+        own = part.filter(heterozygous() & pl.col("phased")).select(*record, pl.col("hap1").alias("own"))
         turn = hets.join(own, on=record, how="left", maintain_order="left").select((pl.col("hap1") == pl.col("own")).alias("turn"))
         given = given | turn.select((pl.col("turn") == pl.col("turn").shift(1)).fill_null(False)).to_series()
     broken = hets.with_columns(given=given, before=pl.col("pos").shift(1)).filter(pl.col("before").is_not_null() & ~pl.col("given"))

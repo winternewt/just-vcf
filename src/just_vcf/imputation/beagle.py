@@ -93,19 +93,19 @@ class Beagle:
         self.version = _read_version(self.java, self.jar)
         self._sites: tuple[str, pl.DataFrame] | None = None
 
-    def run(self, job: EngineJob, *, one_copy: bool = False) -> EngineResult:
+    def run(self, job: EngineJob) -> EngineResult:
         """Phase the target, or impute every panel record of the region from it. Raises `EngineError`.
 
-        `one_copy`: the region is one the person has a single copy of, so `copies` is 0 or 1 and the allele is written
-        twice. The job cannot say so itself, and it is never guessed: 0 and 1 alone also fit a small two-copy target.
+        Where `job.one_copy` says the person has a single copy of the region, `copies` is 0 or 1 and the allele is written
+        twice; the rows come back so too.
         """
         self._check_digest()
         heap_mb = _heap_mb(job.memory_gb)
-        sites = _in_region(self._panel_sites(job.panel), job.region)
+        sites = _in_region(self._panel_sites(job.panel) if job.sites is None else job.sites, job.region)
         target = _in_region(job.target, job.region)
         if target["pos"].n_unique() < 2:
             raise EngineError(FailureReason.TOO_FEW_MARKERS, f"{target.height} marker(s) to send; Beagle needs two positions at least")
-        if one_copy:
+        if job.one_copy:
             target = _written_twice(target)
         check_target(target, sites)
 
@@ -129,7 +129,7 @@ class Beagle:
             raise _failure(f"{error}\n{_own_words(folder)}", None, target) from error
         if run.exit_code != 0:
             raise _failure(run.stderr_tail, run.exit_code, target)
-        recorded = {**settings, "heap_mb": str(heap_mb), "map": "none" if genetic_map is None else "given", "one_copy": str(one_copy).lower()}
+        recorded = {**settings, "heap_mb": str(heap_mb), "map": "none" if genetic_map is None else "given", "one_copy": str(job.one_copy).lower()}
         return _result(vcf, target, sites, chrom=job.panel.chrom, impute=job.impute, run=run, settings=recorded)
 
     def _check_digest(self) -> None:

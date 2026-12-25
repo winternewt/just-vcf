@@ -257,7 +257,7 @@ def test_a_contig_that_was_not_imputed_says_so_with_its_reason() -> None:
     rows = ask(imputed, sites, *asked)
     lost = ("not_visible", "chromosome_not_imputed", None)
     assert [answer_of(row) for row in rows] == [(MEASURED, None, 1), lost, OUTSIDE, lost, lost, IMPUTED]
-    assert [row["not_visible_detail"] for row in rows] == [None, "timed_out", None, None, "sex_chromosome_copies", None]
+    assert [row["not_visible_detail"] for row in rows] == [None, "timed_out", None, "not_requested", "sex_chromosome_copies", None]
 
 
 # --- one state each, over random input ------------------------------------------------------------------
@@ -521,7 +521,7 @@ def test_one_failed_contig_leaves_the_others_standing(monkeypatch: pytest.Monkey
 
     alone, _ = run(monkeypatch, both, three, StubEngine(every), tmp_path, contigs=["chr22"])
     left_out = joined_view(alone, every).filter((pl.col("chrom") == "20"))
-    assert set(left_out["not_visible_reason"]) == {"chromosome_not_imputed"} and left_out["not_visible_detail"].null_count() == left_out.height
+    assert set(left_out["not_visible_reason"]) == {"chromosome_not_imputed"} and set(left_out["not_visible_detail"]) == {"not_requested"}
 
 
 def test_what_cannot_be_imputed_is_refused_before_a_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, small_panel: tuple) -> None:

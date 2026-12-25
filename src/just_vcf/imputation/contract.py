@@ -54,7 +54,7 @@ class UnphasedReason(str, Enum):
     DUPLICATE_RECORD = "duplicate_record"
     """Several rows of the facet state this position and alternate; none was sent."""
     ENGINE_LEFT_UNPHASED = "engine_left_unphased"
-    """Sent, and the engine returned it unphased or with another genotype (P2)."""
+    """Sent, and the engine did not return it, or returned it with another genotype (P2)."""
     CONTIG_NOT_PHASED = "contig_not_phased"
     """The panel lacks the contig, the caller left it out, or its run failed."""
 
@@ -106,6 +106,8 @@ class FailureReason(str, Enum):
     OUT_OF_MEMORY = "out_of_memory"
     TIMED_OUT = "timed_out"
     TOO_FEW_MARKERS = "too_few_markers"
+    NOT_REQUESTED = "not_requested"
+    """The caller left the contig out."""
     SEX_CHROMOSOME_COPIES = "sex_chromosome_copies"
     NO_ISOLATION = "no_isolation"
     """The system offers no way to run a program without network, so nothing was run (B6)."""
@@ -177,8 +179,22 @@ ENGINE_ROWS = pl.Schema(
         "engine_r2": pl.Float32,
     }
 )
-"""One row per record the engine returned, in its order. `sent`: it was in `TARGET`. `imputed`: the engine marked
+"""One row per record the engine returned, in its order. `phased` false on a heterozygote means that it is not joined to the
+heterozygote before it: **a new phase set starts there** (`phase_block`). It never means "skip this place", which would join its
+neighbours on a guess. `sent`: it was in `TARGET`. `imputed`: the engine marked
 it so. Probabilities as printed, null where the engine printed none (an adapter that requires them has failed by then)."""
+
+
+def heterozygous() -> pl.Expr:
+    """Whether an `ENGINE_ROWS` row holds two different alleles."""
+    return (pl.col("hap1") != pl.col("hap2")).fill_null(False)
+
+
+def phase_block() -> pl.Expr:
+    """Over one contig's `ENGINE_ROWS` in order: the number of the phase set each row is in. Two heterozygotes are joined by
+    the engine only where their numbers are equal."""
+    return (heterozygous() & ~pl.col("phased")).cum_sum().alias("phase_block")
+
 
 MARKER_REPORT = pl.Schema(
     {
@@ -294,7 +310,8 @@ JOIN_CALIBRATION = pl.Schema(
 
 
 class PanelContig(BaseModel):
-    """One contig of an engine-ready panel: an indexed VCF or BCF, one record per alternate, every genotype phased."""
+    """One contig of an engine-ready panel: a bgzipped VCF with its `.tbi` (Beagle reads no BCF), one record per alternate,
+    every genotype phased. A man's one copy on X is written twice there, and counted once in the site table."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -353,6 +370,12 @@ class EngineJob(BaseModel):
     panel: PanelContig
     target: pl.DataFrame
     """`TARGET`."""
+    sites: pl.DataFrame | None = None
+    """The contig's records in the panel's site table (`chrom`, `pos`, `ref`, `alt` at least), which the input and the output are
+    checked against. None: an adapter that needs them reads the panel's file."""
+    one_copy: bool = False
+    """The person has one copy of the region: `copies` is 0 or 1 and the adapter writes the allele twice. The rows then come back
+    with two equal haplotypes and a dosage up to 2, and the caller halves them. Never guessed from the copies."""
     genetic_map: Path | None
     """In the format the engine's `map_format` names."""
     folder: Path

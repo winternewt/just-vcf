@@ -20,7 +20,7 @@ from just_vcf.imputation import glimpse  # noqa: E402
 from just_vcf.imputation.contract import (  # noqa: E402
     ENGINE_ROWS, PANEL_SITES, TARGET, Engine, EngineError, EngineJob, FailureReason, Panel, PanelContig, ProgramRun,
 )
-from just_vcf.imputation.glimpse import Glimpse2, Ladder, Window, mark_unlinked, phase_block, windows  # noqa: E402
+from just_vcf.imputation.glimpse import Glimpse2, Ladder, Window, mark_unlinked, windows  # noqa: E402
 
 EVEN = Ladder((1, 60_000_001), (0.0, 60.0))
 """1 cM per million bases."""

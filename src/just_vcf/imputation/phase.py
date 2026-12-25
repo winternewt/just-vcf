@@ -61,6 +61,7 @@ from just_vcf.imputation.contract import (
     ProgramRun,
     RunRecord,
     UnphasedReason,
+    phase_block,
 )
 from just_vcf.imputation.genetic_map import GeneticMap
 from just_vcf.imputation.panel import open_panel, subset_panel
@@ -566,7 +567,7 @@ class _Run:
     def _joined(self, chrom: str, table: pl.DataFrame, answer: pl.DataFrame, votes: list[pl.DataFrame]) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
         on = {"left_on": "row", "right_on": "source_row", "how": "left", "maintain_order": "left"}
         # A sent row is one row of `table`: it holds one alternate.
-        table = table.join(answer.drop_nulls("source_row").select("source_row", "_first", "_disagrees"), **on).with_columns(
+        table = table.join(answer.drop_nulls("source_row").select("source_row", "_first", "_disagrees", "_block"), **on).with_columns(
             pl.when("sent").then(pl.col("_disagrees")).alias("genotype_disagrees"),
             pl.when("_het").then(pl.col("sent") & pl.col("_first").is_not_null()).alias("phased"),
         ).with_columns(
@@ -574,17 +575,25 @@ class _Run:
         )
         frequency = pl.col("panel_ac") / pl.col("panel_an")
         places = table.filter(_true(pl.col("phased"))).select(
-            "row", "pos", "_first", pl.min_horizontal(frequency, 1 - frequency).alias("_maf"), "reads_phase_set", "reads_first_is_alt"
+            "row", "pos", "_first", "_block", pl.min_horizontal(frequency, 1 - frequency).alias("_maf"), "reads_phase_set", "reads_first_is_alt"
         )
         if places.is_empty():
             return table, JOINS.to_frame(), _PHASES.to_frame()
         names = [f"_vote_{index}" for index in range(len(votes))]
         for name, vote in zip(names, votes, strict=True):
-            places = places.join(vote.drop_nulls("source_row").select("source_row", pl.col("_first").alias(name)), **on)
-        kept = [((pl.col(name) == pl.col(name).shift(1)) == (pl.col("_first") == pl.col("_first").shift(1))) for name in names]
+            places = places.join(vote.drop_nulls("source_row").select("source_row", pl.col("_first").alias(name), pl.col("_block").alias(f"{name}_block")), **on)
+        # A run joins two places only inside one of its own sets. The main run's sets are the result's.
+        kept = [
+            pl.when(pl.col(f"{name}_block") == pl.col(f"{name}_block").shift(1))
+            .then((pl.col(name) == pl.col(name).shift(1)) == (pl.col("_first") == pl.col("_first").shift(1)))
+            for name in names
+        ]
+        starts = pl.col("_block").ne_missing(pl.col("_block").shift(1)) | (pl.int_range(pl.len()) == 0)
+        named = places.select("row", "pos", pl.lit(chrom).alias("chrom"), starts.alias("_starts"))
+        places = places.join(_set_names(named.filter("_starts").drop("_starts"), named), on="row", how="left", maintain_order="left").with_columns(pl.col("_set").forward_fill())
         joins = places.with_columns(
             pl.lit(chrom).alias("chrom"),
-            pl.col("pos").first().cast(pl.String).alias("phase_set"),
+            pl.col("_set").alias("phase_set"),
             pl.col("row").shift(1).alias("row_a"),
             pl.col("row").alias("row_b"),
             pl.col("pos").shift(1).alias("pos_a"),
@@ -592,41 +601,42 @@ class _Run:
             (pl.col("pos") - pl.col("pos").shift(1)).alias("distance"),
             pl.min_horizontal(pl.col("_maf"), pl.col("_maf").shift(1)).cast(pl.Float32).alias("min_maf"),
             (pl.col("_first") == pl.col("_first").shift(1)).alias("in_cis"),
-            # Null where a repeat lacks either place: it counts neither for the join nor against it.
+            # Null where a repeat lacks either place or does not join them: it counts neither for the join nor against it.
             pl.sum_horizontal(pl.lit(0, dtype=pl.UInt32), *[vote.is_not_null().cast(pl.UInt32) for vote in kept]).alias("repeats"),
             pl.sum_horizontal(pl.lit(0, dtype=pl.UInt32), *[_true(vote).cast(pl.UInt32) for vote in kept]).alias("agree"),
             pl.when(pl.col("reads_phase_set").eq_missing(pl.col("reads_phase_set").shift(1)))
             .then(pl.col("reads_first_is_alt") == pl.col("reads_first_is_alt").shift(1))
             .alias("reads_in_cis"),
-        ).slice(1)
+        ).filter(pl.col("_set") == pl.col("_set").shift(1))
         quality = pl.lit(None, dtype=pl.UInt16) if self.cells is None or chrom in self.failed_repeats else _quality(self.cells)
         joins = joins.with_columns(quality.alias("quality")).select(JOINS.names()).cast(dict(JOINS))
-        phases = places.select("row", "_first", pl.col("pos").first().cast(pl.String).alias("_set")).join(
+        phases = places.select("row", "_first", "_set").join(
             joins.select(pl.col("row_b").alias("row"), pl.col("quality").alias("_quality")), on="row", how="left", maintain_order="left"
         )
         return table, joins, phases.cast(dict(_PHASES))
 
     def _run(self, chrom: str, panel: Panel, target: pl.DataFrame, seed: int) -> tuple[EngineResult, pl.DataFrame, str | None]:
         """One engine run; per place sent and returned, `_first`, the copies of the alternate on the first haplotype where
-        the place came back phased with the genotype sent, and `_disagrees` (P2); and the output's digest. The run's
+        the place came back with the genotype sent, `_disagrees` (P2) and `_block`, the engine's own phase set, which a
+        place we leave out may start; and the output's digest. The run's
         folder goes with it: it holds the person's genotypes."""
         folder = self.work / f"run-{_slug(chrom)}-{seed}"
         folder.mkdir()
         job = EngineJob(
             panel=panel.contigs[chrom], target=target, genetic_map=self.maps.get(chrom), folder=folder, impute=False, seed=seed, threads=self.threads,
-            memory_gb=self.memory_gb,
+            memory_gb=self.memory_gb, sites=self._panel_sites(chrom, panel).select(pl.lit(chrom).alias("chrom"), *_KEY),
         )
         try:
             result = self.engine.run(job)
             sha256 = cache.file_sha256(result.vcf) if result.vcf.is_file() else None
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        rows = result.rows.filter(_true(pl.col("sent"))).select(*_KEY, "hap1", "hap2", "phased").cast({name: ENGINE_ROWS[name] for name in _KEY})
+        rows = result.rows.with_columns(phase_block()).filter(_true(pl.col("sent"))).select(*_KEY, "hap1", "hap2", "phase_block").cast({name: ENGINE_ROWS[name] for name in _KEY})
         if rows.select(_KEY).is_duplicated().any():
             raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, f"contig {chrom}: a place sent came back more than once")
         same = _true(pl.col("hap1") + pl.col("hap2") == pl.col("copies"))
         answer = target.join(rows, on=_KEY, how="inner", maintain_order="left").select(
-            "source_row", pl.when(same & _true(pl.col("phased"))).then(pl.col("hap1")).alias("_first"), (~same).alias("_disagrees")
+            "source_row", pl.when(same).then(pl.col("hap1")).alias("_first"), (~same).alias("_disagrees"), pl.col("phase_block").alias("_block")
         )
         return result, answer, sha256
 

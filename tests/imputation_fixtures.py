@@ -101,13 +101,15 @@ class StubEngine:
     returned as the phase; without it the first copy takes every alternate. `leave_out_probabilities`, `wrong_genotype`
     (every nth sent heterozygote comes back homozygous) and `unmarked` (filled places not marked imputed) each break one promise."""
 
-    name, version, sha256, map_format = "stub", "1", "0" * 64, "plink"
+    name, version, map_format = "stub", "1", "plink"
     gives_haplotype_probabilities = True
 
     def __init__(self, sites: pl.DataFrame, truth: list[list[int]] | None = None, *, leave_out_probabilities: bool = False, wrong_genotype: int = 0, unmarked: bool = False) -> None:
         self.sites, self.truth = sites, truth
         self.leave_out_probabilities, self.wrong_genotype, self.unmarked = leave_out_probabilities, wrong_genotype, unmarked
         self.jobs: list[EngineJob] = []
+        # A result is cached by the engine's digest: two stubs that answer otherwise are two programs.
+        self.sha256 = hashlib.sha256(repr((truth, leave_out_probabilities, wrong_genotype, unmarked)).encode()).hexdigest()
 
     def run(self, job: EngineJob) -> EngineResult:
         self.jobs.append(job)

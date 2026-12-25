@@ -88,7 +88,8 @@ _programs = count(1)
 
 def run(person: Loaded, panel: Panel, engine: StubEngine, **options: object) -> Phased:
     """One call. Each stub is a program of its own to the cache, which reads a result back by the engine's digest."""
-    if "sha256" not in vars(engine):
+    if not hasattr(engine, "_numbered"):
+        engine._numbered = True
         engine.sha256 = f"{next(_programs):064x}"
     return phase_from_panel(person, panel, engine, **{"genetic_map": None, "seed": 11, "repeats": 4, **options})
 
@@ -275,6 +276,62 @@ def test_a_genotype_the_engine_changed_leaves_ours_and_is_counted(panel: tuple) 
     assert any(warning.startswith(f"{changed.height} row(s) came back") for warning in phased.loaded.warnings)
     written = phased.loaded.calls.with_row_index("row").filter(pl.col("row").is_in(changed["row"].to_list())).collect()
     assert not written["phased"].explode().any()
+
+
+class Broken(StubEngine):
+    """The true phase, but not linked at the heterozygotes in `at` (positions): `phased` is false there, and from there on
+    the copies are the other way round, as a window that could not be linked comes. `seeds`: only those runs break."""
+
+    def __init__(self, *args: object, at: list[int], seeds: frozenset[int] | None = None, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self.at, self.seeds = at, seeds
+
+    def run(self, job: EngineJob) -> EngineResult:
+        result = super().run(job)
+        if self.seeds is not None and job.seed not in self.seeds:
+            return result
+        start = pl.col("pos").is_in(self.at) & (pl.col("hap1") != pl.col("hap2"))
+        turned = start.cum_sum() % 2 == 1
+        rows = result.rows.with_columns(
+            (pl.col("phased") & ~start).alias("phased"),
+            pl.when(turned).then("hap2").otherwise("hap1").alias("hap1"), pl.when(turned).then("hap1").otherwise("hap2").alias("hap2"),
+        )
+        return result.model_copy(update={"rows": rows})
+
+
+def test_a_break_the_engine_reports_starts_a_new_set_and_joins_nobody(panel: tuple) -> None:
+    """P4: a heterozygote not joined to the one before it begins a set. Skipping it would join its neighbours on a guess."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    person = facet_of(person_rows(sites, pair))
+    whole = run(person, source, StubEngine(sites, pair), repeats=0)
+    places = whole.sites.filter(pl.col("phased") & pl.col("pos").is_unique()).sort("row")
+    breaks = [places["pos"][places.height // 3], places["pos"][2 * places.height // 3]]
+    broken = run(person, source, Broken(sites, pair, at=breaks), repeats=0)
+
+    assert broken.sites["phased"].equals(whole.sites["phased"]), "the place itself is phased, in a set of its own making"
+    assert broken.joins["pos_b"].to_list() == [pos for pos in whole.joins["pos_b"] if pos not in breaks]
+    sets = broken.joins["phase_set"].unique(maintain_order=True).to_list()
+    assert sets == [whole.joins["phase_set"][0], *map(str, breaks)]
+    first = truth_first(sites, pair)
+    known = {r["row"]: first[(r["chrom"], r["pos"], r["ref"], r["alt"])] for r in broken.sites.filter(pl.col("phased")).iter_rows(named=True)}
+    assert all((known[a] == known[b]) == cis for a, b, cis in broken.joins.select("row_a", "row_b", "in_cis").iter_rows())
+
+
+def test_a_repeat_that_breaks_at_a_join_says_nothing_of_it(panel: tuple) -> None:
+    """P3: a repeat counts for or against a join only where it joined the two places itself."""
+    source, haplotypes = panel
+    sites, pair = sites_of(source), haplotypes[PERSON]
+    person = facet_of(person_rows(sites, pair))
+    whole = run(person, source, StubEngine(sites, pair), repeats=4)
+    places = whole.sites.filter(pl.col("phased") & pl.col("pos").is_unique()).sort("row")
+    pos = places["pos"][places.height // 2]
+    broken = run(person, source, Broken(sites, pair, at=[pos], seeds=frozenset({12})), repeats=4)
+    before, after = whole.joins.filter(pl.col("pos_b") == pos), broken.joins.filter(pl.col("pos_b") == pos)
+    lost = before["repeats"].item() - after["repeats"].item()
+    assert lost == before["agree"].item() - after["agree"].item() and lost in (0, 1)
+    assert broken.joins["agree"].equals(broken.joins["repeats"]), "no repeat is counted against a join it did not make"
+    assert broken.joins.height == whole.joins.height
 
 
 def test_a_scrambled_engine_brings_joins_to_half_right(tmp_path: Path) -> None:

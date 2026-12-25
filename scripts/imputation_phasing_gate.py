@@ -62,10 +62,11 @@ LIMIT_FACTOR = 2.0
 """A level is met while its share of wrong joins, on the person left out, is at most this many times the share it promises."""
 BLOCK_CM = 1.0
 """Joins are not independent: the uncertainty is taken over blocks of this many centimorgans."""
-MAX_QUALITY: int | None = None
+MAX_QUALITY: int | None = 30
 """The highest quality stated; None sets no limit. As the rule stands, a level at which no join is wrong comes out `open` when
 the people have about as many joins each: the calibration promises what twice one person's joins support, and one person's joins
-cannot show twice that. A limit of 30 would let such a level be met. It is part of the rule: change it before the runs are scored, never after."""
+cannot show twice that. A limit of 30 lets such a level be met, and only ever promises less. Set on 2026-12-25, before any run was
+scored; it is part of the rule and is not changed after."""
 Z95 = 1.959963984540054
 CONTROL_RANGE = (0.45, 0.55)
 """The share of wrong joins the scrambled panel must give, for every person: a coin toss, else the scoring is at fault."""

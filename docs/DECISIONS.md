@@ -251,3 +251,16 @@ Read by the pm as this one release: a later one is the person's again, as before
 Amends D15, which left the upload to the person.
 
 Rejected: holding 0.2.2 until the person is awake.
+
+## D17 — A lifted single `0/0` record no longer becomes a variant; reference blocks still do (2026-12-25)
+
+Amends D9. The person, asked whether to keep the path that turns a single `0/0` record lifted over a differing base into a
+derived variant, after RM355 measured it on HG002 against GIAB: "drop it".
+
+Why: for reference blocks the path is right where it can be checked (341 of 341 confident sites agree with GIAB's
+benchmark), but for single `0/0` records it is mostly wrong: of 31 such rows GIAB could judge 12, and 1 agreed (1 of 5 PASS,
+0 of 7 filtered). The caller's own `0/0` was usually the error. Rejected: keeping it as D9 had it (false variants in a
+release), and keeping PASS rows only (1 of 5 is no better).
+
+So: a lifted single `0/0` record over a base the target writes differently is not written as a variant; it is counted under
+its own reason and the lift says so. Reference blocks keep D9's behaviour. Ships before 0.3.0.

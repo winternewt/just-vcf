@@ -64,7 +64,7 @@ covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
 ## RM370 — Masked editions after RM342 and RM343
-**State:** building; on branch rm375-370-store-followups · **Owner:** lead
+**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
 
 Severity: low · Status: not started; RM342's and RM343's residuals
 
@@ -100,7 +100,7 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 before and after. RM348's first item (the held-out curve) waits on this.
 
 ## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** building; on branch rm375-370-store-followups · **Owner:** lead
+**State:** building; built on branch rm375-370-store-followups (509b053), merging on merge-rm375-rm370 · **Owner:** lead
 
 Severity: medium · Status: not started; RM374's residuals
 
@@ -127,6 +127,32 @@ its facet keeps no trace of `##source`; and a `##chrSet` fileset naming no code 
 field for how the codes were read (a schema bump, a store migration, a facet-guard entry): build it if the cost holds up.
 (5) The merge made `HaploidRule` follow `pgen_human` (RM368) rather than `chr_set is None` (RM360), so a fileset with a
 coded contig too long to be human gets no haploid X/Y rule: pin the combination with a test.
+
+## RM377 — Store and masked-edition residuals after RM375 and RM370
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM375's and RM370's residuals
+
+(1) Results cached before RM375 can no longer be found (their keys lack `read_key`) but are never swept: bump the layouts
+whose keys changed so the stale-version sweep removes them, or say why `clear_cache` is enough. (2) Ensembl 76–78's chrY
+(`a74384b1…`) is N over the PARs and over 78 runs (203,744 bases) inside UCSC hg38's chrY centromere entry (GJ212193.1,
+10,316,945–10,544,039), nowhere else: recognise it as a second masked chrY in `masked_contigs`, with packaged spans and
+provenance (measured, /cache/just-dna-cache/rm375/ensembl_78_vs_110_chrY_N_runs.txt). (3) The store records neither the
+edition nor the release a FASTA came from: record a stated edition alias at `add_fasta` once something reads it. (4) A CGA
+VCF written out loses its CGAPipeline caller and reloads as `blocks`: both fixes change the contract (write the caller line
+beside just-vcf's own, which also turns on CGA's GL÷10 reading on reload; or a `##just_vcf_absence_means` line, which any
+file could forge). Decide by which keeps a reload honest; a real fork goes to the person.
+
+## RM378 — D17: a lifted single `0/0` record is no longer written as a derived variant
+**State:** urgent; building on branch rm378-drop-single-refcall · **Owner:** lead
+
+Severity: high (false variants in a release) · Status: not started; D17, the person, 2026-12-25: "drop it"
+
+RM355 turns a single `0/0` record lifted over a base the target writes differently into a derived variant; on HG002 it agrees
+with GIAB at 1 of 12. Stop writing those rows: count them under their own reason in the lift's report, keep reference blocks'
+derived rows (341 of 341), and decide what becomes of the RM355 merge's `ref_block` case (a `0/0` naming an ALT that gains the
+target REF, 53edd08) and the older swap case (a `0/0` whose target base is its ALT becomes `1/1`) by the same evidence. Tests
+fail on main first; SCHEMA "Lifting", the CHANGELOG and `tests/test_liftover_derived_hg002.py` say it. Before 0.3.0.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

@@ -230,7 +230,7 @@ def _run_contig(
                     panel=contig, target=target, genetic_map=map_path, folder=job, impute=True, seed=seed, threads=threads, memory_gb=memory_gb
                 )
             )
-            # Checked here too, whatever the adapter did: a missing probability is a failed contig, never a best guess (B8).
+            _refuse_broken_promises(result.rows)
             check_engine_rows(result.rows, sites, result.decimals, need_haplotypes=True)
             output = file_sha256(result.vcf) if result.vcf.is_file() else None
     except EngineError as error:
@@ -240,6 +240,18 @@ def _run_contig(
         chrom=contig.chrom, state=ContigState.DONE, sent=target.height, returned=result.rows.height, runs=(result.run,), output_sha256=output
     )
     return run, result, map_digest
+
+
+def _refuse_broken_promises(rows: pl.DataFrame) -> None:
+    """What this module rests on, whatever the adapter checked: a filled place is marked so, and has every
+    probability. Either one missing fails the contig, never leaving a best guess (B8)."""
+    filled = ~pl.col("sent")
+    unmarked, bare = rows.select(
+        (filled & ~pl.col("imputed").fill_null(False)).sum().alias("unmarked"),
+        (filled & pl.any_horizontal(pl.col(name).is_null() for name in ("gp0", "gp1", "gp2", "ap1", "ap2"))).sum().alias("bare"),
+    ).row(0)
+    if unmarked or bare:
+        raise EngineError(FailureReason.ENGINE_OUTPUT_INVALID, f"{unmarked} filled record(s) not marked imputed, {bare} without all their probabilities")
 
 
 def _array_facet(loaded: Loaded, panel: Panel) -> dict:

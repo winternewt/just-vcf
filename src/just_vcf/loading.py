@@ -206,6 +206,7 @@ def load(
     stated_library: str | None = None,
     stated_aligner: str | None = None,
     stated_route: str | None = None,
+    sites: "pl.DataFrame | pl.LazyFrame | Path | str | None" = None,
 ) -> Loaded:
     """Load `source` (a path, or a `sniff` result for it) into the three frames, and the `links` between
     its facets when it holds several.
@@ -250,6 +251,16 @@ def load(
     (RM312), which `write_vcf` and `write_vcf_zarr` write it back under and which tells `normalize`,
     `rejoin_split` and `liftover` whether a list runs per ALT or per allele.
 
+    `sites` restricts a PLINK 2 fileset's load to the rows at a list of sites (RM372): a polars frame, or a parquet
+    or tab-separated file with a header, of `chrom` and `pos` (1-based) and optionally both `ref` and `alt`, where a
+    row is then kept only if both of the site's alleles are among its own, in either order (`loaders.pgen.SiteList`).
+    Contigs are matched as the rows read them (`schema.canonical_chrom`; a list naming `23` names contig 23). Every
+    variant is still decoded, but only the kept rows are read further, so a load at 51,802 sites of an 84M-variant
+    fileset holds and writes those rows alone. The list enters `facet_id` and the facet's `derivation_inputs` (`role`
+    `site_list`, its digest), `content_filter` is not inferred from the subset, and a warning counts the rows kept
+    and the listed sites with no row. Refused with `SiteListError` (a `ValueError`), before the file is read, where
+    the list cannot be read as one or the format is not a PLINK 2 fileset (`pgen`).
+
     A VCF's or Complete Genomics or key=value table's rows are spilled to parquet under `cache_dir()`,
     as a generation the same rows find again (`just_vcf.cache.Spill`), so a load run again never
     touches the files an earlier `Loaded` reads. An input polars-bio cannot read as it is is first
@@ -265,7 +276,8 @@ def load(
         raise ValueError("subject must be a non-empty label, or None for no subject")
     stated = stated_provenance(stated_library, stated_aligner, stated_route)
     keep = vcf.keep_names(keep_fields)
-    loaded = _load(source, sample, keep)
+    restriction = None if sites is None else pgen.site_list(sites)
+    loaded = _load(source, sample, keep, restriction)
     given = {name: value for name, value in {"subject": subject, **stated}.items() if value is not None}
     if not given:
         return loaded
@@ -293,7 +305,7 @@ def _aligner_disagreements(facets: pl.LazyFrame, stated: str | None) -> list[str
     return lines
 
 
-def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...] = ()) -> Loaded:
+def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...] = (), sites: "pgen.SiteList | None" = None) -> Loaded:
     cache.sweep_stale(cache.REWRITE_COPY, {"REWRITE_VERSION": vcf.REWRITE_VERSION})
     cache.sweep_stale(cache.FRAMES_SPILL, _FRAMES_VERSIONS)
     cache.sweep_stale(cache.WORK_COPY, _WORK_VERSIONS)
@@ -309,6 +321,9 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         raise vcf.KeepFieldsError(
             f"keep_fields applies to VCF, gVCF and VCF Zarr loads only: {sniffed.format} has no INFO or FORMAT fields ({', '.join(keep)})"
         )
+    if sites is not None and sniffed.format not in pgen.FORMATS:
+        # Never a load of the whole file in its place: the caller asked for those sites' rows alone.
+        raise pgen.SiteListError(f"sites restricts a PLINK 2 fileset's load only (pgen), not a {sniffed.format} load")
     # A damaged block hit before a facet is named (a VCF's header, a table read whole) names the source.
     with _damage_named(sniffed, None):
         if sniffed.format in vcf.FORMATS:
@@ -324,7 +339,7 @@ def _load(source: Path | str | Sniffed, sample: str | None, keep: tuple[str, ...
         if sniffed.format in nirvana.FORMATS:
             return _load_nirvana(sniffed, sample)
         if sniffed.format in pgen.FORMATS:
-            return _load_pgen(sniffed, sample)
+            return _load_pgen(sniffed, sample, sites)
         if sniffed.format in vcf_zarr.FORMATS:
             return _load_vcf_zarr(sniffed, sample, keep)
         return _load_rsid_table(sniffed)
@@ -479,9 +494,9 @@ def pgen_samples(source: Path | str | Sniffed) -> list[str]:
     return pgen.read_psam(psam).iids
 
 
-def _load_pgen(sniffed: Sniffed, sample: str | None) -> Loaded:
+def _load_pgen(sniffed: Sniffed, sample: str | None, sites: "pgen.SiteList | None" = None) -> Loaded:
     """A PLINK 2 fileset: one facet for the chosen sample, its REF as the `.pvar` writes it only where the
-    `.pgen` header states it is the reference's (`loaders.pgen`)."""
+    `.pgen` header states it is the reference's (`loaders.pgen`), at the `sites` listed where given (RM372)."""
     pvar_path, psam_path, pgi_path = _pgen_fileset(sniffed)
     psam = pgen.read_psam(psam_path)
     index = pgen.sample_index(psam, sample)
@@ -494,10 +509,13 @@ def _load_pgen(sniffed: Sniffed, sample: str | None) -> Loaded:
         options["pgi_sha256"] = file_sha256(pgi_path)
     if len(psam.iids) > 1:
         options["sample_index"] = index
+    if sites is not None:
+        # The rows at some sites are not the fileset's rows: another facet, never the spill of a whole load.
+        options["sites_sha256"] = sites.sha256
     facet_id = _facet_id(source_sha256, sniffed.member, sniffed.format, options=options)
     origin = _origin(sniffed, source_sha256)
     with _work_copy(origin, "pgen") as work:
-        return _load_pgen_rows(sniffed, facet_id, source_sha256, origin, work / "rows.parquet", psam, index, header, pvar)
+        return _load_pgen_rows(sniffed, facet_id, source_sha256, origin, work / "rows.parquet", psam, index, header, pvar, sites)
 
 
 def pgen_human(pvar: "pgen.PvarHeader", spans: dict[str, int], warnings: list[str]) -> bool:
@@ -526,31 +544,40 @@ def _load_pgen_rows(
     index: int,
     header: "pgen.PgenHeader",
     pvar: "pgen.PvarHeader",
+    sites: "pgen.SiteList | None" = None,
 ) -> Loaded:
     """Read the sample's rows once into a working parquet (with what the counts need), count them, and
     spill the `calls` frame from it. The build is read first: it places the PARs a male's haploid X and Y
-    rows are read outside of (RM360)."""
+    rows are read outside of (RM360). How the contigs are read is decided on every variant, a restricted
+    load's too (`pgen.scan_counts`, one pass: each collect makes polars-bio parse the whole `.pvar` again)."""
     stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
     contigs = pvar.contigs or []
     label, basis, label_warnings = _assembly_label(stated, contigs)
     variants = pgen.scan(sniffed.path, psam.iids[index])
     warnings: list[str] = []
-    human = pgen_human(pvar, pgen.contig_spans(variants.select("chrom", "start")), warnings)
+    scanned = pgen.scan_counts(variants.select("chrom", "start"))
+    human = pgen_human(pvar, scanned.spans, warnings)
     haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
     info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
-    pgen.calls_rows(variants, header, pvar, human, haploid, info).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    pgen.calls_rows(variants, header, pvar, human, haploid, info, sites).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
     rows = pl.scan_parquet(rows_path)
-    counts = pgen.stats(variants.select("chrom"), rows)
+    counts = {"unplaced": scanned.unplaced, "source_chroms": scanned.source_chroms, **pgen.stats(rows)}
     warnings = pgen.warnings_for(counts, header, pvar, haploid) + warnings
+    if sites is not None:
+        warnings.append(pgen.site_list_warning(rows, sites))
     spilled, _ = _spill(facet_id, pgen.to_calls_frame(rows, facet_id), empty(BLOCKS), origin)
     warnings += list(hint_warnings)
     warnings += label_warnings
     # Classes are counted at load only where every row states its REF; otherwise `resolve_ref` counts
     # them once it has read REF and derived the ALTs, over every row (RM301).
+    # A restricted load's rows are the sites the caller chose: their classes are counted, and no content filter is
+    # inferred from them.
     if counts["provisional"]:
         classes: dict = {}
     else:
-        classes, class_warnings = _variant_classes(facet_id, spilled, callset.stated_content_filters(pvar.meta), callset.named_content_filter(sniffed.path.name))
+        classes, class_warnings = _variant_classes(
+            facet_id, spilled, callset.stated_content_filters(pvar.meta), callset.named_content_filter(sniffed.path.name), infer_filter=sites is None
+        )
         warnings += class_warnings
     imputed_by = callset.imputation_marker(pvar.meta, list(pvar.info))
     # No read evidence: a fileset states no depth, quality or likelihood, so RM4 types it only where the
@@ -577,6 +604,7 @@ def _load_pgen_rows(
         "header_contigs": pvar.contigs,
         "dropped_fields": pgen.dropped_fields(pvar, psam),
         "ploidy_statements": pgen.ploidy_statements(psam, index),
+        "derivation_inputs": None if sites is None else [{"role": pgen.SITE_LIST_ROLE, "name": None, "sha256": sites.sha256}],
     }
     for warning in warnings:
         logger.warning("%s: %s", facet_id, warning)

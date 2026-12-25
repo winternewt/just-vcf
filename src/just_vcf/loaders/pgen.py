@@ -30,8 +30,15 @@ those), `[true, true]` or `[false, false]`; a homozygous call says nothing about
 
 **INFO.** polars-bio reads none; the loader reads END and the imputation qualities from the `.pvar` itself
 (`info_columns`, RM360).
+
+**A site list** (`load(..., sites=...)`, RM372) keeps the rows at the sites it lists (`SiteList`): every
+variant is still decoded (polars-bio cannot be handed a list of sites, `docs/POLARS_BIO_PENDING_FIXES.md` P34), but
+only the kept rows are read further, written, counted and sorted. Each row keeps its `.pvar` index, which the
+per-variant REF flags and the INFO lines are met by, and how the fileset's contigs are read (`loading.pgen_human`)
+is decided on every variant, so a kept row reads as it does in a load of the whole fileset.
 """
 
+import hashlib
 import io
 import logging
 import struct
@@ -77,6 +84,94 @@ SPLIT_PAR_NAMES: dict[str, str] = {"PAR1": "XY", "PAR2": "XY"}
 """`plink2 --split-par`'s names for X's pseudo-autosomal rows, which PLINK reads as its code 25 (RM360): read as
 `XY`, the contig `schema.PLINK_CONTIG_CODES` maps 25 to (placed on X by `resolve_ref`, PAR to `karyotype`), under the
 same rule as the codes, only where the `.pvar` declares no chromosome set. The name is kept in `contig_map`."""
+
+
+SITE_LIST_ROLE = "site_list"
+"""The `role` of a restricted load's site list in the facet's `derivation_inputs` (RM372)."""
+
+
+class SiteListError(ValueError):
+    """A site list `load` cannot read: not a frame or a parquet or tab-separated file with a header, no `chrom` or
+    `pos` column, only one of `ref` and `alt`, a blank contig or a position that is not a whole number of 1 or more,
+    or given for a format other than a PLINK 2 fileset. Carries no row."""
+
+
+@dataclass(frozen=True)
+class SiteList:
+    """The sites a restricted load keeps rows at (RM372): `chrom` read by `schema.canonical_chrom` (PLINK's codes are
+    not read here: a list naming `23` names contig 23), `pos` 1-based, and with `alleles` the site's two alleles,
+    unordered (`allele_lo`, `allele_hi`), so a row is kept where both are among its own; one row per distinct site,
+    sorted."""
+
+    frame: pl.DataFrame
+    alleles: bool
+    sha256: str
+    """Over the sorted rows as tab-separated lines: what `facet_id` and `derivation_inputs` digest."""
+
+    @property
+    def positions(self) -> pl.DataFrame:
+        """One row per distinct (`chrom`, `pos`)."""
+        return self.frame.select("chrom", "pos").unique(maintain_order=True)
+
+
+def site_list(sites: "pl.DataFrame | pl.LazyFrame | Path | str") -> SiteList:
+    """`sites` read as a `SiteList`: a frame, or a parquet file (by its magic) or a tab-separated file with a header
+    line, with columns `chrom` and `pos` and optionally both `ref` and `alt`; any other column is not read. Refused
+    with `SiteListError` where it cannot be read as one; an empty list is a list (a load keeps no row)."""
+    if isinstance(sites, (str, Path)):
+        path = Path(sites)
+        if not path.is_file():
+            raise SiteListError("the site list is not a file")
+        with path.open("rb") as handle:
+            parquet = handle.read(4) == b"PAR1"
+        frame = pl.read_parquet(path) if parquet else pl.read_csv(path, separator="\t", infer_schema=False)
+    elif isinstance(sites, pl.LazyFrame):
+        frame = sites.collect()
+    elif isinstance(sites, pl.DataFrame):
+        frame = sites
+    else:
+        raise SiteListError(f"a site list is a polars frame or a path, not {type(sites).__name__}")
+    names = frame.columns
+    if "chrom" not in names or "pos" not in names:
+        raise SiteListError("a site list names its columns chrom and pos (and optionally ref and alt)")
+    if ("ref" in names) != ("alt" in names):
+        raise SiteListError("a site list gives both ref and alt, or neither")
+    alleles = "ref" in names
+    read = frame.select(
+        pl.col("chrom").cast(pl.String).str.strip_chars(),
+        pl.col("pos").cast(pl.String).str.strip_chars().cast(pl.Int64, strict=False).alias("pos"),
+        *([pl.col("ref").cast(pl.String).str.to_uppercase(), pl.col("alt").cast(pl.String).str.to_uppercase()] if alleles else []),
+    )
+    blank = read.filter(pl.col("chrom").is_null() | (pl.col("chrom") == "")).height
+    unreadable = read.filter(pl.col("pos").is_null() | (pl.col("pos") < 1) | (pl.col("pos") > 0xFFFFFFFF)).height
+    missing = read.filter(pl.col("ref").is_null() | pl.col("alt").is_null()).height if alleles else 0
+    if blank or unreadable or missing:
+        raise SiteListError(
+            f"the site list has {blank} row(s) with no contig, {unreadable} whose position is not a whole number from 1 to "
+            f"{0xFFFFFFFF}, and {missing} with an allele missing"
+        )
+    read = read.with_columns(canonical_chrom_expr("chrom").alias("chrom"), pl.col("pos").cast(pl.UInt32))
+    if alleles:
+        ordered = pl.col("ref") <= pl.col("alt")
+        read = read.select(
+            "chrom",
+            "pos",
+            pl.when(ordered).then("ref").otherwise("alt").alias("allele_lo"),
+            pl.when(ordered).then("alt").otherwise("ref").alias("allele_hi"),
+        )
+    columns = ["chrom", "pos", *(["allele_lo", "allele_hi"] if alleles else [])]
+    read = read.select(columns).unique().sort(columns)
+    digest = hashlib.sha256("".join("\t".join(str(value) for value in row) + "\n" for row in read.iter_rows()).encode()).hexdigest()
+    return SiteList(frame=read, alleles=alleles, sha256=digest)
+
+
+def row_chrom(column: str, human: bool) -> pl.Expr:
+    """A fileset's contig names as its rows read them: PLINK's codes 23 to 26 (`schema.PLINK_CODE_NAMES`) and
+    `--split-par`'s PAR1 and PAR2 (`SPLIT_PAR_NAMES`) only where the set is human's (`loading.pgen_human`); under a
+    `##chrSet` each is a contig of its own, as written (RM357, RM360), and so past 26 or past a human length (RM368)."""
+    if not human:
+        return canonical_chrom_expr(column)
+    return pl.when(pl.col(column).is_in(list(SPLIT_PAR_NAMES))).then(pl.lit("XY")).otherwise(canonical_chrom_expr(column, plink_codes=True))
 
 
 def contig_map_of(source_chroms: list[str], human: bool) -> list[dict[str, str]]:
@@ -405,6 +500,7 @@ def calls_rows(
     human: bool,
     haploid: HaploidRule | None = None,
     info: pl.LazyFrame | None = None,
+    sites: SiteList | None = None,
 ) -> pl.LazyFrame:
     """`calls` rows (without `facet_id`) for the one sample `variants` holds, plus `source_chrom`; rows on
     chromosome 0 are left out (`stats` counts them). `human` reads PLINK's codes 23 to 26 as X, Y, XY and MT
@@ -412,7 +508,8 @@ def calls_rows(
     missing calls on X and Y outside the PARs are written with one allele, and a stored dosage there is
     withheld: its scale on a haploid call is not stated here. `info` (`info_columns`) gives INFO END, read as a
     symbolic allele's extent where REF is stated, and the imputation qualities, read on every row (an r² does
-    not depend on which allele is REF)."""
+    not depend on which allele is REF). With `sites` only the rows at a listed site are kept (`restrict`), each
+    after its `.pvar` index is taken, so its REF flag and its INFO line are its own."""
     if pvar.bim_order or header.provisional in (Provisional.ALL, Provisional.UNSTATED):
         provisional: pl.Expr = pl.lit(True)
     elif header.provisional is Provisional.PER_VARIANT:
@@ -429,6 +526,12 @@ def calls_rows(
     # decides the span (`AT`/`A` is a deletion or an insertion), and a lone `A` would read as a base at `pos`.
     one_base_site = alleles.list.eval(pl.element().str.contains(r"^[ACGT]$")).list.all()
     indexed = variants.with_row_index("_variant")
+    if sites is not None:
+        indexed = restrict(indexed, sites, row_chrom("chrom", human), pl.col("start").cast(pl.UInt32), pl.concat_list(pl.col("ref"), pl.col("alt")))
+        if info is not None:
+            # The INFO lines too, by their own CHROM and POS: a join holds its right side whole, so the whole `.pvar`'s
+            # INFO would otherwise be held; a line whose CHROM or POS is not its row's is not read in either case.
+            info = restrict(info, sites, row_chrom("_info_chrom", human), pl.col("_info_pos").cast(pl.UInt32, strict=False), None)
     if info is None:
         met = pl.lit(None, dtype=pl.Boolean)
         info_values = [pl.lit(None, dtype=pl.Int64).alias("info_END"), *[pl.lit(None, dtype=pl.List(pl.String)).alias(f"info_{key}") for key in IMPUTATION_QUALITY]]
@@ -454,14 +557,7 @@ def calls_rows(
         )
         .filter(~pl.col("source_chrom").is_in(sorted(UNPLACED_CHROMS)))
         .with_columns(
-            # PLINK's codes 23 to 26 (`schema.PLINK_CODE_NAMES`) and `--split-par`'s PAR1 and PAR2 (`SPLIT_PAR_NAMES`)
-            # only where the set is human's (`loading.pgen_human`): under a `##chrSet` each is a contig of its own, as
-            # written (RM357, RM360), and so past 26 or past a human length (RM368).
-            (
-                pl.when(pl.col("source_chrom").is_in(list(SPLIT_PAR_NAMES))).then(pl.lit("XY")).otherwise(canonical_chrom_expr("source_chrom", plink_codes=True))
-                if human
-                else canonical_chrom_expr("source_chrom")
-            ).alias("chrom"),
+            row_chrom("source_chrom", human).alias("chrom"),
             ids_expr("id").alias("ids"),
             # Guarded: a `list.gather` over a batch of null genotypes makes a list of a Null inner type (CLAUDE.md §5).
             # A missing hardcall is a no-call of both alleles, as VCF's `./.` reads: `[null, null]`, not unreadable.
@@ -495,6 +591,37 @@ def calls_rows(
     return rows
 
 
+def restrict(rows: pl.LazyFrame, sites: SiteList, chrom: pl.Expr, pos: pl.Expr, alleles: pl.Expr | None) -> pl.LazyFrame:
+    """The `rows` at a site of `sites`, met by `chrom` and `pos` as the rows read them and, where the list gives
+    alleles and `alleles` is given, where both of the site's are among the row's (REF and ALTs as the `.pvar` writes
+    them, in either order). The rows' own order and columns are kept; a row two listed sites meet is kept once."""
+    keyed = rows.with_columns(chrom.alias("_site_chrom"), pos.alias("_site_pos"))
+    keys = {"left_on": ["_site_chrom", "_site_pos"], "right_on": ["chrom", "pos"]}
+    if not sites.alleles or alleles is None:
+        kept = keyed.join(sites.positions.lazy(), how="semi", maintain_order="left", **keys)
+    else:
+        kept = (
+            keyed.with_columns(alleles.alias("_site_alleles"))
+            .join(sites.frame.lazy(), how="inner", maintain_order="left", **keys)
+            .filter(pl.col("_site_alleles").list.contains(pl.col("allele_lo")) & pl.col("_site_alleles").list.contains(pl.col("allele_hi")))
+            .drop("allele_lo", "allele_hi", "_site_alleles")
+        )
+        # Two listed allele pairs can both sit in one multi-allelic row: keep it once, in its place.
+        kept = kept.filter(pl.col("_variant").is_first_distinct())
+    return kept.drop("_site_chrom", "_site_pos")
+
+
+def site_list_warning(rows: pl.LazyFrame, sites: SiteList) -> str:
+    """The one line a restricted load says (RM372): the rows kept and the listed sites none of them is at."""
+    kept = rows.select(pl.len()).collect().item()
+    missed = sites.positions.lazy().join(rows.select("chrom", "pos").unique(), on=["chrom", "pos"], how="anti").select(pl.len()).collect().item()
+    by_alleles = " whose alleles are both among the row's" if sites.alleles else ""
+    return (
+        f"load restricted to {sites.positions.height} listed site(s){by_alleles}: {kept} row(s) kept, {missed} listed site(s) "
+        "with no row; the fileset's other variants are not in the facet"
+    )
+
+
 def _haploid_columns(haploid: HaploidRule | None) -> list[pl.Expr]:
     """`gt`, `gt_alleles` and `dosage` cut to one allele where `haploid` says (homozygous or missing calls on X
     and Y outside the PARs), with `_haploid` (written so), `_het_haploid` (a het there, kept as two alleles) and
@@ -515,22 +642,34 @@ def _haploid_columns(haploid: HaploidRule | None) -> list[pl.Expr]:
     ]
 
 
-def contig_spans(variants: pl.LazyFrame) -> dict[str, int]:
-    """Per contig as the `.pvar` names it, the highest position on it: what tells a headerless `.pvar` or `.bim`'s set
-    from a human one where no `##contig` length does (`loading.pgen_human`)."""
-    spans = variants.group_by("chrom").agg(pl.col("start").max()).collect()
-    return {chrom: int(end) for chrom, end in spans.iter_rows() if end is not None}
+@dataclass(frozen=True)
+class ScanCounts:
+    """What one pass over the fileset's variants (no genotype read) gives the load: the highest position per contig
+    as the `.pvar` names it, which tells a headerless `.pvar` or `.bim`'s set from a human one where no `##contig`
+    length does (`loading.pgen_human`), the variants on chromosome 0, and every other contig name in order."""
+
+    spans: dict[str, int]
+    unplaced: int
+    source_chroms: list[str]
 
 
-def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:
-    """The counts the warnings and the facet need: from the scan, the rows on chromosome 0 and every contig
-    name as the `.pvar` writes it; from `calls_rows` output (its private columns kept), the rest."""
+def scan_counts(variants: pl.LazyFrame) -> ScanCounts:
+    """`ScanCounts` over every variant of the scan, in one pass: each collect makes polars-bio parse the whole
+    `.pvar` again (RM372)."""
+    per_contig = variants.group_by("chrom").agg(pl.col("start").max().alias("end"), pl.len().alias("rows")).collect()
+    unplaced = sorted(UNPLACED_CHROMS)
+    return ScanCounts(
+        spans={chrom: int(end) for chrom, end, _ in per_contig.iter_rows() if end is not None},
+        unplaced=int(per_contig.filter(pl.col("chrom").is_in(unplaced))["rows"].sum()),
+        source_chroms=sorted(chrom for chrom in per_contig["chrom"].to_list() if chrom is not None and chrom not in UNPLACED_CHROMS),
+    )
+
+
+def stats(rows: pl.LazyFrame) -> dict:
+    """The counts the warnings and the facet need from `calls_rows` output (its private columns kept); the scan's
+    own come from `scan_counts`."""
     stored = pl.col("_ds_stored").is_not_null()
     provisional = pl.col("_provisional")
-    scanned = variants.select(
-        pl.col("chrom").is_in(sorted(UNPLACED_CHROMS)).sum().alias("unplaced"),
-        pl.col("chrom").filter(~pl.col("chrom").is_in(sorted(UNPLACED_CHROMS))).unique().sort().implode().alias("source_chroms"),
-    )
     counted = rows.select(
         pl.len().alias("rows"),
         pl.col("_gt16").is_null().sum().alias("no_call"),
@@ -548,8 +687,7 @@ def stats(variants: pl.LazyFrame, rows: pl.LazyFrame) -> dict:
         (pl.col("chrom") == "X").sum().alias("x_rows"),
         (pl.col("chrom") == "XY").sum().alias("xy_rows"),
     )
-    first, second = pl.collect_all([scanned, counted])
-    return {**first.row(0, named=True), **second.row(0, named=True)}
+    return counted.collect().row(0, named=True)
 
 
 def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader, haploid: HaploidRule | None = None) -> list[str]:

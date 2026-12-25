@@ -4,6 +4,18 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`load(pgen, sites=...)`: a PLINK 2 fileset's load restricted to a list of sites** (RM372). A frame, or a parquet
+  or tab-separated file, of `chrom` and `pos` and optionally both `ref` and `alt` (a row is then kept where both are
+  among its alleles, in either order). Each kept row reads as in a load of the whole fileset: its `.pvar` index, which
+  per-variant REF flags and INFO lines are met by, is taken before the restriction, and the PLINK codes are decided on
+  every variant. The facet is its own: the list's digest enters `facet_id` and `derivation_inputs` (`role` `site_list`),
+  no `content_filter` is inferred from the subset, and a warning counts the rows kept and the sites with no row. Every
+  variant is still decoded (polars-bio's pushed-down `is_in` costs 7 to 12 ns per variant per listed value, P34), so the
+  list is a join after the scan; the rows not kept are never written, counted or sorted. Any other format given `sites`
+  is refused (`SiteListError`, exported) before it is read. Beside it, the scan-side counts (contig spans, rows on
+  chromosome 0, contig names) are one pass where they were two: polars-bio parses the whole `.pvar` again for every
+  collect. Minor (a new keyword).
+
 - **A load spill streams a part already in canonical order instead of sorting it in memory** (RM372, F44). Each part
   of a load's spill was sorted in memory, which holds every column of the part: about 0.7 KB a row, so a contig of 6.7M
   rows (chromosome 1 of the 84M-variant HGDP+1kGP fileset) held 5 GB or more. `canonical_parts` now sorts the part's

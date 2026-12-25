@@ -394,7 +394,8 @@ ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 def _pvar_head(pvar: Path, compressed: bool) -> list[str] | None:
     """The `.pvar`'s lines up to the first that is neither a `##` line nor blank, that one included. A zstd-compressed
     one is read through polars (`scan_lines` decompresses it, on both majors) a growing number of lines at a time, so
-    only its head is decompressed (RM380); None where that head is not UTF-8 text, which polars refuses."""
+    only its head is decompressed (RM380); None where that head is not UTF-8 text, which polars refuses. A stream cut
+    short before the head ends is refused (`PgenFilesetError`): the fileset cannot be read."""
     ends = lambda line: not line.startswith("##") and line.strip() != ""  # noqa: E731
     if not compressed:
         lines: list[str] = []
@@ -409,6 +410,9 @@ def _pvar_head(pvar: Path, compressed: bool) -> list[str] | None:
             lines = scan_text_lines(pvar, "line").head(count).collect().to_series().to_list()
         except pl.exceptions.ComputeError:
             return None
+        except OSError as error:
+            # polars' zstd reader: a frame cut short, which polars-bio cannot read either.
+            raise PgenFilesetError(f"the .pvar.zst is not a whole zstd stream ({error})") from None
         end = next((at for at, line in enumerate(lines) if ends(line)), None)
         if end is not None:
             return lines[: end + 1]

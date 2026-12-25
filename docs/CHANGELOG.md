@@ -35,7 +35,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   lengths, though the header names `chr1` above rows named `1`), `header_contigs` and the digest, and a male's X and Y
   are read haploid outside GRCh38's PARs instead of along the whole of X. Its INFO column is read only where the header
   declares END, SVLEN or an imputation quality, since reading it decompresses the rows once more (HGDP+1kGP declares
-  none; a warning says so). A head that is not UTF-8 text stays unread, with a warning. **Values change** for such
+  none; a warning says so). A head that is not UTF-8 text stays unread, with a warning; a stream cut short before
+  its head ends (polars-bio cannot read it either) is refused with `PgenFilesetError`. **Values change** for such
   facets' build fields and their males' X and Y PAR rows. Patch.
 
 - **A `pgen` load parses the `.pvar` once, and leaves no table registered** (RM380 item 1, P34). polars-bio's

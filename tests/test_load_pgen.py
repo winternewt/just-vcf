@@ -452,6 +452,20 @@ def test_a_zstd_pvar_reads_info_only_where_its_header_declares_a_key_read(tmp_pa
     assert read["ac_plain"] == ([0.5], [])
 
 
+def test_a_zstd_pvar_cut_short_is_refused(tmp_path: Path) -> None:
+    """A `.pvar.zst` that is a zstd magic and nothing more, or a frame cut in half, cannot be read by polars-bio either:
+    refused with the fileset's error, which carries no path (RM380)."""
+    path = write_fileset(tmp_path, "set", ONE, ["S"], meta=GRCH37_CONTIGS)
+    zst = zstd_pvar(path)
+    whole = zst.read_bytes()
+    for cut in (whole[:4], whole[: len(whole) // 2]):
+        zst.write_bytes(cut)
+        with pytest.raises(PgenFilesetError, match="not a whole zstd stream"):
+            read_pvar_header(zst)
+        with pytest.raises(PgenFilesetError, match="not a whole zstd stream"):
+            load(path)
+
+
 def test_a_zstd_pvar_whose_head_is_not_text_is_not_read(tmp_path: Path) -> None:
     path = write_fileset(tmp_path, "set", ONE, ["S"], meta=GRCH37_CONTIGS)
     pvar = path.with_suffix(".pvar")

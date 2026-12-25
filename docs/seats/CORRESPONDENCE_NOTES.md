@@ -28,7 +28,7 @@ The inbox is the state: `docs/FEEDBACK.md` (next id S16) and `docs/FEEDBACK_HIST
 Open: S12 (just-dna-lite: labels for non-human assemblies), on the person's desk as
 [#995](https://github.com/fogbank-isles/desk/issues/995), default "stay human-only"; just-dna-lite was told so through
 the secretaries (zulip 654694030). When #995 is answered: reply under S12, archive it, relay the answer the same way.
-S11 (mean-filled panel sites) went to the lead as RM346, on main since 25d09b4, unreleased; the scripts are no longer
+S11 (mean-filled panel sites) went to the lead as RM346, on main since 25d09b4; 0.2.2 is v0.2.1 plus RM346 alone (D15, desk #1005, being cut 2026-12-25, upload the person's): once PyPI shows 0.2.2, tell just-dna-lite S11 shipped; the scripts are no longer
 needed (told 654774824). S13 (non-human contigs 23-26 read as X/Y/XY/MT) is RM357; S14 (PLINK 2 loader) is RM358, S15 (test files, VCF Zarr loader) is RM359,
 PLINK 1 not planned. When a release carries RM346, RM357 or RM358, tell just-dna-lite through the secretaries. #995 got an
 **Update:** (option 2's "nothing guesses" was false until RM357). Reports from just-dna-lite reach this seat relayed by

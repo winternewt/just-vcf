@@ -73,7 +73,7 @@ it is registered too late or detects too loosely.
 |---|---|
 | `loaders.vcf` | `vcf`, `vcf_cgi`, `vcf_freebayes_varscan2`, `vcf_no_meta`, `bcf` |
 | `loaders.rsid_table` | `23andme`, `23andme_csv`, `living_dna`, `selfdecode`, `plink_23`, `genes_for_good`, `genes_for_good_imputed`, `wegene`, `23mofang`, `dna_land`, `adntro`, `tellmegen`, `rsid_table`, `rsid_table_headerless` |
-| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `myheritage`, `23andme_alleles`, `ftdna_famfinder`, `circledna`, `mapmygenome`, `diagnomics`, `named_genotype_table`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report` |
+| `loaders.table` | `ancestrydna`, `ftdna`, `ftdna_space`, `myheritage`, `23andme_alleles`, `ftdna_famfinder`, `circledna`, `mapmygenome`, `diagnomics`, `named_genotype_table`, `rsid_result_csv`, `color_genotypes`, `decodeme`, `genos`, `illumina_final_report`, `genomestudio_table` |
 | `loaders.keyvalue` | `freebayes_varscan2_keyvalue`: one facet per caller (SCHEMA Decision 8) |
 | `loaders.cgi` | `cgi_var`, `cgi_master_var`: Complete Genomics loci into calls and blocks |
 | `loaders.site_tables` | `casava_snp_table`, `casava_indel_table`, `soapsnp_cns`, `ftdna_bigy`, `color_variant_set`, `get_evidence_gff`: tables that state REF at each site |
@@ -114,6 +114,14 @@ missing allele; an indel's `AT/A` keeps its text with `gt_alleles` null, since n
 `snps` reads the file as an exome; the file says neither exome nor genome, so `callset_type` is null (never `wgs`,
 never `array`) and an absent site is unknown. Its contigs are named as a pipeline names them, so PLINK's 23 to 26
 are not read (`table.SEQUENCED`). Rows without an rsid keep their `chrom:pos:allele` name as id.
+
+**A GenomeStudio table with R's column names** (`genomestudio_table`, RM325): `SNP Name` or `SNP.Name`,
+`Allele1...Plus`, `Chr`, `Position`, `Sample.ID` and the other columns of a Full Data Table, with no `[Header]` or
+`[Data]` section, as `snps` reads Mapmygenome's older export. The file names no vendor, so the facet claims
+GenomeStudio's (`Illumina`), as a Final Report's does. It is read as a Final Report with one plus-strand allele per
+column is: only the Plus columns, refused (`TableLayoutError`) where the export has only Top, Forward or Design;
+the id is `rsID` where the export has that column, else `SNP Name`; the sample comes from `Sample.ID`; the chip is
+inferred by marker overlap; no build is stated.
 
 Both array loaders, `loaders.rsid_table` (an appended export included) and `loaders.table`, drop a row
 on chromosome `0` and count it in one warning: it is a probe the manifest leaves unplaced (PLINK,

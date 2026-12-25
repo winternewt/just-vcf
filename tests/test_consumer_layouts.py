@@ -11,7 +11,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from just_vcf import load
+from just_vcf import TableLayoutError, load
 from just_vcf.sniff import SniffOutcome, sniff
 
 ROWS_23 = (
@@ -299,3 +299,55 @@ def test_circledna_reads_slashed_alleles_and_never_a_whole_genome(tmp_path: Path
 def test_circledna_needs_its_first_line_and_its_column_line(tmp_path: Path) -> None:
     for broken in (CIRCLE_HEAD.replace("# Circle\n", "# exome\n"), CIRCLE_HEAD.replace("# MARKERNAME", "MARKERNAME")):
         assert sniff(_write(tmp_path, broken)).format != "circledna"
+
+
+# --- a GenomeStudio table with R's column names (Mapmygenome's older export) -------------------------
+
+_GS_NAMES = (
+    "SNP Name\trsID\tSample.ID\tAllele1...Top\tAllele2...Top\tGC.Score\tSample.Name\tAllele1...Forward\t"
+    "Allele2...Forward\tAllele1...Plus\tAllele2...Plus\tChr\tPosition\tGT.Score\tILMN.Strand\tB.Allele.Freq\n"
+)
+_GS_ROWS = (
+    # name, rsID, sample, top1, top2, gc, sample name, fwd1, fwd2, plus1, plus2, chr, pos, gt, strand, baf
+    ("rs4477212", "rs4477212", "A", "A", "T", "T", "A", "A", "1", "82154"),
+    ("GSA-rs3094315", "rs3094315", "A", "G", "T", "C", "A", "G", "1", "752566"),
+    ("rs3131972", "rs3131972", "--", "--", "--", "--", "--", "--", "1", "752721"),
+    ("rs12562034", "rs12562034", "C", "C", "G", "G", "G", "G", "1", "768448"),
+    ("rs11240777", "rs11240777", "A", "G", "T", "C", "C", "T", "1", "798959"),
+)
+
+
+def _gs_table(with_rsid: bool = True, names: str = _GS_NAMES) -> str:
+    rows = [
+        "\t".join((name, rsid, "0", top1, top2, "0.9", "NA", fwd1, fwd2, plus1, plus2, chrom, pos, "0.8", "TOP", "0.5"))
+        for name, rsid, top1, top2, fwd1, fwd2, plus1, plus2, chrom, pos in _GS_ROWS
+    ]
+    text = names + "\n".join(rows) + "\n"
+    if not with_rsid:
+        text = "\n".join("\t".join(f for i, f in enumerate(line.split("\t")) if i != 1) for line in text.splitlines()) + "\n"
+        text = text.replace("SNP Name", "SNP.Name")
+    return text
+
+
+@pytest.mark.parametrize("with_rsid", [True, False], ids=["rsid-column", "snp-name-only"])
+def test_a_genomestudio_table_reads_its_plus_strand_columns(tmp_path: Path, with_rsid: bool) -> None:
+    path = _write(tmp_path, _gs_table(with_rsid))
+    assert (sniff(path).format, sniff(path).build) == ("genomestudio_table", None)
+    loaded = load(path)
+    facet = loaded.facets.collect()
+    assert facet.select("vendor", "assembly_label", "callset_type", "sample").row(0) == ("Illumina", None, "array", "0")
+    calls = loaded.calls.collect().sort("pos")
+    assert calls["gt_alleles"].to_list() == [["A", "A"], ["A", "G"], [None, None], ["G", "G"], ["C", "T"]]
+    first_ids = calls["ids"].list.first().to_list()
+    assert first_ids[1] == ("rs3094315" if with_rsid else "GSA-rs3094315"), "rsID is the id where the export has it"
+    dropped = set(facet["dropped_fields"][0])
+    assert {"Allele1...Top", "Allele1...Forward", "GC.Score", "B.Allele.Freq"} <= dropped
+    assert ("SNP Name" in dropped) is with_rsid
+
+
+def test_a_genomestudio_table_without_plus_alleles_is_refused(tmp_path: Path) -> None:
+    text = _gs_table().replace("Allele1...Plus", "Allele1...Design").replace("Allele2...Plus", "Allele2...Design")
+    path = _write(tmp_path, text)
+    assert sniff(path).format == "genomestudio_table"
+    with pytest.raises(TableLayoutError, match="allele1_plus.*not the genomic plus strand"):
+        load(path)

@@ -75,13 +75,13 @@ VENDOR_23 = ("wegene", "23mofang", "dna_land", "adntro", "tellmegen")
 NAMED = ("mapmygenome", "diagnomics", "named_genotype_table")
 PAIRED = ("23andme_alleles", "ftdna_famfinder")
 """Exports with a commented column line over one allele per column (RM325), read by `loaders.table`."""
-RM325_TABLES = (*NAMED, *PAIRED, "circledna")
+RM325_TABLES = (*NAMED, *PAIRED, "circledna", "genomestudio_table")
 """Every RM325 format `loaders.table` reads."""
 """Tables found by a column line that is not a comment (RM325), read by `loaders.table`."""
 SINGLE_TABLES = (
     "illumina_final_report", "ancestrydna", "genos", "color_genotypes", "decodeme", "ftdna", "ftdna_space",
     "genes_for_good_imputed", "genes_for_good", "23andme", "23andme_csv", "living_dna", "selfdecode", "plink_23",
-    "rsid_result_csv", "rsid_table", *VENDOR_23, "myheritage", *NAMED, *PAIRED, "circledna",
+    "rsid_result_csv", "rsid_table", *VENDOR_23, "myheritage", *NAMED, *PAIRED, "circledna", "genomestudio_table",
 )
 """Genotype-table formats whose load returns one facet (`rsid_table_headerless` can return two)."""
 TEXT_TABLES = (*SINGLE_TABLES, "rsid_table_headerless", APPENDED)
@@ -187,7 +187,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
     **_each(("rsid_result_csv", "rsid_table", "rsid_table_headerless", "named_genotype_table", APPENDED), ("vendor",), (
         "A generic layout: the spec's vendor is `unknown`, and nothing in the file names one."
     )),
-    **_each(tuple(f for f in SINGLE_TABLES if f not in ("color_genotypes", "illumina_final_report", "genos")) + ("rsid_table_headerless", APPENDED), ("sample",), _NO_SAMPLE),
+    **_each(tuple(f for f in SINGLE_TABLES if f not in ("color_genotypes", "illumina_final_report", "genos", "genomestudio_table")) + ("rsid_table_headerless", APPENDED), ("sample",), _NO_SAMPLE),
     ("illumina_final_report", "sample"): "The example's `[Data]` section has no `Sample ID` column, the one place a Final Report names its sample.",
     ("genos", "sample"): "The example has no `##Sample=` line, the one place a Genos export names its sample.",
     **_each(("illumina_final_report",), ("assembly_label", "assembly_label_basis"), (
@@ -198,7 +198,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "deCODEme states its build in the info member beside the genotypes (`_sibling_build`); this one-member "
         "archive has none."
     )),
-    **_each(("ftdna", "ftdna_space", "rsid_result_csv", "rsid_table", "rsid_table_headerless", "23mofang", "dna_land", "tellmegen", "myheritage", "diagnomics", "named_genotype_table", "ftdna_famfinder", "circledna"), ("assembly_label", "assembly_label_basis"), (
+    **_each(("ftdna", "ftdna_space", "rsid_result_csv", "rsid_table", "rsid_table_headerless", "23mofang", "dna_land", "tellmegen", "myheritage", "diagnomics", "named_genotype_table", "ftdna_famfinder", "circledna", "genomestudio_table"), ("assembly_label", "assembly_label_basis"), (
         "The layout states no build (the spec has no build hint); `resolve_ref` infers one from the rows (F9)."
     )),
     **_each(("plink_23",), ("assembly_label", "assembly_label_basis"), (
@@ -228,7 +228,7 @@ NULL_REASONS: dict[tuple[str, str], str] = {
         "The layout states no chip, and is read as 23andMe's only when it carries 23andMe's `i…` ids, which the "
         "example does not (`chip._23ANDME_LAYOUT`)."
     )),
-    **_each(("ftdna", "ftdna_space", "ftdna_famfinder", "rsid_result_csv", "myheritage"), ("chip", "chip_basis"), _FEW_OVERLAP),
+    **_each(("ftdna", "ftdna_space", "ftdna_famfinder", "rsid_result_csv", "myheritage", "genomestudio_table"), ("chip", "chip_basis"), _FEW_OVERLAP),
     **_each(("23andme", "23andme_csv"), ("chip", "chip_basis"), _NO_BAND_23),
     **_each((APPENDED,), ("chip", "chip_basis"), (
         "Not inferred: the 23andMe rule reads the first layout's rows, and no rule reads the appended layout's (F3)."

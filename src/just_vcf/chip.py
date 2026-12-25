@@ -231,7 +231,9 @@ def inferred_chip(format_id: str, calls: pl.DataFrame) -> ChipInference:
 
 # --- marker overlap with Illumina manifests ---------------------------------------------------------
 
-OVERLAP_FORMATS = frozenset({"ftdna", "ftdna_space", "ftdna_famfinder", "rsid_result_csv", "myheritage", "illumina_final_report"})
+OVERLAP_FORMATS = frozenset(
+    {"ftdna", "ftdna_space", "ftdna_famfinder", "rsid_result_csv", "myheritage", "illumina_final_report", "genomestudio_table"}
+)
 """Formats whose chip is inferred by marker overlap: they state none (a Final Report only when its
 header names no manifest; `detect_chip` takes a statement first). 23andMe exports keep their own rule,
 which names the vendor's generation: 23andMe's v5 is a custom GSA, and the overlap would call it

@@ -41,6 +41,7 @@ LAYOUTS: dict[str, Layout] = {
     "23andme_alleles": Layout(rsid=0, chrom=1, pos=2, genotype=(3, 4), header=False),
     "ftdna_famfinder": Layout(rsid=0, chrom=1, pos=2, genotype=(3, 4), delimiter=",", header=False),
     "circledna": Layout(rsid=0, chrom=1, pos=2, genotype=(3,), header=False),
+    "genomestudio_table": Layout(rsid=1, chrom=10, pos=11, genotype=(8, 9)),
     "mapmygenome": Layout(rsid=0, chrom=1, pos=2, genotype=(3,)),
     "diagnomics": Layout(rsid=0, chrom=1, pos=2, genotype=(3,)),
     "named_genotype_table": Layout(rsid=0, chrom=1, pos=2, genotype=(3,)),
@@ -110,7 +111,8 @@ def test_every_example_round_trips(tmp_path: Path, format_id: str) -> None:
     got = sorted(zip(calls["ids"].list.first(), calls["chrom"], calls["pos"], calls["source_gt"]))
     want = sorted((r["id"], r["chrom"], r["pos"], r["source_gt"]) for r in expected)
     assert got == want
-    no_call_rows = {r["id"] for r in expected if r["source_gt"] in {*spec.no_call, "00", "--", "-"}}
+    # `----`: a GenomeStudio table writes `--` in each of its two allele columns.
+    no_call_rows = {r["id"] for r in expected if r["source_gt"] in {*spec.no_call, "00", "--", "-", "----"}}
     all_null = calls.filter(pl.col("gt_alleles").list.eval(pl.element().is_null()).list.all())
     assert set(all_null["ids"].list.first().to_list()) == no_call_rows
     assert calls["ref"].null_count() == calls.height, "a genotype table writes no REF; REF comes from the sequence"

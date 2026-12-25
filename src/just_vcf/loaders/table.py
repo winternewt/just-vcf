@@ -56,6 +56,7 @@ FORMATS: frozenset[str] = frozenset(
         "decodeme",
         "genos",
         "illumina_final_report",
+        "genomestudio_table",
         "23andme_alleles",
         "ftdna_famfinder",
         "circledna",
@@ -89,6 +90,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "decodeme": ("rsid", "chromosome", "position", "strand", "genotype"),
     "genos": ("chromosome", "begin", "end", "rsid", "genotype"),
     "illumina_final_report": ("snp_name", "chromosome", "position", "genotype_plus"),
+    "genomestudio_table": ("rsid", "chromosome", "position", "allele1_plus", "allele2_plus"),
     "23andme_alleles": ("rsid", "chromosome", "position", "allele1", "allele2"),
     "ftdna_famfinder": ("rsid", "chromosome", "position", "allele1", "allele2"),
     "circledna": ("rsid", "chromosome", "position", "genotype"),
@@ -112,16 +114,24 @@ SEQUENCED = frozenset({"circledna"})
 """Formats whose rows come from sequencing, not an array: their contigs are named as the pipeline's reference names
 them, so PLINK's codes 23 to 26 are not read into them (`text.chrom_columns`, RM357)."""
 
-_PAIRED = frozenset({"ancestrydna", "23andme_alleles", "ftdna_famfinder"})
-"""Formats that always write one allele per column, `allele1` and `allele2`."""
+_PAIRED: dict[str, tuple[str, str]] = {
+    **dict.fromkeys(("ancestrydna", "23andme_alleles", "ftdna_famfinder"), ("allele1", "allele2")),
+    "genomestudio_table": ("allele1_plus", "allele2_plus"),
+}
+"""Formats that always write one allele per column, and the two columns read."""
 
-_PAIR_NO_CALL: dict[str, tuple[str, ...]] = dict.fromkeys(_NAMED, ("-", "0", "."))
+_ID_FALLBACK: dict[str, str] = {"genomestudio_table": "snp_name"}
+"""The id column read where the file has no `rsid` column: a GenomeStudio table without `rsID` names its probes in
+`SNP Name` only."""
+
+_PAIR_NO_CALL: dict[str, tuple[str, ...]] = {**dict.fromkeys(_NAMED, ("-", "0", ".")), "genomestudio_table": ("-", "--")}
 """No-call spellings in an allele column where they differ from the format's one-field ones: a table found by its
 column line may write `-` (Sano's export), AncestryDNA's `0` or `.`; none is an allele letter."""
 
 _CONSUMED: dict[str, tuple[str, ...]] = {
     "color_genotypes": ("sample_id", "reference_version"),
     "illumina_final_report": ("sample_id",),
+    "genomestudio_table": ("sample_id",),
 }
 """Columns read beyond the required ones; every other column of the file is listed as dropped."""
 
@@ -360,6 +370,8 @@ def _required(spec: FormatSpec, columns: dict[str, int]) -> tuple[str, ...]:
     its two columns where the file lacks the field and has either of them (so a half pair is refused
     naming the column it lacks)."""
     required = _REQUIRED[spec.id]
+    if spec.id in _ID_FALLBACK and "rsid" not in columns and _ID_FALLBACK[spec.id] in columns:
+        required = tuple(_ID_FALLBACK[spec.id] if name == "rsid" else name for name in required)
     if spec.id in _PER_ALLELE:
         field, *pair = _PER_ALLELE[spec.id]
         if field not in columns and any(name in columns for name in pair):
@@ -373,7 +385,7 @@ def _allele_pair(spec: FormatSpec, columns: list[str]) -> tuple[str, str] | None
     AncestryDNA, 23andMe's allele layout and FTDNA Family Finder always write two (`_PAIRED`); a Final Report and a
     table found by its column line do where the one field is absent (`_PER_ALLELE`)."""
     if spec.id in _PAIRED:
-        return ("allele1", "allele2")
+        return _PAIRED[spec.id]
     if spec.id in _PER_ALLELE:
         field, first, second = _PER_ALLELE[spec.id]
         if field not in columns:
@@ -383,8 +395,8 @@ def _allele_pair(spec: FormatSpec, columns: list[str]) -> tuple[str, str] | None
 
 def _strand_hint(spec: FormatSpec, columns: dict[str, int]) -> str:
     """For a Final Report with no plus-strand alleles at all: which strands its allele columns are on."""
-    plus = _PER_ALLELE.get(spec.id, ())
-    if spec.id == "illumina_final_report" and not any(name in columns for name in plus):
+    plus = (*_PER_ALLELE.get(spec.id, ()), *_PAIRED.get(spec.id, ()))
+    if spec.id in ("illumina_final_report", "genomestudio_table") and not any(name in columns for name in plus):
         named = sorted(name for name in columns if name.startswith(("allele1_", "allele2_")))
         if named:
             return (
@@ -477,7 +489,7 @@ def _single_site(frame: pl.DataFrame, spec: FormatSpec, table: Table) -> pl.Data
         frame = frame.with_columns(alleles.alias("gt_alleles"), pl.col(genotype).alias("source_gt"))
     if spec.id == "decodeme":
         frame = _plus_strand(frame, table)
-    rsid = "snp_name" if spec.id == "illumina_final_report" else "rsid"
+    rsid = "snp_name" if spec.id == "illumina_final_report" or "rsid" not in frame.columns else "rsid"
     return frame.with_columns(
         *chrom_columns("chromosome", plink_codes=spec.id not in SEQUENCED),
         single_position_end("gt_alleles", "pos").alias("end_pos"),

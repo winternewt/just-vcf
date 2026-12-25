@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A GenomeStudio table with R's column names loads** (RM325): `genomestudio_table`, Mapmygenome's older export in
+  `snps`' samples (`SNP.Name`, `Allele1...Plus`, `Chr`, `Position`, with or without `rsID`), was refused. Read as a
+  Final Report's plus-strand allele columns are, Top, Forward and Design never; the id is `rsID` where present; vendor
+  `Illumina` (the file names no other), chip by marker overlap, build unknown. An export without Plus columns is
+  refused with `TableLayoutError`.
 - **CircleDNA's sequencing table loads** (RM325): `circledna`, `# MARKERNAME\tCHROM\tPOS\tGT` with `A/G` genotypes,
   was refused. One base per allele is read (`text.slashed_alleles`), an indel's multi-base alleles stay text with
   `gt_alleles` null, and the facet's `callset_type` is null: the file is sequencing output and says neither exome nor

@@ -24,8 +24,9 @@ docs say which sets were used (docs/ANCESTRY_PANELS.md). The fileset's `.psam` h
 
     uv run python scripts/ancestry_held_out.py read PGEN PANEL_DIR OUT people.tsv --shard 0 --shards 4
 
-Each process caps its polars, rayon, tokio and BLAS pools at the physical cores divided by `--shards`, so several
-shards together use the machine's cores once (CLAUDE.md §4).
+Each process caps its polars, rayon, tokio and BLAS pools at the physical cores divided by `--shards` and by
+`STACKED_RUNS`, so several shards together use the machine's cores once and leave room for another agent's run
+(CLAUDE.md §4).
     uv run python scripts/ancestry_held_out.py curve PANEL_DIR 1000g OUT
     uv run python scripts/ancestry_held_out.py range PANEL_DIR 1000g OUT
 """
@@ -67,8 +68,11 @@ for _n, _argument in enumerate(sys.argv):
         _SHARDS = max(int(sys.argv[_n + 1]), 1)
     elif _argument.startswith("--shards="):
         _SHARDS = max(int(_argument.split("=", 1)[1]), 1)
+STACKED_RUNS = 2
+"""The share is divided once more by this, as `tests/conftest.py` divides the test workers': several agents' runs
+stack on one machine."""
 for _name in ("POLARS_MAX_THREADS", "RAYON_NUM_THREADS", "TOKIO_WORKER_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ.setdefault(_name, str(max(_physical_cores() // _SHARDS, 1)))
+    os.environ.setdefault(_name, str(max(_physical_cores() // _SHARDS // STACKED_RUNS, 1)))
 
 import numpy as np  # noqa: E402
 import polars as pl  # noqa: E402

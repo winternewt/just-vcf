@@ -875,12 +875,17 @@ def canonical_order(frame: pl.LazyFrame) -> pl.LazyFrame:
     `pos`, `end_pos`, and for `calls` `source_ref` and `alts`. Nulls sort last. Until a facet's
     sequence collection is known, the rank is the fixed one in `CONTIG_RANK`.
     """
-    names = frame.collect_schema().names()
+    return frame.sort(canonical_keys(frame.collect_schema().names()), nulls_last=True, maintain_order=True)
+
+
+def canonical_keys(names: Sequence[str]) -> list[pl.Expr]:
+    """The sort keys of `canonical_order` for a frame with columns `names` (`source_ref` and `alts` where it
+    has them), to be sorted with nulls last and the input order kept among ties."""
     rank = pl.col("chrom").replace_strict(CONTIG_RANK, default=len(CONTIG_RANK), return_dtype=pl.UInt16)
     keys: list[pl.Expr] = [pl.col("facet_id"), rank, pl.col("chrom"), pl.col("pos"), pl.col("end_pos")]
     if "source_ref" in names:
         keys += [pl.col("source_ref"), pl.col("alts").list.join(",")]
-    return frame.sort(keys, nulls_last=True, maintain_order=True)
+    return keys
 
 
 def empty(schema: pl.Schema) -> pl.LazyFrame:

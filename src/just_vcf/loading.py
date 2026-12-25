@@ -41,6 +41,7 @@ from just_vcf.schema import (
     ContentFilter,
     ExtraDeclaration,
     canonical_chrom,
+    canonical_keys,
     canonical_order,
     contig_map,
     empty,
@@ -93,7 +94,7 @@ SPILL_PART_ROWS = 1_000_000
 """Rows a part file of a load spill holds at most, unless one contig alone has more. A part holds whole
 contigs, consecutive in canonical order, so the parts read one after another are the frame in canonical
 order. A contig over the bound is a part of its own; contigs under it share one, so a header of decoys
-with a few rows each costs a few files, not one each (F24). The sort at load holds one part in memory."""
+with a few rows each costs a few files, not one each (F24). The sort at load holds one part in memory, where the part is not already in canonical order (`in_canonical_order`)."""
 
 _IMPUTED_FORMATS = frozenset({"genes_for_good_imputed"})
 _UNKNOWN_CALLSET_FORMATS = frozenset(
@@ -851,10 +852,12 @@ def canonical_parts(staged: Path, name: str) -> list[Path]:
     canonical order (`canonical_order`): whole contigs per part, consecutive in canonical contig order,
     up to `SPILL_PART_ROWS` rows unless one contig alone has more.
 
-    Each part is filtered from the staged file, sorted in memory and written, one at a time, so memory
-    holds one part. Rows with no `chrom` are left out, as the per-contig read before this did. A frame
-    with no rows is one empty part, so its scan keeps the staged file's schema. `load`'s spill and
-    `rejoin_split`'s are written through it.
+    Each part is filtered from the staged file and written, one at a time. A part whose rows are already in
+    canonical order (`in_canonical_order`: a sorted VCF, a `.pvar` in PLINK's order) streams from the staged
+    file to its part, so memory holds its sort keys only; any other part is sorted in memory, which holds
+    the part (RM372: a contig of 6.7M rows held 5 GB or more). Rows with no `chrom` are left out, as the
+    per-contig read before this did. A frame with no rows is one empty part, so its scan keeps the staged
+    file's schema. `load`'s spill and `rejoin_split`'s are written through it.
     """
     scan = pl.scan_parquet(staged)
     batches = canonical_batches(dict(scan.group_by("chrom").len().drop_nulls("chrom").collect().iter_rows()))
@@ -866,9 +869,20 @@ def canonical_parts(staged: Path, name: str) -> list[Path]:
     for index, batch in enumerate(batches):
         part = staged.with_name(f"{name}-{index:05d}.parquet")
         rows = scan.filter(pl.col("chrom") == batch[0]) if len(batch) == 1 else scan.filter(pl.col("chrom").is_in(batch))
-        canonical_order(rows).collect().write_parquet(part, row_group_size=SPILL_ROW_GROUP)
+        if in_canonical_order(rows):
+            rows.sink_parquet(part, row_group_size=SPILL_ROW_GROUP)
+        else:
+            canonical_order(rows).collect().write_parquet(part, row_group_size=SPILL_ROW_GROUP)
         parts.append(part)
     return parts
+
+
+def in_canonical_order(rows: pl.LazyFrame) -> bool:
+    """Whether `rows` are already in `canonical_order`: their sort keys (`schema.canonical_keys`) sorted as it sorts
+    them, stably, leave every row where it is. Only the keys and a row index are held, never the other columns."""
+    keys = canonical_keys(rows.collect_schema().names())
+    order = rows.with_row_index("_row").sort(keys, nulls_last=True, maintain_order=True)
+    return bool(order.select((pl.col("_row").cast(pl.UInt64) == pl.int_range(pl.len(), dtype=pl.UInt64)).all()).collect().item())
 
 
 def _multi_facet_loaded(

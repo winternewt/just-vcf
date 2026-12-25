@@ -235,3 +235,63 @@ def test_load_sweeps_a_spill_in_the_unsorted_layout(tmp_path: Path) -> None:
     ))
     load(decoy_vcf(tmp_path))
     assert not before.exists() and newer.exists()
+
+
+def staged_calls(rows: list[tuple], path: Path) -> Path:
+    """A staged `calls`-shaped parquet of (chrom, pos, end_pos, source_ref, alts, payload) rows, in the order given."""
+    frame = pl.DataFrame(
+        rows,
+        schema={"chrom": pl.String, "pos": pl.UInt32, "end_pos": pl.UInt32, "source_ref": pl.String, "alts": pl.List(pl.String), "payload": pl.Int64},
+        orient="row",
+    ).with_columns(pl.lit("f" * 32).alias("facet_id"))
+    frame.write_parquet(path)
+    return path
+
+
+SORTED_ROWS = [
+    ("1", 10, 10, "A", ["G"], 0),
+    ("1", 10, 10, "A", ["G"], 1),  # a tie: kept in its place
+    ("1", 10, 10, "A", ["T"], 2),
+    ("1", 10, 12, "ACG", ["A"], 3),
+    ("1", 10, None, None, None, 4),  # nulls last
+    ("2", 5, 5, "C", ["T"], 5),
+    ("X", 1, 1, "G", ["A"], 6),
+    ("chrUn_1", 3, 3, "T", ["C"], 7),
+]
+
+
+@pytest.mark.parametrize(
+    "rows, in_order",
+    [
+        (SORTED_ROWS, True),
+        ([SORTED_ROWS[1], SORTED_ROWS[0], *SORTED_ROWS[2:]], True),  # ties in either order are in order
+        ([SORTED_ROWS[4], *SORTED_ROWS[:4], *SORTED_ROWS[5:]], False),  # a null end_pos first
+        ([SORTED_ROWS[2], SORTED_ROWS[0], *SORTED_ROWS[3:]], False),  # alts out of order
+        ([*SORTED_ROWS[:5], SORTED_ROWS[6], SORTED_ROWS[5], SORTED_ROWS[7]], False),  # X before 2
+        (SORTED_ROWS[::-1], False),
+    ],
+)
+def test_in_canonical_order_agrees_with_the_sort(tmp_path: Path, rows: list[tuple], in_order: bool) -> None:
+    """RM372: the check says a frame is in order exactly where `canonical_order` would leave it as it is."""
+    scan = pl.scan_parquet(staged_calls(rows, tmp_path / "staged.parquet"))
+    assert loading_module.in_canonical_order(scan) is in_order
+    assert canonical_order(scan).collect().equals(scan.collect()) is in_order
+
+
+def test_a_part_already_in_canonical_order_is_written_with_no_sort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM372: a part whose rows are in canonical order streams to its file, so the sort that holds the whole part in
+    memory does not run; a part out of order is still sorted. Either way the parts hold the sorted rows."""
+    sorts: list[int] = []
+    real = loading_module.canonical_order
+    monkeypatch.setattr(loading_module, "canonical_order", lambda frame: sorts.append(1) or real(frame))
+    expected = pl.read_parquet(staged_calls(SORTED_ROWS, tmp_path / "expected.parquet"))
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+
+    in_order = loading_module.canonical_parts(staged_calls(SORTED_ROWS, tmp_path / "a" / "calls.parquet"), "calls")
+    assert sorts == []
+    assert pl.concat([pl.read_parquet(part) for part in in_order]).equals(expected)
+
+    out_of_order = loading_module.canonical_parts(staged_calls([SORTED_ROWS[6], *SORTED_ROWS[:6], SORTED_ROWS[7]], tmp_path / "b" / "calls.parquet"), "calls")
+    assert sorts
+    assert pl.concat([pl.read_parquet(part) for part in out_of_order]).equals(expected)

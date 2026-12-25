@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A load spill streams a part already in canonical order instead of sorting it in memory** (RM372, F44). Each part
+  of a load's spill was sorted in memory, which holds every column of the part: about 0.7 KB a row, so a contig of 6.7M
+  rows (chromosome 1 of the 84M-variant HGDP+1kGP fileset) held 5 GB or more. `canonical_parts` now sorts the part's
+  keys alone with a row index (`in_canonical_order`), and where the rows are already in order (a sorted VCF, a `.pvar`
+  in PLINK's order) streams them to the part; a part out of order is still sorted as before. Measured on synthetic
+  PLINK 2 filesets of 50 samples, peak RSS+swap of `load`: 818 to 519 MB at 400k variants, 1,404 to 930 MB at 1.2M,
+  2,974 to 1,583 MB at 3M variants on one contig. The parts hold the same rows in the same order. No value changes.
+
 - **docs/METHOD_ATLAS.md: the atlas's missing indels were a damaged reference store, not gtars** (RM347 items 1 and
   3). Rebuilt on gtars 0.10.0 and 0.12.1 from the same files, hu1B2689's CGI pair mints every indel id alike and counts
   alike (405,091 called both), so RM319 changed nothing there. Both read RM327's GRCh37 store, whose chromosome 7 no

@@ -15,7 +15,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `X` by default, so such a facet has no coded row and its `contig_map` showed no code read: asked `23`, it answered
   for a contig 23 it does not have. A fileset is PLINK's own, so `23` is now X there unless the facet shows another set
   (a code kept as itself, a contig past 26, a `##contig` too long to be human; `loading.fileset_reads_codes`). A VCF
-  PLINK wrote with no coded row still reads `23` as contig 23: its facet keeps no trace of its `##source`. **Values
+  PLINK wrote with no coded row still reads `23` as contig 23: its facet keeps no trace of its `##source`. **A
+  regression for one case**: a `##chrSet` fileset whose rows name no code and nothing past 26 (a mouse's 19 autosomes
+  and X) now reads `23` as its X, where it read contig 23 before; its facet keeps no `##chrSet` line. **Values
   change** for `carries` asked by a code against such a fileset. Patch.
 - **`RESOLVE_VERSION` stays 15 after RM364's stated-length reading** (RM368 item 4). `resolve_ref` checks only the
   contigs a facet has rows on, and for those `schema.header_chrom` and the old reading name the same contig on every

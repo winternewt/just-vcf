@@ -561,6 +561,12 @@ def test_query_reads_a_fileset_s_format_where_its_rows_name_no_code(tmp_path: Pa
     vcf_loaded = load(plink_vcf(tmp_path / "other.vcf", None, contigs=["1", "X"]))
     (answer,) = query(vcf_loaded).carries(chrom="23", pos=1000, ref="A", alt="G")
     assert answer.rows == 0, answer
+    # The cost, pinned: a `##chrSet` fileset whose rows name no code and nothing past 26 (a mouse's 19 autosomes and
+    # X) shows no other set on its facet, which keeps no `##chrSet` line, so `23` is read as its X. Before RM368 it was
+    # contig 23, with no row. Only a facet field recording the reading would tell them apart.
+    mouse = load(write_fileset(tmp_path, "mouse", named, ["S"], meta=("##chrSet=<autosomePairCt=19,X,Y,MT>",)))
+    (answer,) = query(mouse).carries(chrom="23", pos=200, ref="C", alt="T")
+    assert (answer.carried, answer.rows) == (True, 1), answer
 
 
 # RM364 item 4: site tables, CGI's native files, the key=value table and Nirvana's JSON keep their chromosome field as

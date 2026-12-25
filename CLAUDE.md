@@ -450,8 +450,11 @@ These were learned the expensive way in the sibling repos. Each is a prohibition
   and a genome with more than 22 autosomes has a contig 23 of its own: read as X, its calls sat on the file's own X
   (RM357, S13). A file numbered past 22 warns and is never read by the human rules silently. The one VCF read with the
   codes is one PLINK wrote for a human genome (`schema.plink_numbered_vcf`, RM364: `##source=PLINKv…`, no `##chrSet`,
-  no contig past 26); a header contig is then read as the rows are (`schema.header_chrom`), never by a bare
-  `canonical_chrom` beside them.
+  no contig past 26, and no coded contig longer than the human one it numbers, `assembly.codes_longer_than_human`,
+  RM368); a PLINK 2 fileset is read by the same rules (`loading.pgen_human`). A header contig is then read as the rows
+  are (`schema.header_chrom`), never by a bare `canonical_chrom` beside them. The codes are read bare and as
+  `--output-chr chr26` writes them, `chr23` to `chr26` (`schema.PLINK_CODE_NAMES`); test a spelling against that table,
+  never against `PLINK_CONTIG_CODES` alone.
 - **Genome build is detected, never assumed.** When detection cannot tell, the answer is unknown and
   says so. It never silently defaults to GRCh37.
 

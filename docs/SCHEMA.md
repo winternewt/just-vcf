@@ -2946,7 +2946,7 @@ so a human set declared that way keeps its codes too: unknown, never a guess). A
 code (PLINK 2 names X `X` by default): `23` is X unless the facet shows another set, a code kept as itself in its
 `contig_map`, a contig numbered past 26, or a `##contig` too long to be human (`loading.fileset_reads_codes`, RM368).
 The facet keeps no `##chrSet` line, so a non-human set declared by one whose rows name no code and nothing past 26
-reads as human there; and a VCF PLINK wrote keeps no trace of its `##source`, so its facet with no coded row reads
+(a mouse's) reads as human there, where before RM368 `23` was contig 23 in it; and a VCF PLINK wrote keeps no trace of its `##source`, so its facet with no coded row reads
 `23` as contig 23. Either would take a facet field recording the reading. A row on chromosome `0` has no position and is dropped, counted, as the array loaders drop one.
 
 ## Facets of one person (RM273)

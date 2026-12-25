@@ -698,8 +698,8 @@ PLINK_CONTIG_CODES: dict[str, str] = {"23": "X", "24": "Y", "25": "XY", "26": "M
 """PLINK's chromosome codes past the autosomes: 23 X, 24 Y, 25 the X pseudo-autosomal region (`XY`, PLINK's
 name for it), 26 the mitochondrion. Only the formats that write them read them (`plink_codes=True`): PLINK's
 text tables and the array exports that follow its numbering, a panel's integer chromosome, a PLINK 2 fileset
-whose `.pvar` declares no chromosome set, and a VCF PLINK wrote for a human genome (`plink_numbered_vcf`,
-RM364). Any other VCF, a BAM or a coverage file names its contigs in its own header, where a contig 23 is a
+of a human set (`loading.pgen_human`), and a VCF PLINK wrote for a human genome (`plink_numbered_vcf`,
+RM364). `--output-chr chr26`'s spelling, `chr23` to `chr26`, is `PLINK_CHR_CODES`, read wherever these are. Any other VCF, a BAM or a coverage file names its contigs in its own header, where a contig 23 is a
 genome's 23rd (any genome with more than 22 numbered autosomes) and stays `23` (RM357, S13)."""
 
 PLINK_CHR_CODES: dict[str, str] = {f"chr{code}": name for code, name in PLINK_CONTIG_CODES.items()}

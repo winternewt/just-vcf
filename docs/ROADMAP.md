@@ -281,7 +281,7 @@ Severity: low · Status: not started; the pm's proposal, item 4
 length), withheld otherwise. bcftools assumes ploidy 2 where none is stated; we do not. Size: an hour.
 
 ## RM354 — liftover: a `*` allele carried beside a sequence ALT
-**State:** building; on branch rm352-354-lift-recovery · **Owner:** lead
+**State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 
 Severity: low · Status: not started; the pm's proposal, item 5
 

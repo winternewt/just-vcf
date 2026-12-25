@@ -866,8 +866,9 @@ masked chromosome's (NCBI's `M5:`), which masks that contig whatever the name sa
 further than the sets hold the same 49 spans, since masking only adds `N`, and are read so, with a warning
 that what else they mask is not read (RM343, `masked.names_masked_further`): DRAGEN-GATK's
 `Homo_sapiens_assembly38_masked` (the GATK bundle's FASTA with alt and HLA contigs masked; its dictionary states
-NCBI's six md5s) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's exclusions masked too, on chr9, chr13,
-chr16, chr21 and chrX). Never assumed: a
+NCBI's six md5s) and GIAB's `maskedGRC` sets (the no-alt set with the GRC's exclusions masked too: on chr9, chr13,
+chr16, chr21 and chrX in v2 and v3, on chr21 alone in the first 2021 set; their chr21 has another md5, the other five
+masked chromosomes NCBI's, all read, RM370). Never assumed: a
 reference not named, written `<file>`, UCSC's `hg38.fa` or Ensembl's release-less file name changes
 nothing (Ensembl's releases 79 to 109 write chrY's PARs as `N`, and that chrY's md5 is NCBI's masked chrY's,
 measured on every release, RM370; a stated md5 is the only way such a file is told. Releases 76 to 78 write the PARs

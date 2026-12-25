@@ -4749,9 +4749,19 @@ no line is given. Nothing is refused and no row changes, so `CONSENSUS_VERSION` 
 with REF as written, upper-cased, and its vector is over the copies of that ALT: 0, 1, 2 diploid, 0, 1
 haploid. The rows are every sequence ALT a parent states in a row the consensus reads (it passed its
 filters under `pass_only`, and it is graded or carries a genotype), on every contig. A multi-allelic
-site gives one row per ALT, each a marginal: copies of this ALT against anything else. Indels meet by
-spelling only (VRS ids are not used): two parents that spell one indel differently give two rows,
-each with the other parent silent or reading `other_span`. `normalize` both, or compare SNVs.
+site gives one row per ALT, each a marginal: copies of this ALT against anything else. Alleles meet by
+VRS id, by the N-way reading's rule ("An N-way reading", "The alleles"; `consensus._allele_sites`, the code
+both run): a row's id is the one in its ALT's slot of `vrs_allele_ids`, a row with no id joins the allele whose
+id a stated row of the same spelling carries, else it is an allele of its spelling alone. Two parents that spell
+one indel differently give one row, where each stating parent's row is read for it, and the row's `(pos, REF,
+ALT)` is the least of the stating rows' minimal spellings (a padded `GA`→`GTA` is `G`→`GT`), over every row a
+parent states, read or not, so a silent parent is read at the spelling the N-way reading reads it at; the rows
+`consensus` reads decide which alleles are rows. `CONSENSUS_VERSION` 13 (RM361): indels met by spelling as written
+until then, so an indel two parents spelled otherwise gave two rows, each with the other parent silent or reading
+`other_span` (RM323 measured 0.7% and 1.2% of HG002 chr22's per-facet readings differing from the N-way reading's,
+mostly `covered` and spelling). Where no parent carries ids (`mint_vrs_ids` not run), indels still meet by
+spelling; parents some of which carry ids are refused where one carrying none states an indel or an MNV, as the
+N-way reading refuses them (RM361).
 
 **What a facet says** about an allele, the first that applies:
 
@@ -4867,7 +4877,9 @@ correct that.
 #96). Which catalogue to use, and whether to use one, is the person's decision: nothing is downloaded
 or packaged, and the default stays flat. The table (`ALLELE_FREQUENCIES`) is keyed as consensus rows
 are, `chrom`, `pos`, `ref`, `alt` on the facets' assembly, with `alt_frequency` the population
-frequency of that ALT; VRS ids are not used, since consensus rows carry none. On the way in contigs
+frequency of that ALT; VRS ids are not used, since the table carries none. A row is joined at its own
+spelling, the least minimal one (above, `CONSENSUS_VERSION` 13), so a table that spells an allele
+otherwise (right-shifted in a repeat, or padded) does not meet it. On the way in contigs
 are made canonical as the frames' are (`chr1` is `1`, `chrM` is `MT`) and REF and ALT upper-cased; a
 missing column, a null, a `pos` below 1, a frequency outside [0, 1] (NaN included) or an allele named
 twice is refused, never patched, and so is the name `flat` (the default's). A table on another
@@ -4942,12 +4954,19 @@ collections differ), no consensus facet. Facets whose lineages meet are read sid
 
 **The alleles** are every sequence ALT any facet states in any row, filtered and `./.` rows included, as
 `concordance` takes them (`consensus` takes only the alleles stated in rows it reads). They meet by VRS
-id, as `concordance` meets them, never by spelling as `consensus` does: a row's id is the one in its ALT's
+id, as `concordance` meets them and, since RM361, `consensus` (one rule, `consensus._allele_sites`): a row's id is the one in its ALT's
 slot of `vrs_allele_ids` (slot `k + 1`). A row with no id joins the allele whose id a row of the same
 spelling carries, else it is an allele of its spelling alone. Pairwise, `concordance` meets by id first
 and spelling second, which is not transitive over N facets; this rule is what makes one grouping of
-them, and where a facet carries no id at all a warning names it (its indels meet the others by spelling
-only), as it does when none does. An allele's own spelling, where a facet that does not state it is read,
+them. Where no facet carries an id, every allele meets by spelling, with a warning. **Facets some of which
+carry ids are refused where one carrying none states an indel or an MNV** (RM361, before any contig is read,
+naming those facets; `consensus` refuses them alike): its indel spelled otherwise than the minted facets spell
+it would be two alleles, each read where the facet did not write it, and a `ref` block of it there reads
+`reference` beside its own call. Until then they were read with a warning. A facet stating SNVs alone is read,
+since a single base has one spelling and meets the minted rows' ids; ids withheld for some alleles of a minted
+facet (charter 4) stay a warning. Rejected: minting the unminted facets inside the call, which needs their REF
+read and the reference store holding their collection, writes a spill per facet and takes minutes per genome
+in a call that only reads; the refusal names `mint_vrs_ids`, the step that does it once. An allele's own spelling, where a facet that does not state it is read,
 is the least `(pos, REF, ALT)` of the rows stating it, each trimmed first to its minimal spelling (RM361,
 `READINGS_VERSION` 3): a common suffix, then a common prefix, a base at a time while both alleles keep one, so
 an indel keeps its anchor base. DRAGEN's padded `GA`→`GTA` is `G`→`GT`, a `CG`→`CGT` a base earlier is `G`→`GT`,
@@ -5065,7 +5084,14 @@ and are pinned there: `covered` is `consensus`'s own (`concordance` reads a posi
 by its blocks and its absence rule); and the spelling a silent facet is read at (above), which the synthetic set
 keeps from mattering. A third: a facet stating one allele in several rows is read by its first, where
 `concordance` keeps every pairing (a warning counts them). The control meets alleles by spelling, as
-`consensus` does, and fails on exactly the alleles two facets spell differently. On RM322's HG002 chr22, three
+`consensus` did before RM361, and fails on exactly the alleles two facets spell differently.
+
+**`consensus` agrees with it** (RM361, `CONSENSUS_VERSION` 13): on synthetic facets whose every stated row
+`consensus` reads, with an indel spelled left-aligned, at the right end of a repeat and padded, the two have the
+same alleles at the same spellings, and the same facets speak (`stated`, `site`, `ref_block`, `absence`) and stay
+silent at each. Meeting by spelling, in either of them, breaks exactly those indels (`tests/test_readings.py`).
+
+On RM322's HG002 chr22, three
 pairs read 598,415 `concordance` sites: the one-run pair (a DeepTrio gVCF against its own VCF) agreed on all
 194,439; the other two on all but `covered` (1,323 and 2,370) and the spelling cases above, plus 6 alleles
 DeepVariant 1.0 states in two rows.

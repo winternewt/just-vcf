@@ -4,6 +4,20 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`readings` and `consensus` refuse minted facets beside an unminted one that states indels** (RM361 item 4). Alleles
+  meet by VRS id, and a row without one by its spelling, so an unminted facet's indel spelled otherwise was two
+  alleles, each read where the facet did not write it; it was a warning. Now a `ValueError`, raised before any contig
+  is read, names the unminted facets and `mint_vrs_ids`. An unminted facet stating SNVs alone is still read, and ids
+  withheld for some alleles of a minted facet stay a warning. **Behaviour change**: such a set read before. Patch.
+- **`consensus` meets indels by VRS id, as `readings` and `concordance` do** (RM361 item 3). Two parents that spell
+  one indel otherwise (left-aligned and right-shifted in a repeat, or padded) gave two consensus rows, each with the
+  other parent silent or `other_span`; they now give one, both parents read, at the least of the stating rows'
+  minimal spellings. `readings` and `consensus` share the code that builds the alleles (`consensus._allele_sites`),
+  and a test checks they have the same alleles and the same speaking and silent facets at each, its control (meeting
+  by spelling) failing on exactly the indels spelled two ways. Parents without VRS ids meet by spelling as before.
+  A population prior's table is joined at the row's spelling. **Values change**: consensus rows, their posteriors and
+  support counts where parents spell an indel otherwise or pad an allele; `CONSENSUS_VERSION` 13, so every
+  consensus `facet_id` changes. Patch.
 - **`readings`: a facet's padding no longer moves where a silent facet is read** (RM361 item 1). An allele's own
   spelling, where a facet that does not state it is read, was the least `(pos, REF, ALT)` as written, so adding a
   facet that pads it (DRAGEN's `GA`→`GTA`) or dropping the one that did not could turn another facet's `site` into

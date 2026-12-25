@@ -17,6 +17,7 @@ from test_spill_streams import fallback_nodes
 
 from just_vcf import ReferenceStore, clear_cache, load, mint_vrs_ids, normalize, resolve_ref
 from just_vcf.concordance import concordance
+from just_vcf.consensus import _consensus, consensus
 from just_vcf.evidence import BlockGrade
 from just_vcf.loading import Loaded
 from just_vcf.readings import (
@@ -390,15 +391,24 @@ def test_the_control_meeting_alleles_by_spelling_disagrees_with_concordance(tmp_
     assert any(line.startswith("no facet carries VRS ids") for line in unminted.warnings)
 
 
-def test_a_minted_facet_beside_unminted_ones_is_warned(tmp_path: Path, store: ReferenceStore) -> None:
+def test_a_minted_facet_beside_an_unminted_one_stating_indels_is_refused(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM361 item 4: minted facets meet by VRS id and an unminted one by spelling, so an indel it spells
+    otherwise would be two alleles, each read where the facet did not write it (a `ref` block there reads
+    `reference` beside its own call). `readings` and `consensus` refuse such a set before reading a contig,
+    naming the unminted facets and `mint_vrs_ids`. An unminted facet that states SNVs alone is read: a single
+    base has one spelling, which meets the minted rows' ids. Ids withheld for some alleles of a minted facet
+    (charter 4) are a warning, never a refusal."""
     x = facet(tmp_path, "x", [deletion(LEFT, 2), snv("1", 100, "0/1")], store)
     y = facet(tmp_path, "y", [deletion(RIGHT, 2), snv("1", 100, "0/1")], store, mint=False)
-    result = readings([x, y])
-    frame = result.rows.collect()
-    # The SNV meets by spelling (the unminted row takes the minted one's id); the deletion cannot.
+    for run in (lambda: readings([x, y]), lambda: consensus([x, y], atlas=None, default_rate=0.01)):
+        with pytest.raises(ValueError, match="carry no VRS ids and state an indel or MNV") as refused:
+            run()
+        assert fid(y) in str(refused.value) and fid(x) not in str(refused.value) and "mint_vrs_ids" in str(refused.value)
+    snvs = facet(tmp_path, "z", [snv("1", 100, "0/1"), snv("1", 200, "1/1")], store, mint=False)
+    frame = readings([x, snvs]).rows.collect()
     assert frame.filter(pl.col("pos") == 100)["state"].to_list() == ["carries", "carries"]
-    assert {LEFT, RIGHT} <= set(frame["pos"].to_list())
-    assert any("carry no VRS ids" in line and fid(y) in line for line in result.warnings)
+    assert frame.filter(pl.col("pos") == 100)["vrs_allele_id"].null_count() == 0
+    assert consensus([x, snvs], atlas=None, default_rate=0.01).support.filter(pl.col("pos") == 100).collect()["silent"].to_list() == [0]
 
 
 def test_a_pair_that_states_the_same_alleles_alike_is_flagged(tmp_path: Path, store: ReferenceStore) -> None:
@@ -547,3 +557,66 @@ def test_a_repeat_shift_still_moves_a_silent_facets_reading(tmp_path: Path, stor
     beside = _silent_reading([a, c, d], c, range(480, 520))
     (vid,) = alone
     assert alone[vid][:3] == ("reference", "ref_block", RIGHT) and beside[vid][:3] == ("no_call", "no_call_block", LEFT)
+
+
+SPEAKING = {"stated", "site", "ref_block", "absence"}
+"""The readings `consensus` counts as a vote; every other kind is silent there."""
+
+
+def consensus_mismatches(result, support: pl.DataFrame) -> list[tuple]:
+    """Where `consensus` and the N-way reading read the same facets otherwise: an allele one has and the
+    other has not, or one whose speaking and silent facets they count differently."""
+    rows = result.rows.collect()
+    n = rows["facet_id"].n_unique()
+    speaking = rows.group_by("chrom", "pos", "ref", "alt").agg(
+        pl.col("reading").cast(pl.String).is_in(sorted(SPEAKING)).sum().alias("speaking"), (pl.len() // n).alias("alleles")
+    )
+    read = {(r["chrom"], r["pos"], r["ref"], r["alt"]): r["speaking"] for r in speaking.iter_rows(named=True)}
+    voted = {(r["chrom"], r["pos"], r["ref"], r["alt"]): (r["facets"], r["silent"]) for r in support.iter_rows(named=True)}
+    # Two alleles at one spelling (the control's two spellings of one indel, each trimmed) are one disagreement.
+    found = [("several alleles in readings", (r["chrom"], r["pos"], r["ref"], r["alt"])) for r in speaking.filter(pl.col("alleles") > 1).iter_rows(named=True)]
+    doubled = support.group_by("chrom", "pos", "ref", "alt").len().filter(pl.col("len") > 1)
+    found += [("several alleles in consensus", (r["chrom"], r["pos"], r["ref"], r["alt"])) for r in doubled.iter_rows(named=True)]
+    found += [("only in readings", key) for key in sorted(set(read) - set(voted))] + [("only in consensus", key) for key in sorted(set(voted) - set(read))]
+    for key in sorted(set(read) & set(voted)):
+        facets, silent = voted[key]
+        if facets != n or facets - silent != read[key]:
+            found.append(("counts", key, read[key], facets - silent))
+    return found
+
+
+def test_readings_and_consensus_meet_indels_alike(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM361 item 3: `consensus` meets alleles by VRS id as `readings` does, so on facets whose every stated row
+    it reads (all passing, all called) the two have the same alleles, at the same spelling, and the same facets
+    speak at each. An indel is spelled two ways here: left-aligned, at the right end of a repeat, and padded. The
+    control meets alleles by spelling, as `consensus` did before, and must disagree on exactly those."""
+    ins = 1300
+    a = facet(tmp_path, "a", [snv("1", 100, "0/1"), deletion(LEFT, 2), ("1", ins, base("1", ins), base("1", ins) + "T", "0/1", "PASS", {}), snv("1", 900, "1/1")], store, **WGS)
+    b = facet(tmp_path, "b", [snv("1", 100, "1/1"), deletion(RIGHT, 2), ("1", ins, base("1", ins, 2), base("1", ins) + "T" + base("1", ins + 1), "1/1", "PASS", {})], store)
+    c = facet(tmp_path, "c", [block(90, 120, GQ="40"), block(480, 520, GQ="50"), block(1290, 1310, GQ="30"), snv("1", 700, "0/1")], store)
+    facets = [a, b, c]
+    nway = readings(facets)
+    support = consensus(facets, atlas=None, default_rate=0.01).support.collect()
+    assert consensus_mismatches(nway, support) == []
+    # The two spellings of the deletion and of the insertion are one consensus row each, at the least minimal spelling.
+    assert support.filter(pl.col("variant_class") == "indel").select("pos", "ref", "alt").rows() == [(LEFT, base("1", LEFT, 3), base("1", LEFT)), (ins, base("1", ins), base("1", ins) + "T")]
+    # The control: alleles met by spelling (consensus before RM361) break exactly the two indels: the deletion's
+    # two spellings are two alleles (and the left one loses b's vote), the insertion's two are counted twice.
+    spelled = _read_all(facets, meet="spelling", gq_on_reference=False, block_grade=BlockGrade.LIKELIHOODS, force=False, reference=None)
+    wrong = consensus_mismatches(spelled, support)
+    assert wrong and {entry[1][1] for entry in wrong} == {LEFT, RIGHT, ins}
+    by_spelling = _consensus(
+        facets, atlas=None, regions=None, prior="flat", default_rate=0.01, scope=None, pass_only=True, gp_as="call", gq_on_reference=False,
+        block_grade="likelihoods", force=False, reference=None, meet="spelling",
+    ).support.collect()  # fmt: skip
+    assert {entry[1][1] for entry in consensus_mismatches(nway, by_spelling)} == {LEFT, RIGHT, ins}
+    # Unminted, the padded insertion still meets the plain one by its minimal spelling, one allele in both; the
+    # repeat deletion's two spellings, which trimming does not bring together, stay two.
+    (tmp_path / "plain").mkdir()
+    plain = [facet(tmp_path / "plain", name, records, store, mint=False, **extra) for name, records, extra in (
+        ("a", [deletion(LEFT, 2), ("1", ins, base("1", ins), base("1", ins) + "T", "0/1", "PASS", {})], WGS),
+        ("b", [deletion(RIGHT, 2), ("1", ins, base("1", ins, 2), base("1", ins) + "T" + base("1", ins + 1), "1/1", "PASS", {})], {}),
+    )]  # fmt: skip
+    unminted = readings(plain)
+    assert consensus_mismatches(unminted, consensus(plain, atlas=None, default_rate=0.01).support.collect()) == []
+    assert unminted.rows.filter(pl.col("facet_id") == fid(plain[1])).select("pos", "reading").sort("pos").collect().rows() == [(LEFT, "unknown"), (RIGHT, "stated"), (ins, "stated")]

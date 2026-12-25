@@ -46,7 +46,7 @@ from just_vcf import cache
 from just_vcf.cache import cache_dir
 from just_vcf.concordance import _declared_contigs
 from just_vcf.concordance import _read as _read_genotype
-from just_vcf.consensus import CONSENSUS_VERSION, GpReading, _allele_sites, _assembly, _evidence, _parents, _passes, _readings, _shared_libraries, _stated_alleles
+from just_vcf.consensus import CONSENSUS_VERSION, GpReading, _allele_sites, _assembly, _evidence, _parents, _passes, _readings, _refuse_mixed_ids, _shared_libraries, _stated_alleles
 from just_vcf.evidence import BlockGrade, GradeBasis
 from just_vcf.loading import SPILL_PART_ROWS, Loaded
 from just_vcf.person import Person
@@ -255,8 +255,10 @@ def readings(
     grade rows and blocks as `genotype_evidence` and `consensus` do; `force` is `absence_is_reference`'s.
 
     Warns, by facet id and never by label: facets that share a stated library (RM324), facets that state
-    none, a pair that states the same alleles with the same copies throughout, facets without VRS ids
-    (their indels meet the others by spelling only), and `ref` blocks read at a GQ of 0.
+    none, a pair that states the same alleles with the same copies throughout, facets none of which carries
+    VRS ids (indels meet by spelling only), alleles a minted facet stated without one (withheld), and `ref`
+    blocks read at a GQ of 0. Refuses (`ValueError`) facets some of which carry VRS ids where one carrying
+    none states an indel or an MNV (RM361): run `mint_vrs_ids` on it first.
     """
     return _read_all(person, meet="vrs", gq_on_reference=gq_on_reference, block_grade=BlockGrade(block_grade), force=force, reference=reference)
 
@@ -264,7 +266,7 @@ def readings(
 def _read_all(
     person: Person | Loaded | Iterable[Loaded], *, meet: str, gq_on_reference: bool, block_grade: BlockGrade, force: bool, reference: "ReferenceStore | Path | str | None"
 ) -> Readings:
-    """`readings`, with how alleles meet: `vrs` (the rule), or `spelling` (as `consensus` meets them; the
+    """`readings`, with how alleles meet: `vrs` (the rule, `consensus`'s too since RM361), or `spelling` (the
     tests' control, where two spellings of one indel are two alleles)."""
     pieces, _links, warnings = _parents(person, refuse_lineage=False, what="an N-way reading", one="one N-way reading")
     rows = [piece.facets.collect().row(0, named=True) for piece in pieces]
@@ -276,6 +278,8 @@ def _read_all(
             "as evidence of its own; Readings.pairs and reads_alike name facets that state the same alleles with the same copies"
         )
     _label, _digest, shared = _assembly(rows, reference, warnings)
+    if meet == "vrs":
+        _refuse_mixed_ids(pieces, rows, "an N-way reading")
     contigs = sorted(
         {chrom for piece in pieces for chrom in piece.calls.select(pl.col("chrom").unique()).collect()["chrom"].to_list()},
         key=lambda c: (CONTIG_RANK.get(c, len(CONTIG_RANK)), c),
@@ -387,12 +391,7 @@ class _Counts:
         if meet == "vrs":
             unminted = [ids[i] for i in range(self.n) if self.without_vid[i] and not self.with_vid[i]]
             if len(unminted) == self.n:
-                lines.append("no facet carries VRS ids: indels meet by spelling only, as consensus meets them; run mint_vrs_ids to meet them by identity")
-            elif unminted:
-                lines.append(
-                    f"{len(unminted)} of {self.n} facet(s) carry no VRS ids: their alleles meet the others by spelling only, so an indel they spell "
-                    f"otherwise reads as two alleles (run mint_vrs_ids on them): {', '.join(unminted)}"
-                )
+                lines.append("no facet carries VRS ids: indels meet by spelling only; run mint_vrs_ids to meet them by identity")
             for i in range(self.n):
                 if self.with_vid[i] and self.without_vid[i]:
                     lines.append(f"facet {ids[i]}: {self.without_vid[i]} stated allele(s) carry no VRS id (withheld by mint_vrs_ids); they meet the others by spelling")
@@ -439,7 +438,7 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
     for slot, (piece, row, frame, own) in enumerate(zip(pieces, rows, evidence, stated)):
         reading = _readings(
             sites, frame, keyed(own), piece, row, chrom, declared[row["facet_id"]], pass_only=True, gp_as=GpReading.CALL, force=force,
-            duplicates=counts.duplicates, part_spans=counts.part_spans, block_grade=block_grade, key=("_allele",), detail=True,
+            duplicates=counts.duplicates, part_spans=counts.part_spans, block_grade=block_grade, detail=True,
         )  # fmt: skip
         per_facet.append(reading.with_columns(pl.lit(slot, dtype=pl.UInt32).alias("_slot"), pl.lit(row["facet_id"]).alias("facet_id")))
     long = pl.concat(per_facet).drop("_vid").join(sites.select("_site", "chrom", "pos", "_ref_key", "alt", "variant_class", "_vid"), on="_site", how="left")

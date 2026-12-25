@@ -52,7 +52,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** building; on branch rm372-369-376-plink · **Owner:** lead
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
 
 Severity: low · Status: not started; RM360's and RM362's residuals
 

@@ -33,6 +33,7 @@ from just_vcf import (
     sex_chromosome_evidence,
     sniff,
 )
+from just_vcf import loading as loading_module
 from just_vcf.loaders import pgen as pgen_loader
 from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, scan, sex_of
 from just_vcf.schema import CALLS, FACETS
@@ -836,6 +837,25 @@ def test_a_restricted_load_reads_the_fileset_s_contigs_from_every_variant(tmp_pa
     assert restricted_load.facets.collect()["contig_map"].to_list() == whole.facets.collect()["contig_map"].to_list()
     assert [entry["chrom"] for entry in whole.facets.collect()["contig_map"][0]] == ["1", "23"]
     assert any("PLINK's codes not read" in w for w in restricted_load.warnings)
+
+
+def test_a_restricted_load_flushes_its_working_rows_in_small_groups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM372: a kept row holds its scan batch's buffers until it is written, so a restricted load's working sink
+    flushes every `RESTRICTED_ROW_GROUP` rows; a whole load keeps the spill's row group."""
+    seen: list[int | None] = []
+    real = pl.LazyFrame.sink_parquet
+
+    def spy(self: pl.LazyFrame, path: object, *args: object, **kwargs: object) -> object:
+        if Path(str(path)).name == "rows.parquet":
+            seen.append(kwargs.get("row_group_size"))
+        return real(self, path, *args, **kwargs)
+
+    monkeypatch.setattr(pl.LazyFrame, "sink_parquet", spy)
+    path = example_fileset(tmp_path)
+    load(path, sites=pl.DataFrame({"chrom": ["1"], "pos": [752566]}))
+    load(path)
+    assert seen == [pgen_loader.RESTRICTED_ROW_GROUP, loading_module.SPILL_ROW_GROUP]
+    assert pgen_loader.RESTRICTED_ROW_GROUP < loading_module.SPILL_ROW_GROUP
 
 
 @pytest.mark.parametrize(

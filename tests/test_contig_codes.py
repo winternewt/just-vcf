@@ -646,3 +646,16 @@ def test_a_cgi_file_that_states_a_whole_genome_keeps_it_past_22(tmp_path: Path) 
     loaded = load(path)
     assert [w for w in loaded.warnings if "numbered past 22" in w]
     assert loaded.facets.collect()["callset_type"].to_list() == ["wgs"]
+
+
+def test_a_plink_vcf_naming_chrxy_reads_it_as_xy_and_says_so(tmp_path: Path) -> None:
+    """RM376 item 3: `--output-chr chrM` writes code 25 as `chrXY`. A VCF PLINK wrote so reads it as `XY`, and the
+    facet's map shows the codes read, so the load says so as it does for `23`; a VCF PLINK did not write keeps it."""
+    contigs = [*(f"chr{n}" for n in range(1, 23)), "chrX", "chrY", "chrXY", "chrM"]
+    loaded = load(plink_vcf(tmp_path / "chrm.vcf", "PLINKv2.0", contigs=contigs))
+    facet = loaded.facets.collect().row(0, named=True)
+    assert {entry["source"]: entry["chrom"] for entry in facet["contig_map"]}["chrXY"] == "XY"
+    assert reads_plink_codes(facet["contig_map"])
+    assert [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w], loaded.warnings
+    other = load(plink_vcf(tmp_path / "other.vcf", None, contigs=contigs))
+    assert "chrXY" in set(other.calls.collect()["chrom"])

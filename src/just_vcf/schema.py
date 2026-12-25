@@ -734,8 +734,7 @@ PLINK_CHR_NAMES: dict[str, str] = {"chrXY": "XY"}
 """PLINK's code 25 under `--output-chr chrM` (or `chrMT`), which writes "'chr' followed by a letter code"
 (https://www.cog-genomics.org/plink/2.0/data): `chrXY`, X's pseudo-autosomal region (RM376 item 3). The other letter
 codes it writes, `chrX`, `chrY` and `chrM`, are spellings every reader takes (`CONTIG_ALIASES`); this one is read only
-where the codes are (`plink_codes=True`). Not a code: a facet that names it does not read as one that read the codes
-(`reads_plink_codes`)."""
+where the codes are (`plink_codes=True`), so a facet that maps it to `XY` read them (`reads_plink_codes`)."""
 
 CHM13_ACCESSIONS: dict[str, str] = {
     # GenBank, GCA_009914755.4: chr1 is CP068277.2 counting down to chr22 CP068256.2 and chrX CP068255.2.
@@ -794,9 +793,9 @@ def contig_map(source_names: list[str], *, plink_codes: bool = False) -> list[di
 
 def reads_plink_codes(mapping: Sequence[dict] | None) -> bool:
     """Whether a facet's `contig_map` shows PLINK's codes read: a code, bare or `chr`-prefixed (`PLINK_CODE_NAMES`),
-    mapped to the contig it numbers (`23` or `chr23` to `X`). Without the codes a code maps to itself, so this is
+    mapped to the contig it numbers (`23` or `chr23` to `X`), or `chrXY` mapped to `XY` (`PLINK_CHR_NAMES`). Without the codes a code maps to itself, so this is
     exact wherever the facet has rows on a coded contig, and False where it has none."""
-    return any(PLINK_CODE_NAMES.get(entry["source"]) == entry["chrom"] for entry in mapping or [])
+    return any(PLINK_CODE_NAMES.get(entry["source"], PLINK_CHR_NAMES.get(entry["source"])) == entry["chrom"] for entry in mapping or [])
 
 
 def header_chrom(name: str, mapping: Sequence[dict] | None) -> str:

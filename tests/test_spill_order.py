@@ -295,3 +295,27 @@ def test_a_part_already_in_canonical_order_is_written_with_no_sort(tmp_path: Pat
     out_of_order = loading_module.canonical_parts(staged_calls([SORTED_ROWS[6], *SORTED_ROWS[:6], SORTED_ROWS[7]], tmp_path / "b" / "calls.parquet"), "calls")
     assert sorts
     assert pl.concat([pl.read_parquet(part) for part in out_of_order]).equals(expected)
+
+
+def test_a_streamed_part_keeps_its_order_across_row_groups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM372: a part streamed with no sort keeps the staged order through many row groups and across several contigs
+    sharing a part: the parts read back are `canonical_order` row for row, and none was sorted."""
+    monkeypatch.setattr(loading_module, "SPILL_PART_ROWS", 1_500)
+    sorts: list[int] = []
+    real = loading_module.canonical_order
+    monkeypatch.setattr(loading_module, "canonical_order", lambda frame: sorts.append(1) or real(frame))
+    rng = random.Random(372)
+    rows = []
+    for chrom, count in (("1", 3_000), ("2", 900), ("3", 800), ("X", 700), ("MT", 50), ("chrUn_a", 30)):
+        positions = sorted(rng.sample(range(1, 1_000_000), count))
+        rows += [(chrom, pos, pos, "ACGT"[pos % 4], ["ACGT"[(pos + 1) % 4]]) for pos in positions]
+    rows = [(*row, index) for index, row in enumerate(rows)]
+    (tmp_path / "s").mkdir()
+    staged = tmp_path / "s" / "calls.parquet"
+    staged_calls(rows, tmp_path / "plain.parquet")
+    pl.read_parquet(tmp_path / "plain.parquet").write_parquet(staged, row_group_size=97)
+    parts = loading_module.canonical_parts(staged, "calls")
+    assert sorts == [] and len(parts) > 2
+    got = pl.concat([pl.read_parquet(part) for part in parts])
+    assert got.equals(real(pl.scan_parquet(staged)).collect())
+    assert got["payload"].to_list() == list(range(len(rows)))

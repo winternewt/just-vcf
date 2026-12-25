@@ -96,3 +96,5 @@ Charter check: 5 and 6 (a facet of its own, its method recorded), 7 (graded, nev
 sentence stands against it and is the person's to change: "Aligners, callers, phasers and imputation servers make the facets, and just-vcf reads what
 they produced." Proposed: "Aligners, callers and phasers make the facets, and just-vcf reads what they produced. The one kind of genotype it makes
 itself is an imputed one, as an optional extra: its own facet, marked imputed, each genotype with a confidence."
+
+Settled 2026-12-25 by D14 (`docs/DECISIONS.md`), with a wording that also covers phasing; that one stands, not the one above.

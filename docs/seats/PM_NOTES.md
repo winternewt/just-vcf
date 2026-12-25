@@ -2,13 +2,13 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-25, night)
+## Now (2026-12-25, evening)
 
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D8 (amends D4):** ours stays in the core, pyliftover is a dev-only comparison, RM349 is dropped; the
   code moved on 2026-12-24 (RM350). What to take from bcftools: `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`; its item 1
-  (a reference block becomes a variant where the assemblies differ) is decided, D9. The lead's: RM351 to RM355 landed (361d154), posted; left: RM356, RM367 (D13).
+  (a reference block becomes a variant where the assemblies differ) is decided, D9. All landed, RM351 to RM356 and RM367 (D13), posted; D17 (RM378) took single `0/0` records out again. The lead's desk #1291 and #1318 are open on its edges.
 - **Strategy interview:** D5 settled the order (siblings, developers, people with files), D7 the stable interface (1.0 only after
   RM316; asked again 2027-01-15 if VRS 2.1 has not shipped). The rest: `docs/STRATEGY.md`, "Open".
 - **0.2.0 (2bb92cb) and 0.2.1 (39d9c00) are on PyPI too** (seen 2026-12-24, the files' hashes those of `dist/`). Desk #967 is done.
@@ -30,10 +30,10 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Phasing first, for NGP (D12). TRUST rows are in, public data only. The HG002 trial is done; files in `/data/just-dna-cache/pm-trials/imputation/`. The
   charter's wording is D14's, not the proposal's.
 - **D13, lift recovery from a plain VCF's silence:** decided, off by default; `docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md`, last section; the lead files it after RM355.
-- **D11, ancestry "fits no group":** accepted, RM363, the lead is building it. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
+- **D11, ancestry "fits no group":** done, RM363 (42c6e13); its default cut of 1.5 is provisional until RM348 item 1. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
 - **0.2.2 is on PyPI since 2026-12-25 08:24 CET** (D15, D16; uploaded by this seat, hashes as the lead's, clean installs on polars 1.44.2 and 2.1.0). just-prs's lead told. D16's grant is used up.
 - **/data gave back a damaged file** (the lead, 654931577, 2026-12-25: GRCh37 chr7 of a store there). The phasing trial's files sit on that disk: checked 2026-12-25 08:30 CET, all 39 compressed files and the engines pass their checksums (the plain BED, JSON and index files have none).
-- **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). D16's token grant covers 0.2.2 only.
+- **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). The fix is on `main` (f216d6f), loads 18 to 49% slower on polars 1.x. D16's token grant covers 0.2.2 only.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).

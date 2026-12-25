@@ -17,7 +17,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   was refused. One base per allele is read (`text.slashed_alleles`), an indel's multi-base alleles stay text with
   `gt_alleles` null, and the facet's `callset_type` is null: the file is sequencing output and says neither exome nor
   genome, so it is never typed `array` or `wgs` and absence is never reference. PLINK's 23 to 26 are not read into its
-  contigs (`table.SEQUENCED`).
+  contigs (`table.SEQUENCED`), nor into the contig `query(...).carries` asks it for (`loading.PLINK_CODED_FORMATS`
+  leaves it out, so a `23` asked is its contig 23 even where it has no row there).
 - **23andMe's allele-per-column export and FamilyTreeDNA Family Finder's commented CSV load** (RM325). New ids
   `23andme_alleles` (`# rsid\tchromosome\tposition\tallele1\tallele2` under 23andMe's first line, its build read as
   `23andme`'s) and `ftdna_famfinder` (`# name,chromosome,position,allele1,allele2` under a line naming Family Finder or

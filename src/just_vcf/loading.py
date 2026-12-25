@@ -59,9 +59,9 @@ LOADABLE_FORMATS: frozenset[str] = (
 )
 """Format ids `load` can read. Grows as loaders land."""
 
-PLINK_CODED_FORMATS: frozenset[str] = rsid_table.FORMATS | table.FORMATS
+PLINK_CODED_FORMATS: frozenset[str] = (rsid_table.FORMATS | table.FORMATS) - table.SEQUENCED
 """Formats whose loader always reads PLINK's codes 23 to 26 as X, Y, XY and MT (`schema.PLINK_CONTIG_CODES`): PLINK's
-`--recode 23` table and the array exports. A PLINK 2 fileset and a VCF PLINK wrote read them only by their header
+`--recode 23` table and the array exports, never a sequenced table (`table.SEQUENCED`, RM325). A PLINK 2 fileset and a VCF PLINK wrote read them only by their header
 (`loaders.pgen`, `schema.plink_numbered_vcf`), which their `contig_map` shows (`schema.reads_plink_codes`)."""
 
 SPILL_ROW_GROUP = 200_000

@@ -12,6 +12,7 @@ import polars as pl
 import pytest
 
 from just_vcf import TableLayoutError, load
+from just_vcf.query import query
 from just_vcf.sniff import SniffOutcome, sniff
 
 ROWS_23 = (
@@ -294,6 +295,19 @@ def test_circledna_reads_slashed_alleles_and_never_a_whole_genome(tmp_path: Path
     assert {row["chrom"] for row in by_pos.values()} == {"1", "X", "23"}, "a sequenced table's 23 is not PLINK's X"
     assert {"source": "23", "chrom": "23"} in facet["contig_map"][0]
     assert any("1 genotype(s) not readable" in warning for warning in loaded.warnings)
+
+
+def test_query_reads_a_circledna_23_as_contig_23_even_without_a_row_there(tmp_path: Path) -> None:
+    """A sequenced table reads no PLINK code (`table.SEQUENCED`), so `carries(chrom="23")` asks it for contig 23 even
+    where it has no row on 23 to show it in its `contig_map`: it must not answer from its X row. Fails while
+    `loading.PLINK_CODED_FORMATS` takes every `loaders.table` format, `circledna` among them (merge of RM325 and
+    RM364). The control is a 23andMe export, whose 23 is PLINK's X, asked the same."""
+    circle = load(_write(tmp_path, CIRCLE_HEAD.replace("rs140\t23\t1000\tA/A\n", ""), "circle.txt"))
+    array = load(_write(tmp_path, COLUMN_LINE + "rs5939319\tX\t2700157\tGG\n", "array.txt"))
+    for loaded, rows_at_23 in ((circle, 0), (array, 1)):
+        (by_code,) = query(loaded).carries(chrom="23", pos=2700157, ref="G", alt="A")
+        (by_name,) = query(loaded).carries(chrom="X", pos=2700157, ref="G", alt="A")
+        assert (by_code.rows, by_name.rows) == (rows_at_23, 1), (loaded.facets.collect()["format_id"].item(), by_code, by_name)
 
 
 def test_circledna_needs_its_first_line_and_its_column_line(tmp_path: Path) -> None:

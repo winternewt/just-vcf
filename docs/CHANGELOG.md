@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A `pgen` load parses the `.pvar` once, and leaves no table registered** (RM380 item 1, P34). polars-bio's
+  `scan_pgen` keeps its scan-time table registered (so `pb.sql` can query it) and registers and parses the `.pvar` again
+  at every collect, so each of the load's two passes held two parsed `.pvar` tables, and the scan's stayed registered
+  after the load. The load now registers the fileset once under a name of its own (`pb.register_pgen`), reads both
+  passes through `pb.sql`, and drops the table when it ends, failed or not (`loaders.pgen.registered`). Measured on
+  polars-bio 0.37.0 (the lock), two threads, peak RSS plus swap above the import for the load's two passes: 286 to 156
+  MB on 1.2M synthetic variants, 922 to 488 MB on 5M, at half the CPU (12.5 to 6.8 s); the rows come in the same
+  order. Loading samples one after another in one process no longer leaves a parsed `.pvar` behind each (about 350 MB
+  each at 5M variants without the drop). No value changes.
+
 - **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
   a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
   held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked

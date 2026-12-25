@@ -558,19 +558,20 @@ def _load_pgen_rows(
     """Read the sample's rows once into a working parquet (with what the counts need), count them, and
     spill the `calls` frame from it. The build is read first: it places the PARs a male's haploid X and Y
     rows are read outside of (RM360). How the contigs are read is decided on every variant, a restricted
-    load's too (`pgen.scan_counts`, one pass: each collect makes polars-bio parse the whole `.pvar` again)."""
+    load's too (`pgen.scan_counts`, one pass). The fileset is registered once for both passes (`pgen.registered`,
+    RM380), so polars-bio parses its `.pvar` once."""
     stated, _, hint_warnings = build_from_hints(get_spec(sniffed.format), "\n".join(pvar.meta))
     contigs = pvar.contigs or []
     label, basis, label_warnings = _assembly_label(stated, contigs)
-    variants = pgen.scan(sniffed.path, psam.iids[index])
     warnings: list[str] = []
-    scanned = pgen.scan_counts(variants.select("chrom", "start"))
-    human = pgen_human(pvar, scanned.spans, warnings)
-    haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
-    info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
-    # A restricted load flushes small row groups: a kept row holds its scan batch's buffers until written.
-    row_group = SPILL_ROW_GROUP if sites is None else pgen.RESTRICTED_ROW_GROUP
-    pgen.calls_rows(variants, header, pvar, human, haploid, info, sites).sink_parquet(rows_path, row_group_size=row_group)
+    with pgen.registered(sniffed.path, psam.iids[index]) as variants:
+        scanned = pgen.scan_counts(variants.select("chrom", "start"))
+        human = pgen_human(pvar, scanned.spans, warnings)
+        haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
+        info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
+        # A restricted load flushes small row groups: a kept row holds its scan batch's buffers until written.
+        row_group = SPILL_ROW_GROUP if sites is None else pgen.RESTRICTED_ROW_GROUP
+        pgen.calls_rows(variants, header, pvar, human, haploid, info, sites).sink_parquet(rows_path, row_group_size=row_group)
     rows = pl.scan_parquet(rows_path)
     counts = {"unplaced": scanned.unplaced, "source_chroms": scanned.source_chroms, **pgen.stats(rows)}
     warnings = pgen.warnings_for(counts, header, pvar, haploid) + warnings

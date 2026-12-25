@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import polars as pl
+import polars_bio as pb
 import pytest
 from pgen_files import (
     GRCH37_CONTIGS,
@@ -35,7 +36,7 @@ from just_vcf import (
 )
 from just_vcf import loading as loading_module
 from just_vcf.loaders import pgen as pgen_loader
-from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, scan, sex_of
+from just_vcf.loaders.pgen import Provisional, Sex, read_pgen_header, read_pvar_header, registered, sex_of
 from just_vcf.schema import CALLS, FACETS
 
 ASSET = Path(__file__).resolve().parent.parent / "assets" / "pgen"
@@ -227,16 +228,42 @@ def test_scans_of_one_fileset_do_not_cross(tmp_path: Path) -> None:
     filesets of the same name in different directories."""
     path = write_fileset(tmp_path / "a", "set", VARIANTS, SAMPLES)
     twin = write_fileset(tmp_path / "b", "set", [Variant(v.chrom, v.pos, v.id, v.ref, v.alt, v.codes[::-1]) for v in VARIANTS], SAMPLES)
-    first, second, other_file = scan(path, "IND_A"), scan(path, "IND_C"), scan(twin, "IND_A")
     genotypes = lambda frame: frame.select(pl.col("genotypes").struct.field("GT").list.first()).collect().to_series().to_list()  # noqa: E731
     column = lambda sample: [None if v.codes[sample] == MISSING else list(CODE_ALLELES[v.codes[sample]]) for v in VARIANTS]  # noqa: E731
-    assert genotypes(second) == column(2)
-    assert genotypes(first) == column(0)
-    # The twin's first sample holds the first file's last sample's genotypes.
-    assert genotypes(other_file) == column(2)
+    with registered(path, "IND_A") as first, registered(path, "IND_C") as second, registered(twin, "IND_A") as other_file:
+        assert genotypes(second) == column(2)
+        assert genotypes(first) == column(0)
+        # The twin's first sample holds the first file's last sample's genotypes.
+        assert genotypes(other_file) == column(2)
     with ThreadPoolExecutor(max_workers=3) as pool:
         loads = list(pool.map(lambda sample: calls_of(path, sample)["gt"].to_list(), SAMPLES * 2))
     assert loads == [[expected_gt(v, index) for v in VARIANTS] for index in range(len(SAMPLES))] * 2
+
+
+def _tables() -> set[str]:
+    return set(pb.sql("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'").collect()["table_name"].to_list())
+
+
+def test_a_load_leaves_no_table_registered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """polars-bio holds a registered fileset's parsed `.pvar` until the table is dropped (RM380): a load registers the
+    fileset once for both its passes and drops it, whether the load succeeds or fails, so loading many samples in one
+    process does not keep a parsed `.pvar` per load."""
+    path = write_fileset(tmp_path, "set", VARIANTS, SAMPLES)
+    before = _tables()
+    load(path, sample="IND_A")
+    assert _tables() == before
+
+    def fails(*args: object, **kwargs: object) -> pl.LazyFrame:
+        raise RuntimeError("stopped after the registration")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pgen_loader, "calls_rows", fails)
+        with pytest.raises(RuntimeError, match="after the registration"):
+            load(path, sample="IND_B")
+    assert _tables() == before
+    with registered(path, "IND_C") as frame:
+        assert _tables() - before and frame.select(pl.len()).collect().item() == len(VARIANTS)
+    assert _tables() == before
 
 
 def test_the_flag_bit_order_is_the_one_polars_bio_checks(tmp_path: Path) -> None:

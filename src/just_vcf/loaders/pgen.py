@@ -1,7 +1,7 @@
 """Load a PLINK 2 fileset (`pgen`): the `.pgen` genotype matrix with its `.pvar` and `.psam` (RM358).
 
-polars-bio reads the fileset (`scan_pgen`), one row per `.pvar` variant with the chosen sample's
-genotype, and this module makes `calls` rows of it, one facet per sample. What the fileset does not
+polars-bio reads the fileset (`register_pgen`, queried by `pb.sql`: `registered`), one row per `.pvar` variant
+with the chosen sample's genotype, and this module makes `calls` rows of it, one facet per sample. What the fileset does not
 state stays unknown: it has no depth, quality, FILTER, reference blocks or caller, and its build is
 known only where the `.pvar` header states it (`##reference`, `##contig` lengths, read by the VCF rules).
 
@@ -43,6 +43,9 @@ import hashlib
 import io
 import logging
 import struct
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -74,7 +77,7 @@ FORMATS: frozenset[str] = frozenset({"pgen"})
 """Format ids this loader reads."""
 
 GENOTYPE_FIELDS = ("GT", "PHASED", "DS_STORED")
-"""What `scan_pgen` is asked for: the hardcall, its phase, and the dosage the file stores (null where it
+"""What polars-bio is asked for (`registered`): the hardcall, its phase, and the dosage the file stores (null where it
 stores none; polars-bio's `DS` fills those from the hardcall, which is not the file's)."""
 
 PVAR_FIXED = ("CHROM", "POS", "ID", "REF", "ALT")
@@ -501,9 +504,22 @@ def info_columns(pvar_path: Path, pvar: PvarHeader) -> pl.LazyFrame | None:
     )
 
 
-def scan(path: Path, sample: str) -> pl.LazyFrame:
-    """The fileset's variants with `sample`'s genotype fields, 1-based."""
-    return pb.scan_pgen(str(path), genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
+@contextmanager
+def registered(path: Path, sample: str) -> Iterator[pl.LazyFrame]:
+    """The fileset's variants with `sample`'s genotype fields, 1-based, for as long as the block runs (RM380).
+
+    polars-bio parses the whole `.pvar` into a table at each registration. `scan_pgen` registers the fileset when the
+    frame is built and keeps that table registered after (so `pb.sql` can query it, P34), and every collect registers
+    and parses it again: two parsed `.pvar` tables at once in each collect, and one more per collect. Registered once
+    here under a name of its own and queried through `pb.sql`, every collect of the frame reads the one table, which
+    is dropped when the block ends, whatever ends it. On 5M synthetic variants (polars-bio 0.37.0, two threads) the
+    load's two passes peaked at 488 MB above the import against 922 MB through `scan_pgen`, at half the CPU."""
+    name = f"just_vcf_pgen_{uuid.uuid4().hex}"
+    pb.register_pgen(str(path), name, genotype_fields=GENOTYPE_FIELDS, samples=[sample], use_zero_based=False)
+    try:
+        yield pb.sql(f'SELECT * FROM "{name}"')
+    finally:
+        pb.sql(f'DROP TABLE IF EXISTS "{name}"')
 
 
 def calls_rows(
@@ -680,8 +696,7 @@ class ScanCounts:
 
 
 def scan_counts(variants: pl.LazyFrame) -> ScanCounts:
-    """`ScanCounts` over every variant of the scan, in one pass: each collect makes polars-bio parse the whole
-    `.pvar` again (RM372)."""
+    """`ScanCounts` over every variant of the scan, in one pass (RM372): no genotype is read."""
     per_contig = variants.group_by("chrom").agg(pl.col("start").max().alias("end"), pl.len().alias("rows")).collect()
     unplaced = sorted(UNPLACED_CHROMS)
     return ScanCounts(

@@ -2608,3 +2608,18 @@ gzip checksums only; read their sequences. (3) Ensembl 76–78's chrY md5 (`a743
 (4) GIAB's 2021 maskedGRC exclusion lists were not read. (5) The store still cannot say which edition or release a
 collection is. (6) A CGA VCF with its own blocks and the spans reloads as `blocks`, since its caller line is lost on write.
 
+
+## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
+**Ended:** 2026-12-25 · done in e7a1dcf, residuals: RM380
+**State:** building; built on branch rm372-369-376-plink (c59d2ec), merging on merge-rm372 · **Owner:** lead
+
+Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
+
+A `pgen` load holds about 0.7 KB per variant above a 250 MB base and takes about 70 µs a variant (synthetic filesets of
+100k, 400k and 1.2M variants: 320, 561 and 1,066 MB peak, 10.7, 41.3 and 84.1 s), so one person of the 84.3M-variant HGDP+1kGP
+panel takes about 9.5 GB and 3.2 hours. Our plan shows no in-memory fallback, so the growth is behind the scan (polars-bio
+`scan_pgen`, its DataFusion registration) or in `sink_parquet`: find which, fix what is ours, and give the correspondence
+seat what is upstream's. Beside it, the capability ancestry lacks: a load restricted to a list of sites (ancestry reads
+51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
+before and after. RM348's first item (the held-out curve) waits on this.
+

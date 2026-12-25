@@ -487,7 +487,14 @@ once per `ReferenceStore` object. A spill an older version wrote from a store th
 reused once the store is repaired: since RM375 the key names the sequence files' identity, which the repair
 changes, and no generation written before RM375 is found at all. `RESOLVE_VERSION` and `MINT_VERSION` are not
 bumped for it, since an intact store's rows do not change and a bump would move every facet's REF state in the
-durable store.
+durable store. The four steps' layouts are (RM377): `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and
+`LIFT_LAYOUT` went from 1 to 2, so the stale-version sweep retires an entry written before RM375 that no run has
+used since, once unused past the grace period, as it does any older layout's. That is all the bump retires. The
+sweep goes by entry, and a run writing into an entry stamps it with its own versions, so an entry a run of layout 2
+wrote into keeps its layout-1 generations beside the new one until `clear_cache`; so do the generations a store
+moved, copied back or rebuilt leaves under its old file identity. They cost disk, never a wrong read: no key
+reaches them. Rejected: leaving it all to `clear_cache`, which nobody runs unprompted, so a cache unused since
+RM375 would hold its results forever.
 
 | Option | Cost |
 |---|---|
@@ -3974,7 +3981,9 @@ frame stops working when its files go.
   report in parts of whole source contigs, in the parent's order within each). Each of these steps
   names its layout in its versions (`FRAMES_LAYOUT`, `REJOIN_LAYOUT`, `RESOLVE_LAYOUT`,
   `NORMALIZE_LAYOUT`, `LIFT_LAYOUT`), so a generation an older version wrote with a file per contig is
-  never read, and the sweep retires its entry. `mint_vrs_ids`'s generation holds its staged input
+  never read, and the sweep retires its entry. `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and
+  `LIFT_LAYOUT` are 2 since RM377: the same files, the generation keyed by the store's files too (RM375,
+  above), so the sweep retires the entries written before RM375 too. `mint_vrs_ids`'s generation holds its staged input
   (`calls`) as it came and the `ids` beside it by position, one part per group of consecutive runs of
   one contig in row order, by the same bound (`loading.bounded_groups`); `VRS_LAYOUT` names that layout,
   so a generation written a pass per run, its id parts cut every million rows, is not read (it would

@@ -56,14 +56,19 @@ as `ref_unstated`, F23). Not bumped by RM314, which reads an `I`/`D` allele as a
 moves only base sequences, and `liftover` leaves such a row behind as `allele_not_sequence`), so the
 ids are the same."""
 
-VRS_LAYOUT = 1
+VRS_LAYOUT = 2
 """How a VRS spill's id files hold the ids, a key in its manifest and in its generation's key: 1 is one
 part per group of consecutive runs of one contig, up to `loading.SPILL_PART_ROWS` rows unless one run
 alone has more (`loading.bounded_groups`), each group minted in one pass (F24). A spill without the key
 was minted a pass per run, its parts cut after the first run that brought them to a million rows. Its
 generation key lacks the key, so no run of this version finds it, and the sweep retires such an entry
 once it is unused past the grace period. Not a `MINT_VERSION` bump: the ids are the same. Not
-`cache.SPILL_LAYOUT` either, which every other step's spill carries too."""
+`cache.SPILL_LAYOUT` either, which every other step's spill carries too.
+
+2 since RM377: the same files, the generation keyed by the store's files too (`ReferenceStore.read_key`, RM375). A
+generation of layout 1 was keyed without them, so no run since RM375 finds it; the bump lets the sweep retire an
+entry no run has used since, once unused past the grace period. An entry a run of layout 2 wrote into keeps its
+layout-1 generations beside the new one until `clear_cache` (the sweep retires entries, not generations)."""
 
 MINT_ERRORS: frozenset[str] = frozenset({"no_contig", "refused"})
 """What minting itself reports in `vrs_errors`: the collection has no single sequence for the

@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The stale-version sweep removes resolve, normalize, VRS and lift results cached before RM375** (RM377). RM375 keyed
+  those spills' generations by the store's files too, so no run finds one written before it, yet the entries' manifests
+  carried the same versions and the sweep kept them. `RESOLVE_LAYOUT`, `NORMALIZE_LAYOUT`, `VRS_LAYOUT` and
+  `LIFT_LAYOUT` go from 1 to 2: an entry no run has used since RM375 is removed by its step's sweep once unused past the
+  grace period. An entry a run has written into since keeps its old generations beside the new one until
+  `clear_cache` (SCHEMA, "A repaired store does not serve what its damaged state computed"). A cache that ran RM375's
+  code computes each such result once more; one from 0.2.2 or before computes it once, as RM375 already made it.
 - **A restricted `pgen` load no longer holds the scan's strings until its rows are written** (RM372). A kept row is
   a slice of polars-bio's batch, and its strings still point into that batch's buffers, so the working sink, which
   held kept rows until a row group of 200,000 filled, held every batch they came from. One HGDP+1kGP person peaked

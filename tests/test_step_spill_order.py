@@ -508,3 +508,23 @@ def test_a_step_sweeps_a_spill_in_the_per_contig_layout(step: str, inputs: tuple
     newer = aged(write_entry("frames", f"{'d' * 32}-{SCHEMA_VERSION}{suffix}", kind, {**current, layout_key: layout + 1}))
     run(inputs, upto={"lift": "lift", "mint": "mint"}.get(step, "normalize"))
     assert not before.exists() and newer.exists()
+
+
+UNKEYED_LAYOUT = 1
+"""The layout every one of these four steps wrote before RM375 keyed its generations by the store's files too
+(`ReferenceStore.read_key`): no run since finds such a generation (RM377)."""
+
+
+@pytest.mark.parametrize("step", STEPS)
+def test_a_step_sweeps_a_spill_keyed_before_the_store_files(step: str, inputs: tuple[Path, Path, Path]) -> None:
+    """RM377 (1): a spill an install before RM375 wrote carries layout 1 and every other version key this one
+    carries. Its generations were keyed without the store's files, so no run of this version reads them: unused
+    past the grace period, the step's sweep removes it. A spill this version wrote, as old, stays."""
+    kind, version_key, layout_key, layout = STEPS[step]
+    version = {"resolve": RESOLVE_VERSION, "normalize": NORMALIZE_VERSION, "lift": LIFT_VERSION, "mint": MINT_VERSION}[step]
+    current = {"SCHEMA_VERSION": SCHEMA_VERSION, version_key: version, "SPILL_LAYOUT": cache.SPILL_LAYOUT, layout_key: layout}
+    suffix = {"resolve": f"-ref-SQ_ab-c-{RESOLVE_VERSION}", "mint": f"-vrs-SQ_ab-c-{MINT_VERSION}"}.get(step, "")
+    unkeyed = aged(write_entry("frames", f"{'c' * 32}-{SCHEMA_VERSION}{suffix}", kind, {**current, layout_key: UNKEYED_LAYOUT}))
+    keyed = aged(write_entry("frames", f"{'d' * 32}-{SCHEMA_VERSION}{suffix}", kind, current))
+    run(inputs, upto={"lift": "lift", "mint": "mint"}.get(step, "normalize"))
+    assert not unkeyed.exists() and keyed.exists()

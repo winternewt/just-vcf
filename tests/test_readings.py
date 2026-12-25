@@ -397,13 +397,17 @@ def test_a_minted_facet_beside_an_unminted_one_stating_indels_is_refused(tmp_pat
     `reference` beside its own call). `readings` and `consensus` refuse such a set before reading a contig,
     naming the unminted facets and `mint_vrs_ids`. An unminted facet that states SNVs alone is read: a single
     base has one spelling, which meets the minted rows' ids. Ids withheld for some alleles of a minted facet
-    (charter 4) are a warning, never a refusal."""
+    (charter 4) are a warning, never a refusal, and so is a facet whose every id was withheld."""
     x = facet(tmp_path, "x", [deletion(LEFT, 2), snv("1", 100, "0/1")], store)
     y = facet(tmp_path, "y", [deletion(RIGHT, 2), snv("1", 100, "0/1")], store, mint=False)
     for run in (lambda: readings([x, y]), lambda: consensus([x, y], atlas=None, default_rate=0.01)):
         with pytest.raises(ValueError, match="carry no VRS ids and state an indel or MNV") as refused:
             run()
         assert fid(y) in str(refused.value) and fid(x) not in str(refused.value) and "mint_vrs_ids" in str(refused.value)
+    # A facet mint_vrs_ids ran on whose every id was withheld says so in vrs_errors: minting again changes
+    # nothing, so it is read as minted, its alleles meeting by spelling.
+    withheld = Loaded(facets=y.facets, calls=y.calls.with_columns(pl.lit(["refused", "refused"], dtype=pl.List(pl.String)).alias("vrs_errors")), blocks=y.blocks, links=y.links)
+    assert {LEFT, RIGHT} <= set(readings([x, withheld]).rows.collect()["pos"].to_list())
     snvs = facet(tmp_path, "z", [snv("1", 100, "0/1"), snv("1", 200, "1/1")], store, mint=False)
     frame = readings([x, snvs]).rows.collect()
     assert frame.filter(pl.col("pos") == 100)["state"].to_list() == ["carries", "carries"]
@@ -480,8 +484,8 @@ def test_a_covered_allele_is_read_by_what_covers_it(tmp_path: Path, store: Refer
     its whole span (`0/0`), `no_call` where a haplotype is uncalled (`./.`), `filtered` where it failed a
     filter (DeepVariant's `RefCall`), whatever its genotype. The record read is given: its position,
     genotype and filters. Where several records cover the allele, a passing one before a filtered one, and
-    among passing ones a called allele, then a call of REF, then a no-call."""
-    x = facet(tmp_path, "x", [snv("1", p, "0/1") for p in (102, 202, 302, 402, 502, 602)], store)
+    among passing ones an allele held (`1/.` included), then a call of REF, then a no-call."""
+    x = facet(tmp_path, "x", [snv("1", p, "0/1") for p in (102, 202, 302, 402, 502, 602, 702)], store)
     y = facet(
         tmp_path, "y",
         [
@@ -491,6 +495,7 @@ def test_a_covered_allele_is_read_by_what_covers_it(tmp_path: Path, store: Refer
             (*deletion(400, 4, "0/0")[:5], "LowQual", {}),  # over 402: a filtered candidate (RefCall)
             (*deletion(499, 6, "0/0")[:5], "LowQual", {}), deletion(501, 3, "0/1"),  # over 502: filtered outer, called inner
             (*deletion(599, 6, "0/1")[:5], "LowQual", {}), deletion(600, 4, "0/0"),  # over 602: filtered call, passing REF call
+            deletion(700, 4, "1/."), deletion(701, 3, "./."),  # over 702: a deletion held on one haplotype, a no-call
         ],
         store,
     )  # fmt: skip
@@ -503,6 +508,7 @@ def test_a_covered_allele_is_read_by_what_covers_it(tmp_path: Path, store: Refer
         402: ("filtered", "covered", 400, ["LowQual"]),
         502: ("other", "covered", 501, ["PASS"]),
         602: ("reference", "covered", 600, ["PASS"]),
+        702: ("other", "covered", 700, ["PASS"]),
     }
     assert read[302]["gt_alleles"] == [None, None] and read[102]["copies"] is None
 

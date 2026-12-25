@@ -11,14 +11,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 - **`readings` and `consensus` refuse minted facets beside an unminted one that states indels** (RM361 item 4). Alleles
   meet by VRS id, and a row without one by its spelling, so an unminted facet's indel spelled otherwise was two
   alleles, each read where the facet did not write it; it was a warning. Now a `ValueError`, raised before any contig
-  is read, names the unminted facets and `mint_vrs_ids`. An unminted facet stating SNVs alone is still read, and ids
-  withheld for some alleles of a minted facet stay a warning. **Behaviour change**: such a set read before. Patch.
+  is read, names the unminted facets and `mint_vrs_ids`. An unminted facet stating SNVs alone is still read, ids
+  withheld for some alleles of a minted facet stay a warning, and a facet whose every id was withheld is read as
+  minted. **Behaviour change**: such a set read before. Patch.
 - **`consensus` meets indels by VRS id, as `readings` and `concordance` do** (RM361 item 3). Two parents that spell
   one indel otherwise (left-aligned and right-shifted in a repeat, or padded) gave two consensus rows, each with the
   other parent silent or `other_span`; they now give one, both parents read, at the least of the stating rows'
   minimal spellings. `readings` and `consensus` share the code that builds the alleles (`consensus._allele_sites`),
   and a test checks they have the same alleles and the same speaking and silent facets at each, its control (meeting
-  by spelling) failing on exactly the indels spelled two ways. Parents without VRS ids meet by spelling as before.
+  by spelling) failing on exactly the indels spelled two ways. Parents without VRS ids meet by their minimal spelling
+  (a padded indel meets its trimmed spelling; two placements in a repeat stay two).
   A population prior's table is joined at the row's spelling. **Values change**: consensus rows, their posteriors and
   support counts where parents spell an indel otherwise or pad an allele; `CONSENSUS_VERSION` 13, so every
   consensus `facet_id` changes. Patch.
@@ -32,9 +34,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   there; `READINGS_VERSION` 3. Patch.
 - **`readings`: an allele inside another record of a facet is in that record's state** (RM361 item 2). A `covered`
   reading was `other` whatever covered it; now a record that failed a filter (DeepVariant's `RefCall`) gives
-  `filtered`, a passing one with a haplotype uncalled `no_call`, a passing call of another allele (a deletion held)
-  `other`, and a passing call of REF `reference` over the allele's whole REF span (`not_looked` over part of it).
-  Several records: a passing one first, then a called allele, a call of REF, a no-call. The record's position,
+  `filtered`, a passing one holding another allele (a deletion held, `1/.` included) `other`, a passing one with a
+  haplotype uncalled `no_call`, and a passing call of REF `reference` over the allele's whole REF span (`not_looked`
+  over part of it). Several records: a passing one first, then an allele held, a call of REF, a no-call. The record's position,
   genotype, filters and grade are given. `reading` stays `covered`; `consensus` is unchanged. **Values change** in
   `Readings.rows` and the summaries; `READINGS_VERSION` 2. Patch.
 - **`query.carries` reads a span several blocks tile as fast as one block's** (RM344 item 1). It ran

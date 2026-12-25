@@ -4760,15 +4760,15 @@ filters under `pass_only`, and it is graded or carries a genotype), on every con
 site gives one row per ALT, each a marginal: copies of this ALT against anything else. Alleles meet by
 VRS id, by the N-way reading's rule ("An N-way reading", "The alleles"; `consensus._allele_sites`, the code
 both run): a row's id is the one in its ALT's slot of `vrs_allele_ids`, a row with no id joins the allele whose
-id a stated row of the same spelling carries, else it is an allele of its spelling alone. Two parents that spell
+id a stated row of the same minimal spelling carries, else it is an allele of that spelling alone. Two parents that spell
 one indel differently give one row, where each stating parent's row is read for it, and the row's `(pos, REF,
 ALT)` is the least of the stating rows' minimal spellings (a padded `GA`→`GTA` is `G`→`GT`), over every row a
 parent states, read or not, so a silent parent is read at the spelling the N-way reading reads it at; the rows
 `consensus` reads decide which alleles are rows. `CONSENSUS_VERSION` 13 (RM361): indels met by spelling as written
 until then, so an indel two parents spelled otherwise gave two rows, each with the other parent silent or reading
 `other_span` (RM323 measured 0.7% and 1.2% of HG002 chr22's per-facet readings differing from the N-way reading's,
-mostly `covered` and spelling). Where no parent carries ids (`mint_vrs_ids` not run), indels still meet by
-spelling; parents some of which carry ids are refused where one carrying none states an indel or an MNV, as the
+mostly `covered` and spelling). Where no parent carries ids (`mint_vrs_ids` not run), alleles meet by their
+minimal spelling: a padded indel meets its trimmed spelling, two placements of one indel in a repeat do not; parents some of which carry ids are refused where one carrying none states an indel or an MNV, as the
 N-way reading refuses them (RM361).
 
 **What a facet says** about an allele, the first that applies:
@@ -4964,15 +4964,17 @@ collections differ), no consensus facet. Facets whose lineages meet are read sid
 `concordance` takes them (`consensus` takes only the alleles stated in rows it reads). They meet by VRS
 id, as `concordance` meets them and, since RM361, `consensus` (one rule, `consensus._allele_sites`): a row's id is the one in its ALT's
 slot of `vrs_allele_ids` (slot `k + 1`). A row with no id joins the allele whose id a row of the same
-spelling carries, else it is an allele of its spelling alone. Pairwise, `concordance` meets by id first
+minimal spelling (below) carries, else it is an allele of that spelling alone, minted or not: trimming keeps
+a spelling's VRS allele. Pairwise, `concordance` meets by id first
 and spelling second, which is not transitive over N facets; this rule is what makes one grouping of
-them. Where no facet carries an id, every allele meets by spelling, with a warning. **Facets some of which
+them. Where no facet carries an id, every allele meets by its minimal spelling, with a warning. **Facets some of which
 carry ids are refused where one carrying none states an indel or an MNV** (RM361, before any contig is read,
 naming those facets; `consensus` refuses them alike): its indel spelled otherwise than the minted facets spell
 it would be two alleles, each read where the facet did not write it, and a `ref` block of it there reads
 `reference` beside its own call. Until then they were read with a warning. A facet stating SNVs alone is read,
 since a single base has one spelling and meets the minted rows' ids; ids withheld for some alleles of a minted
-facet (charter 4) stay a warning. Rejected: minting the unminted facets inside the call, which needs their REF
+facet (charter 4) stay a warning, and a facet `mint_vrs_ids` ran on that had every id withheld (its
+`vrs_errors` say so) is read as minted, since minting it again would change nothing. Rejected: minting the unminted facets inside the call, which needs their REF
 read and the reference store holding their collection, writes a spill per facet and takes minutes per genome
 in a call that only reads; the refusal names `mint_vrs_ids`, the step that does it once. An allele's own spelling, where a facet that does not state it is read,
 is the least `(pos, REF, ALT)` of the rows stating it, each trimmed first to its minimal spelling (RM361,
@@ -4980,14 +4982,17 @@ is the least `(pos, REF, ALT)` of the rows stating it, each trimmed first to its
 an indel keeps its anchor base. DRAGEN's padded `GA`→`GTA` is `G`→`GT`, a `CG`→`CGT` a base earlier is `G`→`GT`,
 and a padded SNV `CA`→`TA` is the SNV `C`→`T`, its class `snv` (VRS reads them so; they carry one id). Until then
 the least spelling as written decided it, so which facets were read could move another's reading: in three
-synthetic cases (`tests/test_readings.py`), an insertion padded after its anchor, one padded before it and a
-padded SNV, beside a facet `C` with a REF row at the anchor, `C` read `other_span` (or `unknown`, a base early)
-beside the padded spelling and `site` beside the plain one, so adding or dropping the facet that wrote the plain
-spelling moved `C`'s reading in each; trimmed, none moves. A fourth case is the remainder: trimming shifts no
+synthetic cases (`tests/test_readings.py`), an insertion padded after its anchor, one padded a base before it
+and a padded SNV, beside a facet `C` with a REF row at the anchor, `C` read `site` beside the plain spelling
+and `other_span`, `unknown` (a base early) and `other_span` beside the padded spelling alone, so dropping the
+facet that wrote the plain spelling moved `C`'s reading in all three, and adding the padded facet beside the
+plain one moved it in the one where the padded spelling sorts first (`site` to `unknown`), measured on the code
+before the trim; trimmed, none moves. A fourth case is the remainder: trimming shifts no
 base across a repeat, which needs the contig's sequence, so an allele written only at the right end of a repeat
 is read there, and a facet that adds the left-aligned spelling moves the reading to the left (pinned there:
 `ref_block` to `no_call_block` where `C`'s blocks differ). Callers left-align, so the remainder needs a facet
-that does not, beside one that does. Rejected for now: reading at the allele's VRS-justified span, which needs
+that does not, beside one that does; it is not counted on HG002 (RM322's 20 DeepVariant cases above may be of
+it). Rejected for now: reading at the allele's VRS-justified span, which needs
 the reference store open inside `readings` and each contig's sequence in memory (248 MB for chr1) to place
 every indel again, as `mint_vrs_ids` already did. `concordance(A, C)` reads a silent `C` at `A`'s own
 spelling, so where `A` spells an allele otherwise than the allele's own spelling, the pair `(A, C)` can read `C`
@@ -5024,12 +5029,16 @@ the allele's span, F21).
 `other` whatever covered it before). RM323 met 1,323 and 2,370 `covered` readings in two pairs on HG002
 chr22; the record over an allele can be a filtered candidate (DeepVariant's `RefCall`, `0/0` or `./.`) or a
 no-call as well as a deletion held, so "called something else" was not always true. The record is read as a row is: one that failed a
-filter gives `filtered`, whatever its genotype; a passing one with a haplotype uncalled gives `no_call`; a
-passing call holding an allele other than its REF gives `other`; a passing call of REF on every haplotype
-gives `reference` where its span holds the allele's whole REF span, and `not_looked` where it holds part of
-it only (it says nothing of the rest, as a block over part of a span says nothing, RM329). Where several
-records cover the allele, a passing one answers before a filtered one, and among the passing ones a called
-allele, then a call of REF, then a no-call; then the first in file order. The record's position, genotype,
+filter gives `filtered`, whatever its genotype; a passing one holding an allele other than its REF on a
+haplotype gives `other` (`1/.` included: it called another allele, whatever the other haplotype holds); a
+passing one with a haplotype uncalled and none holding an allele gives `no_call`; a passing call of REF on
+every haplotype gives `reference` where its span holds the allele's whole REF span, as a `ref` block over it
+does, and `not_looked` where it holds part of it only (it says nothing of the rest, as a block over part of a
+span says nothing, RM329). Where several records cover the allele, a passing one answers before a filtered
+one, and among the passing ones an allele held, then a call of REF, then a no-call; then the first in file
+order. One asymmetry stays, `other_span`'s: a passing `0/0` record at the allele's own position over another
+REF span reads `other` (concordance's rule: such a row holds no allele of this span), where the same record a
+base earlier, covering the allele, reads `reference`. The record's position, genotype,
 filters and grade are given (`facet_pos`, `gt_alleles`, `filters`, `grade_basis`, `confidence`), and
 `copies` stays null: its genotype is of its own allele. The `reading` stays `covered`, and `consensus` stays
 silent there as before (its `_readings` gives the state only to the N-way reading), so no consensus row

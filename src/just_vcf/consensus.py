@@ -890,7 +890,8 @@ def _refuse_mixed_ids(pieces: list[Loaded], rows: list[dict], what: str) -> None
     indel spelled otherwise than the minted facets spell it would be two alleles, each read where the
     facet did not write it: a `ref` block there reads `reference` beside its own call. A facet stating SNVs
     alone is read, since a single base has one spelling and meets the minted rows' ids. Ids withheld for
-    some alleles of a minted facet (charter 4) are not refused. One pass over each facet's rows, before any
+    some alleles of a minted facet (charter 4) are not refused, nor a facet `mint_vrs_ids` ran on that had
+    every id withheld: its `vrs_errors` say so, and minting it again would change nothing. One pass over each facet's rows, before any
     contig is read."""
     ref = pl.coalesce("ref", "source_ref")
     sequence = pl.element().str.contains(r"^[ACGTNacgtn]*$")
@@ -898,7 +899,12 @@ def _refuse_mixed_ids(pieces: list[Loaded], rows: list[dict], what: str) -> None
         (ref.str.len_chars() > 1) & pl.col("alts").list.eval(sequence & (pl.element().str.len_chars() > 0)).list.any()
     ) | pl.col("alts").list.eval(sequence & (pl.element().str.len_chars() != 1)).list.any()
     found = pl.collect_all(
-        [piece.calls.select(pl.col("vrs_allele_ids").is_not_null().any().alias("minted"), longer.fill_null(False).any().alias("longer")) for piece in pieces]
+        [
+            piece.calls.select(
+                (pl.col("vrs_allele_ids").is_not_null() | pl.col("vrs_errors").is_not_null()).any().alias("minted"), longer.fill_null(False).any().alias("longer")
+            )
+            for piece in pieces
+        ]
     )
     minted = [frame["minted"][0] for frame in found]
     if not any(minted):
@@ -1010,12 +1016,12 @@ def _cover_reading(probe: pl.DataFrame, evidence: pl.DataFrame, chrom: str) -> p
     filters and grade (`_fpos`, `_gt`, `_filters`, `_cover_conf`, `_cover_basis`).
 
     A record that failed a filter (DeepVariant's `RefCall`) gives `filtered`, whatever its genotype; a
-    passing one with a haplotype uncalled gives `no_call`; a passing call holding an allele other than its
-    REF on a haplotype (a deletion held) gives `other`; a passing call of REF on every haplotype gives
+    passing one holding an allele other than its REF on a haplotype (a deletion held, `1/.` included) gives
+    `other`; a passing one with a haplotype uncalled and none holding an allele gives `no_call`; a passing call of REF on every haplotype gives
     `reference` where its span holds the allele's whole REF span, and `not_looked` where it holds only
     part of it (it says nothing of the rest, as a block over part of a span says nothing, RM329). Where
     several records cover the allele, a passing one answers before a filtered one, and among passing ones
-    a called allele before a call of REF, before a no-call; then the first in file order."""
+    an allele held before a call of REF, before a no-call; then the first in file order."""
     empty = pl.DataFrame(schema={"_site": pl.UInt32, "_cover_state": pl.String, "_fpos": pl.UInt32, "_gt": pl.List(pl.String), "_filters": pl.List(pl.String),
                                  "_cover_conf": pl.Float64, "_cover_basis": pl.String})  # fmt: skip
     asked = probe.filter(pl.col("_covered")).select(
@@ -1033,8 +1039,8 @@ def _cover_reading(probe: pl.DataFrame, evidence: pl.DataFrame, chrom: str) -> p
     )
     rank = (
         pl.when(~_passes(pl.col("filters"))).then(3)
-        .when(~_fully_called("gt_alleles")).then(2)
         .when(holds).then(0)
+        .when(~_fully_called("gt_alleles")).then(2)
         .otherwise(1)
     )  # fmt: skip
     picked = hits.with_columns(rank.alias("_rank")).sort("_site", "_rank", "_row").unique("_site", keep="first", maintain_order=True)

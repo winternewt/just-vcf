@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A `.pvar`'s INFO SVLEN is read** (RM369 item 6). A symbolic SV allele with no END kept REF's extent; it now ends
+  at POS + |SVLEN| and `svlen` holds the length as stated, by the VCF loader's rules, where the row's REF is stated (a
+  row of letters reads neither END nor SVLEN). An SVLEN that is not one value per ALT is read by neither, counted.
+  SVLEN leaves `dropped_fields`. **Values change** for such rows' `end_pos` and `svlen`. Patch.
+
 - **PLINK's `chrXY` is read, and `contig_names=source` keeps a `chr`-prefixed file's spelling** (RM376 items 2, 3
   and 5). `--output-chr chrM` writes code 25 as `chrXY`: it now reads as `XY` wherever PLINK's codes are read (a human
   `.pvar`, a VCF PLINK wrote, the array formats), and stays as named under a `##chrSet`. Under `contig_names=source` a

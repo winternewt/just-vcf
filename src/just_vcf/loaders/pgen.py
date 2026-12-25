@@ -53,12 +53,15 @@ from just_vcf.assembly import PAR_BOUNDS
 from just_vcf.loaders.text import GT_INDEX_MAX, UNPLACED_CHROMS, ids_expr, scan_text_lines, single_position_end
 from just_vcf.loaders.vcf import (
     IMPUTATION_QUALITY,
+    SVLEN_MAX,
     MultiSampleError,
     NoSampleError,
     _end_pos,
     _imputation_quality_stats,
     _imputation_r2,
     _one_value,
+    _svlen_stats,
+    _svlens,
     imputation_quality_warnings,
     read_header,
 )
@@ -179,10 +182,11 @@ def contig_map_of(source_chroms: list[str], human: bool) -> list[dict[str, str]]
     return [{**entry, "chrom": SPLIT_PAR_NAMES.get(entry["source"], entry["chrom"]) if human else entry["chrom"]} for entry in contig_map(source_chroms, plink_codes=human)]
 
 
-INFO_READ = ("END", *IMPUTATION_QUALITY)
-"""The `.pvar` INFO keys read (RM360): END, a symbolic allele's extent by the VCF loader's rule (`vcf._end_pos`), and
-the imputation qualities (`vcf.IMPUTATION_QUALITY`: R2, DR2, ER2). polars-bio reads no INFO, so the loader reads
-the column itself, a `.pvar` row per variant, met by its index."""
+INFO_READ = ("END", "SVLEN", *IMPUTATION_QUALITY)
+"""The `.pvar` INFO keys read (RM360): END, and SVLEN (RM369 item 6), a symbolic allele's extent by the VCF loader's
+rule (`vcf._end_pos`: END where given, else POS + |SVLEN|) and SVLEN its `svlen`, as stated; and the imputation
+qualities (`vcf.IMPUTATION_QUALITY`: R2, DR2, ER2). polars-bio reads no INFO, so the loader reads the column itself, a
+`.pvar` row per variant, met by its index."""
 
 _INFO_KEY = r"(?:^|;){key}=([^;]*)"
 
@@ -482,6 +486,7 @@ def info_columns(pvar_path: Path, pvar: PvarHeader) -> pl.LazyFrame | None:
             fields.list.get(pvar.columns.index("CHROM"), null_on_oob=True).alias("_info_chrom"),
             fields.list.get(pvar.columns.index("POS"), null_on_oob=True).cast(pl.Int64, strict=False).alias("_info_pos"),
             info.str.extract(_INFO_KEY.format(key="END")).cast(pl.Int64, strict=False).alias("info_END"),
+            info.str.extract(_INFO_KEY.format(key="SVLEN")).str.split(",").list.eval(missing).alias("info_SVLEN"),
             # `.` is a missing value, as the VCF reader reads it.
             *[info.str.extract(_INFO_KEY.format(key=key)).str.split(",").list.eval(missing).alias(f"info_{key}") for key in IMPUTATION_QUALITY],
         )
@@ -534,7 +539,7 @@ def calls_rows(
             info = restrict(info, sites, row_chrom("_info_chrom", human), pl.col("_info_pos").cast(pl.UInt32, strict=False), None)
     if info is None:
         met = pl.lit(None, dtype=pl.Boolean)
-        info_values = [pl.lit(None, dtype=pl.Int64).alias("info_END"), *[pl.lit(None, dtype=pl.List(pl.String)).alias(f"info_{key}") for key in IMPUTATION_QUALITY]]
+        info_values = [pl.lit(None, dtype=pl.Int64).alias("info_END"), *[pl.lit(None, dtype=pl.List(pl.String)).alias(f"info_{key}") for key in ("SVLEN", *IMPUTATION_QUALITY)]]
     else:
         indexed = indexed.join(info, on="_variant", how="left", maintain_order="left")
         # Two readers met by position: a row whose CHROM and POS differ from polars-bio's reads no INFO, counted.
@@ -569,6 +574,8 @@ def calls_rows(
             (~known & ~one_base_site & pl.col("_gt16").is_not_null()).alias("_unread"),
             pl.when(known).then(pl.col("_ref")).alias("source_ref"),
             pl.when(known).then(pl.col("_alt")).alias("alts"),
+            # SVLEN is read where REF is stated, as END is: on a row of letters a symbolic allele's genotype is unread.
+            pl.when(known).then(pl.col("info_SVLEN")).alias("info_SVLEN"),
             pl.when(known & pl.col("_gt16").is_not_null()).then(gt).when(known).then(pl.lit([None, None], dtype=pl.List(pl.UInt8))).alias("gt"),
             pl.when(known).then(pl.lit(RefCheck.NOT_RUN.value)).alias("ref_check"),
             pl.when(het & pl.col("_phased").is_not_null() & (known | one_base_site)).then(pl.concat_list(pl.col("_phased"), pl.col("_phased"))).alias("phased"),
@@ -578,14 +585,15 @@ def calls_rows(
             _one_value("ER2").alias("imputation_empirical_r2"),
         )
         .with_columns(_haploid_columns(haploid))
-        .with_columns(pl.col("pos").alias("start"), pl.lit(None, dtype=pl.List(pl.String)).alias("info_SVLEN"), pl.lit(None, dtype=pl.Int64).alias("fmt_LEN"))
+        .with_columns(pl.col("pos").alias("start"), pl.lit(None, dtype=pl.Int64).alias("fmt_LEN"))
         .with_columns(
-            # The VCF loader's extent (`vcf._end_pos`): REF's own, or a symbolic SV allele's INFO END. It reads `start`,
-            # INFO SVLEN and FORMAT LEN, which a fileset does not give here.
+            # The VCF loader's extent (`vcf._end_pos`): REF's own, or a symbolic SV allele's INFO END, else POS + |SVLEN|.
+            # It reads `start`, INFO END and SVLEN, and FORMAT LEN, which a fileset does not have.
             pl.when(known)
             .then(_end_pos(pl.col("_alt"), pl.col("_ref")))
             .otherwise(single_position_end("gt_alleles", "pos"))
             .alias("end_pos"),
+            pl.when(known).then(_svlens(pl.col("_alt"))).alias("svlen"),
         )
     )
     return rows
@@ -680,6 +688,7 @@ def stats(rows: pl.LazyFrame) -> dict:
         (stored & ~provisional & (pl.col("_alt").list.len() > 1)).sum().alias("dosage_multiallelic"),
         (stored & pl.col("_gt16").is_null()).sum().alias("dosage_only"),
         *_imputation_quality_stats(),
+        *[count.fill_null(0) for count in _svlen_stats(pl.col("_alt"))],
         (pl.col("_info_met") == False).sum().alias("info_unmet"),  # noqa: E712 (null: no INFO read, not counted)
         pl.col("_haploid").sum().alias("haploid"),
         pl.col("_het_haploid").sum().alias("het_haploid"),
@@ -693,6 +702,10 @@ def stats(rows: pl.LazyFrame) -> dict:
 def warnings_for(counts: dict, header: PgenHeader, pvar: PvarHeader, haploid: HaploidRule | None = None) -> list[str]:
     found = []
     found += imputation_quality_warnings(counts)
+    if counts["unfit_info_SVLEN"]:
+        found.append(f"{counts['unfit_info_SVLEN']} INFO SVLEN value(s) not one per ALT set to null (neither svlen nor end_pos reads them)")
+    if counts["over_info_SVLEN"]:
+        found.append(f"{counts['over_info_SVLEN']} INFO SVLEN length(s) past {SVLEN_MAX}, the largest a VCF Integer holds, left out of svlen")
     if counts["info_unmet"]:
         found.append(
             f"{counts['info_unmet']} row(s) whose .pvar line, read for its INFO, names another CHROM or POS than polars-bio's "

@@ -659,6 +659,29 @@ def test_pvar_info_gives_an_svs_end_and_the_imputation_qualities(tmp_path: Path)
     assert facet["callset_type"] == "imputed"
 
 
+def test_pvar_svlen_gives_a_symbolic_allele_without_end_its_extent(tmp_path: Path) -> None:
+    """RM369 item 6: a `.pvar` INFO SVLEN is read by the VCF loader's rule: a symbolic SV allele with no END ends at
+    POS + |SVLEN| (a negative SVLEN read as positive), `svlen` keeps the length as stated, END wins where both are
+    written, and an SVLEN that is not one value per ALT is read by neither, counted. A row of letters (REF not stated)
+    reads no SVLEN, as it reads no END."""
+    meta = (*GRCH37_CONTIGS, '##INFO=<ID=SVLEN,Number=A,Type=Integer,Description="Length">', '##INFO=<ID=END,Number=1,Type=Integer,Description="End">')
+    rows = [
+        Variant("1", 1000, "del", "A", "<DEL>", [HET], info="SVTYPE=DEL;SVLEN=-300"),
+        Variant("1", 2000, "dup", "C", "<DUP>", [HET], info="END=2500;SVLEN=400"),
+        Variant("1", 3000, "bad", "G", "<DEL>", [HET], info="SVLEN=10,20"),
+        Variant("1", 4000, "snv", "T", "C", [HET], info="."),
+    ]
+    columns = ("CHROM", "POS", "ID", "REF", "ALT", "INFO")
+    loaded = load(write_fileset(tmp_path, "sv", rows, ["S"], meta=meta, pvar_columns=columns, variable=True))
+    calls = loaded.calls.collect()
+    assert calls.select("pos", "end_pos").rows() == [(1000, 1300), (2000, 2500), (3000, 3000), (4000, 4000)]
+    assert calls["svlen"].to_list() == [[300], [400], None, None]
+    assert any("1 INFO SVLEN value(s) not one per ALT" in w for w in loaded.warnings)
+    assert "pvar.INFO/SVLEN" not in loaded.facets.collect()["dropped_fields"][0]
+    letters = load(write_fileset(tmp_path, "svp", rows, ["S"], meta=meta, pvar_columns=columns, variable=True, provisional=2)).calls.collect()
+    assert letters["svlen"].null_count() == letters.height and letters["end_pos"].to_list()[1:3] == [None, None]
+
+
 def test_pvar_info_is_not_read_where_the_pvar_has_none(tmp_path: Path) -> None:
     """No INFO column (or a headerless `.pvar`): every row keeps REF's own extent and no imputation quality."""
     plain = load(write_fileset(tmp_path, "plain", PVAR_INFO_ROWS, ["S"], meta=GRCH37_CONTIGS, variable=True)).calls.collect()

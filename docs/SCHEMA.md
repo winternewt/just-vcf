@@ -2972,7 +2972,7 @@ its index and checked by its CHROM and POS (a line that names another is not rea
 whitespace as polars-bio splits them, a value of `.` missing: INFO END is a symbolic allele's extent where REF is
 stated, by the VCF loader's rule (`end_pos`), and R2 or DR2 and ER2 fill `imputation_r2` and
 `imputation_empirical_r2` on every row (an r² does not depend on which allele is REF), several values on one row
-withheld and counted, as for a VCF. SVLEN is not read, so a symbolic allele without END keeps REF's extent. A
+withheld and counted, as for a VCF. SVLEN is read too where REF is stated (RM369): a symbolic SV allele without END ends at POS + |SVLEN|, and `svlen` keeps the length as stated, by the VCF loader's rules (an SVLEN that is not one value per ALT read by neither, counted). A
 `.pvar.zst` or a headerless `.pvar` has no INFO read. `dropped_fields` names the `.pvar` columns not read
 (`pvar.QUAL`, `pvar.FILTER`, `pvar.CM`), each INFO key the header declares and the loader does not read
 (`pvar.INFO/AF`), or `pvar.INFO` whole where the header declares none, and the `.psam` columns but IID and SEX

@@ -150,3 +150,24 @@ def test_span_blocks_carries_the_weakest_ref_block_over_a_span() -> None:
         key="key", at="at", last="last", start="start", end="end", kind="kind", weakest=pl.col("gq"), carry={"id": "weakest_id"},
     )  # fmt: skip
     assert ties.rows() == [(1, "gap", 1)], "a base with no block reads gap; of the two blocks at 20 the earlier one is carried"
+
+
+def test_span_blocks_grades_each_block_once_per_span() -> None:
+    """RM344: the weakness is read once per block picked over a span, at its earliest base, never once per
+    base (over a block's likelihoods it is a list evaluation, a quarter of the call). Counted by the rows the
+    `weakest` expression is handed; the answer is the one before, ties to the earliest base included."""
+    blocks = pl.DataFrame(
+        [("1", 1, 100, "ref", 30.0), ("1", 101, 200, "ref", 10.0), ("1", 201, 300, "ref", 10.0)],
+        schema={"chrom": pl.String, "start": pl.Int64, "end": pl.Int64, "kind": pl.String, "gq": pl.Float64}, orient="row",
+    ).with_row_index("id").with_columns(pl.col("id").cast(pl.Int64))  # fmt: skip
+    probes = pl.DataFrame({"key": [0, 1], "chrom": ["1", "1"], "at": [50, 150], "last": [250, 160]}, schema={"key": pl.Int64, "chrom": pl.String, "at": pl.Int64, "last": pl.Int64})
+    seen: list[int] = []
+
+    def counted(gq: pl.Series) -> pl.Series:
+        seen.append(gq.len())
+        return gq
+
+    weakest = pl.col("gq").map_batches(counted, return_dtype=pl.Float64)
+    got = span_blocks(probes, blocks.lazy(), key="key", at="at", last="last", start="start", end="end", kind="kind", weakest=weakest, carry={"id": "weakest_id"})
+    assert sorted(got.select("key", "weakest_id").rows()) == [(0, 1), (1, 1)]
+    assert sum(seen) == 4, "three blocks over the first span, one over the second"

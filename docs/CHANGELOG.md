@@ -4,6 +4,47 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The weakest-block grade over a span is read once per block, not once per base** (RM344 item 2). `span_blocks`, in
+  the shape `consensus` and `readings` call it, evaluated the block rule's phred of every base's block; it now carries
+  a block row id and grades each block picked over a span once. On a synthetic contig of 20 million blocks and 600,000
+  spans: 84 and 85 CPU s before, 67 and 65 after, the same answer (the plain call 43). Internal. Patch.
+- **`readings` and `consensus` refuse minted facets beside an unminted one that states indels** (RM361 item 4). Alleles
+  meet by VRS id, and a row without one by its spelling, so an unminted facet's indel spelled otherwise was two
+  alleles, each read where the facet did not write it; it was a warning. Now a `ValueError`, raised before any contig
+  is read, names the unminted facets and `mint_vrs_ids`. An unminted facet stating SNVs alone is still read, ids
+  withheld for some alleles of a minted facet stay a warning, and a facet whose every id was withheld is read as
+  minted. **Behaviour change**: such a set read before. Patch.
+- **`consensus` meets indels by VRS id, as `readings` and `concordance` do** (RM361 item 3). Two parents that spell
+  one indel otherwise (left-aligned and right-shifted in a repeat, or padded) gave two consensus rows, each with the
+  other parent silent or `other_span`; they now give one, both parents read, at the least of the stating rows'
+  minimal spellings. `readings` and `consensus` share the code that builds the alleles (`consensus._allele_sites`),
+  and a test checks they have the same alleles and the same speaking and silent facets at each, its control (meeting
+  by spelling) failing on exactly the indels spelled two ways. Parents without VRS ids meet by their minimal spelling
+  (a padded indel meets its trimmed spelling; two placements in a repeat stay two).
+  A population prior's table is joined at the row's spelling. **Values change**: consensus rows, their posteriors and
+  support counts where parents spell an indel otherwise or pad an allele; `CONSENSUS_VERSION` 14 (13 is RM355's), so every
+  consensus `facet_id` changes. Patch.
+- **`readings`: a facet's padding no longer moves where a silent facet is read** (RM361 item 1). An allele's own
+  spelling, where a facet that does not state it is read, was the least `(pos, REF, ALT)` as written, so adding a
+  facet that pads it (DRAGEN's `GA`→`GTA`) or dropping the one that did not could turn another facet's `site` into
+  `other_span`. It is now the least of the stating rows' minimal spellings (a common suffix, then a common prefix,
+  trimmed; an indel keeps its anchor), so a padded SNV `CA`→`TA` reads as the SNV `C`→`T`. A repeat shift still
+  moves it (left-aligning needs the contig's sequence), pinned in a test and stated in docs/SCHEMA.md. **Values
+  change**: `pos`, `ref`, `alt` and `variant_class` of alleles only padded facets state, and silent facets' readings
+  there; `READINGS_VERSION` 3. Patch.
+- **`readings`: an allele inside another record of a facet is in that record's state** (RM361 item 2). A `covered`
+  reading was `other` whatever covered it; now a record that failed a filter (DeepVariant's `RefCall`) gives
+  `filtered`, a passing one holding another allele (a deletion held, `1/.` included) `other`, a passing one with a
+  haplotype uncalled `no_call`, and a passing call of REF `reference` over the allele's whole REF span (`not_looked`
+  over part of it). Several records: a passing one first, then an allele held, a call of REF, a no-call. The record's position,
+  genotype, filters and grade are given. `reading` stays `covered`; `consensus` is unchanged. **Values change** in
+  `Readings.rows` and the summaries; `READINGS_VERSION` 2. Patch.
+- **`query.carries` reads a span several blocks tile as fast as one block's** (RM344 item 1). It ran
+  `intervals.span_blocks`' polars pipeline per facet for a span blocks tile or reach in part, about five times
+  the common case; it now reads the span off the blocks it holds, by a reading `tests/test_query.py` checks
+  against `span_blocks` on 400 seeded layouts. On 298 synthetic deletions straddling two blocks: 189 to 208 ms a
+  call before, 37 to 40 ms after. Answers unchanged. `span_blocks` loses its `no_call_reaching` and `alone`
+  arguments and `intervals.NO_CALL_REACHES`, which only `query` asked for (internal). Patch.
 - **`###` header keys: counted, and none names a caller or a step** (RM345, RM340's residual 3). Over the public
   headers on disk (362 PGP-HMS VCFs, the GIAB benchmark VCFs, the two Zenodo genomes) only F7's two Veritas uploads
   carry `###` lines, with the keys `#contig` (186 lines), `#reference` (2) and `#FORMAT` (2); no header has a `####`

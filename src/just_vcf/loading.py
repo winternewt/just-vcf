@@ -568,7 +568,9 @@ def _load_pgen_rows(
     human = pgen_human(pvar, scanned.spans, warnings)
     haploid = pgen.HaploidRule.for_sample(pgen.sex_of(psam.sexes[index] if psam.sexes else None), label, human)
     info = pgen.info_columns(_pgen_fileset(sniffed)[0], pvar)
-    pgen.calls_rows(variants, header, pvar, human, haploid, info, sites).sink_parquet(rows_path, row_group_size=SPILL_ROW_GROUP)
+    # A restricted load flushes small row groups: a kept row holds its scan batch's buffers until written.
+    row_group = SPILL_ROW_GROUP if sites is None else pgen.RESTRICTED_ROW_GROUP
+    pgen.calls_rows(variants, header, pvar, human, haploid, info, sites).sink_parquet(rows_path, row_group_size=row_group)
     rows = pl.scan_parquet(rows_path)
     counts = {"unplaced": scanned.unplaced, "source_chroms": scanned.source_chroms, **pgen.stats(rows)}
     warnings = pgen.warnings_for(counts, header, pvar, haploid) + warnings

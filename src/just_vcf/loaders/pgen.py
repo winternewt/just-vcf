@@ -90,6 +90,13 @@ SPLIT_PAR_NAMES: dict[str, str] = {"PAR1": "XY", "PAR2": "XY"}
 same rule as the codes, only where the `.pvar` declares no chromosome set. The name is kept in `contig_map`."""
 
 
+RESTRICTED_ROW_GROUP = 4096
+"""Rows per row group of a restricted load's working parquet (RM372). A kept row is a slice of the scan's batch, and
+its strings still point into that batch's buffers, so a sink that holds kept rows until a row group fills holds every
+batch they came from: with `loading.SPILL_ROW_GROUP`'s 200,000 rows, a list sparser than that held the whole scan's
+strings (5M synthetic variants at 50,000 sites: 1,198 MB against 838 MB at 4,096 rows, below the unrestricted load's
+900 MB)."""
+
 SITE_LIST_ROLE = "site_list"
 """The `role` of a restricted load's site list in the facet's `derivation_inputs` (RM372)."""
 

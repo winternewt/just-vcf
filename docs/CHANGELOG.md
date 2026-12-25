@@ -20,7 +20,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   rows gain the target's REF (17 indels of the 358 judged by their haplotypes, which were `gap_in_change`, and 1 other
   indel, which was `ref_mismatch_after_lift`; no SNV), so 104,840 lift where 104,822 did. The code before this change
   counts the same 358 repeat indels (341 swapped, 17 left behind) on these inputs, so the survey's 27 of 378 comes
-  from its own run, not from this change; the added rows were not compared with GIAB's GRCh38 benchmark. `write_vcf_zarr`
+  from its own run, not from this change. Compared with GIAB's GRCh38 benchmark inside the confident regions of
+  both builds, 9 of the 10 added rows that can be compared agree and 1 differs; without the lifted row all 10 differ
+  (opt-in `tests/test_liftover_added_ref_hg002.py`). The 1 non-repeat row lies outside a confident region, so the reach
+  beyond repeat indels (a flank base in 2b, a row inside one block) has no confident case here. `write_vcf_zarr`
   still leaves an added row's vectors out, counted. **Values change**: such rows lift,
   `LIFT_VERSION` 24. Minor: rows lifted that were not, a report column added.
 - **`liftover` carries a `*` allele beside a sequence ALT** (RM354, D8). A row such as `G>C,*` (the `*` an allele a

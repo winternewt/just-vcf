@@ -1438,7 +1438,7 @@ holding that collection and the target.
      across it, a deletion of the gap's source-only bases. Its copies are then stated as the source spells
      them, so the gap's own bases are read as the person's there, what the first decision above rejects for a
      change outside the gap; the haplotypes pick no placement, and the genotype names only the person's
-     copies. An MNV whose change holds the gap has no haplotype reading and still stays behind.
+     copies. An MNV whose change holds the gap has no haplotype reading and still stays behind. Measured: on public GIAB HG002 v4.2.1, chr21 and chr22, through UCSC hg19ToHg38 (measured 2026-12-24), 18 rows get an added REF: 17 indels judged by their haplotypes (2c), and 1 indel that was `ref_mismatch_after_lift`. Spelled on GRCh38 over a window around each and compared with GIAB's GRCh38 benchmark, inside the confident regions of both builds, 9 of the 10 that can be compared agree and 1 differs (the other 8 lie outside a confident region, the 1 other indel among them); the same windows without the lifted row differ at all 10, and the swapped rows agree at 1,508 of 1,513. The opt-in `tests/test_liftover_added_ref_hg002.py` repeats the count. No added SNV, and no confident added row outside 2c, was there to measure.
    - `GAP_LIMIT` is 50, both sides of each gap. The gap's target bases go into every allele as context,
      so the limit bounds how much sequence a lifted record states that its source never covered; no
      tool or chain fixes that number, so this is the conservative reading at VCF practice's indel/SV
@@ -1496,7 +1496,8 @@ holding that collection and the target.
      sequence; the survey counted 351 swaps of 378 such indels on HG002 and none kept.
    - Equal to none adds the target's sequence as REF (2026-12-24, `LIFT_VERSION` 24, RM352; the survey's 27
      "additions" of 378 such indels on HG002; on GIAB HG002 v4.2.1's chr21 and chr22 through hg19ToHg38, 17 of the
-     358 judged by their haplotypes, 341 of them swapped, measured 2026-12-24, not compared with the GRCh38 benchmark). Until then such a row stayed behind, because writing the target's REF in
+     358 judged by their haplotypes, 341 of them swapped, measured 2026-12-24; 9 of the 10 of them confident in both
+     builds agree with GIAB's GRCh38 benchmark, the 2b bullet above). Until then such a row stayed behind, because writing the target's REF in
      as a further allele "states a genotype over an allele the caller never weighed". The pm's proposal answers it:
      the genotype does not name that allele (`0/1` becomes `1/2`, the person's two copies), and the vectors stay over
      `source_alleles`, which give it no value, so `write_vcf` writes its slots missing (step 4). What it costs: the

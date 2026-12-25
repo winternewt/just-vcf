@@ -359,10 +359,13 @@ def test_plink_chr26_codes_read_as_the_bare_codes(tmp_path: Path, source: str) -
     assert reads_plink_codes(facet["contig_map"])
     assert not [w for w in loaded.warnings if "numbered past 22" in w], loaded.warnings
     assert [w for w in loaded.warnings if "PLINK's codes for X, Y, XY and MT" in w], loaded.warnings
-    # Under `source` the coded names are written by name, as the bare codes are, so the file reloads on X.
+    # Under `source` the coded names are written by name, as the bare codes are, so the file reloads on X; by the
+    # file's own prefixed name (RM376 item 2: `chrX` beside `chr1`, not `X`), and `XY`, which has no such name.
     out = tmp_path / "out.vcf"
     written = write_vcf(loaded, out, contig_names=ContigNames.SOURCE, compress=False)
-    assert [w for w in written.warnings if "chr23→X" in w], written.warnings
+    assert [w for w in written.warnings if "chr23→chrX" in w and "chr25→XY" in w and "chr26→chrM" in w], written.warnings
+    chroms = {line.split("\t", 1)[0] for line in out.read_text().splitlines() if not line.startswith("#")}
+    assert chroms == {*(f"chr{n}" for n in range(1, 23)), "chrX", "chrY", "chrM", "XY"}
     assert _chroms(load(out)) == _chroms(loaded)
 
 

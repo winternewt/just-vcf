@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **PLINK's `chrXY` is read, and `contig_names=source` keeps a `chr`-prefixed file's spelling** (RM376 items 2, 3
+  and 5). `--output-chr chrM` writes code 25 as `chrXY`: it now reads as `XY` wherever PLINK's codes are read (a human
+  `.pvar`, a VCF PLINK wrote, the array formats), and stays as named under a `##chrSet`. Under `contig_names=source` a
+  file of `--output-chr chr26` names is written `chrX`, `chrY` and `chrM` beside `chr1` where it was `X`, `Y` and
+  `MT` (`chr25` and `chrXY` as `XY`, which has no `chr` name every reader takes); the warning names the new spelling
+  (`chr23→chrX`). A test pins that a male's fileset whose coded contig is too long to be human keeps X and Y as pairs:
+  the haploid rule follows the human reading (RM368), not only the `##chrSet` line. **Values change** for `chrXY` rows
+  and for written `chr26` files. Patch.
+
 - **`load(pgen, sites=...)`: a PLINK 2 fileset's load restricted to a list of sites** (RM372). A frame, or a parquet
   or tab-separated file, of `chrom` and `pos` and optionally both `ref` and `alt` (a row is then kept where both are
   among its alleles, in either order). Each kept row reads as in a load of the whole fileset: its `.pvar` index, which

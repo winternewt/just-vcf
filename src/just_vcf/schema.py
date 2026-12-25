@@ -723,6 +723,13 @@ PLINK_CHR_CODES: dict[str, str] = {f"chr{code}": name for code, name in PLINK_CO
 PLINK_CODE_NAMES: dict[str, str] = {**PLINK_CONTIG_CODES, **PLINK_CHR_CODES}
 """Every spelling of a PLINK code (`PLINK_CONTIG_CODES`, `PLINK_CHR_CODES`) → the contig it numbers."""
 
+PLINK_CHR_NAMES: dict[str, str] = {"chrXY": "XY"}
+"""PLINK's code 25 under `--output-chr chrM` (or `chrMT`), which writes "'chr' followed by a letter code"
+(https://www.cog-genomics.org/plink/2.0/data): `chrXY`, X's pseudo-autosomal region (RM376 item 3). The other letter
+codes it writes, `chrX`, `chrY` and `chrM`, are spellings every reader takes (`CONTIG_ALIASES`); this one is read only
+where the codes are (`plink_codes=True`). Not a code: a facet that names it does not read as one that read the codes
+(`reads_plink_codes`)."""
+
 CHM13_ACCESSIONS: dict[str, str] = {
     # GenBank, GCA_009914755.4: chr1 is CP068277.2 counting down to chr22 CP068256.2 and chrX CP068255.2.
     **{f"CP0682{77 - index:02d}.2": name for index, name in enumerate([*_PRIMARY[:22], "X"])},
@@ -739,9 +746,9 @@ name and are matched against a reference store by `contig_names.scaffold_names`.
 
 CONTIG_ALIASES.update(CHM13_ACCESSIONS)
 CONTIG_ALIASES.update(PRIMARY_ACCESSIONS)
-_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CODE_NAMES}
-"""`CONTIG_ALIASES` with PLINK's codes added, bare and `chr`-prefixed (`PLINK_CODE_NAMES`): what `plink_codes=True`
-reads by."""
+_PLINK_ALIASES: dict[str, str] = {**CONTIG_ALIASES, **PLINK_CODE_NAMES, **PLINK_CHR_NAMES}
+"""`CONTIG_ALIASES` with PLINK's codes added, bare and `chr`-prefixed (`PLINK_CODE_NAMES`), and `chrXY`
+(`PLINK_CHR_NAMES`): what `plink_codes=True` reads by."""
 
 CONTIG_RANK: dict[str, int] = {name: rank for rank, name in enumerate([*_PRIMARY, "MT", "XY"])}
 """Sort rank of the canonical names; any other contig sorts after them, by name."""

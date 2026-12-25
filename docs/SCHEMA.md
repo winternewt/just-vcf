@@ -2285,8 +2285,11 @@ who wrote them; the docs do not show the header, but plink-ng's source does (rea
 rule a `.pvar` is read by ("PLINK 2 filesets"), and the load says so in one warning where a code was read (a PLINK 2
 file naming X, Y and MT, its default, gets none). `--output-chr chr26` writes the codes with a prefix ("'chr' followed
 by a numeric code", cog-genomics.org/plink/2.0/data): `chr23` to `chr26`, read under the same rule as the bare codes
-(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; the writer writes them by name under
-`contig_names=source`, as it does the bare codes. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
+(`schema.PLINK_CHR_CODES`, RM368), in a VCF, a VCF Zarr store and a `.pvar` alike; `--output-chr chrM` (or `chrMT`)
+writes code 25 as `chrXY`, read as `XY` under the same rule (`schema.PLINK_CHR_NAMES`, RM376; its `chrX`, `chrY` and
+`chrM` are names every reader takes). Under `contig_names=source` the writer writes a coded contig by name, as it does
+the bare codes, and a prefixed one by its prefixed name where every reader takes one (`chr23` as `chrX`, `chr26` as
+`chrM`; RM376), so the file keeps the source's one spelling; `XY` has none and is written `XY`. PLINK 1.9 never writes `##chrSet`, so its `--dog` VCF passes that
 rule: a contig numbered past 26, in the header or the rows, says the set is not human's, and every contig then stays as
 named, with the past-22 warning. **Lengths tell some of the rest** (RM368). A coded contig whose stated length is longer
 than any human contig its code numbers is no human X, Y, XY or MT (`assembly.codes_longer_than_human`, against the

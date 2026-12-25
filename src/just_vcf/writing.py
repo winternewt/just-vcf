@@ -154,6 +154,7 @@ from just_vcf.schema import (
     ExtraDeclaration,
     PhaseSetKind,
     RefCheck,
+    PLINK_CHR_NAMES,
     PLINK_CODE_NAMES,
     derived_evidence,
     extra_declared,
@@ -360,7 +361,9 @@ class ContigNames(str, Enum):
     SOURCE = "source"
     """As the source file spelled them, from the facet's `contig_map` and `header_contigs`; a breakend
     mate's contig the facet does not know, as the ALT spelled it. A contig the source numbered with PLINK's
-    codes (an array export's `23`) is written by name (`X`), with a warning: a VCF's `23` is a genome's own."""
+    codes (an array export's `23`) is written by name (`X`), with a warning: a VCF's `23` is a genome's own. A
+    prefixed code (`--output-chr chr26`'s `chr23`, `chrM`'s `chrXY`) is written by its prefixed name where it has
+    one every reader takes (`chrX`, `chrY`, `chrM`), so the file keeps one spelling; `XY` has none and stays `XY`."""
 
 
 _CHR_NAMES = {**{str(n): f"chr{n}" for n in range(1, 23)}, "X": "chrX", "Y": "chrY", "MT": "chrM"}
@@ -1028,7 +1031,7 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
     of a contig only ALTs name) is refused: which one the source meant cannot be told.
 
     A contig the source numbered with PLINK's codes (an array export's `23`, read as X; RM364) is written by
-    its name under `source` too: a VCF's `23` is a genome's 23rd contig, so just-vcf's own load, and any other
+    its name under `source` too (by its `chr` name, `chrX`, where the source prefixed it, `chr23`; RM376): a VCF's `23` is a genome's 23rd contig, so just-vcf's own load, and any other
     reader, would take a `23` written here as no X, and the facet would come back on another contig. Only the
     spelling is lost; `named_codes` lists them for the writer's warning.
 
@@ -1053,9 +1056,11 @@ def _contig_names(style: ContigNames, facet: dict, chroms: list[str], mates: lis
             raise ValueError(f"the source spelled {', '.join(clashes)} more than one way; its spelling cannot be restored")
         source = {chrom: sources.pop() for chrom, sources in by_chrom.items()}
         for chrom, spelled in sorted(source.items()):
-            if PLINK_CODE_NAMES.get(spelled) == chrom:
-                source[chrom] = chrom
-                named.append(f"{spelled}→{chrom}")
+            if PLINK_CODE_NAMES.get(spelled, PLINK_CHR_NAMES.get(spelled)) == chrom:
+                # `chr23` (`--output-chr chr26`) and `chrXY` (`chrM`) by the file's own prefixed spelling where every
+                # reader takes one (`chrX`), else the stored name; a bare code by the stored name (RM376 item 2).
+                source[chrom] = _CHR_NAMES.get(chrom, chrom) if spelled.startswith("chr") else chrom
+                named.append(f"{spelled}→{source[chrom]}")
 
     def written(chrom: str) -> str:
         if style is ContigNames.CHR:

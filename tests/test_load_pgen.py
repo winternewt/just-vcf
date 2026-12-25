@@ -290,6 +290,17 @@ def test_split_par_names_are_the_x_pseudo_autosomal_region(tmp_path: Path) -> No
     assert sorted(other.calls.collect()["chrom"].to_list()) == ["PAR1", "PAR2", "X"]
 
 
+def test_output_chr_chrm_names_read_as_the_codes(tmp_path: Path) -> None:
+    """RM376 item 3: `plink2 --output-chr chrM` writes chr1 to chr22, chrX, chrY, chrXY and chrM. `chrXY` is code 25
+    (X's PAR), read as `XY` where the codes are read; under a `##chrSet` it stays as named, as the codes do."""
+    variants = [Variant(chrom, 1000 * (i + 1), f"v{i}", "A", "G", [HET]) for i, chrom in enumerate(["chr1", "chrX", "chrY", "chrXY", "chrM"])]
+    human = load(write_fileset(tmp_path, "chrm", variants, ["S"]))
+    assert human.calls.collect()["chrom"].to_list() == ["1", "X", "Y", "MT", "XY"]
+    assert {entry["source"]: entry["chrom"] for entry in human.facets.collect()["contig_map"][0]}["chrXY"] == "XY"
+    other = load(write_fileset(tmp_path, "set", variants, ["S"], meta=("##chrSet=<autosomePairCt=29,X,Y,MT>",)))
+    assert "chrXY" in other.calls.collect()["chrom"].to_list()
+
+
 def test_phase_is_read_for_hets_only(tmp_path: Path) -> None:
     variants = [
         Variant("1", 100, "rs1", "A", "G", [HET, HET, HOM_ALT], alt_first=[False, True]),
@@ -552,6 +563,23 @@ def test_a_male_x_and_y_outside_the_pars_are_haploid_as_the_psam_sex_states(tmp_
         other = load(path, sample=sample)
         assert other.facets.collect()["ploidy_statements"].to_list() == [[f"SEX={sex}"]]
         assert all(len(gt) == 2 for gt in gts(other).values()), sample
+
+
+def test_a_coded_contig_too_long_to_be_human_takes_the_haploid_rule_away(tmp_path: Path) -> None:
+    """RM376 item 5: the haploid rule follows `pgen_human` (RM368), not only the `##chrSet` line (RM360). A male's
+    fileset whose contig 26 runs past any human mitochondrion is no human set, so its X keeps the pairs as written:
+    the PARs and X's hemizygosity are the human rule's. The same rows without that contig read X haploid (the
+    control)."""
+    long_mt = [*SEX_ROWS, Variant("26", 1_000_000, "mt", "A", "G", [HOM_ALT] * 3)]
+    male = load(sex_fileset(tmp_path, "long", rows=long_mt), sample="MALE")
+    calls = gts(male)
+    assert calls[("X", 3_000_000)] == [1, 1] and calls[("X", 5_000_000)] == [None, None] and calls[("Y", 3_000_000)] == [1, 1]
+    assert ("26", 1_000_000) in calls
+    assert any("PLINK's codes not read" in w for w in male.warnings)
+    assert not any("written haploid" in w for w in male.warnings)
+    assert male.facets.collect()["ploidy_statements"].to_list() == [["SEX=1"]]
+    control = gts(load(sex_fileset(tmp_path, "short", rows=[*SEX_ROWS, Variant("26", 1_000, "mt", "A", "G", [HOM_ALT] * 3)]), sample="MALE"))
+    assert control[("X", 3_000_000)] == [1] and ("MT", 1_000) in control
 
 
 def test_karyotype_reads_x_ploidy_only_where_the_psam_states_sex(tmp_path: Path) -> None:

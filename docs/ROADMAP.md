@@ -261,6 +261,18 @@ confident regions; written outside them counted apart; the same run's gVCF says 
 VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
 hundred and the question returns to the person.
 
+## RM368 — PLINK's contig names after RM364: `chr26` mode, a non-human file cut to 26, facets with no coded rows
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; RM364's residuals
+
+(1) `--output-chr chr26` names (`chr23` to `chr26`) stay as written in VCFs and `.pvar` files; map them under the same rule
+as the bare codes. (2) A non-human PLINK 1.9 VCF cut to contigs 1 to 26 (no `##chrSet`, which PLINK 1.9 never writes) cannot
+be told from a human one; the same holds for a headerless `.pvar`/`.bim` the PLINK 2 loader reads: state it in SCHEMA, or
+use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-read facet with no rows on a coded contig.
+(4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
+why not.
+
 ## RM352 — liftover: the target's base added as REF where it matches no allele
 **State:** building; built on branch rm352-354-lift-recovery (9e6b84a), merges after RM355 · **Owner:** lead
 

@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** building; built on branch rm380-348-pgen-curve (5b05733), merging on merge-rm380 · **Owner:** lead
+**State:** unattended; item 1 on main (9ba490c, 35 held-out people; the cut stays 1.5 until the 15 unread people in /cache/just-dna-cache/rm380/queue.full.txt are read, one at a time); items 2 and 3 open · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 

@@ -373,6 +373,23 @@ def test_a_subset_keeps_exactly_the_people_asked_for(tmp_path: Path) -> None:
         assert site_counts(made) == recount(made)
 
 
+def test_everybody_left_in_keeps_their_own_genotypes(tmp_path: Path) -> None:
+    """Against the source's own text: a file that mixed people up would still agree with its site table."""
+    draw, people = random.Random(14), people_table([1, 2] * 5)
+    for chrom, start in (("22", 100), ("X", NON_PAR)):
+        given = {}
+        for i in range(40):
+            genotypes = dealt(draw, 10)
+            if chrom == "X":
+                genotypes[::2] = [text[0] for text in genotypes[::2]]
+            given[(start + i, "A", "C")] = genotypes
+        source = write_source(tmp_path / f"{chrom}.vcf", people, [record(*key, genotypes, chrom=chrom) for key, genotypes in given.items()], chrom=chrom)
+        made = build_panel({chrom: source}, people, tmp_path / chrom, name="n", release="1", exclude=["Q00", "Q01"], min_ac=0)  # a man and a woman: the rest have the same pattern of widths
+        stay = range(2, 10)
+        assert pl.read_parquet(made.people)["sample"].to_list() == [f"Q{i:02d}" for i in stay]
+        assert carried(made, chrom) == {key: [(int(genotypes[i][0]), int(genotypes[i][-1])) for i in stay] for key, genotypes in given.items()}
+
+
 def test_a_subset_that_names_nobody_or_a_stranger_is_refused(tmp_path: Path) -> None:
     source, haplotypes = make_panel(tmp_path / "panel")
     for options in ({}, {"exclude": ["P000"], "keep": ["P001"]}, {"exclude": ["stranger"]}, {"exclude": []}, {"keep": list(haplotypes)}, {"keep": []}):

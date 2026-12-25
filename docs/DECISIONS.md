@@ -224,3 +224,18 @@ makes none.
 The cost, named in the question: the charter promises something not built yet, and is taken back if the extra is dropped.
 
 Rejected: changing it only when the extra is ready to release.
+
+## D15 — The ancestry fix goes out now as 0.2.2, alone (2026-12-25)
+
+The person, in the pm's chat, asked whether the ancestry fix is released now as 0.2.2 or waits for 0.3.0 (desk #1005): "now".
+
+0.2.2 is 0.2.1 plus RM346 (c180c30, beba4cb) and nothing else from `main`. The lead cuts it and runs the full suite on both polars majors; the upload
+to PyPI is the person's.
+
+Why: 0.2.1 fills the panel sites a file did not read with the panel's mean, so a file that misses many can be given the wrong population with nothing
+saying so; just-prs uses that function, and its pin takes a 0.2.2 but not 0.3.0.
+
+The cost, named in the question: the lead's time off 0.3.0, one more upload for the person, and ancestry results that change once now, apart from
+0.3.0's changes.
+
+Rejected: letting the fix wait for 0.3.0, which has no date.

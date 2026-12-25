@@ -8,7 +8,7 @@ just-vcf reads 23andMe-style array exports, other genotype tables and VCF/gVCF i
 - ✅ **A caller's own genotype rows and bare positions are accepted** (in 0.2.0): just-prs asked for both and can drop its own copies.
 - ✅ **Fields the library does not know can be kept and written back**: on a public whole genome, 5.06 million calls came back equal.
 - ✅ **On `main`, not yet released:** many callsets of one genome are compared all at once, one row per variant and callset, tried on single chromosomes of twelve public callsets of HG002; PLINK 2 filesets and VCF Zarr stores load; a non-human file's contigs 23 to 26 are no longer read as X, Y and MT.
-- ⚠️ **Ancestry in 0.2.1 can name the wrong population when a file misses many panel positions**, as DNA-chip files do. On public panels the exact population was right 80% of the time with nothing missing and 23% with 40% missing. Fixed on `main` (77% to 79%); whether it goes out alone as 0.2.2 is asked on the desk.
+- ⚠️ **Ancestry in 0.2.1 can name the wrong population when a file misses many panel positions**, as DNA-chip files do. On public panels the exact population was right 80% of the time with nothing missing and 23% with 40% missing. Fixed on `main` (77% to 79%); it goes out alone as 0.2.2, being prepared (decision D15).
 - ✅ **Phasing from a reference panel works in a first trial**, on one public person and one region: GLIMPSE2 joined 0.44% of neighbouring variants wrongly, and none of the 5,965 joins on which all 12 repeat runs agreed.
 
 **Next**

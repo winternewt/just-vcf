@@ -74,7 +74,7 @@ Severity: low · Status: not started; RM339's residuals
    aligning them changes `query`'s answers. Look again if a consumer meets the difference.
 
 ## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm347-368-atlas-plink-names · **Owner:** lead
 
 Severity: low · Status: not started; RM327's and RM334's residuals
 

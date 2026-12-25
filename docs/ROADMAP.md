@@ -202,7 +202,7 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
 ## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm367-356-lift-silence-gaps · **Owner:** lead
 
 Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
 its last section

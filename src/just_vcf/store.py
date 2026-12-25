@@ -5,7 +5,8 @@ there; `store.add(loaded)` adds every facet of a `Loaded`; `store.loaded()` and 
 everything in it back, lazily. The layout (docs/SCHEMA.md, "The durable store"):
 
     <path>/manifest.json                 store layout, schema version, subject, created; per facet its
-                                         added time and the warnings its load gave, redacted
+                                         added time, the warnings its load gave, redacted, and each of
+                                         its files' size and sha256
     <path>/facets/<facet_id>/facets.parquet, calls.parquet, blocks.parquet, links.parquet
     <path>/.lock                         the OS file lock every add and migration holds
 
@@ -45,6 +46,13 @@ The rules, each from the charter or the item:
   directory, or a facet directory the manifest does not name, found under the lock can only be a
   writer's that died (the lock is held for the whole add), so the next add removes it. `open` reports
   one without the lock, so it may be an add still running.
+- **Each file's digest is kept and checked (F45).** An add records the size and sha256 of each of a facet's
+  four files in the manifest (`StoredFacet.files`), read back once they are synced; a migration records
+  the files it writes. `loaded()` checks them (once per process while a file is unchanged,
+  `cache.mismatched`) and refuses a facet whose files differ (`StoreDamagedError`): a bit flipped at rest
+  reads back through polars mostly as other rows with no error, and a store cannot be rebuilt once its
+  sources are gone. A facet added before store layout 3 has no digest and is read unverified, with a
+  warning; nothing fills its digest in from the files as they are now. `verify()` reads every file again.
 - **Deterministic (charter 12).** The same `Loaded` sinks to the same parquet bytes under one polars
   release. The manifest carries times and differs.
 
@@ -64,7 +72,7 @@ from pathlib import Path
 import polars as pl
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from just_vcf.cache import _acquire, _release
+from just_vcf.cache import FileDigest, _acquire, _release, file_digest, file_sha256, mismatched
 from just_vcf.links import LINEAGE_RELATIONS, canonical_links
 from just_vcf.loading import SPILL_ROW_GROUP, Loaded, sink_parquets
 from just_vcf.person import Person, SameSubjectCheck, SubjectError
@@ -81,13 +89,16 @@ from just_vcf.store_migration import (
 
 logger = logging.getLogger(__name__)
 
-STORE_LAYOUT = 2
+STORE_LAYOUT = 3
 """The latest store layout this just-vcf reads, recorded in each manifest; a store of a later one is
 refused. Layout 1 keeps every facet under `facets/`. Layout 2's manifest names the directory
-(`StoreManifest.facets_dir`), and a migration's commit moves the store to a new one (RM309). A store is
-created at layout 1, which every just-vcf of its schema version reads, and stays there until a
-migration commits layout 2, which a just-vcf reading only layout 1 refuses: it would look for the
-facets under `facets/`, and its next add would rewrite the manifest without the directory's name."""
+(`StoreManifest.facets_dir`), and a migration's commit moves the store to a new one (RM309): a just-vcf
+reading only layout 1 refuses it, since it would look for the facets under `facets/`, and its next add
+would rewrite the manifest without the directory's name. Layout 3 records each facet's files' sizes and
+sha256 (`StoredFacet.files`, F45), its facets under `facets/` until a migration moves them to the directory
+it names. A store is created at layout 3, and an add that writes a facet moves a store of layout 1 or 2 to
+it: a just-vcf reading only layouts 1 and 2 refuses it, since its next add would rewrite the manifest
+without the digests."""
 
 FRAMES = ("facets", "calls", "blocks", "links")
 """The parquet files each facet's directory holds, one per frame."""
@@ -108,6 +119,11 @@ class StoreError(ValueError):
 
 class StoreVersionError(StoreError):
     """A schema version or store layout other than the store's: refused, never mixed."""
+
+
+class StoreDamagedError(StoreError):
+    """A facet's files differ from the size and sha256 the manifest recorded when they were written: damaged
+    at rest or in a copy (F45). Its rows are not read."""
 
 
 class StoreConflictError(StoreError):
@@ -140,6 +156,9 @@ class StoredFacet(BaseModel):
     """When the facet was committed, ISO-8601 UTC."""
     warnings: tuple[str, ...] = ()
     """The warnings of the `Loaded` the facet was added from, redacted as `query` returns them."""
+    files: dict[str, FileDigest] | None = None
+    """Each of the facet's four files (`calls.parquet`, …): its size and sha256 when it was written (F45).
+    Null for a facet added before store layout 3, whose files are read unverified."""
 
 
 class StoreManifest(BaseModel):
@@ -161,6 +180,19 @@ class StoreManifest(BaseModel):
     """The directory in the store that holds one directory per facet: `facets` at layout 1, and at
     layout 2 `facets-<schema_version>`, the one the last migration moved the facets to. A directory one
     manifest named never holds another version's files (RM309)."""
+
+
+class StoreCheck(BaseModel):
+    """What `Store.verify` found, facet by facet."""
+
+    model_config = ConfigDict(frozen=True)
+
+    verified: tuple[str, ...] = ()
+    """Facet ids whose files all match the digests the manifest recorded."""
+    unverified: tuple[str, ...] = ()
+    """Facet ids with no digests (added before store layout 3): not checked, so neither intact nor damaged."""
+    damaged: dict[str, tuple[str, ...]] = {}
+    """Facet id to the files that are missing or differ from their digest."""
 
 
 class StoreAdded(BaseModel):
@@ -207,7 +239,8 @@ class Store:
             with _locked(where):
                 if not manifest_path.is_file():
                     _write_manifest(
-                        where, StoreManifest(schema_version=SCHEMA_VERSION, subject=subject, created=_now())
+                        where,
+                        StoreManifest(store_layout=STORE_LAYOUT, schema_version=SCHEMA_VERSION, subject=subject, created=_now()),
                     )
         store = cls(where)
         manifest = store.manifest
@@ -303,6 +336,8 @@ class Store:
                 shutil.rmtree(self.path / orphan, ignore_errors=True)
             held = {entry.facet_id for entry in manifest.facets}
             again = sorted(held & set(ids))
+            # A damaged held facet would read as other rows: say so before comparing.
+            _refuse_damaged(self.path, manifest, again, read=True)
             # REF first: its message names the cause, where the rows' says only which frames differ.
             self._check_ref_state(manifest, facets.filter(pl.col("facet_id").is_in(again)))
             self._check_rows(manifest, loaded, links, again)
@@ -310,26 +345,36 @@ class Store:
                 if facet_id in held:
                     present.append(facet_id)
                     continue
-                self._write_facet(manifest, loaded, facet_id, _links_of(links, facet_id))
-                entry = StoredFacet(facet_id=facet_id, added=_now(), warnings=warnings)
+                files = self._write_facet(manifest, loaded, facet_id, _links_of(links, facet_id))
+                entry = StoredFacet(facet_id=facet_id, added=_now(), warnings=warnings, files=files)
                 manifest = manifest.model_copy(
-                    update={"facets": tuple(sorted((*manifest.facets, entry), key=lambda stored: stored.facet_id))}
+                    update={
+                        "facets": tuple(sorted((*manifest.facets, entry), key=lambda stored: stored.facet_id)),
+                        "store_layout": STORE_LAYOUT,
+                    }
                 )
                 _write_manifest(self.path, manifest)
                 added.append(facet_id)
         return StoreAdded(added=tuple(added), present=tuple(present))
 
-    def loaded(self) -> Loaded:
+    def loaded(self, verify: bool = True) -> Loaded:
         """Every facet in the store as one `Loaded`: lazy scans of its files, in `facet_id` order, and
         the links of all of them, each link once (Decision 12's order). `warnings` are the facets'
         own, in facet order, each line once, then one line for each set of values a migration of the
         store filled unknown (`StoreMigration.filled_unknown`), so a null a migration left is not read
-        as one a load wrote. An empty store gives empty frames.
+        as one a load wrote, then one line naming the facets with no digests. An empty store gives empty
+        frames.
+
+        Each facet's files are checked against the manifest's digests first (F45), and a facet whose files
+        differ is refused (`StoreDamagedError`): the sha256 of every file is read once per process while the
+        file is unchanged, one read of the store (RM322's 10.5 GB store took 47 to 106 s on a loaded
+        machine). `verify=False` checks the sizes only, for a caller that reads little of the store.
 
         It takes no lock and never waits: the manifest is read once, and the directory it names holds
         the files of its version until a later migration has committed another manifest (RM309)."""
         manifest = self.manifest
         _check_version(manifest.schema_version, SCHEMA_VERSION, "this just-vcf")
+        _refuse_damaged(self.path, manifest, [entry.facet_id for entry in manifest.facets], read=verify)
         directories = [self.path / manifest.facets_dir / entry.facet_id for entry in manifest.facets]
         frames = {
             name: pl.concat([pl.scan_parquet(directory / f"{name}.parquet") for directory in directories], how="vertical")
@@ -339,6 +384,12 @@ class Store:
         }
         warnings = list(dict.fromkeys(line for entry in manifest.facets for line in entry.warnings))
         warnings += [_filled_warning(migration, filled) for migration in manifest.migrations for filled in migration.filled_unknown]
+        unverified = [entry.facet_id for entry in manifest.facets if entry.files is None]
+        if unverified:
+            warnings.append(
+                f"{len(unverified)} facet(s) added before store layout 3 carry no digest of their files and are read "
+                f"unverified: {', '.join(unverified)}"
+            )
         return Loaded(
             facets=frames["facets"],
             calls=frames["calls"],
@@ -348,13 +399,28 @@ class Store:
             schema_version=manifest.schema_version,
         )
 
-    def person(self, check: SameSubjectCheck | None = None) -> Person:
+    def person(self, check: SameSubjectCheck | None = None, verify: bool = True) -> Person:
         """`Person.of` over every facet in the store, with `check` as the relatedness test. Its frames
-        are the store's lazy scans, and its `links` those `loaded()` reads back. An empty store has no
+        are the store's lazy scans, and its `links` those `loaded(verify)` reads back. An empty store has no
         person yet: `StoreError`."""
         if not self.facet_ids:
             raise StoreError("the store holds no facets yet")
-        return Person.of(self.loaded(), check=check)
+        return Person.of(self.loaded(verify=verify), check=check)
+
+    def verify(self) -> StoreCheck:
+        """Read every facet's files and compare them with the digests the manifest recorded (F45). Each file
+        is read again, whatever this process read before. Takes no lock; reports, never raises on damage."""
+        manifest = self.manifest
+        directory = self.path / manifest.facets_dir
+        verified, unverified, damaged = [], [], {}
+        for entry in manifest.facets:
+            if entry.files is None:
+                unverified.append(entry.facet_id)
+            elif bad := [name for name, want in sorted(entry.files.items()) if _fresh_digest(directory / entry.facet_id / name) != want]:
+                damaged[entry.facet_id] = tuple(bad)
+            else:
+                verified.append(entry.facet_id)
+        return StoreCheck(verified=tuple(verified), unverified=tuple(unverified), damaged=damaged)
 
     def _check_ref_state(self, manifest: StoreManifest, given: pl.DataFrame) -> None:
         """Refuse `given`, facet rows the store holds, where one's REF state is not the held one's."""
@@ -408,12 +474,13 @@ class Store:
                 "keeps the facet_id gives other rows under the same id); add these to a new store, or keep the held rows"
             )
 
-    def _write_facet(self, manifest: StoreManifest, loaded: Loaded, facet_id: str, links: pl.DataFrame) -> None:
-        """Sink one facet's four frames into a staging directory, sync them, and rename it into place."""
+    def _write_facet(self, manifest: StoreManifest, loaded: Loaded, facet_id: str, links: pl.DataFrame) -> dict[str, FileDigest]:
+        """Sink one facet's four frames into a staging directory, sync them, and rename it into place.
+        Returns each file's digest, read back once synced."""
         stage = self.path / f"{_STAGING}{os.getpid()}-{os.urandom(4).hex()}"
         stage.mkdir()
         try:
-            _sink_facet(stage, _facet_frames(loaded, facet_id, links))
+            files = _sink_facet(stage, _facet_frames(loaded, facet_id, links))
             target = self.path / manifest.facets_dir / facet_id
             target.parent.mkdir(exist_ok=True)
             os.rename(stage, target)
@@ -421,6 +488,7 @@ class Store:
         except BaseException:
             shutil.rmtree(stage, ignore_errors=True)
             raise
+        return files
 
     def _orphans(self, manifest: StoreManifest) -> list[str]:
         """Staging directories, and facet directories the manifest does not name, relative to the store."""
@@ -469,9 +537,33 @@ def _links_of(links: pl.DataFrame, facet_id: str) -> pl.DataFrame:
     return canonical_links(links.lazy().filter(pl.col("to_facet_id").is_in(sorted(reached)))).collect()
 
 
-def _sink_facet(directory: Path, frames: dict[str, pl.LazyFrame]) -> None:
+def _refuse_damaged(where: Path, manifest: StoreManifest, facet_ids: list[str], *, read: bool) -> None:
+    """Refuse (`StoreDamagedError`) when a file of one of `facet_ids` differs from its digest: in size, or with
+    `read` in its sha256 (`cache.mismatched`). Names facets and files, never a path or a row."""
+    held = {entry.facet_id: entry for entry in manifest.facets}
+    damaged = []
+    for facet_id in facet_ids:
+        entry = held.get(facet_id)
+        if entry is not None and entry.files is not None and (bad := mismatched(where / manifest.facets_dir / facet_id, entry.files, read=read)):
+            damaged.append(f"{facet_id} ({', '.join(bad)})")
+    if damaged:
+        raise StoreDamagedError(
+            f"facet(s) whose files do not match the size and sha256 recorded when they were written: {'; '.join(damaged)}. "
+            "Damaged at rest or in a copy; their rows are not read. Restore the files from a copy that verifies, or add "
+            "the facets to a new store from their sources"
+        )
+
+
+def _fresh_digest(path: Path) -> FileDigest | None:
+    """`path`'s digest read now, past `cache.file_digest`'s per-process record; None when it is missing."""
+    if not path.is_file():
+        return None
+    return FileDigest(size=path.stat().st_size, sha256=file_sha256(path))
+
+
+def _sink_facet(directory: Path, frames: dict[str, pl.LazyFrame]) -> dict[str, FileDigest]:
     """Sink one facet's four frames into `directory` and sync them: an add and a migration write a
-    facet's files the same way."""
+    facet's files the same way. Returns each file's digest, read back once synced."""
     sink_parquets(
         [
             (frames["facets"], directory / "facets.parquet", None),
@@ -483,6 +575,7 @@ def _sink_facet(directory: Path, frames: dict[str, pl.LazyFrame]) -> None:
     for name in FRAMES:
         _fsync(directory / f"{name}.parquet")
     _fsync_dir(directory)
+    return {f"{name}.parquet": file_digest(directory / f"{name}.parquet") for name in FRAMES}
 
 
 def _check_version(store_version: str, other: str, what: str) -> None:
@@ -552,10 +645,12 @@ def migrate_store(path: Path | str, keep_previous: bool = False) -> StoreMigrati
         chain = migration_chain(manifest.schema_version)
         if chain is None:
             raise StoreVersionError(_version_refusal(manifest.schema_version, "this just-vcf"))
+        # A damaged facet would be migrated as the rows it reads back as: refused first (F45).
+        _refuse_damaged(where, manifest, [entry.facet_id for entry in manifest.facets], read=True)
         stage = where / f"{_MIGRATING}{os.getpid()}-{os.urandom(4).hex()}"
         (stage / _FACETS_DIR).mkdir(parents=True)
         try:
-            filled = _migrate_facets(where, stage, manifest, chain)
+            filled, files = _migrate_facets(where, stage, manifest, chain)
             record = StoreMigration(
                 from_version=manifest.schema_version,
                 to_version=SCHEMA_VERSION,
@@ -573,6 +668,7 @@ def migrate_store(path: Path | str, keep_previous: bool = False) -> StoreMigrati
                         "migrations": (*manifest.migrations, record),
                         "store_layout": STORE_LAYOUT,
                         "facets_dir": _versioned_dir(SCHEMA_VERSION),
+                        "facets": tuple(entry.model_copy(update={"files": files[entry.facet_id]}) for entry in manifest.facets),
                     }
                 ),
             )
@@ -589,10 +685,14 @@ def migrate_store(path: Path | str, keep_previous: bool = False) -> StoreMigrati
     return record
 
 
-def _migrate_facets(where: Path, stage: Path, manifest: StoreManifest, chain: tuple[MigrationStep, ...]) -> tuple[FilledUnknown, ...]:
+def _migrate_facets(
+    where: Path, stage: Path, manifest: StoreManifest, chain: tuple[MigrationStep, ...]
+) -> tuple[tuple[FilledUnknown, ...], dict[str, dict[str, FileDigest]]]:
     """Write every facet of the store, migrated by `chain`, under `stage`, each checked against its old
-    files. Returns what the steps filled unknown, step by step, on the facets each applies to."""
+    files. Returns what the steps filled unknown, step by step, on the facets each applies to, and each
+    facet's new files' digests."""
     applies: dict[tuple[int, int], list[str]] = {}
+    files: dict[str, dict[str, FileDigest]] = {}
     for entry in manifest.facets:
         old = {name: pl.scan_parquet(where / manifest.facets_dir / entry.facet_id / f"{name}.parquet") for name in FRAMES}
         frames = dict(old)
@@ -607,9 +707,9 @@ def _migrate_facets(where: Path, stage: Path, manifest: StoreManifest, chain: tu
             frames = {name: step.apply(name, frame, frames["facets"]) for name, frame in frames.items()}
         target = stage / _FACETS_DIR / entry.facet_id
         target.mkdir()
-        _sink_facet(target, frames)
+        files[entry.facet_id] = _sink_facet(target, frames)
         _verify_migrated(entry.facet_id, old, target)
-    return tuple(
+    filled = tuple(
         FilledUnknown(
             version=step.to_version,
             frame=caveat.frame,
@@ -621,6 +721,7 @@ def _migrate_facets(where: Path, stage: Path, manifest: StoreManifest, chain: tu
         for which, caveat in enumerate(step.caveats)
         if (at, which) in applies
     )
+    return filled, files
 
 
 def _verify_migrated(facet_id: str, old: dict[str, pl.LazyFrame], target: Path) -> None:
@@ -739,9 +840,13 @@ def _read_manifest(path: Path) -> StoreManifest:
         raise StoreVersionError(
             f"the store's manifest is not one this just-vcf reads ({err.error_count()} error(s)); a later layout?"
         ) from err
-    if manifest.store_layout not in (1, STORE_LAYOUT):
+    if manifest.store_layout not in range(1, STORE_LAYOUT + 1):
         raise StoreVersionError(f"the store has layout {manifest.store_layout}; this just-vcf reads layouts 1 to {STORE_LAYOUT}")
-    if manifest.facets_dir != (_FACETS_DIR if manifest.store_layout == 1 else _versioned_dir(manifest.schema_version)):
+    # Layout 1 keeps `facets/`, layout 2 the directory its migration named; layout 3 either, by whether one ran.
+    allowed = {1: {_FACETS_DIR}, 2: {_versioned_dir(manifest.schema_version)}}.get(
+        manifest.store_layout, {_FACETS_DIR, _versioned_dir(manifest.schema_version)}
+    )
+    if manifest.facets_dir not in allowed:
         raise StoreError(f"the store's manifest names facets directory {manifest.facets_dir!r}, not the one its layout gives")
     return manifest
 

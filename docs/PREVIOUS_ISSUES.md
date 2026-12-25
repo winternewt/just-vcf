@@ -31,6 +31,84 @@ and the method, `load` refuses what `sniff` did not detect, and the person unpac
 No dependency was added. Code: `sniff.py` `_ZIP_METHODS`; test:
 `test_unsupported_zip_method_is_unreadable_and_named`; the registry lists the shape as `refused`.
 
+## F45 — Neither a store nor a cache entry records a digest of its own files
+
+Severity: medium · Found 2026-12-25 checking `/data` after the NTFS copy (RM379, [DATA_DIGESTS.md](DATA_DIGESTS.md)).
+
+A person store's `manifest.json` (`store.StoredFacet`) keeps each facet's id, the time it was added and its
+warnings. A cache entry's manifest (`cache.CacheEntry`) keeps its input's sha256 (`source_sha256`), the version
+keys and `size_bytes`. Neither records a digest of the parquet files it holds. A generation's key
+(`cache.content_key`) digests the bytes the step staged. For `load`, `rejoin`, `resolve_ref`, `normalize` and
+`liftover` those bytes are deleted once the sorted parts are written (the step's input, or for `load` and `rejoin`
+the unsorted sink). `readings` keys the parts it keeps; `mint_vrs_ids` keys its staged calls, which it keeps, but
+not the id parts; `alignment_coverage` keys no file at all. So for most entries the key cannot be checked
+against the files at rest. When
+`/data` was checked after the copy, RM322's store (48 parquet files) and the two caches (109 entries) could be
+compared only by total size. All sizes were equal, but equal sizes do not show that the bytes are intact. A
+damaged refget store at least reads back as damaged through `verify` (RM374). A damaged parquet file mostly
+reads back as other rows: in a synthetic 605 KB file polars 2.1 wrote (200,000 rows, three columns, 4 row
+groups), 200 single-bit flips outside the footer, each in a fresh copy, gave 176 reads that returned changed
+rows without an error and 24 that raised. A cache entry can be rebuilt with `clear_cache`. A store cannot,
+once its sources are gone.
+
+Why each repair that comes to mind is wrong as it stands:
+
+- *Hash each file as it is committed and keep the sha256 in the manifest:* that is one more read of every file
+  written, on top of F43's five or so passes. Unless the digest is taken from the bytes on their way out, it
+  hashes what the page cache holds, not what reached the disk.
+- *Check against the generation key:* for every step but `readings` the key covers input bytes that no longer
+  exist. Even for `readings` it also covers the facets' ids and the options, so the check would have to rebuild
+  them to recompute the key.
+- *Store the order-free row digest `Store` already computes (`store._digest`):* `store.py` keeps it out of the
+  manifest on purpose, because polars' row hash is not stable across releases. A store read after a polars
+  upgrade would read as damaged.
+- *Rely on parquet's own checksums:* the flip test above shows that polars, as just-vcf writes and reads
+  parquet, catches about one flip in eight. Whether polars can write page CRCs and check them on read was not
+  examined.
+
+**Resolved 2026-12-25 (RM381).** Each written file's size and sha256 is recorded and checked before reuse:
+
+- *Spills* (`cache.Spill`): `commit` records every file's size and sha256 in the generation's `result.json`
+  (`Generation.digests`), and `find` checks them before a reuse. A generation whose file differs is removed
+  and written again, with a warning naming the file. `cache.SPILL_LAYOUT` is 3, so no run finds an older
+  generation (the key covers the versions) and the sweep retires the entries. This covers every kind that
+  spills: `load`'s, `rejoin_split`'s, `resolve_ref`'s, `normalize`'s, `mint_vrs_ids`'s, `liftover`'s,
+  `readings`' and `alignment_coverage`'s.
+- *The store* (`store.StoredFacet.files`): an add records each of a facet's four files once they are synced,
+  and a migration records those it writes. `loaded()` refuses a facet whose files differ
+  (`StoreDamagedError`). `verify=False` checks the sizes only. A re-add and `migrate_store` check the held
+  facets first. `Store.verify()` reads everything again and reports each facet as verified, damaged or
+  unverified. `STORE_LAYOUT` is 3, which a store takes when created or on its next add: a just-vcf that
+  reads only layouts 1 and 2 would drop the digests on its next add, so it refuses the store instead. A
+  facet added before layout 3 has no digests: it is read unverified with a warning, and nothing fills them
+  in from its files as they are now.
+
+The objections above, answered:
+
+- *Page CRC instead:* neither polars 2.1.0 nor 1.44.2 writes parquet's page CRC, and neither checks one
+  when present. In a 2.47 MB file of 200,000 rows, 100 single-bit flips outside the footer each gave
+  75 reads of changed rows with no error and 25 that raised, on both majors. On pyarrow's copy with CRCs,
+  pyarrow's checking reader refused all 100, while polars still read 72 as changed rows. So the digest is
+  ours.
+- *One more read of every file:* yes, and that read is the cost. sha256 ran at 0.47 GB/s on a 458 MB file
+  the page cache held, against 0.74 GB/s for the read alone (blake2b 0.12, md5 0.13, crc32 0.35, all on
+  this machine under load). sha256 is the fastest, and already a dependency. A file is read for its
+  digest once per process while its device, inode, size and times are unchanged, so a commit followed by a
+  reuse reads it once. A store costs one read per process at its first `loaded()`: RM322's 10.5 GB took
+  106 s cold and 47 s warm on this loaded machine.
+- *Not the bytes on their way out:* true. polars sinks straight to the file, so the digest is read back
+  from it once it is written, and for the store once it is synced. It covers damage at rest and in a copy,
+  which is F45's case (RM379's copy). It does not cover a write that went wrong before the bytes reached
+  the disk.
+- *The generation key, or `store._digest`:* neither is used, for the reasons above.
+
+Not covered: the rewritten copies under `vcf/` (BGZF, whose members carry a CRC32 of their payload; whether
+polars-bio checks it is not measured) and the `stats/` results (JSON, read through pydantic). Tests:
+`tests/test_cache.py::test_a_bit_flipped_in_a_cached_part_is_refused_and_written_again` and
+`tests/test_store.py::test_a_bit_flipped_in_a_stored_part_is_refused` flip the first bit, from the file's start,
+that polars reads back as other rows with no error. Before the change, the first read those rows back and the
+second did not raise.
+
 ## F44 — A `pgen` load holds about 0.7 KB per variant, so one HGDP+1kGP sample needs tens of GB
 
 Severity: medium · Found 2026-12-25 reading held-out people for RM348 item 1 and RM363.

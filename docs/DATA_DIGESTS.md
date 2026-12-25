@@ -65,8 +65,8 @@ is checked by hashing the file in the same parts.
 | `just-vcf/` (the default cache, `~/.cache/just-vcf`): `frames/` 52 entries (25 `frames_spill`, 13 `resolve_spill`, 13 `lift_spill`, 1 `normalize_spill`), `pgen/` 2 `work_copy` (empty), `stats/` 17 `scan_stats` | each manifest keeps its input's sha256 and the entry's total size; the size equals the size on disk for all 71. No digest of the entry's own files | no digest (sizes equal) |
 | `rm322/jvcache/` (RM322's own cache: 12 `frames_spill`, 14 `resolve_spill`, 12 `scan_stats`) | as above; sizes equal for all 38 | no digest (sizes equal) |
 
-The finding that the store's and the cache's manifests keep no digest of their own files is F45 in
-[DOGFOODING.md](DOGFOODING.md).
+The finding that the store's and the cache's manifests kept no digest of their own files was F45, resolved by
+RM381: both now record each file's size and sha256 and check them before reuse ([PREVIOUS_ISSUES.md](PREVIOUS_ISSUES.md)).
 
 ## Not checked, and why
 

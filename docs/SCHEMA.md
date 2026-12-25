@@ -3985,9 +3985,15 @@ frame stops working when its files go.
   result was computed from (the staged input's bytes, or for `rejoin_split` and `load` the result's,
   and the facet row; for a step that reads the reference store, also where the bytes it read are now,
   `ReferenceStore.read_key`, RM375) and of the generation's shape (the step's versions, as its manifest records them,
-  and the set of file groups it holds), and `result.json` in it listing its files by group and the
-  step's row warnings. A run whose key is
-  already there reuses that generation and writes nothing; a run on other rows under the same
+  and the set of file groups it holds), and `result.json` in it listing its files by group, each file's
+  size and sha256 as the commit read them back, and the step's row warnings. A run whose key is
+  already there checks each file against its size and sha256 (F45, `SPILL_LAYOUT` 3; read once per
+  process while the file is unchanged), reuses that generation if all match and writes nothing; one whose
+  file differs is removed and written again, with a warning naming the file: a bit flipped in a parquet file
+  at rest reads back through polars mostly as other rows with no error (176 of 200 single-bit flips in
+  RM379's probe), and neither polars 1.44 nor 2.1 writes or checks parquet's page CRC (checked 2026-12-25).
+  The digest is read back after the write, so it covers damage at rest or in a copy, not a write that went
+  wrong on its way to the disk. The rewritten copies under `vcf/` and the `stats/` results carry none; a run on other rows under the same
   `facet_id` (a filtered `Loaded`) commits a second generation beside the first. No run rewrites or
   removes a complete generation, so a frame an earlier run returned, in this process or another,
   keeps working. A staging directory left by a writer that died, and a generation missing a file or
@@ -3998,8 +4004,8 @@ frame stops working when its files go.
   alone. Rejected: keying reuse on the facet id and versions alone, which would
   hand a filtered `Loaded` the full facet's rows; reading a missing group as empty, which would hand
   back a `contig_map` silently missing the mates' contigs; and replacing the files in place, which broke the
-  earlier frame (`Invalid thrift` on its next `collect`). The manifest's `SPILL_LAYOUT` key (2) retires,
-  through the sweep, entries written before generations. A frame's files are parts of whole contigs in
+  earlier frame (`Invalid thrift` on its next `collect`). The manifest's `SPILL_LAYOUT` key (3) retires,
+  through the sweep, entries written before generations (1) and generations without digests (2). A frame's files are parts of whole contigs in
   canonical order, consecutive contigs grouped up to `loading.SPILL_PART_ROWS` rows
   (`loading.canonical_batches`), so the frame is one scan with no sort however many contigs it has:
   `load`'s and `rejoin_split`'s (F27), `resolve_ref`'s, `normalize`'s and `liftover`'s (F24; a lift's
@@ -4075,18 +4081,35 @@ layout (charter 2): GA4GH defines no on-disk store for a person's callsets.
 
 ```
 <dir>/manifest.json                    store_layout, schema_version, subject, created; per facet its
-                                       facet_id, added and the warnings its load gave
+                                       facet_id, added, the warnings its load gave, and each of its
+                                       four files' size and sha256 (files)
 <dir>/facets/<facet_id>/facets.parquet, calls.parquet, blocks.parquet, links.parquet
 <dir>/.lock                            the OS file lock every add and migration holds (just_vcf.cache's)
 ```
 
 The manifest also lists the store's migrations (`migrations`, below), empty until one runs, and names
-the directory its facets are under (`facets_dir`). A store is created at `store_layout` 1, its facets
-under `facets/`, and stays there until a migration commits: from then on it is at layout 2, its facets
-under `facets-<schema version>/` (RM309, "Store migration" below). A store no migration moved is
-therefore read by every just-vcf of its schema version; a just-vcf that reads only layout 1 refuses a
-migrated one, since it would look under `facets/` and its next add would rewrite the manifest without
-the directory's name. A manifest naming any other directory than its layout gives is refused.
+the directory its facets are under (`facets_dir`). Layout 1 keeps the facets under `facets/`; a
+migration's commit moves them to `facets-<schema version>/` (RM309, "Store migration" below), which
+layout 2 names, and a just-vcf that reads only layout 1 refuses such a store, since it would look under
+`facets/` and its next add would rewrite the manifest without the directory's name. Layout 3 (F45) adds
+each facet's file digests (`files`) and keeps the facets under either directory, `facets/` until a
+migration moves them. A store is created at layout 3, and an add that writes a facet moves a layout 1 or 2
+store to it; a just-vcf that reads only layouts 1 and 2 refuses it, since its next add would rewrite the
+manifest without the digests. A manifest naming any other directory than its layout allows is refused.
+
+`loaded()` checks every facet's files against `files` before it returns: the size of each, and the sha256
+of its bytes, read once per process while the file is unchanged (its device, inode, size and times). A
+facet whose files differ is refused with `StoreDamagedError`, naming the facet and its files: a store
+cannot be rebuilt once its sources are gone, and a bit flipped at rest mostly reads back as other rows
+with no error. The cost is one read of the store per process: RM322's 10.5 GB store hashed in 106 s cold
+and 47 s from a warm page cache on this machine under load (sha256 ran at 0.47 GB/s on a file the page
+cache held, beside 0.74 GB/s for the read alone). `loaded(verify=False)` checks only the sizes, for a
+caller that reads little of the store; `person` takes the same flag. `verify()` reads every file again
+and reports each facet as verified, damaged (with its files) or unverified. A facet added before layout
+3 has no digests: it is read unverified, and `loaded()` adds a warning naming it. Nothing fills its
+digests in from its files as they are now, which would only record what is there, damaged or not. A
+re-add of a held facet and `migrate_store` check the held facets' files first, so a damaged facet is
+neither compared as other rows nor migrated; a migration records the digests of the files it writes.
 
 The manifest's warnings are redacted as `query` returns them (`FacetRedactor`: the facets' sample,
 source path and member, and anything shaped like a path): it is the store's one plain-text file, and

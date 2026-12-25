@@ -4,6 +4,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The cache and the store check each file they wrote before reading it again** (F45, RM381). A bit flipped in a
+  parquet file at rest reads back through polars mostly as other rows with no error, and neither polars major writes
+  or checks parquet's page CRC. Every spill generation now records each file's size and sha256 in its `result.json`,
+  and a run checks them before it reuses the generation: one whose file differs is removed and written again, with a
+  warning naming the file. That covers `load`, `rejoin_split`, `resolve_ref`, `normalize`, `mint_vrs_ids`,
+  `liftover`, `readings` and `alignment_coverage`. `cache.SPILL_LAYOUT` is 3, so each cached result is computed once
+  more, and the sweep retires the old entries. A store's manifest records each facet's four files
+  (`StoredFacet.files`), and `Store.loaded()` refuses a facet whose files differ with `StoreDamagedError` (new,
+  exported). `loaded(verify=False)` and `person(verify=False)` check the sizes only. A re-add and `migrate_store`
+  check the held facets first. `Store.verify()` (new, returning `StoreCheck`, exported) reads every file again and
+  reports each facet as verified, damaged or unverified. A file is read for its digest once per process while it is
+  unchanged. A store's costs one read at the first `loaded()` (RM322's 10.5 GB store: 106 s cold, 47 s warm, on a
+  loaded machine). **Store layout 3**: a store is created at it, and an add moves a layout 1 or 2 store to it. A
+  just-vcf that reads only layouts 1 and 2 (every release so far) refuses such a store, since its next add would drop
+  the digests. A facet added before layout 3 is read unverified, with a warning naming it. Its digests are never
+  filled in from its files as they are now. The digest is read back after the write, so it covers damage at rest or
+  in a copy, not a bad first write (docs/PREVIOUS_ISSUES.md F45). Minor.
 - **Ensembl 76 to 78's chrY is a second masked chrY** (RM377). Those releases write chrY's two PARs and 78 runs inside
   its centromere model (203,744 bases) as `N`, md5 `a74384b1…`, where 79 to 109 write NCBI's masked chrY; a header
   stating that md5 masked nothing before. Now it masks chrY with those 80 spans (3,304,736 bases), packaged as

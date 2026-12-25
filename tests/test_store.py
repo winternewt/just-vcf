@@ -20,6 +20,7 @@ from just_vcf.person import Person, SubjectError
 from just_vcf.schema import BLOCKS, CALLS, FACETS, LINKS, SCHEMA_VERSION
 from just_vcf.reference import RESOLVE_VERSION
 from just_vcf.store import FRAMES, Store, StoreConflictError, StoreError, StoreVersionError
+from test_cache import flip_silently
 from test_insertion_points import point_loci
 from test_load_cgi import var_text
 from test_load_cgi import write as write_cgi
@@ -95,11 +96,16 @@ def test_the_manifest_records_versions_subject_and_utc_times(tmp_path: Path) -> 
     loaded = _gvcf(tmp_path)
     store.add(loaded)
     raw = json.loads((tmp_path / "store" / "manifest.json").read_text())
-    assert raw["schema_version"] == SCHEMA_VERSION and raw["subject"] == SUBJECT and raw["store_layout"] == 1
+    assert raw["schema_version"] == SCHEMA_VERSION and raw["subject"] == SUBJECT and raw["store_layout"] == store_module.STORE_LAYOUT
     assert [entry["facet_id"] for entry in raw["facets"]] == loaded.facets.collect()["facet_id"].to_list()
     for stamp in (raw["created"], raw["facets"][0]["added"]):
         assert stamp.endswith("Z") or stamp.endswith("+00:00"), "ISO-8601 UTC"
     assert tuple(raw["facets"][0]["warnings"]) == loaded.warnings
+    directory = tmp_path / "store" / raw["facets_dir"] / raw["facets"][0]["facet_id"]
+    assert raw["facets"][0]["files"] == {
+        f"{name}.parquet": {"size": (directory / f"{name}.parquet").stat().st_size, "sha256": hashlib.sha256((directory / f"{name}.parquet").read_bytes()).hexdigest()}
+        for name in FRAMES
+    }, "each file's size and sha256 (F45)"
 
 
 def test_the_manifest_keeps_the_warnings_redacted_as_query_returns_them(tmp_path: Path) -> None:
@@ -350,20 +356,21 @@ def test_another_schema_version_is_refused_never_mixed(tmp_path: Path) -> None:
 def test_a_later_store_layout_is_refused(tmp_path: Path) -> None:
     Store.open(tmp_path / "store", subject=SUBJECT)
     manifest = tmp_path / "store" / "manifest.json"
-    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "store_layout": 3}))
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "store_layout": store_module.STORE_LAYOUT + 1}))
     with pytest.raises(StoreVersionError):
         Store.open(tmp_path / "store")
 
 
 @pytest.mark.parametrize(
     ("layout", "facets_dir"),
-    [(1, f"facets-{SCHEMA_VERSION}"), (2, "facets"), (2, "facets-0.0.14"), (2, f"../facets-{SCHEMA_VERSION}")],
+    [(1, f"facets-{SCHEMA_VERSION}"), (2, "facets"), (2, "facets-0.0.14"), (2, f"../facets-{SCHEMA_VERSION}"), (3, "facets-0.0.14"), (3, "elsewhere")],
 )
 def test_a_manifest_naming_another_facets_directory_than_its_layouts_is_refused(
     tmp_path: Path, layout: int, facets_dir: str
 ) -> None:
     """RM309: layout 1 keeps the facets under `facets/`, layout 2 under the `facets-<version>/` its
-    migration wrote. A manifest naming anything else, a path out of the store included, is refused."""
+    migration wrote, layout 3 (F45) either. A manifest naming anything else, a path out of the store
+    included, is refused."""
     Store.open(tmp_path / "store", subject=SUBJECT)
     manifest = tmp_path / "store" / "manifest.json"
     manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "store_layout": layout, "facets_dir": facets_dir}))
@@ -441,3 +448,39 @@ def test_what_a_dead_add_left_is_reported_then_removed(tmp_path: Path, caplog: p
     store.add(_gvcf(tmp_path))
     assert not (root / ".staging-1-dead").exists() and not (root / "facets" / "0").exists()
     assert len(store.facet_ids) == 1
+
+
+def test_a_bit_flipped_in_a_stored_part_is_refused(tmp_path: Path) -> None:
+    """F45: each facet's files are recorded in the manifest with their size and sha256 when the facet is
+    added, and `loaded()` checks them. One bit flipped at rest, which polars reads back as other rows with no
+    error, is refused, naming the facet and the frame, never a path or a row."""
+    store = Store.open(tmp_path / "store", subject=SUBJECT)
+    (facet_id,) = store.add(_gvcf(tmp_path)).added
+    assert _all(store.loaded())["calls"].height > 0
+    flip_silently(tmp_path / "store" / store.manifest.facets_dir / facet_id / "calls.parquet", tmp_path / "probes")
+    with pytest.raises(StoreError, match=f"do not match the size and sha256 .*: {facet_id} \\(calls.parquet\\)"):
+        _all(Store.open(tmp_path / "store").loaded())
+
+
+def test_verify_reads_every_file_and_names_the_damaged_and_the_unverified(tmp_path: Path) -> None:
+    """`verify` reports each facet: verified, damaged (naming its files), or unverified when the manifest
+    carries no digest for it (a facet added before layout 3), which `loaded()` reads with a warning naming
+    it, never as checked. A file cut short is refused by its size alone, with `verify=False` too."""
+    root = tmp_path / "store"
+    store = Store.open(root, subject=SUBJECT)
+    first = store.add(_gvcf(tmp_path)).added[0]
+    second = store.add(_caller_split(tmp_path)).added
+    assert store.verify() == store_module.StoreCheck(verified=tuple(sorted((first, *second))))
+    raw = json.loads((root / "manifest.json").read_text())
+    for entry in raw["facets"]:
+        if entry["facet_id"] in second:
+            entry["files"] = None
+    (root / "manifest.json").write_text(json.dumps(raw))
+    assert store.verify() == store_module.StoreCheck(verified=(first,), unverified=tuple(sorted(second)))
+    warnings = store.loaded().warnings
+    assert warnings[-1].startswith(f"{len(second)} facet(s) added before store layout 3") and all(f in warnings[-1] for f in second)
+    blocks = root / raw["facets_dir"] / first / "blocks.parquet"
+    blocks.write_bytes(blocks.read_bytes()[:-1])
+    assert store.verify().damaged == {first: ("blocks.parquet",)}
+    with pytest.raises(store_module.StoreDamagedError, match=f"{first} \\(blocks.parquet\\)"):
+        store.loaded(verify=False)

@@ -24,7 +24,7 @@ from just_vcf.loaders.cgi import FORMATS as CGI_FORMATS
 from just_vcf.loading import Loaded
 from just_vcf.reference import RESOLVE_VERSION
 from just_vcf.schema import BLOCKS, CALLS, FACETS, LINKS, SCHEMA_VERSION
-from just_vcf.store import FRAMES, Store, StoreConflictError, StoreError, StoreVersionError, migrate_store
+from just_vcf.store import FRAMES, STORE_LAYOUT, Store, StoreConflictError, StoreError, StoreVersionError, migrate_store
 from just_vcf.store_migration import MIGRATIONS, STORE_FIRST_VERSION, migration_chain, version_key
 from test_load_cgi import LOCI, var_text
 from test_load_cgi import write as write_cgi
@@ -175,8 +175,10 @@ def _old_store(root: Path, version: str, sources: list[Loaded], psl_dropped: lis
             path.unlink()
             old.write_parquet(path)
             expected[name].append(_nulled(name, left, version))
-    manifest = root / "manifest.json"
-    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "schema_version": version}))
+    # As that version wrote it: layout 1, and no file digests (F45 came with layout 3).
+    raw = json.loads((root / "manifest.json").read_text())
+    facets = [{key: value for key, value in entry.items() if key != "files"} for entry in raw["facets"]]
+    (root / "manifest.json").write_text(json.dumps({**raw, "schema_version": version, "store_layout": 1, "facets": facets}))
     return {name: pl.concat(parts) if parts else pl.DataFrame(schema=SCHEMAS[name]) for name, parts in expected.items()}
 
 
@@ -724,25 +726,26 @@ def test_a_store_migrated_before_migrates_again_into_a_new_directory(tmp_path: P
     report = migrate_store(root)
     assert (report.from_version, report.to_version) == (old, SCHEMA_VERSION)
     store = Store.open(root)
-    assert (store.manifest.store_layout, store.manifest.facets_dir) == (2, f"facets-{SCHEMA_VERSION}")
+    assert (store.manifest.store_layout, store.manifest.facets_dir) == (STORE_LAYOUT, f"facets-{SCHEMA_VERSION}")
     assert sorted(child.name for child in root.iterdir()) == [".lock", f"facets-{SCHEMA_VERSION}", "manifest.json"]
     got = _read_back(store)
     assert all(got[name].equals(expected[name]) for name in FRAMES)
+    assert store.verify().verified == report.facets, "the migration records the digests of the files it writes"
     added = store.add(load(write_vcf_text(tmp_path, vcf_text(PHASED[:2], fmt=("GT", "PS")), "added.vcf"), subject=SUBJECT))
     assert added.added and (root / f"facets-{SCHEMA_VERSION}" / added.added[0]).is_dir()
     assert store.facet_ids == tuple(sorted((*report.facets, *added.added)))
 
 
-def test_a_store_created_now_stays_at_layout_1_until_migrated(tmp_path: Path) -> None:
-    """A store no migration moved keeps `facets/` and layout 1, so every just-vcf of its schema version
-    reads it; a migration's commit writes layout 2, which a just-vcf reading only layout 1 refuses."""
+def test_a_layout_1_store_keeps_facets_until_migrated(tmp_path: Path) -> None:
+    """A store no migration moved keeps `facets/`; a migration's commit moves the facets to the directory
+    it names and writes the latest layout, which a just-vcf reading only layout 1 refuses."""
     root = tmp_path / "store"
     _old_store(root, STORE_FIRST_VERSION, _sources(tmp_path))
     raw = json.loads((root / "manifest.json").read_text())
     assert (raw["store_layout"], raw["facets_dir"]) == (1, "facets")
     migrate_store(root)
     raw = json.loads((root / "manifest.json").read_text())
-    assert (raw["store_layout"], raw["facets_dir"]) == (2, f"facets-{SCHEMA_VERSION}")
+    assert (raw["store_layout"], raw["facets_dir"]) == (STORE_LAYOUT, f"facets-{SCHEMA_VERSION}")
     assert not (root / "facets").exists()
 
 
@@ -805,7 +808,7 @@ def test_a_migration_made_ready_before_rm309_finishes_into_a_directory_of_its_ow
     report = migrate_store(root)
     assert (report.from_version, report.to_version) == (STORE_FIRST_VERSION, SCHEMA_VERSION)
     store = Store.open(root)
-    assert (store.manifest.store_layout, store.manifest.facets_dir) == (2, f"facets-{SCHEMA_VERSION}")
+    assert (store.manifest.store_layout, store.manifest.facets_dir) == (STORE_LAYOUT, f"facets-{SCHEMA_VERSION}")
     assert sorted(child.name for child in root.iterdir()) == [".lock", f"facets-{SCHEMA_VERSION}", "manifest.json"]
     got = _read_back(store)
     assert all(got[name].equals(expected[name]) for name in FRAMES)

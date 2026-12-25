@@ -88,7 +88,7 @@ Severity: low · Status: not started; RM327's and RM334's residuals
    /data's reformat): rerun the documented plan once the region files are back.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** unattended · **Owner:** lead
+**State:** after RM372 · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 

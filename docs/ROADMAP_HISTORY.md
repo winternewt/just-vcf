@@ -2479,3 +2479,19 @@ default is set on held-out genotypes: the PGS Catalog's HGDP+1kGP PLINK 2 panel 
 checks on `aadr_ho`. Tests with a control that must fail (people of a held group must pass; a missing group must be flagged).
 Size: a builder's day plus the download.
 
+
+## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
+**Ended:** 2026-12-25 · done in 42c6e13, residuals: RM374, RM375
+**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM327's and RM334's residuals
+
+1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
+   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
+   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
+   say in docs/METHOD_ATLAS.md which counts are the right ones.
+2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
+   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
+3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
+   /data's reformat): rerun the documented plan once the region files are back.
+

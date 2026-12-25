@@ -9,20 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM347 — method_atlas after RM327 and RM334: indel totals, a guard on the counting rules, a real run
-**State:** building; built on branch rm347-368-atlas-plink-names (f7cb6c7), merges in the next batch · **Owner:** lead
-
-Severity: low · Status: not started; RM327's and RM334's residuals
-
-1. Rebuilt on today's lock, the atlas's indel totals come out 11 and 13 lower than the October build on its two CGI
-   pairs: about 13 indels per pair that met as one pair now come out as two one-sided alleles. The likely cause is
-   gtars 0.12.1's indel-state change (RM319); confirm it by rebuilding one pair on the old lock (about 1.5 hours), and
-   say in docs/METHOD_ATLAS.md which counts are the right ones.
-2. `COUNTING_RULES` (the counting rules' version in the atlas key, RM334) has no guard: nothing forces a bump when
-   `concordance` changes what it counts. A test that pins what the rules cover, or a digest of the rule's inputs.
-3. `scripts/method_atlas.py` has not been run end to end on real data since RM327 and RM334 (the GIAB region set went with
-   /data's reformat): rerun the documented plan once the region files are back.
-
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
 **State:** after RM372 · **Owner:** lead
 

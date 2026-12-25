@@ -25,18 +25,6 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
-## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
-**State:** building; counted on branch rm367-356-lift-silence-gaps, nothing worth building (no benchmark record reaches a case); goes out with the merge · **Owner:** lead
-
-Severity: low · Status: not started; RM351's residuals
-
-RM351 reads a one-base chain gap's base as aligned for single-base rows and block bases only. Still left behind: (1) an
-indel anchored on the gap base (`A>AT`), which could lift with the anchor read as aligned and its other side judged as in
-step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_blocks`, `gap_in_change`), where a
-one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
-(`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
-branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
-
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
 
@@ -63,25 +51,8 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
-## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
-**State:** building; built on branch rm367-356-lift-silence-gaps, one follow-up running; ships under desk #1291 default (keep, off by default) · **Owner:** lead
-
-Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
-its last section
-
-Where a whole-genome VCF without reference blocks is silent at a base the assemblies differ at, `liftover` writes, when the
-caller asks for it, the row RM355 writes from a block: homozygous for the source's base at the contig's ploidy, with its own
-evidence value beside `ref_block` (inferred from silence), no `gq` or `dp`, a grade below a block's, kept through `write_vcf`
-and a reload, and never taken by `consensus` for an independent witness. Off by default: the lift then counts such sites in its
-report and one warning. Only where `absence_support` reads silence as (weak) reference; arrays, exomes, panels, filtered files
-and unknown silence are refused with the reason, `force` included. One base first (indels wait for RM356). Test before building:
-HG002's public plain VCF from a caller, GRCh37 to GRCh38, against GIAB's GRCh38 benchmark (recovered against invented inside the
-confident regions; written outside them counted apart; the same run's gVCF says which silences were no-calls), with a control
-VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
-hundred and the question returns to the person.
-
 ## RM369 — PLINK 2 filesets and VCF Zarr stores after RM360 and RM362
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM360's and RM362's residuals
 
@@ -93,7 +64,7 @@ covers two ALTs only. (8) A store's `keep_fields` declares a fixed Number above 
 bio2zarr store with samples loaded; the loader's own reader of contigs and filter flags goes when polars-bio returns them.
 
 ## RM370 — Masked editions after RM342 and RM343
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm375-370-store-followups · **Owner:** lead
 
 Severity: low · Status: not started; RM342's and RM343's residuals
 
@@ -116,7 +87,7 @@ minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensu
 row of every facet per contig.
 
 ## RM372 — PLINK 2 loads at scale: memory per variant, and a load restricted to a site list
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: medium · Status: not started; F44 (RM363's run on the HGDP+1kGP panel, 2026-12-25)
 
@@ -128,40 +99,8 @@ seat what is upstream's. Beside it, the capability ancestry lacks: a load restri
 51,802 of 84M variants), through the `.pgi` index or polars-bio's own filter pushdown if it has one. Measure a person read
 before and after. RM348's first item (the held-out curve) waits on this.
 
-## RM373 — `load` deadlocks on polars 1.x with a small thread pool
-**State:** building; on branch rm373-sink-deadlock · **Owner:** lead
-
-Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
-polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
-
-`loading._spill_files` sinks calls and blocks at once through one `pl.collect_all([... sink_parquet(lazy=True), ...])`
-with both staging parquets open. On polars 1.44.2 with POLARS_MAX_THREADS at 1 or 2 every process sits in a futex wait
-there for good (`tests/test_callset.py::test_load_types_a_genome_vcf_...` and `::test_load_keeps_blocks_deciding_absence_
-on_a_typed_gvcf` hang; 3 and 4 threads pass, polars 2.1 runs at 1). Gate it on the major as CLAUDE.md §5 does: on 1.x, sink
-one after the other (or whatever ends the wait without reading the source twice where that can be avoided), and check
-every other joint `collect_all` of sinks in src for the same. A test that runs a load in a subprocess with
-POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code and pass on the new. Ships as a patch
-(0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
-
-## RM374 — Reference store integrity: returned bases checked against their recorded md5s
-**State:** building; built on branch rm374-store-integrity (4e5fc5a), merges in the next batch · **Owner:** lead
-
-Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
-2026-12-25
-
-The refget store at /data/just-dna-cache/rm327/reference returns GRCh37 chr7 with md5 9c02691b… where the store recorded
-618366e9… at write time: 11,455 non-DNA letters (R, Y, U) between 111,848,154 and 143,840,544 and plain substitutions, read
-back from the failing /data disk. `resolve_ref` trusts the md5 recorded at write, so the damage showed only as 47 REF
-mismatches and 48 indels without a VRS id (RM347: the atlas's indel shortfall against October came from this, not gtars).
-(1) A `ReferenceStore.verify()` (and a CLI command) that recomputes each sequence's md5 from the bases the store returns and
-reports every mismatch by name, length and count of non-ACGTN letters; `resolve_ref` refuses, or marks unresolved, a contig
-whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and how often to check: every open costs a full
-read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
-named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
-which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
-
 ## RM375 — After RM374: results cached from a damaged store, the readers not checked, the dispersion recount
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm375-370-store-followups · **Owner:** lead
 
 Severity: medium · Status: not started; RM374's residuals
 
@@ -175,7 +114,7 @@ correspondence seat's for `docs/GTARS_PENDING_FIXES.md`. (4) Recount RM327's dis
 on the rebuilt store with a fresh cache, about four hours.
 
 ## RM376 — PLINK residuals after RM368
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm372-369-376-plink · **Owner:** lead
 
 Severity: low · Status: not started; RM368's residuals and the merge's note (42c6e13)
 

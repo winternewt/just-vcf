@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from just_vcf.contig_names import PRIMARY_ACCESSIONS
 from just_vcf.formats.spec import Family
 
-SCHEMA_VERSION = "0.0.29"
+SCHEMA_VERSION = "0.0.30"
 """The frame schema version. Written into parquet metadata as `just_vcf.schema_version` on export."""
 
 SCHEMA_VERSION_KEY = "just_vcf.schema_version"
@@ -120,15 +120,22 @@ class EvidenceBasis(str, Enum):
     on the target, which no caller called a variant."""
     ABSENCE = "absence"
     """Materialised from a whole-genome callset's silence (charter 11)."""
+    INFERRED_FROM_SILENCE = "inferred_from_silence"
+    """On a `calls` row: a variant `liftover` inferred from a whole-genome VCF's silence where the target assembly
+    writes another base than the source, when asked to (`liftover(..., from_silence=True)`, RM367, D13). Nothing
+    covered the base: no row, no block. The facet's silence read as weak reference (`absence_support`), so the
+    row states the source's base as an ALT on the target, homozygous at the ploidy of the calls either side; no
+    caller called it, and nobody measured it (no `gq`, no `dp`). Weaker than `ref_block`, where a caller stated
+    the reference call: silence may also mean the place was never read. Appended last (schema 0.0.30)."""
 
 
-DERIVED_EVIDENCE: frozenset[str] = frozenset({EvidenceBasis.REF_BLOCK.value})
-"""The `evidence_basis` values of a `calls` row `liftover` derived rather than a caller recorded (RM355): today
-`ref_block`, a variant restating a reference call where the target writes another base. Every reader that must
-tell such a row from a caller's call tests membership here, never one value, so a further kind (D13's variant
-inferred from a plain VCF's silence, RM367) is one more `EvidenceBasis` member added here: `write_vcf` writes it
-as `JUST_VCF_EVIDENCE=<value>` and `load` reads back any value listed here. Not `absence`, which marks a row
-`genotype_evidence_at` materialises, never a stored one."""
+DERIVED_EVIDENCE: frozenset[str] = frozenset({EvidenceBasis.REF_BLOCK.value, EvidenceBasis.INFERRED_FROM_SILENCE.value})
+"""The `evidence_basis` values of a `calls` row `liftover` derived rather than a caller recorded: `ref_block`, a
+variant restating a reference call where the target writes another base (RM355), and `inferred_from_silence`, the
+same variant inferred from a whole-genome VCF's silence (RM367, D13). Every reader that must tell such a row from a
+caller's call tests membership here, never one value: `write_vcf` writes it as `JUST_VCF_EVIDENCE=<value>` and
+`load` reads back any value listed here. Not `absence`, which marks a row `genotype_evidence_at` materialises,
+never a stored one."""
 
 
 def derived_evidence() -> pl.Expr:

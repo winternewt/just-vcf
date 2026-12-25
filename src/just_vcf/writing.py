@@ -63,11 +63,12 @@ What is written, and the rules it follows:
   `normalize`'s split rows, and rows RM270 flagged). Those rows are written as the frame holds them,
   with a warning and the tag, so a reader is told that a `0` there may mean another ALT. `load` reads
   the tag back as a marker (`split_signal = marker`), so a written normalized facet keeps its flag.
-  `rejoin_split` joins them first, if that is what the caller wants. And `JUST_VCF_EVIDENCE=ref_block` on a
-  row `liftover` derived from a reference call (`evidence_basis = ref_block`, RM355): a variant no caller
-  called, written where a reference block or a `0/0` record covered a base the target writes otherwise. The
-  key is declared in the header, written only where such a row is, and counted in a warning; a reader that
-  ignores it still reads a valid record, and `load` reads it back into `evidence_basis`.
+  `rejoin_split` joins them first, if that is what the caller wants. And `JUST_VCF_EVIDENCE=<evidence_basis>` on
+  a row `liftover` derived (`evidence_basis` in `DERIVED_EVIDENCE`): `ref_block` where a reference block or a
+  `0/0` record covered a base the target writes otherwise (RM355), `inferred_from_silence` where a whole-genome
+  VCF's silence did (RM367); a variant no caller called either way. The key is declared in the header, written
+  only where such a row is, and counted in a warning per value; a reader that ignores it still reads a valid
+  record, and `load` reads it back into `evidence_basis`.
 - **Kept fields** (`calls.extra`, `load`'s `keep_fields`, RM312) are written back under their own
   header lines, the source's Number, Type and Description (`Loaded.extra_declarations`), after the
   writer's own INFO and FORMAT keys: an INFO value as `KEY=value` (a Flag as its bare key where set), a
@@ -151,6 +152,7 @@ from just_vcf.schema import (
     SCHEMA_VERSION,
     VCF_KEY,
     BlockKind,
+    EvidenceBasis,
     ExtraDeclaration,
     PhaseSetKind,
     RefCheck,
@@ -568,11 +570,17 @@ def write_vcf(
             f"{stats['n_split']} row(s) look split one row per ALT (RM270) and were written as held, tagged "
             f"INFO/{SPLIT_INFO_KEY}: a `0` there may mean another ALT, not REF; rejoin_split joins them first"
         )
-    if stats["n_derived"]:
+    if stats["n_derived"] - stats["n_silence"]:
         warnings.append(
-            f"{stats['n_derived']} row(s) derived from a reference call (evidence_basis ref_block: liftover wrote them where the "
-            f"target writes another base than the source's block or 0/0 record, RM355), tagged INFO/{EVIDENCE_INFO_KEY}: "
+            f"{stats['n_derived'] - stats['n_silence']} row(s) derived from a reference call (evidence_basis ref_block: liftover wrote them "
+            f"where the target writes another base than the source's block or 0/0 record, RM355), tagged INFO/{EVIDENCE_INFO_KEY}: "
             "no caller called them variants, and a reader that ignores the key takes them for calls"
+        )
+    if stats["n_silence"]:
+        warnings.append(
+            f"{stats['n_silence']} row(s) inferred from a whole-genome VCF's silence (evidence_basis inferred_from_silence: liftover wrote "
+            f"them where the target writes another base and the source wrote nothing, RM367), tagged INFO/{EVIDENCE_INFO_KEY}: no caller "
+            "called them, and a reader that ignores the key takes them for calls"
         )
     if own_count and plan is None:
         warnings.append(
@@ -941,6 +949,7 @@ def _scan(calls: pl.LazyFrame) -> dict:
             (pl.lit(not v45) & _has_claim() & pl.col("_unwritable").is_null()).sum().alias("n_sv_claim_unwritten"),
             pl.col("split_signal").is_not_null().sum().alias("n_split"),
             _derived().sum().alias("n_derived"),
+            (pl.col("evidence_basis").cast(pl.String) == EvidenceBasis.INFERRED_FROM_SILENCE.value).fill_null(False).sum().alias("n_silence"),
             (pl.col("end_pos").cast(pl.Int64) != ref_span_end).fill_null(False).any().alias("has_END"),
             pl.concat_list(pl.col("filters").fill_null(_NO_STRINGS), pl.col("sample_filters").fill_null(_NO_STRINGS))
             .explode(empty_as_null=False)
@@ -1131,8 +1140,9 @@ def _header(
     if stats["n_derived"]:
         lines.append(
             f'##INFO=<ID={EVIDENCE_INFO_KEY},Number=1,Type=String,Description="Where the row\'s evidence came from when not the '
-            'caller\'s own record (just-vcf RM355): ref_block, a variant liftover derived from a reference block or 0/0 record '
-            'where the target assembly has another base; no caller called it a variant">'
+            'caller\'s own record (just-vcf RM355, RM367): ref_block, a variant liftover derived from a reference block or 0/0 record '
+            'where the target assembly has another base; inferred_from_silence, the same from a whole-genome VCF\'s silence there; '
+            'no caller called it a variant">'
         )
     lines += [_extra_line(declaration) for declaration in extra if declaration.namespace == "INFO"]
     for key in declared:

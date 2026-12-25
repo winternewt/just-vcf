@@ -80,6 +80,12 @@ class GradeBasis(str, Enum):
     """No row covers the position, and the facet's silence reads as reference (`absence_is_reference`)."""
     ABSENT_UNKNOWN = "absent_unknown"
     """No row covers the position, and the facet's silence says nothing there."""
+    INFERRED_FROM_SILENCE = "inferred_from_silence"
+    """A `calls` row `liftover` inferred from a whole-genome VCF's silence (`evidence_basis =
+    inferred_from_silence`, RM367): the genotype it names (the source's base, homozygous, on a target that writes
+    another) is asserted from the facet's silence, weak reference re-spelled against the target, and graded below a
+    block, whose caller stated the reference call. No vector and no number, whatever else the row carries: nobody
+    measured the base. Not `absent_reference`, which names reference at a position no row covers."""
 
 
 class ConfidenceKind(str, Enum):
@@ -139,6 +145,7 @@ _KIND = {
     GradeBasis.REF_UNSTATED: ConfidenceKind.UNKNOWN,
     GradeBasis.ABSENT_REFERENCE: ConfidenceKind.ASSERTED,
     GradeBasis.ABSENT_UNKNOWN: ConfidenceKind.UNKNOWN,
+    GradeBasis.INFERRED_FROM_SILENCE: ConfidenceKind.ASSERTED,
 }
 """`confidence_kind` follows from the basis alone; it is a column so a consumer never has to map it."""
 
@@ -308,8 +315,11 @@ def _calls_evidence(calls: pl.LazyFrame, gq_on_reference: bool, facets: pl.LazyF
     gp_ok = _usable(pl.col("_gp"), pl.col("_vector_genotypes"), probabilities=True)
     gl_ok = _usable(pl.col("_gl"), pl.col("_vector_genotypes"), probabilities=False)
     # Before every quantity: a vector over `[N, G]` was spelled against the `N` as much as the GT was (F23).
+    # A row inferred from silence (RM367) is graded by where it came from, before any quantity: none was measured.
+    inferred = pl.col("evidence_basis").cast(pl.String) == EvidenceBasis.INFERRED_FROM_SILENCE.value
     basis = (
         pl.when(pl.col("_ref_unstated")).then(pl.lit(GradeBasis.REF_UNSTATED.value))
+        .when(inferred.fill_null(False)).then(pl.lit(GradeBasis.INFERRED_FROM_SILENCE.value))
         .when(gp_ok).then(pl.lit(GradeBasis.GP.value))
         .when(gl_ok).then(pl.lit(GradeBasis.GL.value))
         .when(pl.col("_gq_applies")).then(pl.lit(GradeBasis.GQ.value))
@@ -373,7 +383,9 @@ def _graded(rows: pl.LazyFrame, *, called_index: pl.Expr, called_genotypes: pl.E
     is_gp, is_gl, is_gq = basis == GradeBasis.GP.value, basis == GradeBasis.GL.value, basis == GradeBasis.GQ.value
     is_hq = basis == GradeBasis.HQ.value
     # A genotype the row names without a vector: asserted, or quantified by its haplotypes' scores.
-    asserted_genotype = basis.is_in([GradeBasis.GT_ONLY.value, GradeBasis.DOSAGE.value, GradeBasis.BLOCK.value, GradeBasis.HQ.value])
+    asserted_genotype = basis.is_in(
+        [GradeBasis.GT_ONLY.value, GradeBasis.DOSAGE.value, GradeBasis.BLOCK.value, GradeBasis.HQ.value, GradeBasis.INFERRED_FROM_SILENCE.value]
+    )
     kind = basis.replace_strict({b.value: k.value for b, k in _KIND.items()}, return_dtype=pl.String)
     return rows.with_columns(
         kind.cast(enum_dtype(ConfidenceKind)).alias("confidence_kind"),
@@ -419,6 +431,10 @@ def genotype_evidence(loaded: Loaded, *, gq_on_reference: bool = False, block_gr
     - `dosage`: a dosage and nothing above. No vector, no number;
     - `gt_only` (a call) or `block` (a `ref` block): asserted, unquantified;
     - `no_call`: nothing was called and no vector given.
+
+    A row `liftover` inferred from a whole-genome VCF's silence (`evidence_basis = inferred_from_silence`, RM367) is
+    `inferred_from_silence` before any of these but `ref_unstated`: its genotype asserted, no vector, no number,
+    below a block.
 
     A `ref` block is graded by `block_grade` (`BlockGrade`): by its likelihoods (the default, the order
     above), by its GQ alone, or by the lower of the two; a block lacking what the rule needs is

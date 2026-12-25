@@ -50,6 +50,66 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   PLINK 2 filesets of 50 samples, peak RSS+swap of `load`: 818 to 519 MB at 400k variants, 1,404 to 930 MB at 1.2M,
   2,974 to 1,583 MB at 3M variants on one contig. The parts hold the same rows in the same order. No value changes.
 
+- **The GRCh37 and GRCh38 test store is rebuilt at `/cache/just-dna-cache/rm374/reference`** (RM374). `verify` over
+  `/data/just-dna-cache/rm327/reference` found 264 of its 265 sequences intact and GRCh37 chr7 damaged (3,626 R,
+  3,696 Y, 4,133 U and substitutions); `resolve_ref` now refuses a facet with chr7 rows there. GRCh37 is rebuilt
+  from Ensembl's FASTA, its md5s checked against NCBI's GRCh37.p13 analysis-set sequences, GRCh38 copied through
+  its bases after `verify` passed on it; both collections keep their digests, and `verify` reads all 265 sequences
+  as matches (PROVENANCE). The opt-in suites' `JUST_VCF_TEST_REFERENCE_DIR` points there. RM351's four-contig store
+  verifies intact; the default cache dir holds no reference store, so the sibling apps share none there. Data only.
+- **Reference store integrity: `ReferenceStore.verify`, `just-vcf verify-reference`, and `resolve_ref` refuses a
+  damaged contig** (RM374). A store on the failing /data disk returned GRCh37 chr7 with md5 `9c02691b…` where it
+  had recorded `618366e9…` (11,455 letters that are no base, and substitutions); the file's modification time is
+  its write in October and its status-change time the day /data was copied back. `resolve_ref` trusted the
+  records and the damage showed only as REF mismatches.
+  `ReferenceStore.verify(collection=None)` reads every sequence back through `fetch` in 8 Mb windows and returns a
+  `StoreVerification` of one `SequenceCheck` per sequence (`match`, `mismatch` or `unreadable`, with the recorded
+  and computed md5, the sha512t24u check, and the letters outside ACGTN and outside the IUPAC codes); true only
+  when every sequence matched, `intact` None for an empty store. `just-vcf verify-reference [STORE]` prints the
+  counts per outcome and per collection, never a name or path, and exits 15 (`ExitCode.REFERENCE_DAMAGED`) on any
+  sequence that is not a match; `check` and `convert` exit 15 too when refused so. `resolve_ref` reads back each
+  contig its rows are read from before reading a base or reusing a spill, and refuses the facet with
+  `DamagedReferenceError` (a `ReferenceMismatchError`) when one fails (SCHEMA, "A damaged store refuses the
+  facet"). A match is kept per sequence file under the cache's `reference_checks/`, keyed by the file's identity,
+  so the first run on a store reads each contig it needs once; a verdict file that is not one is read again. A
+  byte that is not UTF-8 in a store that keeps bases as bytes, on which gtars 0.12.1 panics, is `unreadable`, and
+  `resolve_ref` refuses before a read reaches the panic. New: `DamagedReferenceError`, `SequenceCheck`,
+  `SequenceOutcome`, `StoreVerification`. Minor.
+- **RM356 counted: no indel, MNV or SV end on a one-base chain gap is worth a rule yet** (RM351's residuals). Over UCSC
+  hg19ToHg38's 10,667 one-base gaps and HG002's public GRCh37 files, every GIAB benchmark record reaching such a base is
+  a single-base row (1,736), which RM351 lifts; Illumina's 2014 plain VCF has no indel anchored on one, 4 whose REF span
+  ends on or covers one, and no MNV; its SV VCF has no SV end or breakend mate on one and 25 sequence deletions over one.
+  None has a benchmark record to check a lift against, so none was built. At none of the 10,215 whose target is the same
+  contig do the two references write the same base, so that branch has no real site; the opt-in `tests/test_liftover_gap_base_hg002.py` counts the cases
+  and fails the day a chain writes one (docs/SCHEMA.md, "Lifting" step 2a). No behaviour change.
+- **`liftover(..., from_silence=True)` infers a variant from a whole-genome VCF's silence where the target writes
+  another base** (RM367, D13; schema 0.0.30, `LIFT_VERSION` 26). Where a plain whole-genome VCF writes nothing at a
+  base the two assemblies differ at, its silence (weak reference) says the person has the source's base, a variant on
+  the target: written as the row a reference block gives there (RM355), homozygous at the ploidy of the calls either
+  side, marked `evidence_basis = inferred_from_silence` (a new member, in `DERIVED_EVIDENCE`), with no `gq` or `dp`.
+  Never on a target base the chain reaches from two source regions: refused, counted as `SilenceRead.two_images`.
+  Off by default: the lift counts those bases in `Lifted.silence` and one warning. Refused for an array, an exome, a
+  panel, imputed content, a gVCF, a filtered file and unknown silence (`SilenceNotReferenceError`, the reason
+  `absence_support`'s; `force` does not open it). Graded `inferred_from_silence` (a label: no number orders it under a
+  block); written as INFO `JUST_VCF_EVIDENCE=inferred_from_silence` and read back; flagged by `concordance`, weighed by
+  `consensus` with the silence error. Measured first on Illumina's public 2014 plain HG002 VCF (chr21 and chr22, GRCh37
+  to GRCh38) against GIAB's benchmarks, before the two-region refusal: 11 of 353 rows false inside both confident
+  regions (3.1%); 566 of 919 rows unjudged, 160 of those on a no-call or filtered block of the run's own gVCF against 7
+  of the 353 judged. The false rate outside the confident regions is likely higher and not measured. The refusal takes
+  out 96 rows, all unjudged; a copy missing 10 Mb invents 161 there (docs/SCHEMA.md, "Lifting" step 3b). The opt-in
+  `tests/test_liftover_silence_hg002.py` repeats it. A store migrates by a cast. **Values change**: every lifted
+  facet's `facet_id`. Minor.
+- **`load` and `Store.add` no longer hang on polars 1.x with a small thread pool** (RM373). `loading._spill_files` sank
+  a facet's calls and blocks together in one `pl.collect_all` of lazy sinks, and `store._sink_facet` its four frames the
+  same way. On polars 1.44, once a plan holds a `map_batches` function that calls the engine (the canonical `chrom`
+  does), every thread could sit in a futex wait for good on a small pool: a gVCF load at POLARS_MAX_THREADS 1 and 2, a
+  store add of such frames at 1 and 2, four synthetic sinks at 2 to 4. `_spill_files` and `_sink_facet` now sink
+  through `loading.sink_parquets`, together on polars 2 and one after the other on 1.x (`loading._JOINT_SINKS`). A
+  load's joint sink already read the source once per frame, so on 1.x only the sinks' parallelism goes: on a
+  3.3M-record synthetic gVCF at 4 threads the sinks took 1.5 to 2.0 times as long, the load 18 to 49% longer in five
+  pairs of runs and 76% in a sixth, on a shared machine. `tests/test_liftover_derived.py`'s wait at 1 and 2 threads
+  was the same one, in the `load` each test lifts from; `liftover`'s own sinks run one at a time and are unchanged. The
+  test suite's floor of 4 polars threads under 1.x is gone. No change in values or files. Patch.
 - **docs/METHOD_ATLAS.md: the atlas's missing indels were a damaged reference store, not gtars** (RM347 items 1 and
   3). Rebuilt on gtars 0.10.0 and 0.12.1 from the same files, hu1B2689's CGI pair mints every indel id alike and counts
   alike (405,091 called both), so RM319 changed nothing there. Both read RM327's GRCh37 store, whose chromosome 7 no

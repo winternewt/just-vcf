@@ -2509,3 +2509,72 @@ use contig lengths where present. (3) `query.asked_chrom` cannot tell a PLINK-re
 (4) `resolve_ref`'s header-length lookup changed for coded header contigs without a `RESOLVE_VERSION` bump: bump it or state
 why not.
 
+
+## RM367 — liftover: a variant recovered from a plain VCF's silence, off by default, marked as inferred
+**Ended:** 2026-12-25 · done in fcca315, residuals: none (desk #1291 open, shipped under its default)
+**State:** building; built on branch rm367-356-lift-silence-gaps, one follow-up running; ships under desk #1291 default (keep, off by default) · **Owner:** lead
+
+Severity: medium · Status: not started; D13 (the person, 2026-12-24), the pm's docs/proposals/PROPOSAL_LIFTOVER_RECOVERY.md,
+its last section
+
+Where a whole-genome VCF without reference blocks is silent at a base the assemblies differ at, `liftover` writes, when the
+caller asks for it, the row RM355 writes from a block: homozygous for the source's base at the contig's ploidy, with its own
+evidence value beside `ref_block` (inferred from silence), no `gq` or `dp`, a grade below a block's, kept through `write_vcf`
+and a reload, and never taken by `consensus` for an independent witness. Off by default: the lift then counts such sites in its
+report and one warning. Only where `absence_support` reads silence as (weak) reference; arrays, exomes, panels, filtered files
+and unknown silence are refused with the reason, `force` included. One base first (indels wait for RM356). Test before building:
+HG002's public plain VCF from a caller, GRCh37 to GRCh38, against GIAB's GRCh38 benchmark (recovered against invented inside the
+confident regions; written outside them counted apart; the same run's gVCF says which silences were no-calls), with a control
+VCF missing a stretch, which must show invented rows. The figures go into the option's documentation; more than a few false in a
+hundred and the question returns to the person.
+
+
+## RM356 — liftover: indels, MNVs and SV ends on a one-base chain gap
+**Ended:** 2026-12-25 · done in fcca315, residuals: none
+**State:** building; counted on branch rm367-356-lift-silence-gaps, nothing worth building (no benchmark record reaches a case); goes out with the merge · **Owner:** lead
+
+Severity: low · Status: not started; RM351's residuals
+
+RM351 reads a one-base chain gap's base as aligned for single-base rows and block bases only. Still left behind: (1) an
+indel anchored on the gap base (`A>AT`), which could lift with the anchor read as aligned and its other side judged as in
+step 2c; (2) an MNV or deletion whose change covers a gap base (`split_across_blocks`, `gap_in_change`), where a
+one-to-one substitution inside the change could be read as aligned too; (3) SV ends and breakend mates on a gap base
+(`no_chain_block`, `sv_end_unlifted`). Count each on HG002 (`/data/just-dna-cache/rm351`) before building; (4) the
+branch where both references write the same gap base is covered only by synthetic tests: find a confident site for it.
+
+
+## RM374 — Reference store integrity: returned bases checked against their recorded md5s
+**Ended:** 2026-12-25 · done in fcca315, residuals: RM375
+**State:** building; built on branch rm374-store-integrity (4e5fc5a), merges in the next batch · **Owner:** lead
+
+Severity: high (a damaged store answers REF checks wrongly and says nothing) · Status: not started; found by RM347's builder,
+2026-12-25
+
+The refget store at /data/just-dna-cache/rm327/reference returns GRCh37 chr7 with md5 9c02691b… where the store recorded
+618366e9… at write time: 11,455 non-DNA letters (R, Y, U) between 111,848,154 and 143,840,544 and plain substitutions, read
+back from the failing /data disk. `resolve_ref` trusts the md5 recorded at write, so the damage showed only as 47 REF
+mismatches and 48 indels without a VRS id (RM347: the atlas's indel shortfall against October came from this, not gtars).
+(1) A `ReferenceStore.verify()` (and a CLI command) that recomputes each sequence's md5 from the bases the store returns and
+reports every mismatch by name, length and count of non-ACGTN letters; `resolve_ref` refuses, or marks unresolved, a contig
+whose bases fail it (decide which, by CLAUDE.md's no-silent-fallback rule, and how often to check: every open costs a full
+read). (2) Rebuild that store on /cache from a GRCh37 FASTA whose md5s match NCBI's, and point PROVENANCE and the tests that
+named it there. (3) Run `verify()` over the default cache's own store (~/.cache/just-vcf → /data/just-dna-cache/just-vcf),
+which the sibling apps share. (4) Recount RM327's dispersion counts (data/output/atlas_dispersion/) on the rebuilt store.
+
+
+## RM373 — `load` deadlocks on polars 1.x with a small thread pool
+**Ended:** 2026-12-25 · done in f216d6f, residuals: none
+**State:** building; merging on merge-rm373 · **Owner:** lead
+
+Severity: high for anyone on polars 1.x with 2 or fewer polars threads (a 2-core machine, a capped container, just-prs's
+polars 1.x pin) · Status: not started; found by the merge suite under the test thread cap, 2026-12-25
+
+`loading._spill_files` sinks calls and blocks at once through one `pl.collect_all([... sink_parquet(lazy=True), ...])`
+with both staging parquets open. On polars 1.44.2 with POLARS_MAX_THREADS at 1 or 2 every process sits in a futex wait
+there for good (`tests/test_callset.py::test_load_types_a_genome_vcf_...` and `::test_load_keeps_blocks_deciding_absence_
+on_a_typed_gvcf` hang; 3 and 4 threads pass, polars 2.1 runs at 1). Gate it on the major as CLAUDE.md §5 does: on 1.x, sink
+one after the other (or whatever ends the wait without reading the source twice where that can be avoided), and check
+every other joint `collect_all` of sinks in src for the same. A test that runs a load in a subprocess with
+POLARS_MAX_THREADS=1 under polars 1.44.2 and a timeout must hang on the old code and pass on the new. Ships as a patch
+(0.2.x and 0.3.0); the test floor of 4 in `tests/conftest.py` then goes back to the plain share.
+

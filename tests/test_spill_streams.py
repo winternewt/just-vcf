@@ -8,12 +8,16 @@ beside it until that function has the whole column. On PGP-HMS hu416394's gVCF (
 graph, as polars draws it, so the test does not depend on a measurement of memory.
 """
 
+import os
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
 import pytest
+from test_callset import COLUMNS, HEADER, exome_shaped
 from test_load_cgi import LOCI, var_text
 from test_load_cgi import write as write_cgi
 from test_load_keyvalue import ROWS as KEYVALUE_ROWS
@@ -89,3 +93,49 @@ def test_the_canonical_chrom_streams_beside_other_columns() -> None:
     assert fallback_nodes(pl.LazyFrame({"chrom": ["chr1"], "pos": [1]}).select(pl.col("chrom").replace(CONTIG_ALIASES), "pos")) == [
         "columnar-function"
     ], "polars streams `replace` now: canonical_chrom_expr can be the plain expression again"
+
+
+SMALL_POOL_LOAD = """
+import sys
+from pathlib import Path
+
+import polars as pl
+
+from just_vcf import Store, load
+from just_vcf.schema import canonical_chrom_expr
+
+print(pl.__version__, flush=True)
+loaded = load(Path(sys.argv[1]), subject="person-a")
+Store.open(Path(sys.argv[2]) / "spilled", subject="person-a").add(loaded)
+# Frames whose plans still run the canonical chrom, as a step that hands out unspilled frames would: the
+# store's four sinks waited forever on them at 1 and 2 threads when they ran together (RM373).
+unspilled = {name: getattr(loaded, name).with_columns(canonical_chrom_expr("chrom")) for name in ("calls", "blocks")}
+Store.open(Path(sys.argv[2]) / "unspilled", subject="person-a").add(loaded.model_copy(update=unspilled))
+print(loaded.calls.select(pl.len()).collect().item(), loaded.blocks.select(pl.len()).collect().item())
+"""
+"""A gVCF load and two store adds in a fresh process, which reads POLARS_MAX_THREADS as polars starts: the
+pool cannot change once polars is imported, so the small pool needs a process of its own."""
+
+
+@pytest.mark.skipif(not pl.__version__.startswith("1."), reason="the joint sink's wait is polars 1.x's; polars 2 sinks together")
+def test_a_gvcf_loads_on_one_polars_thread(tmp_path: Path) -> None:
+    """RM373: on polars 1.44 with one thread, `_spill_files`' joint sink of calls and blocks waited forever in a
+    futex (the calls' canonical `chrom` runs the engine inside `map_batches`), and so did the store's joint
+    sink of a facet's frames whose plans run it. The gVCF is the one `test_callset` types as an exome with
+    blocks, which hung there; the timeout is the failure."""
+    meta = ('##INFO=<ID=END,Number=1,Type=Integer,Description="End">', '##ALT=<ID=*,Description="Any other allele">')
+    calls = [f"{chrom}\t{pos}\t.\tA\tG\t50\tPASS\t.\tGT:DP\t0/1:30" for chrom, pos in exome_shaped()]
+    block = "1\t10\t.\tA\t<*>\t.\t.\tEND=500\tGT:DP\t0/0:20"
+    path = tmp_path / "calls.g.vcf"
+    path.write_text("\n".join([*HEADER, *meta, COLUMNS, block, *calls]) + "\n")
+    env = {**os.environ, "POLARS_MAX_THREADS": "1", "JUST_VCF_CACHE_DIR": str(tmp_path / "cache")}
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", SMALL_POOL_LOAD, str(path), str(tmp_path / "store")], env=env, capture_output=True, text=True, timeout=120, check=False
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("a gVCF load on one polars thread did not finish in 120 s: a sink waits forever again (RM373)")
+    assert done.returncode == 0, done.stderr
+    version, counts = done.stdout.splitlines()
+    assert version == pl.__version__, "the child ran another polars than this run's"
+    assert counts == f"{len(calls)} 1", "every call and the one block were spilled"

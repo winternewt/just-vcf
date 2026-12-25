@@ -1,6 +1,6 @@
 # Frame schema: proposal (RM8)
 
-Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.29.** Every per-format loader (RM2) emits the frames
+Status: **signed off 2026-09-30 as schema v0.0.1; now v0.0.30.** Every per-format loader (RM2) emits the frames
 described below. Pieces found missing while building are added here as they come up, and each change
 bumps the schema version (`just_vcf.schema_version` in the frame metadata).
 
@@ -414,6 +414,43 @@ the reference holds. A facet of which nothing matches is refused. (`concordance`
 `liftover` keep their own rule, which refuses on X and Y too.) When a store holds several collections, the
 one that matches the most rows is used; a tie is refused unless the caller names one.
 
+**A damaged store refuses the facet (RM374).** The checks above compare what the facet states with what the
+store recorded when it wrote each sequence (its length and md5); they cannot see a store whose files changed
+afterwards. A store on a failing disk returned GRCh37 chr7 with md5 `9c02691b…` where it had recorded
+`618366e9…`, 11,455 letters that are no base (R, Y, U) and plain substitutions; REF read from it showed only as
+47 more `mismatch` rows. The file's modification time is still its write in October, its status-change time
+2026-12-24, when /data was copied back: by its metadata a copy that kept the modification time, though whether
+the bytes changed in that copy or decayed after it the metadata cannot say. So before any
+base is read, every contig the facet's rows are read from is read back whole (`ReferenceStore.check_intact`)
+and must hash to the sha512t24u digest the store keeps it under and the md5 it recorded. A contig that does
+not, or cannot be read, refuses the whole facet with `DamagedReferenceError` (a `ReferenceMismatchError`),
+naming each such contig, its length, both md5s and its count of letters outside ACGTN and outside the IUPAC
+codes. Refused, not its rows left unread as for an X, Y or MT of another length: the reference is the primary
+data, a store that returns bases it never recorded is to be repaired rather than read around, and rows left
+unread would be kept in a spill under the collection's digest, which the repaired store keeps, and be reused
+after the repair. Contigs no row is read from are not checked. The check is `resolve_ref`'s alone: an array's
+build inference scores its row sample against each collection before it (a damaged contig among those is
+then refused all the same when rows are read from it), `normalize`, `mint_vrs_ids` and `write_vcf` do not
+check again the collection the facet was resolved against, and `liftover` reads its target collection
+unchecked.
+
+**When it checks.** A full read of each contig on every run would cost a genome's read per facet, so a match
+is kept, once per sequence file, under the cache dir's `reference_checks/`, keyed by the file's identity
+(resolved path, device, inode, size, modification and status-change times) with the digest, md5 and length the
+store recorded and `VERIFY_VERSION`. The first run on a store reads each contig it needs once (150 s for the
+whole of GRCh37 measured on a machine at load 100; a 51 Mb chromosome in 0.6 s on a quiet one); later runs take
+the kept match. A file rewritten, replaced or copied back changes
+its inode or status-change time even where its size and modification time were kept, and is read again: had
+chr7 been damaged in the copy of 2026-12-24, a match kept before it would not have been taken. What the key cannot see is a file whose bytes change in place while its metadata stays (a disk
+that decays under a file never rewritten): `ReferenceStore.verify`, and `just-vcf verify-reference`, never take
+a kept match and read every sequence. Only matches are kept, so a refused store is read again on every run
+and believed as soon as it is repaired. A sequence with no file of its own (an in-memory store) is checked
+once per `ReferenceStore` object. A resolve spill an older version wrote from a store that was already
+damaged is reused once the store is repaired, since the rebuilt collection has the same digest and the spill key
+carries no verdict: `clear_cache` every facet resolved against a store `verify` finds damaged.
+`RESOLVE_VERSION` is not bumped for it, since an intact store's rows do not change and a bump would move every
+facet's REF state in the durable store.
+
 | Option | Cost |
 |---|---|
 | A. VCF indices only (`gt: list[u8]`) | Impossible for arrays until RM3. The loader would have to either block on a FASTA or invent a REF |
@@ -668,17 +705,21 @@ and `dosage` already say that. It is an enum:
   single-base `0/0` record with no ALT. The row states the source's base as an ALT on the target; no caller
   called it a variant. A reader tells a `blocks` record by the frame it came from, never by this value, and a
   derived `calls` row by membership of `schema.DERIVED_EVIDENCE` (exported), the set of values a row `liftover`
-  derived takes, never by `ref_block` alone: D13's variant inferred from a plain VCF's silence (RM367) is one more
-  `EvidenceBasis` member added to it, written and read back as below, and `reference_support` (by frame),
-  `sex_chromosome_evidence` (`assay` only), `concordance` and `consensus` (by the set) need no change for it.
-  `write_vcf` writes the mark as INFO `JUST_VCF_EVIDENCE=<evidence_basis>` (`ref_block` today; `Number=1`,
+  derived takes, never by `ref_block` alone: `inferred_from_silence` (below) is in it too, and `reference_support` (by
+  frame), `sex_chromosome_evidence` (`assay` only), `concordance` and `consensus` (by the set) read the two alike.
+  `write_vcf` writes the mark as INFO `JUST_VCF_EVIDENCE=<evidence_basis>` (`ref_block` or `inferred_from_silence`; `Number=1`,
   `String`, declared in the header only where such a row is, and counted in a warning), so a reader that ignores
   the key still reads a valid record, and `load` reads any value of `DERIVED_EVIDENCE` back into
   `evidence_basis`; any other value of the key is none just-vcf writes and reads as `assay`, counted. Rejected: a FORMAT field, though the mark is about the one sample's
   evidence, since the record itself (its REF and ALT) is the derivation, as a split row's `JUST_VCF_SPLIT` is
   about the record; and a Flag, which leaves no room for another origin. `write_vcf_zarr` writes it as
   `variant_JUST_VCF_EVIDENCE` (`|O`, the value, missing on a caller's own record);
-- `absence`: materialised from a whole-genome callset's silence (charter 11).
+- `absence`: materialised from a whole-genome callset's silence (charter 11);
+- `inferred_from_silence` (schema 0.0.30, RM367, D13): on a `calls` row, a variant `liftover` inferred from a
+  whole-genome VCF's silence where the target writes another base, when asked to (`from_silence=True`, "Lifting"
+  step 3b): no row or block covered the base, and the facet's silence read as weak reference. In
+  `DERIVED_EVIDENCE`, written and read back as `ref_block` is; graded below a block (`genotype_evidence`'s
+  `inferred_from_silence` basis). Not `absence`, which `genotype_evidence_at` materialises and never stores.
 
 A hard call is a row whose `gl`, `gp` and `dosage` are all null. It has no value of its own in the
 enum.
@@ -1369,7 +1410,8 @@ changed; its `facet_id` digests the parent's, the chain's sha256, the target col
 version), and a `report` with one row per parent row, in the parent's order: the parent's `calls`
 columns, then `lift_chrom`, `lift_pos` (1-based), `lift_strand`, `lift_swapped`, `lift_ref_added` (the target's
 REF added before the row's alleles, step 3, RM352), `lift_reason` (null when lifted) and `lift_derived` (step 3a:
-True where the lifted row is the variant derived from the parent's reference call). The report is CrossMap's
+True where the lifted row is the variant derived from the parent's reference call), and `Lifted.silence` says what the
+parent's silence gave where the references differ (step 3b). The report is CrossMap's
 `.unmap` and bcftools' `--write-src` in one frame; it is a
 result beside the facet, not a stored column. It takes a facet `resolve_ref` has read and a store
 holding that collection and the target.
@@ -1404,7 +1446,18 @@ holding that collection and the target.
    - Single-base rows only. An indel anchored on the base, or one whose REF span ends in it, keeps its reason
      (`no_chain_block`, `split_across_blocks`): where it goes in beside the gap, or what it takes out of it, is a
      question of the gap's bases, which 2b and 2c answer. An MNV across it is `gap_in_change` or
-     `split_across_blocks` as before.
+     `split_across_blocks` as before. Counted for RM356 (2026-12-25) over UCSC hg19ToHg38's one-base gaps (10,667 on
+     the autosomes, X and Y, each in no other block and read by one mapping) and HG002's public files on GRCh37: of
+     GIAB v4.2.1's benchmark records (autosomes) 1,736 reach such a base, every one a single-base row; of Illumina's
+     2014 run's plain VCF (docs/PROVENANCE.md), 4,488 single-base rows, no indel anchored on the base, 3 indels whose
+     REF span ends on it and 1 whose change covers it, and no MNV; of the same run's SV VCF (Grouper), no symbolic SV
+     end and no breakend mate on such a base (it writes no bracketed mate), and 25 sequence deletions whose REF covers
+     one. None of those indels has a benchmark record to check a lift against (GIAB's small-variant benchmark has none
+     there, and no GRCh38 SV benchmark was at hand), so none was built: a rule no data can check is not worth the
+     risk. And at none of the 10,215 of them whose target is the same contig do the two references write the same base, so the branch where the target's
+     base equals the source's (step 3 keeping the row) has no real site; the synthetic tests alone reach it, and the
+     opt-in `tests/test_liftover_gap_base_hg002.py` fails the day a chain writes one, to check it then.
+     `scripts/gap_base_cases.py` repeats every count above from the chain, a store and the files.
    - One base, not longer equal gaps. On the same data a gap of 2 to 5 bases on both sides agrees at 16 of 16
      called sites but only 1 of 4 reference sites: few, but enough not to go past bcftools' own default of 1. They
      stay `no_chain_block`, and the opt-in test's control.
@@ -1664,6 +1717,75 @@ holding that collection and the target.
      tells the record's rows from a block's, which have no parent row. Rejected: keeping `assay` (the
      proposal's reading), which tells the row from a caller's variant call nowhere; a new `EvidenceBasis`
      value, a schema version and a store migration for a distinction no reader asks for.
+   **3b. Silence over a base the target writes otherwise** (2026-12-25, `LIFT_VERSION` 26, RM367, D13; schema 0.0.30).
+   A whole-genome VCF without reference blocks writes nothing at most bases. Where `absence_support` reads its silence
+   as reference for an SNV (`whole_genome_silence`, or `omitted_called_reference` for a producer that leaves out what
+   it called reference), a base no `calls` row (`pos` to `end_pos`) and no `blocks` row covers says the person has
+   the source's base there, and where the target writes another, they carry a variant on the target, as under a block
+   (3a). `liftover(..., from_silence=True)` writes it: REF the target's base, ALT the source's (complemented on a minus
+   strand), every haplotype that ALT, `evidence_basis = inferred_from_silence` (a new `EvidenceBasis` member, in
+   `DERIVED_EVIDENCE`), no `gq`, `dp`, `filters` or likelihood: nobody measured the base. Off by default: the lift then
+   writes none, counts them in `Lifted.silence` (`SilenceRead`: the reason, `sites`, `no_ploidy`, `two_images`) and says so
+   in one warning. The silence is cut into stretches and lifted as one-base `ref` blocks are (the same chain axis, a base in
+   a one-base gap read as aligned, 2a; a base no block or two mappings cover, or on a contig the target lacks, gives
+   nothing), and only the derived bases are kept. One base: a gap of the chain is not filled, so an indel between the
+   assemblies is never inferred (RM356). The ploidy is that of the last call before the stretch and the first after
+   it, each its GT's length, where they agree; the one there is at a contig's end; and where they disagree (a male's
+   X calls haploid beside its diploid PAR) the base is not written, counted as `no_ploidy`. A target base the chain
+   reaches from another source base too (a block of any chain, or a one-base gap's base read as aligned, sends a second
+   source region there: a stretch the source holds twice and the target once) is not written, on or off, and is
+   counted as `two_images`, apart from `sites`: the silence of one region says nothing of the person's base there,
+   which the other region may hold otherwise. A contig the facet wrote no call on gives nothing. Anything else is refused with `SilenceNotReferenceError`, carrying `absence_support`'s
+   reason: an array, an exome, a panel, imputed content, a callset of unknown type, a gVCF (`outside_blocks`: its
+   blocks state its reference, and 3a reads them), a file filtered to one kind of variant (`content_filter_held`,
+   `class_cut_by_filter`). `force` does not open it: it is never passed.
+
+   Measured before building (the proposal's test), and repeated through the option by the opt-in
+   `tests/test_liftover_silence_hg002.py`: Illumina's public 2014 HiSeq run of HG002 (GATK 1.6 UnifiedGenotyper's plain
+   VCF, which the loader reads as `wgs`, `weak_reference`; docs/PROVENANCE.md), GRCh37 to GRCh38 through UCSC's
+   hg19ToHg38 chain, chr21 and chr22, against GIAB HG002 v4.2.1's benchmarks. Before the refusal of bases two source
+   regions reach, the option wrote 919 rows (no silent base there lacks a ploidy, though the run calls 73 sites
+   haploid on the two contigs). **Inside both builds' confident regions 11 of 353 are false (3.1%)**: 342 agree with
+   GIAB's GRCh38 benchmark, every one of RM355's 342 GIAB reference sites (3a), and 11 do not; at each of the 11
+   GIAB's GRCh37 benchmark has a variant the caller missed, and the run's own gVCF has there a PASS reference block at
+   5, a filtered one at 3 and a no-call at 3, which a plain VCF cannot show. **566 of the 919 rows are unjudged**,
+   outside a confident region (or beside an indel), where nothing checks them, and **160 of those 566 lie on a no-call
+   or filtered reference block of the run's gVCF, against 7 of the 353 judged**. The false rate outside the
+   confident regions is likely higher than 3.1%, and it is not measured. The control, the same facet less its rows
+   on chr21:33,000,000-43,000,000, invents 161 rows inside the stretch, where HG002 carries a variant the cut
+   silenced, and none of them real (GIAB's 71 reference sites on chr21 lie within 20 kb of 46 Mb). Of the 919, 96
+   stood on a target base two source regions reach (12 of them beside a caller's SNV lifted from the other region);
+   all 96 are unjudged and 93 of them lie on a gVCF no-call or filtered block. The refusal takes them out: 823 rows
+   remain, the 353 judged unchanged, 470 unjudged, 67 of those on such a block. A row inferred from silence is as
+   right as the caller's silence. Decisions, each with what was rejected:
+   - Off by default, written only when asked, and marked (D13). Rejected: recovering by default, where most people's
+     file would gain rows no caller wrote and some of them false; and leaving plain VCFs out, where they lose these
+     variants.
+   - Its own `EvidenceBasis` value, not `ref_block`: a block is a caller's reference call, silence is not, and every
+     reader that weighs the two (the grade, `consensus`'s weight) must tell them apart. A schema version and a store
+     migration (0.0.30) follow; no stored row could hold the value before. Rejected: `absence`, which marks the rows
+     `genotype_evidence_at` materialises, never a stored one.
+   - Graded below a block: `genotype_evidence` grades it `inferred_from_silence` (asserted, no vector, no number)
+     before any quantity a step may have put on the row; a caller's unquantified call is `gt_only`, a bare block
+     `block`. Below in that label only: no number orders it under a block. `consensus` reads it as a derived row, with
+     its method's silence error, a hard reading as a derived row from a block without GQ or likelihoods is; a derived
+     row carrying a low GQ votes more weakly than it (its GQ spreads the vote). It reads so as it reads the facet's silence
+     itself, never as a call, and refuses the lifted facet beside its parent (one lineage, refused before a row is
+     read). `concordance` flags it
+     (`a_derived`, `b_derived`), `reference_support` answers `call` with that grade, `karyotype` reads `assay` rows
+     only, `write_vcf` writes INFO `JUST_VCF_EVIDENCE=inferred_from_silence` and `load` reads it back.
+   - The ploidy from the calls either side, never the contig's majority and never 2 by default. Rejected: the contig's
+     one ploidy, which this run's 73 haploid calls on chr21 and chr22 would leave unknown everywhere; the contig's
+     majority, which writes a male's non-PAR X diploid.
+   - The count when off is the same work as when on: the whole silent genome is compared once between the two
+     assemblies per lift of a plain whole-genome VCF, as a gVCF's blocks are (3a), and cached with the lift. Timed on
+     the whole HG002 file with chr21 and chr22 in the store (the silence of 99 Mb of GRCh37 compared, two threads, the machine
+     busy with other work): 134 s with the silence counted, against 129 s for the same facet with its silence unread.
+     Rejected: counting only when asked, which leaves a plain-VCF user no sign of what the lift passed over.
+   - A target base two source regions reach is refused, where 3a keeps both blocks lifted there (charter 8): a
+     block is a caller's statement about its own region, silence is not even that. Rejected: writing the row beside
+     whatever the other region gives, which on HG002 put 12 inferred rows beside a caller's SNV at one target base,
+     and 93 of the 96 such rows on a base the run's own gVCF did not call.
 
 4. **What a lifted row carries.** `source_ref_read` is kept (step 3 routes by it). `source_ref`,
    `ref_check`, `source_gt`, `vrs_allele_ids` and `vrs_errors` are null, and on a sequence row `cipos` and `ciend` too: they described the source's
@@ -3636,6 +3758,12 @@ grade: an imputed row grades by its GP, else its DS, whatever the tool's r² say
   vector: unknown. A no-call that carries likelihoods is graded by them (a gVCF `./.` block with PL
   `0,0,0` is `gl` at 1.76).
 - `absent_reference` and `absent_unknown`: only from `genotype_evidence_at` (below).
+- `inferred_from_silence` (RM367): a `calls` row `liftover` inferred from a whole-genome VCF's silence
+  (`evidence_basis = inferred_from_silence`, "Lifting" step 3b), graded so before every basis but `ref_unstated`,
+  whatever quantity a later step put on it: the genotype it names asserted (`genotype_alleles` and `genotype_index`
+  as for `gt_only`), no vector, no number. Below a block, whose caller stated the reference call; and not `gt_only`,
+  which a caller's own unquantified call is. Rejected: `absent_reference`, which names reference at a position no
+  row covers, where this row states an ALT.
 
 A vector is usable when it has one value per genotype at the row's ploidy (GT's, else diploid as the
 spec says, ploidy 1 to 4), at least two genotypes, no missing value, and for GP no negative value and a
@@ -3711,7 +3839,7 @@ position, what that answer rests on, and why:
 
 | `support` | When | Grade | `reason` |
 |---|---|---|---|
-| `call` | a `calls` row covers the position (from `pos` to `end_pos`, both inclusive), a row `liftover` derived from a reference call included (`evidence_basis = ref_block` on a `calls` row, RM355: it states the source's base, an ALT on the target) | as `genotype_evidence`: `genotype_index` 0 states hom-ref, any other an ALT on some haplotype, null none; on a row with a `split_signal` a `0` may be another ALT (Decision 2), so `rejoin_split` first | `call_at_position`, `call_spans_position` |
+| `call` | a `calls` row covers the position (from `pos` to `end_pos`, both inclusive), a row `liftover` derived included (`evidence_basis` in `DERIVED_EVIDENCE` on a `calls` row: from a reference call, RM355, or from silence, RM367, graded `inferred_from_silence`; it states the source's base, an ALT on the target) | as `genotype_evidence`: `genotype_index` 0 states hom-ref, any other an ALT on some haplotype, null none; on a row with a `split_signal` a `0` may be another ALT (Decision 2), so `rejoin_split` first | `call_at_position`, `call_spans_position` |
 | `block` | a `blocks` row covers it (both ends inclusive) | a `ref` block by `block_grade`, `genotype_index` 0; a `no_call` block by its likelihoods, else `no_call` | `ref_block`, `no_call_block` |
 | `absence` | nothing covers it, and `absence_support` reads the silence as reference | `absent_reference`, asserted, `genotype_index` 0, no number | `whole_genome_silence`, `omitted_called_reference`, `content_filter_forced` |
 | `none` | nothing covers it, and the silence says nothing | `absent_unknown`, unknown, no genotype | the `AbsenceReason` (Decision 4): `outside_blocks`, `array`, `targeted`, `imputed`, `callset_type_unknown`, `absence_not_carried`, `class_not_counted`, `no_variant_allele`, `class_not_called`, `content_filter_held`, `class_cut_by_filter` |
@@ -3986,6 +4114,7 @@ a step fails it.
 | 0.0.26 → 0.0.27 | calls | adds `source_ref_read` after `source_ref`, filled where the stored row proves it (the step reads each row's facet): True on a row holding a `source_ref`, and on every row of a facet the VCF loader read (it reads REF on every record); False on every row of a genotype table (`rsid_table` and `table` loaders, which read no REF), and on a row with no `source_ref` in a facet read from a file (no `derived_from`, or a stated lineage; not a consensus), where no step has cleared it; null otherwise | facets a step made from another format (a normalized or lifted Color, CGI, site-table, Nirvana or key=value facet, a lifted consensus) holding a row with no `source_ref` (`Caveat.rows`): such a row may be a stated row the step moved or one whose source stated no REF, so `source_ref_read` is null for not known and `liftover` routes it by the rule before 0.0.27, counted, until the source is loaded again and the steps repeated |
 | 0.0.27 → 0.0.28 | facets | adds `stated_library`, `stated_aligner`, `stated_route` (null) after `aligner_version` | none: no load before 0.0.28 could take a statement, so null reads as a load today that states none |
 | 0.0.28 → 0.0.29 | blocks | adds `ploidy` (null) after `gl` | VCF facets holding a `ref` block (`Caveat.rows`): a block's GT was read only for `kind` before, so `ploidy` null means not kept, not "no GT written"; `liftover` then takes such a block's ploidy from its likelihoods alone and derives no variant from a block without them (RM355). Load the source again to keep it |
+| 0.0.29 → 0.0.30 | calls | widens `evidence_basis`: `EvidenceBasis` gains `inferred_from_silence`, appended last | none: no row written before 0.0.30 could hold the value |
 
 A step never invents a value: an added column is null, except where the stored row itself proves its
 value (0.0.27's `source_ref_read`, the first step that reads each row's facet), and where that null (or a value an older loader
@@ -5608,8 +5737,20 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
   from a file until now, holds the site list (`role = site_list`) on a PLINK 2 fileset's facet loaded with `sites`
   ("A site list" under PLINK 2 filesets). A load without `sites` is unchanged, so no stored facet changes.
 
-- **Formats added, still 0.0.29** (2026-12-25, RM325: the layouts the `snps` package reads): no column changes, so
-  `SCHEMA_VERSION` stays. Thirteen format ids load into the frames as they are (docs/FORMATS.md): `wegene`, `23mofang`,
+- **0.0.30** (2026-12-25, RM367, D13: a variant inferred from a whole-genome VCF's silence): `EvidenceBasis` gains
+  `inferred_from_silence`, appended last, so `calls.evidence_basis` widens (a store migrates by a cast, no caveat), and
+  it joins `DERIVED_EVIDENCE`. `liftover` takes `from_silence` (off by default): where a whole-genome VCF's silence
+  reads as reference and the target writes another base, it writes the variant a block would give, marked so, but
+  never on a target base the chain reaches from two source regions ("Lifting", step 3b; `LIFT_VERSION` 26); off, it counts those bases in the new `Lifted.silence` (`SilenceRead`) and
+  one warning; asked of a facet whose silence does not read as reference, it raises `SilenceNotReferenceError`.
+  `genotype_evidence` grades such a row `inferred_from_silence` (a new `GradeBasis` member, asserted, below a block);
+  `write_vcf` and `write_vcf_zarr` write its mark, `load` reads it back, `concordance` flags it and `consensus` weighs it
+  with the silence error, as a row derived from a reference call. **Values change**: every lifted facet's `facet_id`
+  (the version), a plain whole-genome VCF's lift gains a warning and `Lifted.silence`; no row changes unless asked
+  for. Minor: an enum value, an option and a result field added.
+
+- **Formats added at 0.0.29** (2026-12-25, RM325: the layouts the `snps` package reads): no column changes, so
+  `SCHEMA_VERSION` stayed. Thirteen format ids load into the frames as they are (docs/FORMATS.md): `wegene`, `23mofang`,
   `dna_land`, `adntro`, `tellmegen`, `myheritage`, `named_genotype_table`, `mapmygenome`, `diagnomics`,
   `23andme_alleles`, `ftdna_famfinder`, `circledna`, `genomestudio_table`. `vendor` is filled where line 1 names the
   vendor and null for `named_genotype_table`; `callset_type` is null for `dna_land`, `named_genotype_table`,

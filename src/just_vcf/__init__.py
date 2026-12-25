@@ -44,7 +44,7 @@ from just_vcf.karyotype import (
     sex_chromosome_evidence,
 )
 from just_vcf.imputation import state_imputed_from
-from just_vcf.liftover import Chain, Lifted, liftover, read_chain
+from just_vcf.liftover import Chain, Lifted, SilenceNotReferenceError, SilenceRead, liftover, read_chain
 from just_vcf.links import link_disagreements
 from just_vcf.loaders.vcf_zarr import VcfZarrStoreError
 from just_vcf.loading import (
@@ -80,7 +80,16 @@ from just_vcf.query import Dimension, GenotypeClass, Presence, PresenceBasis, Qu
 from just_vcf.readings import READINGS, ReadingKind, Readings, ReadingState, reading_groups, readings, summarize_readings
 from just_vcf.phasing import cis_phased_blocks
 from just_vcf.positions import LiftedPositions, lift_positions
-from just_vcf.reference import ReferenceMismatchError, ReferenceStore, reference_dir, resolve_ref
+from just_vcf.reference import (
+    DamagedReferenceError,
+    ReferenceMismatchError,
+    ReferenceStore,
+    SequenceCheck,
+    SequenceOutcome,
+    StoreVerification,
+    reference_dir,
+    resolve_ref,
+)
 from just_vcf.rejoin import rejoin_split
 from just_vcf.relatedness import Relatedness, RelationBand, SitePanel, pairwise_relatedness, relatedness, same_person
 from just_vcf.rows import load_rows
@@ -164,6 +173,7 @@ __all__ = [
     "CoverageFacet",
     "CoverageFormat",
     "DamagedBgzfError",
+    "DamagedReferenceError",
     "Dimension",
     "Lifted",
     "LiftedPositions",
@@ -207,7 +217,11 @@ __all__ = [
     "RelationBand",
     "SameSubjectCheck",
     "Resolution",
+    "SequenceCheck",
+    "SequenceOutcome",
     "SexChromosomeEvidence",
+    "SilenceNotReferenceError",
+    "SilenceRead",
     "SitePanel",
     "SvMatching",
     "Sniffed",
@@ -220,6 +234,7 @@ __all__ = [
     "StoreError",
     "StoreManifest",
     "StoreVersionError",
+    "StoreVerification",
     "StoredFacet",
     "StoreMigration",
     "MigrationApplied",

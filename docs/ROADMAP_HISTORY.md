@@ -2396,3 +2396,18 @@ Severity: low · Status: not started; RM332's residuals 2–5, 7–9
    say so in its warning, or name the spans apart.
 What real gVCFs write inside the mask (RM332's residual 6) is RM322's first trial.
 
+
+## RM344 — span_blocks: tiled spans in `query.carries`, the grade's join
+**Ended:** 2026-12-25 · done in 5d371ee, residuals: RM371
+**State:** building; built on branch rm344-361-spans-readings (8a3182c), merges in the next batch · **Owner:** lead
+
+Severity: low · Status: not started; RM339's residuals
+
+1. `query.carries` runs a small polars pipeline per facet for a REF span several blocks tile: about 5× the common case
+   (45–49 ms), measured on a synthetic gVCF. A batch `carries`, or a shortcut where no block reaches the span, would cut it.
+2. The weakest-block grade carries GL lists through the join over every block, about 25% on top of the call. Carrying a
+   block row id and joining the grade after the pick should be cheaper; measure on the HG002 pair RM339 used.
+3. `query` keeps its own reading where blocks overlap (a no-call block over any base answers `no_call_block`; `gq` only
+   where one block covers the span alone), unlike `concordance` and `consensus`. Stated in docs/SCHEMA.md and kept:
+   aligning them changes `query`'s answers. Look again if a consumer meets the difference.
+

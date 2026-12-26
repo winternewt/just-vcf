@@ -5641,8 +5641,20 @@ rule change to both, left to the lead. Each facet's count of such readings is a 
 sets them apart in the rows; a pattern counts them as `reference`.
 
 **The frame is spilled** to `readings/<key>/` under the cache (kind `readings_spill`, "The cache under the
-lazy frames"), one part per contig or per run of small contigs up to `SPILL_PART_ROWS`, written as each
-contig is read and dropped; `Readings.rows` scans the parts, in canonical order with no sort. `<key>` digests
+lazy frames"), in parts of up to `SPILL_PART_ROWS` rows of consecutive windows (one window over the bound is a part
+of its own), written as each window is read and dropped; `Readings.rows` scans the parts, in canonical order with
+no sort. **A contig is read in windows of positions** (RM385, F46), never whole: each facet's rows on it are graded
+once and written with its blocks there to a working copy in the spill's stage, and a window, about
+`_WINDOW_READINGS` (500,000) readings, reads the rows that start in it and the blocks that overlap it. A cut falls
+only where no record of any facet starts before it and reaches it (to the further of `end_pos` and the REF's last
+base, so a `covered` allele and a REF span read over blocks stay in one window) and no VRS id's stating rows lie on
+both sides (an allele written at two places of a repeat keeps its least spelling). Each window's rows are the whole
+contig's rows over its positions, in their order, so the windows change no row: on RM322's twelve HG002 facets the
+frame, summary, pairs and warnings equal those read whole, and the peak on chr1 fell from 29.0 GB to 1.7 GB
+(docs/GRID_TRIALS.md, RM385). The working copy is the run's transient disk cost (1.2 GB on chr1). A record spanning
+a long stretch (a structural deletion) makes its window as long.
+Rejected: writing each facet's readings as read and joining them on the sites at the end, which leaves the graded
+rows and the final join linear in the contig and moves the sort into the spill's reader. `<key>` digests
 the facets' ids and the options; each run writes the frame again and names the generation by its bytes, as
 `load` does, since a filtered `Loaded` keeps its facet's id. The manifest lists every parent's root source,
 so `clear_cache(source=...)` given any of them removes the entry. Rejected: keying the result by the facet

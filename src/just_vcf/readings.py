@@ -21,9 +21,11 @@ N-way reading"); in short:
    as `concordance` reads it (`concordance._read`): held, null, or unreadable per haplotype.
 3. **The state** (`ReadingState`) follows from the reading and the genotype, every input kept beside it
    in the row: the genotype, the copies, the filters, the grade and the block's GQ.
-4. **The frame is long and lazy**: written per contig to a spill under the cache (`readings/`,
-   `just_vcf.cache`), never collected whole; `Readings.rows` scans it. Each run writes it again and the
-   generation is named by its bytes, as `load`'s spill is.
+4. **The frame is long and lazy**: written a window of positions at a time to a spill under the cache
+   (`readings/`, `just_vcf.cache`), never collected whole, not even a contig's (RM385): a window is cut where
+   no record of any facet and no allele's stating rows cross the cut, so it reads exactly what the whole
+   contig would. `Readings.rows` scans it. Each run writes it again and the generation is named by its
+   bytes, as `load`'s spill is.
 5. **Summaries** count agreement patterns (`summarize_readings`): per allele, the states of each group
    of facets that share a library, a route and a caller (or any grouping asked for), counted over the
    alleles. `Readings.pairs` counts, for every pair of facets, the alleles both state and those only one
@@ -34,8 +36,9 @@ N-way reading"); in short:
 import hashlib
 import json
 import logging
+import shutil
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from enum import Enum
 from pathlib import Path
 
@@ -48,7 +51,7 @@ from just_vcf.concordance import _declared_contigs
 from just_vcf.concordance import _read as _read_genotype
 from just_vcf.consensus import CONSENSUS_VERSION, GpReading, _allele_sites, _assembly, _evidence, _parents, _passes, _readings, _refuse_mixed_ids, _shared_libraries, _stated_alleles
 from just_vcf.evidence import BlockGrade, GradeBasis
-from just_vcf.loading import SPILL_PART_ROWS, Loaded
+from just_vcf.loading import SPILL_PART_ROWS, Loaded, sink_parquets
 from just_vcf.person import Person
 from just_vcf.reference import ReferenceStore
 from just_vcf.schema import CONTIG_RANK, SCHEMA_VERSION, VariantClass, enum_dtype
@@ -74,6 +77,19 @@ READINGS_VERSION = 3
 """The reading rule's version, a key of its spill's manifest: bumped whenever the rule changes what a row says (2: an
 allele inside another record of a facet, `covered`, is in that record's state, RM361; 3: an allele's own spelling is
 the least of its stating rows' minimal spellings, RM361)."""
+
+_WINDOW_READINGS = 500_000
+"""Readings (rows of the frame, alleles × facets) a window of a contig aims at (RM385, F46): `_windows` cuts a
+contig about every `_WINDOW_READINGS // facets` record positions, at the first clean cut after. A contig used
+to be read whole, about 1.35 KB a row (28.6 GB for chr1 over RM322's twelve HG002 facets); a window bounds it.
+The tests set it to 1 to cut at every clean cut, and past a contig's size to read it in one window."""
+
+_WORK_ROW_GROUP = 50_000
+"""Row groups of a contig's working copies (`_contig`), so a window's read skips the others by their `pos`
+statistics."""
+
+_BLOCK_COLUMNS = ("chrom", "pos", "end_pos", "kind", "gl", "gq")
+"""The block columns `consensus._readings` reads, all a window's copy of a facet's blocks carries."""
 
 
 class ReadingState(str, Enum):
@@ -321,17 +337,18 @@ def _read_all(
                 parts.append(part)
                 held.clear()
 
+        work = spill.stage / "_work"
         for chrom in contigs:
-            frame = _contig(chrom, pieces, rows, declared, meet=meet, gq_on_reference=gq_on_reference, block_grade=block_grade, force=force, counts=counts)
-            if frame is None:
-                continue
-            patterns.append(_pattern_plan(frame.lazy(), groups).collect())
-            if held and sum(f.height for f in held) + frame.height > SPILL_PART_ROWS:
-                flush()
-            held.append(frame)
-            # A contig at the bound is a part of its own: written now, not held while the next is read.
-            if frame.height >= SPILL_PART_ROWS:
-                flush()
+            for frame in _contig(chrom, pieces, rows, declared, work=work, meet=meet, gq_on_reference=gq_on_reference, block_grade=block_grade, force=force, counts=counts):
+                patterns.append(_pattern_plan(frame.lazy(), groups).collect())
+                if held and sum(f.height for f in held) + frame.height > SPILL_PART_ROWS:
+                    flush()
+                held.append(frame)
+                # A window at the bound is a part of its own: written now, not held while the next is read.
+                if frame.height >= SPILL_PART_ROWS:
+                    flush()
+            # A contig's windows' patterns are one frame from here: the counts are sums, so merging early changes nothing.
+            patterns = [_merge_patterns(patterns)] if patterns else []
         flush()
         if not parts:
             part = spill.stage / "rows-00000.parquet"
@@ -370,7 +387,7 @@ def _facet_frame(rows: list[dict]) -> pl.DataFrame:
 
 
 class _Counts:
-    """What the per-contig passes add up: per facet, alleles stated with and without a VRS id, readings
+    """What the per-window passes add up (`_window`): per facet, alleles stated with and without a VRS id, readings
     of a `ref` block at GQ 0, duplicate rows and part-span readings; per pair, `READING_PAIRS`' counts."""
 
     def __init__(self, n: int) -> None:
@@ -427,10 +444,85 @@ _GENOTYPED = (ReadingKind.STATED.value, ReadingKind.SITE.value)
 _OTHER_ROWS = (ReadingKind.SEVERAL_ROWS.value, ReadingKind.OTHER_SPAN.value, ReadingKind.REF_UNSTATED.value)
 
 
-def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[str, set[str]], *, meet: str, gq_on_reference: bool,
-            block_grade: BlockGrade, force: bool, counts: _Counts) -> pl.DataFrame | None:  # fmt: skip
-    """`READINGS` for one contig, or None where no facet states an allele on it; adds to `counts`."""
-    evidence = [_evidence(piece, chrom, gq_on_reference, vrs=True) for piece in pieces]
+def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[str, set[str]], *, work: Path, meet: str, gq_on_reference: bool,
+            block_grade: BlockGrade, force: bool, counts: _Counts) -> Iterator[pl.DataFrame]:  # fmt: skip
+    """`READINGS` for one contig, a window of positions at a time, in canonical order (RM385); adds to `counts`.
+
+    Each facet's rows on the contig are graded once (`consensus._evidence`) and written, with its blocks there, to a
+    working copy under `work`, removed when the contig is done. `_windows` cuts the contig where nothing a window
+    reads crosses the cut, so each window's frame is the whole contig's frame over the window's positions: its
+    alleles are the contig's alleles there, spelled and keyed alike, and its sites' order is theirs. A window reads
+    its facets' rows that start inside it and their blocks that overlap it. The frames, one after another, are
+    the whole contig's frame row for row; a window in which no facet states an allele gives none."""
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        evidence = []
+        for slot, piece in enumerate(pieces):
+            path = work / f"evidence-{slot:03d}.parquet"
+            # `_row`, the facet's file order on the contig, is numbered here, before any window, so ties read alike.
+            _evidence(piece, chrom, gq_on_reference, vrs=True).write_parquet(path, row_group_size=_WORK_ROW_GROUP)
+            evidence.append(path)
+        blocks = [work / f"blocks-{slot:03d}.parquet" for slot in range(len(pieces))]
+        sink_parquets([(piece.blocks.filter(pl.col("chrom") == chrom).select(list(_BLOCK_COLUMNS)), path, _WORK_ROW_GROUP) for piece, path in zip(pieces, blocks)])
+        for start, end in _windows(evidence, len(pieces)):
+            inside = pl.col("pos") >= start if end is None else pl.col("pos").is_between(start, end)
+            frames = [pl.scan_parquet(path).filter(inside).collect() for path in evidence]
+            windowed = [piece.model_copy(update={"blocks": pl.scan_parquet(path).filter(_blocks_in(start, end))}) for piece, path in zip(pieces, blocks)]
+            frame = _window(chrom, frames, windowed, rows, declared, meet=meet, gq_on_reference=gq_on_reference, block_grade=block_grade, force=force, counts=counts)
+            if frame is not None:
+                yield frame
+    finally:
+        if work.exists():
+            shutil.rmtree(work)
+
+
+def _blocks_in(start: int, end: int | None) -> pl.Expr:
+    """The blocks a window `start..end` reads: every block overlapping it, one that starts before it included,
+    since a block is read at each position and each base of a REF span it covers."""
+    reaches = pl.coalesce("end_pos", "pos") >= start
+    return reaches if end is None else reaches & (pl.col("pos") <= end)
+
+
+def _windows(evidence: list[Path], facets: int) -> list[tuple[int, int | None]]:
+    """The windows `_contig` reads a contig in: `(start, end)`, 1-based and closed, the last open (`end` None),
+    tiling the contig from position 0 in order.
+
+    A cut at `c` (a window starting there) is clean when nothing a window reads lies on both sides of it:
+    no facet's record (`pos` to the further of `end_pos` and its REF's last base) starts before `c` and
+    reaches it, so a record inside another (`covered`) and a REF span read over blocks stay within one window;
+    and no allele's stating rows lie on both sides, so the rows a VRS id joins, at two places of a repeat (RM361),
+    meet in one window and its spelling is the least over all of them. The second is read from each VRS id's
+    rows, from the first's start to the last's end; a row without an id meets the allele by its minimal spelling,
+    inside its own span, so the rows it meets overlap it. Blocks need no rule: a window reads those overlapping it.
+    Cuts are taken about every `_WINDOW_READINGS // facets` record positions, at the first clean one after."""
+    start = pl.col("pos").cast(pl.Int64)
+    end = pl.max_horizontal(pl.coalesce("end_pos", "pos").cast(pl.Int64), start + pl.col("_ref_key").str.len_chars().cast(pl.Int64) - 1)
+    scans = [pl.scan_parquet(path) for path in evidence]
+    records = pl.concat([scan.select(start.alias("_s"), end.alias("_e")) for scan in scans])
+    by_id = (
+        pl.concat([scan.select(start.alias("_s"), end.alias("_e"), pl.col("vrs_allele_ids").list.slice(1).alias("_id")) for scan in scans])
+        .explode("_id", empty_as_null=False)
+        .drop_nulls("_id")
+        .group_by("_id")
+        .agg(pl.col("_s").min(), pl.col("_e").max())
+        .select("_s", "_e")
+    )
+    spans = pl.concat([records, by_id]).group_by("_s").agg(pl.col("_e").max()).sort("_s").collect(engine="streaming")
+    if spans.is_empty():
+        return [(0, None)]
+    # A record position is a clean cut where every span starting before it ends before it.
+    reach = pl.col("_e").cum_max().shift(1)
+    clean = spans.with_columns(reach.alias("_reach")).with_row_index("_i").filter(pl.col("_reach").is_null() | (pl.col("_reach") < pl.col("_s")))
+    bucket = pl.col("_i") // max(1, _WINDOW_READINGS // max(1, facets))
+    starts = clean.filter((bucket != bucket.shift(1)).fill_null(True))["_s"].to_list()
+    starts[0] = 0
+    return [(a, b - 1) for a, b in zip(starts, starts[1:])] + [(starts[-1], None)]
+
+
+def _window(chrom: str, evidence: list[pl.DataFrame], pieces: list[Loaded], rows: list[dict], declared: dict[str, set[str]], *, meet: str,
+            gq_on_reference: bool, block_grade: BlockGrade, force: bool, counts: _Counts) -> pl.DataFrame | None:  # fmt: skip
+    """`READINGS` for one window of a contig (`_contig`), from each facet's graded rows there (`evidence`) and its
+    blocks over it (`pieces`' `blocks`), or None where no facet states an allele in it; adds to `counts`."""
     stated = [_stated_alleles(frame) for frame in evidence]
     for i, frame in enumerate(stated):
         counts.with_vid[i] += frame.filter(pl.col("_vid").is_not_null()).height
@@ -506,7 +598,7 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
 
 
 def _count_pairs(out: pl.DataFrame, counts: _Counts) -> None:
-    """Add one contig's `READING_PAIRS` counts: each facet's column of alleles (one row per allele per
+    """Add one window's `READING_PAIRS` counts: each facet's column of alleles (one row per allele per
     facet, sorted by allele then facet), compared pair by pair."""
     stated = (pl.col("reading") == ReadingKind.STATED.value)
     columns = {}

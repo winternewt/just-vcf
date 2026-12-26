@@ -31,6 +31,54 @@ and the method, `load` refuses what `sniff` did not detect, and the person unpac
 No dependency was added. Code: `sniff.py` `_ZIP_METHODS`; test:
 `test_unsupported_zip_method_is_unreadable_and_named`; the registry lists the shape as `refused`.
 
+## F46 — `readings` holds about 1.3 KB per row of a contig: 28.6 GB on chr1 over twelve facets
+
+Severity: medium · Found 2026-12-26 measuring RM371 (RM361's residual) on RM322's public HG002 facets.
+
+`readings` over the twelve facets, each cut to one contig and minted, on `main` at 9786916: its own peak (RSS and
+swap, sampled every 0.2 s, after the peaks were reset with the facets ready) was 6.6 GB on chr22 (4,662,012 rows),
+15.3 GB on chr12 (11,100,792) and 28.6 GB on chr1 (21,197,976), from 0.3 to 0.4 GB held before: about 1.35 KB per
+row, linear in the contig's rows, against a spill of 67, 166 and 345 MB. A first chr1 run stopped at a 26 GB guard.
+On this 62 GB machine shared with other work, chr1 ran only alone, and a person with more facets, or a contig of a
+denser callset, will not fit. Where it sits was read from the code, not profiled: `_contig` builds the contig's
+frame whole before it writes it, every facet's
+`_readings` frame with its detail columns, concatenated, joined to the sites, its genotypes read and sorted. The
+spill writes per contig, but nothing bounds a contig. Not fixed here (RM371 measures). Candidates, each with what
+it costs: reading a contig in windows of positions, cut where no allele's REF span or a facet's record crosses
+the cut, which `covered` and the span reads need to see whole; or writing each facet's slot as it is read and
+joining on the sites at the end, which moves the sort to the spill's reader.
+
+**Resolved 2026-12-26 (RM385): a contig is read in windows.** Profiled first, on chr22 (RSS plus swap sampled every
+0.05 s around each helper `_contig` called, on `main`): the memory sat in every stage, not in the end alone. Of the
+6.4 GB own peak, about 0.7 GB was held once the twelve facets' graded rows (`_evidence`) were read and 1.1 GB more
+once their stated alleles were (`_stated_alleles`), though those frames estimate at 0.43 and 0.35 GB; the twelve
+`_readings` frames added about 0.9 GB (0.04 to 0.05 GB estimated each); and the last 3.6 GB came after them: the
+concatenation and the join to the sites (3.1 to 4.5 GB), the genotype read and the state columns and the sort (to
+6.65 GB), then `_count_pairs` (6.77 GB). RSS ran about three times the frames' estimated size. So the second
+candidate, each facet's slot written as read and joined at the end, would have left the first stages and the final
+join linear in the contig, and moved the sort into the spill's reader, against "canonical order, no sort"; it was
+not built.
+
+`readings` now grades each facet's rows on a contig once and writes them, with the facet's blocks there, to a working
+copy in the spill's stage (`readings._contig`), then reads the contig a window of positions at a time
+(`readings._windows`, about `_WINDOW_READINGS = 500,000` readings a window). A window is cut only where no record of
+any facet starts before the cut and reaches it (its end the further of `end_pos` and its REF's last base, so a
+record over another allele, `covered`, and a REF span read over blocks stay in one window), and where no VRS id's
+stating rows lie on both sides (one allele written at two places of a repeat, RM361, meets in one window and keeps
+the least spelling). A window reads the rows starting in it and the blocks overlapping it (`readings._blocks_in`).
+Each window's frame is the whole contig's frame over its positions, so the frames written one after another are the
+same rows in the same order; the spill's parts now hold up to `SPILL_PART_ROWS` rows of consecutive windows, not
+whole contigs. Its peak (RSS plus swap from a reset with the facets ready, as RM371 measured) fell from 6.78 to 1.47
+GB on chr22, 15.70 to 1.68 GB on chr12 and 28.97 to 1.71 GB on chr1, and its CPU from 278 to 233 s, 1,017 to 656 s
+and 3,143 to 1,373 s; on all three the rows, summary, pairs and warnings were equal to `main`'s, the rows compared
+in slices of 500,000 (docs/GRID_TRIALS.md, RM385). The working copy is the run's transient disk cost: 1.16 GB on
+chr1. Code:
+`readings._contig`, `_windows`, `_blocks_in`, `_window`; tests: `test_a_contig_read_in_windows_gives_the_whole_contigs_frame`
+(every window size from one position a window to the whole contig, the cuts the rule refuses named) and its
+control `test_each_cut_rule_is_needed` (each rule broken alone reads another frame at the edge it guards). A record
+spanning a long stretch (a structural deletion in `calls`) still makes its window as long as itself: no cut falls
+inside it.
+
 ## F45 — Neither a store nor a cache entry records a digest of its own files
 
 Severity: medium · Found 2026-12-25 checking `/data` after the NTFS copy (RM379, [DATA_DIGESTS.md](DATA_DIGESTS.md)).

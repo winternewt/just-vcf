@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`readings` reads a contig in windows of positions, so its memory no longer grows with a contig** (RM385, F46).
+  It built each contig's frame whole, about 1.35 KB a row: 28.6 GB on chr1 over RM322's twelve HG002 facets. Each
+  facet's rows on a contig are now graded once and written to a working copy, and the contig is read about 500,000
+  readings at a time, cut only where no facet's record and no allele's stating rows cross the cut. The rows, their
+  order, the summary, pairs and warnings are unchanged (equal to the whole-contig reading on chr22, chr12 and chr1);
+  the peak fell from 6.8, 15.7 and 29.0 GB to 1.5, 1.7 and 1.7 GB, and the CPU on chr1 from 3,143 s to 1,373 s. The
+  working copy costs disk while a contig is read (1.2 GB on chr1). The spill's parts now hold consecutive windows, up
+  to `SPILL_PART_ROWS` rows, not whole contigs; an entry's earlier generation stays beside the new one until
+  `clear_cache`. Patch.
 - **The opt-in suites read UCSC's hg19ToHg38 chain of 2026-12-15, and the data gone from `/data` is back on `/cache`**
   (RM381). The new edition maps every base as the old one did and joins 121 chains into 29 on hg19 chr10, 8, 2, X, 4,
   17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,422, which RM351's rule reads as

@@ -88,6 +88,16 @@ but flips the copies at 29 chr22 alleles that are exact ties the group sums happ
 load-bearing (CLAUDE.md §5): sum per site, break a tie by a stated rule (never by summation order), bump `CONSENSUS_VERSION`,
 and count on RM371's chr22 and chr1 cuts how many calls the stated rule moves against main. Scripts: /cache/just-dna-cache/rm386.
 
+## RM388 — `consensus`'s call agrees with its own `gp`
+**State:** after RM387 · **Owner:** lead
+
+Severity: low · Status: not started; RM387's residual (2026-12-26)
+
+The call `gt` is the argmax of the Float64 posterior, but `gp` is written as Float32, so a reader taking `gp`'s top (first
+on a tie) disagrees with `gt` at 100 of chr22's 117,887 alleles and 44 of chr1's 670,859 on RM387's branch (172 and 277 on
+main; RM371's minted HG002 cuts). Decide where the two must agree (round `gp` so its top is `gt`, or write Float64), test the
+agreement over RM387's tie cases, and count against RM387 on the same cuts. Scripts: /cache/just-dna-cache/rm387.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

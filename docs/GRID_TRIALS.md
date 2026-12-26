@@ -540,8 +540,7 @@ another builder's and this builder's test runs, so CPU times are not compared. T
   two log posteriors are the same float and the call is the fewer copies (72 of 72, 233 of 233); under `main`'s
   `group_by` sums none of them was equal, every one within 1.8e-15 (relative 1.8e-16 at most), and `main` called the
   side its summation order rounded up. No call moved toward more copies. The moved alleles' `confidence` is 2.69 to
-  3.01, a tie's, on both sides, within 1e-14. Votes moved at 9 and 16 alleles where a facet's own distribution sat on
-  the side the call left.
+  3.01, a tie's, on both sides, within 1e-14. Votes moved at 9 and 16 alleles.
 - **`confidence` beyond 1e-12 in absolute terms** at 3 and 29 alleles, all with the same copies, each under 1e-12
   relative to its value (large confidences, where a last bit is past 1e-12); `main` read 71,034 and 418,704 alleles at
   infinite confidence, and the branch the same.
@@ -551,9 +550,11 @@ another builder's and this builder's test runs, so CPU times are not compared. T
   differing between windows at 25 chr22 alleles. chr1 read at 40 windows, peak 1.64 GB against `main`'s 1.63.
 - **The first build, rejected**: each sum added in ascending order (`list.sum` over the sorted values) was the same at
   every window and thread count too (chr22, the same four reads), but moved 87 chr22 calls against `main`, 16 of them
-  from none to one copy. Those 16 (and one more) have unlike terms on the two sides, a reference block whose likelihoods
-  put about 5e-18 on a het beside an absence and two stated hets, which add to the same correctly rounded sum; the
-  ascending sum rounded them one way. RM386's in-order `list.sum` flipped 29 chr22 alleles: another fixed order.
+  from none to one copy. Those 16 (and one 2 → 0) have unlike terms on the two sides that add to the same correctly
+  rounded sum, each beside a graded reference block among its readings; the ascending sum rounded them one way. In
+  the one inspected (an absence and the block reading none, two stated rows reading one, one rate), the block's
+  likelihoods put a share on a het too small to show in its copies, and its term for one copy was one unit in the
+  last place above a hard call's. RM386's in-order `list.sum` flipped 29 chr22 alleles: another fixed order.
 - **Left as found**: the call is the argmax of the Float64 posterior, while `gp` is Float32. Where two entries differ
   in Float64 but round to one Float32, `gp`'s own top, the first on a tie as `genotype_evidence` reads it, is another
   genotype than `gt`: at 100 chr22 and 44 chr1 alleles on the branch, against 172 and 277 on `main` (the moved calls

@@ -5452,7 +5452,8 @@ copies and its total, and an allele's readings' terms into each entry of its log
 values alone, never on their order, so it is the same whichever window, frame order or thread count reads the site.
 Two numbers of copies tie where their log posteriors are the same float: their terms add to the same exact number
 (one facet says none and another one, at one rate), or to exact numbers closer than the sum can carry (on RM322's HG002
-chr22, a reference block whose likelihoods put about 5e-18 on a het, beside an absence and two stated hets). Until 15
+chr22, a graded reference block whose likelihoods put a share on a het too small to show, its term one unit in the
+last place off a hard call's, beside readings that split two against two). Until 15
 they were `group_by` sums, which add in the order of the frame's rows: three facets saying none, one and two copies at
 one rate tied or not by which facet came first by `facet_id`. On a tie the call is the fewer copies, and so is what a
 facet says where its own distribution ties at the top (it then supports or contradicts the call by that): the

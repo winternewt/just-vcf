@@ -1160,8 +1160,9 @@ def test_a_posterior_does_not_depend_on_the_order_of_its_readings() -> None:
 
 UNLIKE_TIE = 5e-18
 """A graded reading's share on one copy (`q = [1 - d, d, 0]`) small enough that, beside a reading of none and two of
-one at one rate, the terms of none and of one differ but add to the same correctly rounded sum: RM387's chr22 case, a
-reference block whose likelihoods put about 5e-18 on a het, beside an absence and two stated hets."""
+one at one rate, the terms of none and of one differ but add to the same correctly rounded sum. Modelled on RM387's
+chr22 case: a graded reference block whose term for one copy was one unit in the last place above a hard call's,
+beside an absence and two stated rows of one copy."""
 
 UNLIKE_LEAN = 1e-17
 """The same share large enough that the exact sums differ by more than half a unit in the last place: one copy wins."""

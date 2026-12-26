@@ -1037,6 +1037,59 @@ def test_a_vector_becomes_copies_of_the_allele_haploid_and_multiallelic() -> Non
     assert set(got) == {0, 1}
 
 
+FRAME_CUTS = (1, 50, 400, 5000)
+"""Slice sizes the copies test reads a frame in: one site, and sizes where polars' group_by sums took other orders."""
+
+
+def vectors(rng: random.Random, n: int) -> list[list[float]]:
+    """`n` genotype vectors, diploid over two alleles (3 entries) and over three (6), normalized, spanning magnitudes."""
+    out = []
+    for _ in range(n):
+        raw = [rng.random() * 10 ** -rng.randint(0, 6) for _ in range(rng.choice((3, 3, 6)))]
+        out.append([value / sum(raw) for value in raw])
+    return out
+
+
+ONE_ROW_SITES = 200
+"""Sites read one at a time (each a call of its own, so only the first few)."""
+
+
+def sliced(read, frame: pl.DataFrame, size: int) -> pl.DataFrame:
+    """`read` over `frame` in slices of `size` rows, the first `ONE_ROW_SITES` alone at a size of 1."""
+    end = ONE_ROW_SITES if size == 1 else frame.height
+    return pl.concat([read(frame.slice(k, size)) for k in range(0, end, size)])
+
+
+@pytest.mark.parametrize("dtype", [pl.Float32, pl.Float64])
+def test_a_vectors_copies_do_not_depend_on_the_frame_it_is_read_in(dtype: pl.DataType) -> None:
+    """RM386: `consensus` reads a contig in windows, so a vector's copies must be the same read alone as among
+    thousands. A total joined beside each copy from a frame of one site is broadcast, and polars divides by it as a
+    product with its reciprocal, a last bit off the division a longer frame makes; `_vector_copies` divides on each
+    site's own row. The control: the entries divided by a total joined beside each of them, as before RM386, read one
+    site at a time, differ."""
+    vs = vectors(random.Random(386), 12_000)
+    n = len(vs)
+    alleles = [["G", "T"] if len(v) == 3 else ["G", "T", "C"] for v in vs]
+    frame = pl.DataFrame(
+        {"_site": range(n), "genotype_alleles": alleles, "alt": ["T"] * n, "genotype_probabilities": vs},
+        schema={"_site": pl.UInt32, "genotype_alleles": pl.List(pl.String), "alt": pl.String, "genotype_probabilities": pl.List(dtype)},
+    )
+    whole = _vector_copies(frame).sort("_site")
+    assert whole.height == n
+    for size in FRAME_CUTS:
+        part = sliced(_vector_copies, frame, size).sort("_site")
+        assert part.equals(whole.head(part.height)), size
+
+    def joined_division(f: pl.DataFrame) -> pl.DataFrame:
+        entries = f.select("_site", pl.col("genotype_probabilities").alias("_v")).with_columns(pl.int_ranges(pl.col("_v").list.len()).alias("_g"))
+        total = f.select("_site", pl.col("genotype_probabilities").list.sum().alias("_t"))
+        return entries.explode(["_v", "_g"], empty_as_null=False).join(total, on="_site").select("_site", "_g", (pl.col("_v") / pl.col("_t")).alias("_q"))
+
+    reference = joined_division(frame).sort("_site", "_g")
+    alone = sliced(joined_division, frame, 1).sort("_site", "_g")
+    assert not alone.equals(reference.head(alone.height))
+
+
 def ref_block(start: int, end: int, gt: str = "0/0") -> tuple:
     """A gVCF block on contig 1 over `start..end`: `ref` for `0/0`, `no_call` for `./.`."""
     return ("1", start, base("1", start), "<*>", gt, ".", {"END": str(end)})

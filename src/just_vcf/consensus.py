@@ -985,16 +985,20 @@ def _vector_copies(frame: pl.DataFrame) -> pl.DataFrame:
         )
     )  # fmt: skip
     total = long.group_by("_site").agg(pl.col("_v").sum().alias("_total")).filter(pl.col("_total") > 0)
-    by = long.group_by("_site", "_copies").agg(pl.col("_v").sum().alias("_p")).join(total, on="_site", how="inner")
-    wide = by.with_columns((pl.col("_p") / pl.col("_total")).alias("_p")).pivot(on="_copies", index="_site", values="_p", aggregate_function="sum")
+    by = long.group_by("_site", "_copies").agg(pl.col("_v").sum().alias("_p"))
+    wide = by.pivot(on="_copies", index="_site", values="_p", aggregate_function="sum")
     for k in range(3):
         if str(k) not in wide.columns:
             wide = wide.with_columns(pl.lit(None, dtype=pl.Float64).alias(str(k)))
+    # Divided on each site's own row, never by a total joined beside every copy of it: joined from a frame of one site,
+    # polars broadcasts the total and multiplies by its reciprocal, a last bit off the division (RM386).
+    wide = wide.join(total, on="_site", how="inner")
+    total = pl.col("_total")
     return wide.join(work.select("_site", "_ploidy"), on="_site").select(
         pl.col("_site").cast(pl.UInt32),
-        pl.col("0").fill_null(0.0).alias("_q0"),
-        pl.col("1").fill_null(0.0).alias("_q1"),
-        pl.when(pl.col("_ploidy") == 2).then(pl.col("2").fill_null(0.0)).alias("_q2"),
+        (pl.col("0").fill_null(0.0) / total).alias("_q0"),
+        (pl.col("1").fill_null(0.0) / total).alias("_q1"),
+        pl.when(pl.col("_ploidy") == 2).then(pl.col("2").fill_null(0.0) / total).alias("_q2"),
         "_ploidy",
     )
 

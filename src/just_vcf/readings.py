@@ -387,7 +387,7 @@ def _facet_frame(rows: list[dict]) -> pl.DataFrame:
 
 
 class _Counts:
-    """What the per-contig passes add up: per facet, alleles stated with and without a VRS id, readings
+    """What the per-window passes add up (`_window`): per facet, alleles stated with and without a VRS id, readings
     of a `ref` block at GQ 0, duplicate rows and part-span readings; per pair, `READING_PAIRS`' counts."""
 
     def __init__(self, n: int) -> None:
@@ -598,7 +598,7 @@ def _window(chrom: str, evidence: list[pl.DataFrame], pieces: list[Loaded], rows
 
 
 def _count_pairs(out: pl.DataFrame, counts: _Counts) -> None:
-    """Add one contig's `READING_PAIRS` counts: each facet's column of alleles (one row per allele per
+    """Add one window's `READING_PAIRS` counts: each facet's column of alleles (one row per allele per
     facet, sorted by allele then facet), compared pair by pair."""
     stated = (pl.col("reading") == ReadingKind.STATED.value)
     columns = {}

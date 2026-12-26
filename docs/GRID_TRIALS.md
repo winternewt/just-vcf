@@ -466,3 +466,55 @@ run below (1.59 GB, 244 CPU s); the rest of its row is the first, alone.
   loop (it meets alleles by VRS id as the N-way reading does, and its per-site posterior and tallies are per allele),
   with two differences: the window helpers would move out of `readings`, which imports `consensus`, and `consensus`
   keeps its `calls` and `support` in memory to the end, so windows would bound its working set, not its result.
+
+## RM386: `consensus` in windows of a contig, and long records handed on (2026-12-26)
+
+Measured by a builder for the lead on RM371's cut (the twelve HG002 facets cut to chr22 and chr1 and minted, RM371's
+mint spills reused; RM385's chr12 cut is gone), `main` at 8ac604f (its `src/` that of 7cf79e9) against the branch at
+a553c08, at `nice -n 18`, four threads, `atlas=None, default_rate=0.01`. Peaks as RM371 gives them: RSS plus swap
+sampled every 0.2 s from a reset made with the facets ready (0.3 to 0.4 GB held then). The working copy was sampled
+every 2 s as the parquet bytes under the cache's `readings/`. `main`'s chr22 run and the branch's chr22 runs ran
+beside this builder's `pytest -n 4` runs; `main`'s chr1 run ran beside them too and ended with 2.43 GB of its own
+pages in swap, so its CPU is not comparable (its peak stands, and agrees with RM385's 14.26 GB); the branch's chr1
+run ran alone among this builder's (it too ended with 0.16 GB of its own in swap, 33 GB available). The scripts
+and JSON are under `/cache/just-dna-cache/rm386/`, not kept. chr22's working copy is the sampled 0.51 GB less the
+0.25 GB spill of a stopped `readings` run that sat in the same directory.
+
+| Contig | Alleles | `main` peak GB | windows peak GB | `main` CPU s | windows CPU s | Windows | Working copy GB | `calls` + `support` MB |
+|---|---|---|---|---|---|---|---|---|
+| 22 | 117,887 | 3.35 | 1.20 | 249 | 214 | 9 | 0.26 | 9.0 + 5.9 |
+| 1 | 670,859 | 14.06 | 1.53 | (4,098, swapped) | 1,335 | 40 | 1.22 | 49.6 + 33.1 |
+
+- **What the windows bound**: everything a contig's reading builds, per window: each parent's graded rows there, the
+  stated alleles, the sites, the per-facet readings, the posterior and the tallies. What still grows with a contig:
+  one parent's graded rows, collected whole before they are written to the working copy (`_evidence`), the cut's pass
+  over every record's span and VRS id, and the result, `calls` and `support`, held whole until the facet is returned
+  (83 MB estimated on chr1, against a peak of 1.53 GB). Which of these sets the windowed peak was not traced.
+- **The same facet, but for the last bit of `confidence`**: on chr22 the windows' `calls`, `rates`, facet row and
+  warnings equal `main`'s, and so does `support` but for `confidence` at 25 of 117,887 alleles, within 3.7e-14
+  (relative 2.3e-15 at most, all at `confidence` 3 to 16). The same code read in one window (`_WINDOW_READINGS` past
+  the contig) equals `main` bit for bit, in every frame. The rest is polars: `consensus` sums a vector's entries into
+  copies and an allele's readings into its log posterior with `group_by` sums, and a `group_by` float sum's order
+  moves with the frame (CLAUDE.md §5); traced through the posterior's inputs, every one of the 25 differs first in a
+  stated row's copy probabilities, by 2.2e-16. `main` read at one thread equals `main` at four on chr22. On chr1 the
+  windows' facet equals `main`'s likewise but for `confidence` at 116 of 670,859 alleles, within 1.4e-13 (relative
+  6.4e-15 at most).
+- **Not fixed: adding in a set order.** Each sum taken by `list.sum` instead (each vector's entries, each allele's
+  readings in the facets' order) made every window size read alike by construction, and against `main` flipped the
+  most probable copies at 29 chr22 alleles (26 votes moved with them, `confidence` at 2,633): exact ties between two
+  numbers of copies that the group sums read as ties and another order does not. That is a change of the consensus,
+  not of how it is read, so it was not kept.
+- **A one-site window divided otherwise**: `_vector_copies` divided each copy's sum by the vector's total joined beside
+  it; from a frame of one site polars broadcasts the total and multiplies by its reciprocal, a last bit off the
+  division. It moved nothing measurable here (the same 25 chr22 alleles differ before and after it); the division
+  now happens on each site's own row (`tests/test_consensus.py` reads a vector alone and among thousands; the step
+  before fails it).
+- **Long records** (`_LONG_RECORD`, 1,000 positions): the cut holds 65 records of 1,000 positions or more on chr22 and
+  153 on chr1, all from the three PacBio facets (pb_revio, dv100_pacbio, dt110_pacbio), the longest 8,757 and 12,913;
+  1,837 and 4,799 of 50 or more. At the default windows none crossed a cut on chr22 (9 windows); on chr1 (40
+  windows) 4 were carried into later windows, in the run above. Read with `_LONG_RECORD = 50` and `_WINDOW_READINGS =
+  60,000` (72 windows on chr22), 11 records were carried into later windows: `readings` gave `main`'s frame (in slices of 500,000 rows), summary, pairs
+  and warnings exactly (peak 1.03 GB, 402 CPU s, beside the tests), and `consensus` `main`'s calls, rates, facet row and
+  warnings, `confidence` differing at 40 alleles (within 3.4e-13; at 33 from the default windows), the group sums again.
+- **`readings` after the helpers moved**: on chr22 its frame, summary, pairs and warnings equal `main`'s (peak 1.42
+  GB against 1.42, CPU 246 s against 248; 9 windows, the largest 547,896 rows, as RM385's).

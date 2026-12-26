@@ -364,8 +364,8 @@ busy, so wall time was four to five times longer. The script and its JSON are in
 - About 40 CPU µs per row against `consensus`'s 65 (4,632 s for 71 M readings, above). The universe is larger
   than `consensus`'s: every allele any facet states, DeepVariant's `RefCall` candidates included, so 17% of the
   rows on chr22 are `filtered`. The peak RSS is the process's, minting and the store's scans included; the
-  reading holds one contig's frame, so it grows with the contig (chr22 is under 2% of the genome) and was not
-  measured on chr1.
+  reading holds one contig's frame, so it grows with the contig (chr22 is under 2% of the genome); RM371 measured
+  its own peak on chr1, below.
 - **The one-run pair is flagged**: dt110_wgs and dt110_wgs_vcf state the same 194,439 alleles on chr22 (160,678 on
   chr21) with the same copies, the only such pair, warned of and named in `reads_alike`.
 - **GQ-0 blocks read `reference`** at 86,169 (dragen_graph) and 88,907 (dragen_linear) of chr22's 388,501
@@ -376,3 +376,44 @@ busy, so wall time was four to five times longer. The script and its JSON are in
   facet's reading depends on the spelling it is read at, 6 alleles dv100_wgs states in two rows. dragen_graph ×
   dt110_wgs differed on 2,476 of 205,599: 2,370 `covered` (`concordance` read `ref_block` 968, `no_call_block`
   1,163, `unknown` 239) and 106 spelling cases, most where DRAGEN pads an SNV or an insertion with a REF base.
+
+## RM371: the N-way reading and `consensus` on chr1, and the repeat shifts left (2026-12-26)
+
+Measured by a builder for the lead on `main` at 9786916, the twelve facets of RM322's store read once from `/data`
+(schema 0.0.28, layout 1, no digests; migrated in memory by `store_migration.migration_chain`, as `migrate_store`
+applies it, since the store is read-only; `Store.loaded()` refuses it with `StoreVersionError`) and cut to chr1,
+chr12 and chr22 on `/cache`, then minted per contig (`mint_vrs_ids` on RM322's reference store). The cut's chr22
+gives RM323's 388,501 alleles. Each run alone among this builder's, at `nice -n 18`, four threads, with 15 GB or
+more free when it started, except the minted `consensus` below, whose first ten minutes the item (2) grade runs
+shared (a pacing slip; the grade runs were then repeated alone). Peaks are the call's own: RSS plus swap sampled every 0.2 s from a reset made with the
+facets ready (0.2 to 0.5 GB held then); no run touched swap. The scripts and JSON are under
+`/cache/just-dna-cache/rm371/`, not kept.
+
+| Contig | Alleles | Rows | `readings` CPU s | `readings` own peak GB | Spill MB | Patterns |
+|---|---|---|---|---|---|---|
+| 22 | 388,501 | 4,662,012 | 283 (280) | 6.6 (6.6) | 67 | 13,201 |
+| 12 | 925,066 | 11,100,792 | 1,026 (1,026) | 15.3 (15.4) | 166 | 16,438 |
+| 1 | 1,766,498 | 21,197,976 | 3,219 (3,040) | 28.6 (28.7) | 345 | 25,200 |
+
+In brackets, the run of the same call patched to read each allele at its greatest minimal spelling (below); it
+differs from the shipped call at 36 to 104 alleles, so it stands as a second run of the same size.
+
+- **`readings` on chr1 holds 28.6 GB**, about 1.35 KB per row on every contig, linear in the contig's rows and 80
+  times its spill (F46). A first chr1 run stopped at a 26 GB guard. Its CPU grows faster than the rows: 61 µs
+  per row on chr22, 92 on chr12, 152 on chr1. RM323 measured 40 on chr22 on 2026-12-24 (its process peak, minting
+  included, 6.1 GB), at an earlier commit and on another load; the two were not run side by side.
+- **`consensus` on chr1, the same twelve facets, `atlas=None, default_rate=0.01`**: 14.1 GB own peak and 4,063 CPU
+  s with the facets minted (670,859 alleles; it reads passing rows only), against 11.7 GB and 3,885 CPU s for the
+  same facets unminted, met by spelling (670,929 alleles). Holding VRS ids for every row of every facet per contig
+  costs 2.2 GB, a fifth, on the largest contig (13.7 GB against 11.5 GB above what each process held first).
+  Neither compares with the 7.6 GB above: that was a whole-genome process peak over the ten facets on the analysis
+  set, no DRAGEN facet, at an earlier commit; the unminted control alone holds 11.7 GB on chr1 here.
+- **Repeat shifts left under RM361's minimal spelling**: alleles whose stating rows, trimmed, still spell one VRS id
+  at two places of a repeat: 104 of 1,766,498 on chr1, 59 of 925,066 on chr12, 36 of 388,501 on chr22, every one an
+  indel with exactly two spellings, stated by 2 to 12 facets. To see which readings that moves, `readings` ran again
+  with the one change that an allele is read at the greatest minimal spelling instead of the least, and the two
+  runs' rows were compared by VRS id and facet. On chr1, 295 of the 1,248 cells of those alleles read otherwise
+  (249 of them in another state), in 72 of the 104 alleles; on chr12, 143 cells (124) in 34 of 59; on chr22, 103
+  cells (103) in 24 of 36. The commonest moves: `site` (`other`) to `ref_block` (57 cells on chr1), `other_span` to
+  `covered` (33), `ref_block` to `unknown` (24), `no_call_block` to `ref_block` (16). So about two in three such
+  alleles move a silent facet's reading, and they are about 0.006% of a contig's alleles.

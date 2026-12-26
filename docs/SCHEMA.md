@@ -5446,6 +5446,20 @@ another ploidy is silent (`ploidy_differs`). The facets are taken as independent
 the same reads are not, so where they agree the posterior is overconfident, and the atlas cannot
 correct that.
 
+**Sums, and a tie between copies** (RM387, `CONSENSUS_VERSION` 15). Every sum the posterior takes is one site's own
+values added in ascending order: a vector's entries into its copies and its total, and an allele's readings into each
+entry of its log posterior. A sum is then the values' own, the same whichever window, frame order or thread count
+reads the site, and two numbers of copies whose likelihoods are the same values from other facets (one facet says
+none and another one, at one rate) sum to the same bits: an exact tie is read as one. Until 15 they were `group_by`
+sums, which add in the order of the frame's rows: three facets saying none, one and two copies at one rate tied or
+not depending on which facet came first by `facet_id`. On an exact tie the call is the fewer copies, and so is what a
+facet says where its own distribution ties at the top (it then supports or contradicts the call by that): the
+readings and the prior do not choose there, and a copy of the ALT is a claim the evidence has to make; it is also the
+first genotype on a tie, as `genotype_index` takes it. Rejected: the higher prior, which a flat prior cannot break and
+which a population prior has already weighed into the tied entries; summing in the facets' order (`list.sum` over
+each allele's readings in `facet_id` order), which is the same in any window but still breaks a tie by which facet
+sits on which side.
+
 **A population prior** (`prior=AlleleFrequencyPrior(name=, assembly_label=, frequencies=)`, desk
 #96). Which catalogue to use, and whether to use one, is the person's decision: nothing is downloaded
 or packaged, and the default stays flat. The table (`ALLELE_FREQUENCIES`) is keyed as consensus rows
@@ -5508,19 +5522,16 @@ and blocks on the contig are written once to a working copy (a `work_copy` entry
 files removed when the run ends), and the contig is read about `_WINDOW_READINGS` readings at a time, cut where no
 record (below `_LONG_RECORD` positions) and no allele's stating rows cross the cut, a longer record handed to each
 later window it reaches. A window's alleles, readings, posterior and tallies are the whole contig's over its
-positions, so the calls, support, rates, facet row and warnings are those read whole at every window size, but for the
-last bit of a few `confidence` values (below); an allele stated by several rows in a window none of whose rows is read
+positions, so the calls, support, rates, facet row and warnings are those read whole at every window size; an allele stated by several rows in a window none of whose rows is read
 is still counted on a contig with a read window, as it was. `calls` and `support` are held whole until the facet is
 returned: the windows bound the reading, not the result (83 MB on chr1 over RM322's twelve HG002 facets, whose peak
 fell from 14.1 GB to 1.5 GB). The posterior's divisions by a literal are products with its reciprocal (polars divides
 a one-row column truly and a longer one by the reciprocal), and a vector's copies are divided by its total on the
 site's own row (a total joined from a frame of one site is broadcast and divided by as a reciprocal), so a window of
-one allele reads what the contig reads. Its sums, a vector's entries into copies and an allele's readings into its log
-posterior, are still `group_by` sums, whose order moves in the last bit with the frame's rows and their order: on
-RM322's HG002 chr22 the windows' `confidence` differs from `main`'s whole contig at 25 of 117,887 alleles, within
-3.7e-14, every call, rate and warning equal, and the same code read in one window equals `main` bit for bit
-(docs/GRID_TRIALS.md, RM386). Adding in a set order flipped exact ties of the copies, so it is left to a change of the
-consensus of its own.
+one allele reads what the contig reads. Its sums are each site's own values in ascending order (above, "Sums, and a
+tie between copies"), so the windows' facet is the whole contig's to the bit. Until `CONSENSUS_VERSION` 15 they were
+`group_by` sums, whose order moved in the last bit with the frame's rows: on RM322's HG002 chr22 the windows'
+`confidence` differed from the whole contig's at 25 of 117,887 alleles, within 3.7e-14 (docs/GRID_TRIALS.md, RM386).
 
 The first check on a public genome is docs/CONSENSUS.md.
 

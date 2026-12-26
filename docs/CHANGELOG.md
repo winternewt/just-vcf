@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`consensus` adds each site's values in ascending order, and an exact tie between copies goes to the fewer**
+  (RM387, `CONSENSUS_VERSION` 15). A vector's copies and an allele's log posterior were `group_by` sums, added in the
+  order of the frame's rows, so `support.confidence` moved in the last bit with the window a site fell in and the
+  thread count, and a tie between two numbers of copies (facets saying none, one and two copies at one rate) was read
+  as a tie or not by which facet came first. Each sum is now the site's own values sorted: the same in any window and at
+  any thread count, and an exact tie is one, called as the fewer copies (docs/SCHEMA.md, "Sums, and a tie between
+  copies"). The consensus changes at such ties; `readings`' `copy_probabilities` may change in the last bit, and its
+  spills, keyed by `CONSENSUS_VERSION`, are written again. A consensus facet made before has another `facet_id`. Patch.
 - **`consensus` divides a vector's copies by its total on the site's own row** (RM386). The total was joined beside
   each copy, and from a frame of one site polars broadcasts it and divides by its reciprocal, a last bit off: a window
   in which a facet has one graded stated allele read its copies otherwise than the contig. Patch.

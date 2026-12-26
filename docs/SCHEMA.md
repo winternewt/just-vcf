@@ -5503,22 +5503,24 @@ per-facet readings as rows, which copy the parents' calls into a second place. `
 readings out on demand instead (RM323, "An N-way reading"): computed, spilled to the cache, never part of a
 facet.
 
-**A contig is read in windows** (RM386), as the N-way reading reads it ("An N-way reading"): each parent's graded
-rows and blocks on the contig are written once to a working copy (a `work_copy` entry under the cache's `readings/`,
-its files removed when the run ends), and the contig is read about `_WINDOW_READINGS` readings at a time, cut where no
+**A contig is read in windows** (RM386), as the N-way reading reads it ("An N-way reading"): each parent's graded rows
+and blocks on the contig are written once to a working copy (a `work_copy` entry under the cache's `readings/`, its
+files removed when the run ends), and the contig is read about `_WINDOW_READINGS` readings at a time, cut where no
 record (below `_LONG_RECORD` positions) and no allele's stating rows cross the cut, a longer record handed to each
 later window it reaches. A window's alleles, readings, posterior and tallies are the whole contig's over its
-positions, so the calls, support, rates, facet row and warnings are those read whole at every window size, but for
-the last bit of a few `confidence` values (below); an allele stated by several rows in a window none of whose rows is
-read is still counted on a contig with a read window, as it was. `calls` and `support` are held whole until the facet is returned: the windows bound the reading, not the
-result. The posterior's divisions by a literal are products with its reciprocal (polars divides a one-row column
-truly and a longer one by the reciprocal), and a vector's copies are divided by its total on the site's own row (a
-total joined from a frame of one site is broadcast and divided by as a reciprocal), so a window of one allele reads
-what the contig reads. Its sums, a vector's entries into copies and an allele's readings into its log posterior, are
-still `group_by` sums, whose order moves in the last bit with the frame's size and threads: on RM322's HG002 chr22 the
-windows' `confidence` differs from `main`'s whole contig at 25 of 117,887 alleles, within 3.7e-14, every call, rate
-and warning equal, and the same code read in one window equals `main` bit for bit (docs/GRID_TRIALS.md, RM386). Adding in a set order flipped exact ties of the copies, so it is left
-to a change of the consensus of its own.
+positions, so the calls, support, rates, facet row and warnings are those read whole at every window size, but for the
+last bit of a few `confidence` values (below); an allele stated by several rows in a window none of whose rows is read
+is still counted on a contig with a read window, as it was. `calls` and `support` are held whole until the facet is
+returned: the windows bound the reading, not the result (83 MB on chr1 over RM322's twelve HG002 facets, whose peak
+fell from 14.1 GB to 1.5 GB). The posterior's divisions by a literal are products with its reciprocal (polars divides
+a one-row column truly and a longer one by the reciprocal), and a vector's copies are divided by its total on the
+site's own row (a total joined from a frame of one site is broadcast and divided by as a reciprocal), so a window of
+one allele reads what the contig reads. Its sums, a vector's entries into copies and an allele's readings into its log
+posterior, are still `group_by` sums, whose order moves in the last bit with the frame's size and threads: on RM322's
+HG002 chr22 the windows' `confidence` differs from `main`'s whole contig at 25 of 117,887 alleles, within 3.7e-14,
+every call, rate and warning equal, and the same code read in one window equals `main` bit for bit
+(docs/GRID_TRIALS.md, RM386). Adding in a set order flipped exact ties of the copies, so it is left to a change of the
+consensus of its own.
 
 The first check on a public genome is docs/CONSENSUS.md.
 

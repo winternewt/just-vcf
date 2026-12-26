@@ -2,9 +2,9 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-26, 02:15 CET)
+## Now (2026-12-26, 20:15 CET)
 
-- **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM371 building; RM348's items 2 and 3; RM383 item 3 on desk #1336; RM380 and RM381 are done, RM384 holds PLINK leftovers judged not worth building), then the release, which is the person's word.
+- **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM348 and RM387 building; RM383 item 3 on desk #1336; RM371, RM380, RM381, RM385 and RM386 are done; RM384 holds PLINK leftovers judged not worth building), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D8 (amends D4):** ours stays in the core, pyliftover is a dev-only comparison, RM349 is dropped; the
@@ -40,7 +40,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
-  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM381, RM380 and RM348 item 1 (9ba490c).
+  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM386 (50eeaa8).
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.

@@ -88,6 +88,19 @@ where only running settles it: windows of positions cut where no allele's REF sp
 slot written as read and joined on the sites at the end. Also judge `consensus`'s 14.1 GB on chr1 minted (11.7 GB unminted,
 RM371 item 4) against the same fix. Inputs: /cache/just-dna-cache/rm371 (cut facets, scripts, figures).
 
+## RM386 — `consensus` reads a contig in windows, and a long record no longer widens a window
+**State:** after RM385 · **Owner:** lead
+
+Severity: medium · Status: not started; RM385's residuals (2026-12-26)
+
+RM385 bounded `readings` by windows of positions (chr1 over RM322's 12 HG002 facets 28.97 → 1.71 GB, output identical), but
+`_consensus` keeps its own whole-contig loop: 14.26 GB on chr1 minted (docs/GRID_TRIALS.md, "RM385"). (1) Move the window
+helpers (`_windows`, `_blocks_in`) out of `readings.py`, which imports `consensus`, and read `_consensus` in the same windows;
+its `calls` and `support` stay whole to the end, so measure what the windows bound and say it. (2) A record spanning a long
+stretch (an SV with END in `calls`) makes its window as long as itself: hand such a record to each window it overlaps, for
+`readings` and `consensus` alike, with a test of a long deletion across several windows. Output identical to the whole-contig
+reading on RM371's cuts (/cache/just-dna-cache/rm371, RM385's scripts in /cache/just-dna-cache/rm385/scripts).
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

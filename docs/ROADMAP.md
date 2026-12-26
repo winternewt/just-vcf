@@ -76,19 +76,6 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
-## RM386 — `consensus` reads a contig in windows, and a long record no longer widens a window
-**State:** building; on branch rm386-consensus-windows, built, merging (full suite on both majors) · **Owner:** lead
-
-Severity: medium · Status: not started; RM385's residuals (2026-12-26)
-
-RM385 bounded `readings` by windows of positions (chr1 over RM322's 12 HG002 facets 28.97 → 1.71 GB, output identical), but
-`_consensus` keeps its own whole-contig loop: 14.26 GB on chr1 minted (docs/GRID_TRIALS.md, "RM385"). (1) Move the window
-helpers (`_windows`, `_blocks_in`) out of `readings.py`, which imports `consensus`, and read `_consensus` in the same windows;
-its `calls` and `support` stay whole to the end, so measure what the windows bound and say it. (2) A record spanning a long
-stretch (an SV with END in `calls`) makes its window as long as itself: hand such a record to each window it overlaps, for
-`readings` and `consensus` alike, with a test of a long deletion across several windows. Output identical to the whole-contig
-reading on RM371's cuts (/cache/just-dna-cache/rm371, RM385's scripts in /cache/just-dna-cache/rm385/scripts).
-
 ## RM387 — `consensus`'s copies from exact per-site sums, its ties broken explicitly
 **State:** after RM386 · **Owner:** lead
 

@@ -712,8 +712,9 @@ def test_a_contig_read_in_windows_gives_the_whole_contigs_frame(tmp_path: Path, 
     assert [len(windows) for windows in whole[2]] == [1, 1] and whole[3] == 0
     finest = read_with(facets, monkeypatch, 1)
     starts = {start for windows in finest[2] for start, _ in windows}
-    # The cuts the rule refuses: inside c's deletion (800..804), between the repeat deletion's two spellings, and
-    # inside e's deletion (1500..1504). Elsewhere every record position is a cut, the empty window at SOLO among them.
+    # The cuts the rule refuses: a's SNV inside c's deletion (800..804), and the repeat deletion's right spelling, which
+    # meets the left one by VRS id. Elsewhere every record position is a cut: the empty window at SOLO, e's deletion
+    # across f's two blocks, the multi-allelic COMPLEX_AT, e's twice-stated SNV.
     assert {802, RIGHT, 1300, 1500, SOLO, COMPLEX_AT} & starts == {1300, 1500, SOLO, COMPLEX_AT}
     assert finest[3] >= 1 and same_reading(finest, whole)
     # Each run also warns of e's allele stated twice, counted once whatever the windows.

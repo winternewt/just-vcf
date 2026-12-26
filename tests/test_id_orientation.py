@@ -2,6 +2,7 @@
 pairs (RM281), on synthetic files only: tiny 23andMe exports, a CGI `var` genome, a small manifest."""
 
 import json
+import re
 from pathlib import Path
 
 import id_orientation as script
@@ -111,7 +112,8 @@ def test_the_table_is_learned_from_reference_blocks_only(
     assert payload["chips"]["23andme_v4"]["pairs"] == 5 and payload["chips"]["23andme_v3"]["pairs"] == 0
     assert payload["provenance"]["learned_from"].startswith("synthetic pairs: 5 pair(s)") and "4 people" in payload["provenance"]["learned_from"]
 
-    logged = capsys.readouterr().err  # the script's own handler writes to stderr
+    # The script's own handler writes to stderr; its timestamp's milliseconds can read 501, so they are cut first.
+    logged = re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} ", "", capsys.readouterr().err, flags=re.M)
     assert "23andme_v4: hom_ref over a reference block: 8" in logged  # rs100 by 4 exports, rs800 by 4 (hu4's DD is hom-alt)
     for private in ("rs100", "rs200", "501", str(tmp_path), "hu1"):
         assert private not in logged, f"the log names {private!r}"

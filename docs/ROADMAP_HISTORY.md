@@ -2765,3 +2765,17 @@ On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script
 minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
 row of every facet per contig.
 
+
+## RM385 — Bound `readings`' memory within a contig (F46)
+**Ended:** 2026-12-26 · done in 6150100, residuals: RM386
+**State:** building; on branch rm385-readings-window, built, merging (full suite on both majors) · **Owner:** lead
+
+Severity: medium · Status: not started; found by RM371 (2026-12-26)
+
+`readings` builds each contig's frame whole before it spills it: about 1.35 KB a row, linear, so chr1 over RM322's 12 HG002
+facets peaks at 28.6 GB (F46, docs/DOGFOODING.md), and a person with more facets does not fit on a 62 GB machine. Profile
+first: F46's account of where the memory sits was read from the code. Then build one of its two candidates and measure both
+where only running settles it: windows of positions cut where no allele's REF span or facet record crosses, or each facet's
+slot written as read and joined on the sites at the end. Also judge `consensus`'s 14.1 GB on chr1 minted (11.7 GB unminted,
+RM371 item 4) against the same fix. Inputs: /cache/just-dna-cache/rm371 (cut facets, scripts, figures).
+

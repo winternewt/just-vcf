@@ -390,6 +390,11 @@ Measured 2026-12-24, the share kept:
 | broad group, sites read alone | 1.00 / 1.00 / 0.99 | 1.00 / 1.00 / 1.00 |
 | broad group, mean at unread sites | 0.99 / 0.87 / 0.54 | 0.98 / 0.85 / 0.81 |
 
+Its thresholds (0.85 fine, 0.97 broad, under 0.6 for the control) are read off these two panels, so the test runs
+once per panel it was measured on (`MISSING_SITES_MEASURED`) and asserts nothing of any other: a panel there
+without figures of its own, `aadr_ho` among them, is named in a skip with the reason (RM348 item 3). Each case
+holds one panel at a time; on 2026-12-26 they took 19 s (`1000g`) and 62 s (`hgdp_1kg`).
+
 AADR is a published research dataset. The builder reads it from the caller's path and nothing derived
 from it is in the repository: the tests write synthetic EIGENSTRAT files with made-up individuals.
 

@@ -660,6 +660,37 @@ def test_a_replicate_from_the_panels_sums_is_the_direct_computation(autosome_pan
     assert not np.allclose(replicate, project_restricted(model.pca, w, np.ones(keep.size, dtype=bool), sums))
 
 
+@pytest.mark.parametrize("kept_share", [0.1, 0.49, 0.51, 0.9, 1.0])
+def test_restricted_sums_read_either_side_of_the_split_alike(autosome_panel, kept_share: float) -> None:
+    """RM348 item 3: `restricted_sums` reads the sites kept when they are fewer than half (its smaller-side
+    branch), and otherwise the panel's sums less the sites left out. Either way the sums are the ones over
+    the kept sites formed directly, `U[keep]^T U[keep]`, `U[keep]^T w[keep]` and `|w[keep]|^2`. Kept sites
+    drawn at random, so the kept set is no run of the panel's order. The control: the sums over every
+    site differ from them wherever a site is left out, so a function that ignored `keep` would fail."""
+    panel_dir, _, freqs = autosome_panel
+    model = load_pca_panel(panel_dir, "synth22", "GRCh37")
+    pca = model.pca
+    w = _standardised(model, person(freqs, "EAS", seed=348).astype(np.float64))
+    n = w.shape[0]
+    keep = np.zeros(n, dtype=bool)
+    keep[np.random.default_rng(SEED + 348).choice(n, round(kept_share * n), replace=False)] = True
+    smaller_side = n - int(keep.sum()) > n // 2
+    assert smaller_side == (kept_share < 0.5)
+    sums = restricted_sums(pca, w, keep)
+    loadings, target = pca.U[keep], w[keep, 0]
+    scale = float(np.abs(pca.U.T @ pca.U).max())
+    np.testing.assert_allclose(sums.gram, loadings.T @ loadings, rtol=0, atol=1e-12 * scale)
+    np.testing.assert_allclose(sums.cross, loadings.T @ target, rtol=0, atol=1e-12 * float(np.abs(pca.U.T @ w).max()) + 1e-12)
+    assert sums.norm_sq == pytest.approx(float(target @ target), rel=1e-12)
+    assert np.array_equal(sums.summed, keep) and sums.summed is not keep
+    full = restricted_sums(pca, w)
+    assert full.summed.all() and full.norm_sq == pytest.approx(float(w[:, 0] @ w[:, 0]), rel=1e-12)
+    if not keep.all():
+        assert not np.allclose(full.gram, sums.gram) and full.norm_sq > sums.norm_sq
+    # A projection from either side's sums is the one from sums over the kept sites themselves.
+    np.testing.assert_allclose(project_restricted(pca, w, keep, sums), _direct_replicate(pca, w, keep), rtol=REPLICATE_TOLERANCE, atol=REPLICATE_TOLERANCE)
+
+
 @pytest.mark.parametrize("relative_residual", [0.0, 0.1, 10.0, 1e3])
 def test_a_replicate_with_a_residual_near_the_tolerance(autosome_panel, relative_residual: float) -> None:
     """A target built to lie in the kept sites' loadings' span but for a residual of `relative_residual`

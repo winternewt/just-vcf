@@ -521,3 +521,41 @@ and JSON are under `/cache/just-dna-cache/rm386/`, not kept. chr22's working cop
   warnings, `confidence` differing at 40 alleles (within 3.4e-13; at 33 from the default windows), the group sums again.
 - **`readings` after the helpers moved**: on chr22 its frame, summary, pairs and warnings equal `main`'s (peak 1.42
   GB against 1.42, CPU 246 s against 248; 9 windows, the largest 547,896 rows, as RM385's).
+
+## RM387: `consensus`'s sums correctly rounded, and its ties to the fewer copies (2026-12-26)
+
+Measured by a builder for the lead on RM371's cut (the twelve HG002 facets cut to chr22 and chr1 and minted, RM371's mint
+spills reused), `main` at 252f5f7 (`CONSENSUS_VERSION` 14) against the branch's final build (15: every sum `math.fsum`
+of a site's own values, a tie to the fewer copies), at `nice -n 18`, `atlas=None, default_rate=0.01`, RM386's run script
+with each window's log posterior kept beside the result. Peaks as RM371 gives them. The runs shared the machine with
+another builder's and this builder's test runs, so CPU times are not compared. The scripts and JSON are under
+`/cache/just-dna-cache/rm387/`, not kept.
+
+| Contig | Alleles | Calls moved | of them 1 → 0, 2 → 0 | Votes moved | `confidence` differing | beyond 1e-12 | largest | Exact ties, `main` / branch |
+|---|---|---|---|---|---|---|---|---|
+| 22 | 117,887 | 72 | 62, 10 | 9 | 1,401 | 3 | 3.9e-12 | 555 / 644 |
+| 1 | 670,859 | 233 | 177, 56 | 16 | 6,250 | 29 | 3.8e-11 | 393 / 652 |
+
+- **Every moved call is a tie the branch reads and `main`'s sums broke**: under the branch's sums each moved allele's
+  two log posteriors are the same float and the call is the fewer copies (72 of 72, 233 of 233); under `main`'s
+  `group_by` sums none of them was equal, every one within 1.8e-15 (relative 1.8e-16 at most), and `main` called the
+  side its summation order rounded up. No call moved toward more copies. The moved alleles' `confidence` is 2.69 to
+  3.01, a tie's, on both sides, within 1e-14. Votes moved at 9 and 16 alleles.
+- **`confidence` beyond 1e-12 in absolute terms** at 3 and 29 alleles, all with the same copies, each under 1e-12
+  relative to its value (large confidences, where a last bit is past 1e-12); `main` read 71,034 and 418,704 alleles at
+  infinite confidence, and the branch the same.
+- **Determinism**: on chr22 the branch's calls, support, rates, facet row and warnings are equal to the bit at four
+  threads and at one, in its default 9 windows, in one window (`_WINDOW_READINGS` past the contig; peak 3.21 GB) and in
+  72 (`_WINDOW_READINGS = 60,000`, `_LONG_RECORD = 50`, 11 records carried; peak 0.61 GB). RM386 measured `main`
+  differing between windows at 25 chr22 alleles. chr1 read at 40 windows, peak 1.64 GB against `main`'s 1.63.
+- **The first build, rejected**: each sum added in ascending order (`list.sum` over the sorted values) was the same at
+  every window and thread count too (chr22, the same four reads), but moved 87 chr22 calls against `main`, 16 of them
+  from none to one copy. Those 16 (and one 2 → 0) have unlike terms on the two sides that add to the same correctly
+  rounded sum, each beside a graded reference block among its readings; the ascending sum rounded them one way. In
+  the one inspected (an absence and the block reading none, two stated rows reading one, one rate), the block's
+  likelihoods put a share on a het too small to show in its copies, and its term for one copy was one unit in the
+  last place above a hard call's. RM386's in-order `list.sum` flipped 29 chr22 alleles: another fixed order.
+- **Left as found**: the call is the argmax of the Float64 posterior, while `gp` is Float32. Where two entries differ
+  in Float64 but round to one Float32, `gp`'s own top, the first on a tie as `genotype_evidence` reads it, is another
+  genotype than `gt`: at 100 chr22 and 44 chr1 alleles on the branch, against 172 and 277 on `main` (the moved calls
+  were among them).

@@ -114,7 +114,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 14
+CONSENSUS_VERSION = 15
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -133,7 +133,9 @@ block over the first base did, RM339; 13: a row `liftover` derived from a refere
 ref_block` on a `calls` row, speaks with its method's silence error as its block would, not its genotype error,
 counted in the support's `derived`, RM355; 14: alleles meet by VRS id, as the N-way reading and `concordance`
 meet them, one row per allele however the parents spell it, at the least of the stating rows' minimal
-spellings, where indels met by spelling as written, RM361)."""
+spellings, where indels met by spelling as written, RM361; 15: a vector's copies and an allele's log posterior are
+each site's own values summed correctly rounded (`math.fsum`), never `group_by` sums in the frame's order, so an exact
+tie between two numbers of copies is read as one wherever the readings sit, and goes to the fewer, RM387)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -943,6 +945,21 @@ def _fully_called(gt_alleles: str) -> pl.Expr:
     return (col.is_not_null() & col.list.len().is_between(1, 2) & ~col.list.eval(pl.element().is_null()).list.any()).fill_null(False)
 
 
+def _fsum_each(lists: pl.Series) -> pl.Series:
+    """`math.fsum` of each list of `lists` (a null list stays null)."""
+    return pl.Series(lists.name, [None if values is None else math.fsum(values) for values in lists.to_list()], dtype=pl.Float64)
+
+
+def _exact_sum(terms: pl.Expr) -> pl.Expr:
+    """The correctly rounded sum of each list of `terms` (RM387): the float nearest the exact sum of its values, by
+    `math.fsum`, nulls dropped. It depends on the values alone, never on their order, so a site reads alike in any
+    window and at any thread count, and two sums whose values add to the same exact number are equal to the bit: an
+    exact tie between two numbers of copies is read as one even where their terms differ (a graded block and an absence
+    on one side, two stated rows on the other). A `group_by` sum adds in the order of the frame's rows, and any fixed
+    order (ascending included) rounds such a tie one way or the other."""
+    return terms.list.drop_nulls().map_batches(_fsum_each, return_dtype=pl.Float64, is_elementwise=True)
+
+
 def _vector_copies(frame: pl.DataFrame) -> pl.DataFrame:
     """Per `_site`, the distribution over copies of `alt` from `genotype_probabilities` over
     `genotype_alleles` (VCF genotype order), as `_q0`, `_q1`, `_q2` and `_ploidy`.
@@ -984,21 +1001,23 @@ def _vector_copies(frame: pl.DataFrame) -> pl.DataFrame:
             .alias("_copies")
         )
     )  # fmt: skip
-    total = long.group_by("_site").agg(pl.col("_v").sum().alias("_total")).filter(pl.col("_total") > 0)
-    by = long.group_by("_site", "_copies").agg(pl.col("_v").sum().alias("_p"))
-    wide = by.pivot(on="_copies", index="_site", values="_p", aggregate_function="sum")
-    for k in range(3):
-        if str(k) not in wide.columns:
-            wide = wide.with_columns(pl.lit(None, dtype=pl.Float64).alias(str(k)))
+    # Each sum is the correctly rounded sum of its site's own entries (`_exact_sum`, RM387), never a `group_by` sum, whose
+    # order follows the frame's rows: a site reads alike in any window and at any thread count, and a tie is a tie.
+    v = pl.col("_v")
+    wide = (
+        long.group_by("_site")
+        .agg(v.alias("_total"), *[v.filter(pl.col("_copies") == k).alias(f"_c{k}") for k in range(3)])
+        .with_columns(_exact_sum(pl.col(name)) for name in ("_total", "_c0", "_c1", "_c2"))
+        .filter(pl.col("_total") > 0)
+    )
     # Divided on each site's own row, never by a total joined beside every copy of it: joined from a frame of one site,
     # polars broadcasts the total and multiplies by its reciprocal, a last bit off the division (RM386).
-    wide = wide.join(total, on="_site", how="inner")
     total = pl.col("_total")
     return wide.join(work.select("_site", "_ploidy"), on="_site").select(
         pl.col("_site").cast(pl.UInt32),
-        (pl.col("0").fill_null(0.0) / total).alias("_q0"),
-        (pl.col("1").fill_null(0.0) / total).alias("_q1"),
-        pl.when(pl.col("_ploidy") == 2).then(pl.col("2").fill_null(0.0) / total).alias("_q2"),
+        (pl.col("_c0") / total).alias("_q0"),
+        (pl.col("_c1") / total).alias("_q1"),
+        pl.when(pl.col("_ploidy") == 2).then(pl.col("_c2") / total).alias("_q2"),
         "_ploidy",
     )
 
@@ -1419,10 +1438,12 @@ def _posterior(readings: pl.DataFrame, site_prior: pl.DataFrame | None, prior_na
             for k in range(3)
         ],
     )
+    # Each allele's readings summed correctly rounded (`_exact_sum`, RM387): the same in any window and at any thread
+    # count, and equal to the bit wherever two numbers of copies are read by terms adding to the same exact number.
     sums = work.group_by("_site").agg(
         pl.col("_P").first(),
-        *[pl.col(f"_l{k}").sum().alias(f"_s{k}") for k in range(3)],
-    )
+        *[pl.col(f"_l{k}").alias(f"_s{k}") for k in range(3)],
+    ).with_columns(_exact_sum(pl.col(f"_s{k}")) for k in range(3))
     if site_prior is None:
         # The flat prior adds the same constant to every entry: nothing to add.
         sums = sums.with_columns(pl.lit(FLAT_PRIOR).alias("_prior"))
@@ -1444,6 +1465,8 @@ def _posterior(readings: pl.DataFrame, site_prior: pl.DataFrame | None, prior_na
     s = [pl.col(f"_s{k}") for k in range(3)]
     s2 = pl.when(pl.col("_P") == 2).then(s[2]).otherwise(float("-inf"))
     top = pl.max_horizontal(s[0], s[1], s2)
+    # The most probable copies, the fewest on an exact tie (RM387, docs/SCHEMA.md "A consensus posterior"): the readings and
+    # the prior do not choose there, and a copy of the ALT is a claim only evidence makes. The facets' `_says` ties alike.
     copies = pl.when(s[0] >= pl.max_horizontal(s[1], s2)).then(0).when(s[1] >= s2).then(1).otherwise(2).cast(pl.Int8)
     sums = sums.with_columns(
         top.alias("_top"), copies.alias("_copies")

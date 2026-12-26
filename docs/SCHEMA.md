@@ -4734,6 +4734,15 @@ base (each picked block carries its row id through `covering`, and the picks are
 67 and 65 s against 84 and 85 s for the same call, back to back in two rounds, the same answer, so the grade's share
 fell from about 41 s to 23 s; peak memory 4.4 to 4.6 GB either way. What is left is carrying the likelihoods through `covering`, about 8 to 12 s; joining them after the pick by the
 row id would read the column of every block again, as the join by coordinates above did.
+On the HG002 pair (RM371, measured 2026-12-26 on `main` at 9786916, four threads, one run at a time, the three
+shapes interleaved over three rounds): every hprc21 allele whose REF is longer than a base, 657,188 spans over 5.05
+million bases, read over cgt7_pdv's 39.1 million blocks on contigs 1 to 22, X and Y, as RM322's store holds them (read
+there at schema 0.0.28, migrated in memory), took 27.2 to 28.2 CPU seconds plain, 41.2 to 41.8 graded in `consensus`'s
+shape and 41.0 to 41.7 with the N-way reading's least GQ beside it: the grade adds about half, as on the synthetic
+contig, not the quarter RM339 measured before RM344 on `concordance`'s 232,774 silent alleles. The other
+way, cgt7_pdv's 637,114 spans (3.17 million bases) over hprc21's 37.7 million blocks: 24.3 and 24.4 s plain, 33.8 to
+34.5 graded, 34.0 to 34.7 with the least GQ, about 40% on top. Peak memory of the call: 4.0 to 4.4 GB plain, 5.5 to
+6.2 GB graded either way. Most spans meet no block (492,370 and 518,610 read `none`); 70,053 and 62,317 read `ref`.
 
 **The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
 that states the least confidence in hom-ref grades the whole span, where the block over the first base
@@ -5543,8 +5552,10 @@ before the trim; trimmed, none moves. A fourth case is the remainder: trimming s
 base across a repeat, which needs the contig's sequence, so an allele written only at the right end of a repeat
 is read there, and a facet that adds the left-aligned spelling moves the reading to the left (pinned there:
 `ref_block` to `no_call_block` where `C`'s blocks differ). Callers left-align, so the remainder needs a facet
-that does not, beside one that does; it is not counted on HG002 (RM322's 20 DeepVariant cases above may be of
-it). Rejected for now: reading at the allele's VRS-justified span, which needs
+that does not, beside one that does. Counted on RM322's HG002 facets (RM371, docs/GRID_TRIALS.md): 104 of chr1's
+1,766,498 alleles are still stated at two places of a repeat after the trim, and reading each at its other spelling
+moved a silent facet's reading in 72 of them (295 cells of 1,248); on chr22, 36 such alleles of 388,501, 24 of them
+moved. Rejected for now: reading at the allele's VRS-justified span, which needs
 the reference store open inside `readings` and each contig's sequence in memory (248 MB for chr1) to place
 every indel again, as `mint_vrs_ids` already did. `concordance(A, C)` reads a silent `C` at `A`'s own
 spelling, so where `A` spells an allele otherwise than the allele's own spelling, the pair `(A, C)` can read `C`

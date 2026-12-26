@@ -306,3 +306,19 @@ passes could share one read was not traced.
 A reload of the same file (as `resolve_ref` in another process needs) costs about 42% of the first load's CPU
 by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
 file pays it again each time; starting from the store does not.
+
+## F46 — `readings` holds about 1.3 KB per row of a contig: 28.6 GB on chr1 over twelve facets
+
+Severity: medium · Found 2026-12-26 measuring RM371 (RM361's residual) on RM322's public HG002 facets.
+
+`readings` over the twelve facets, each cut to one contig and minted, on `main` at 9786916: its own peak (RSS and
+swap, sampled every 0.2 s, after the peaks were reset with the facets ready) was 6.6 GB on chr22 (4,662,012 rows),
+15.3 GB on chr12 (11,100,792) and 28.6 GB on chr1 (21,197,976), from 0.3 to 0.4 GB held before: about 1.35 KB per
+row, linear in the contig's rows, against a spill of 67, 166 and 345 MB. A first chr1 run stopped at a 26 GB guard.
+On this 62 GB machine shared with other work, chr1 ran only alone, and a person with more facets, or a contig of a
+denser callset, will not fit. `_contig` builds the contig's frame whole before it writes it: every facet's
+`_readings` frame with its detail columns, concatenated, joined to the sites, its genotypes read and sorted. The
+spill writes per contig, but nothing bounds a contig. Not fixed here (RM371 measures). Candidates, each with what
+it costs: reading a contig in windows of positions, cut where no allele's REF span or a facet's record crosses
+the cut, which `covered` and the span reads need to see whole; or writing each facet's slot as it is read and
+joining on the sites at the end, which moves the sort to the spill's reader.

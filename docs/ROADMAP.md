@@ -77,7 +77,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM385 — Bound `readings`' memory within a contig (F46)
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm385-readings-window · **Owner:** lead
 
 Severity: medium · Status: not started; found by RM371 (2026-12-26)
 

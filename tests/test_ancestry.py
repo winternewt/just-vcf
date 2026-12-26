@@ -24,6 +24,7 @@ from just_vcf import FACETS, Loaded, load, load_rows  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     ANCESTRY_REASONS,
     CANONICAL_SUPERPOPS,
+    DEFAULT_COVERAGE_FLOOR,
     ERROR_METHODS,
     JACKKNIFE_REASONS,
     MIN_JACKKNIFE_BLOCKS,
@@ -759,12 +760,13 @@ DIM_ONLINE = 40
 """The panels below are built with the defaults (`dim_ref` 10, so FRAPOSA's `dim_online` 4 x 10) from
 45 reference samples, more than 40, so `dim_online` stays 40 (asserted from the panel read back)."""
 SMALL_LAYOUTS = {
-    "below": {"1": 10, **{str(c): 1 for c in range(2, 23)}},
+    "below": {"1": 30, **{str(c): 1 for c in range(2, 23)}},
     "at": {"1": 10, "2": 1, "3": 1, **{str(c): 2 for c in range(4, 23)}},
     "above": {"1": 10, "2": 1, **{str(c): 2 for c in range(3, 23)}},
 }
-"""Ten sites on chromosome 1 and one or two on each other autosome: leaving chromosome 1 out keeps 21
-sites (the audit's case), exactly `DIM_ONLINE`, or one more."""
+"""Thirty or ten sites on chromosome 1 and one or two on each other autosome: leaving chromosome 1 out keeps 21
+sites (the audit's case), exactly `DIM_ONLINE`, or one more. Every panel has more than `DIM_ONLINE` sites in all
+(51, 50, 51), so a facet reading all of them is placed (RM348: one reading no more than that is withheld)."""
 
 
 def _finite_floats(value: object) -> list[float]:
@@ -803,6 +805,64 @@ def test_a_replicate_with_no_more_sites_than_the_online_loadings_withholds_the_j
     else:
         assert result.jackknife_reason == "too_few_sites_per_block"
         assert all(getattr(result, field) is None for field in JACKKNIFE_FIELDS - {"jackknife_reason", "n_jackknife_blocks"})
+
+
+def _small_panel(tmp_path: Path, layout: dict[str, int], seed: int) -> tuple[Path, pl.DataFrame, dict[str, np.ndarray]]:
+    """Panel `small` on GRCh37 of `layout`, 15 reference samples a population (45, so `dim_online` stays 40)."""
+    sites, freqs, genotypes, labels = synthetic_panel(seed, layout, n_per_population=15)
+    panel_dir = tmp_path / "panels"
+    build_pca_panel(genotypes, sites, labels, panel="small", assembly="GRCh37", panel_dir=panel_dir)
+    assert load_pca_panel(panel_dir, "small", "GRCh37").pca.dim_online == DIM_ONLINE
+    return panel_dir, sites, freqs
+
+
+@pytest.mark.parametrize("over", [-1, 0, 1])
+def test_a_facet_reading_no_more_sites_than_the_online_loadings_is_withheld(panel, tmp_path: Path, over: int) -> None:
+    """RM348 item 2: a facet reading `dim_online` + `over` sites of the 1,500-site panel, the coverage floor lowered
+    out of the way. At or below the bound the kept sites' loadings span every one of them, OADP's residual is zero by
+    construction and its eigendecomposition rank-deficient (`spans_kept_sites`), so the estimate is withheld as
+    `too_few_sites`, its detail naming the bound, whatever the floor; one site above it the facet is placed, by the
+    same projection `project_dosage` makes of those sites. The control: the answered case (`over` = 1)."""
+    panel_dir, sites, freqs, _ = panel
+    model = load_pca_panel(panel_dir, "synth", "GRCh37")
+    assert model.pca.dim_online == DIM_ONLINE
+    keep = DIM_ONLINE + over
+    rng = np.random.default_rng(SEED + 348)
+    read = np.zeros(sites.height, dtype=bool)
+    read[rng.choice(sites.height, keep, replace=False)] = True
+    dosage = person(freqs, "EUR", seed=348)
+    loaded = load(write_vcf(tmp_path / "few.vcf", sites.filter(pl.Series(read)), dosage[read]))
+    result = infer_ancestry(loaded, panel_dir, "synth", coverage_floor=0.0)
+    assert result.n_sites_used == keep and result.n_sites_panel == sites.height
+    if over <= 0:
+        assert not result and result.estimate is None and result.reason == "too_few_sites"
+        assert f"no more than the panel's {DIM_ONLINE} online loadings" in result.detail
+        assert result.probabilities == {} and result.pc_coords is None
+    else:
+        assert result and result.reason is None
+        direct = pca_module.project_dosage(model.pca, np.where(read, dosage, DEFAULT_MISSING).astype(np.float64))
+        assert result.pc_coords == pytest.approx(tuple(direct), abs=1e-9)
+
+
+@pytest.mark.parametrize("read_sites", [DIM_ONLINE, DIM_ONLINE + 1])
+def test_a_panel_of_under_200_sites_reaches_the_bound_above_the_floor(tmp_path: Path, read_sites: int) -> None:
+    """The case the default floor lets through: on a panel of 198 sites (nine an autosome) a fifth is 39.6, so a facet
+    reading 40 passes the floor (0.202) and meets the online bound, withheld; 41 are placed, the jackknife withheld
+    for its own replicates (each keeps at most 41 - 1 sites read)."""
+    panel_dir, sites, freqs = _small_panel(tmp_path, {str(c): 9 for c in range(1, 23)}, SEED + 198)
+    assert sites.height == 198 and read_sites / sites.height >= DEFAULT_COVERAGE_FLOOR
+    read = np.zeros(sites.height, dtype=bool)
+    read[np.random.default_rng(SEED + 199).choice(sites.height, read_sites, replace=False)] = True
+    dosage = person(freqs, "AFR", seed=198)
+    loaded = load(write_vcf(tmp_path / "p.vcf", sites.filter(pl.Series(read)), dosage[read], header_contigs=AUTOSOME_CONTIGS))
+    result = infer_ancestry(loaded, panel_dir, "small")
+    assert result.n_sites_used == read_sites
+    if read_sites == DIM_ONLINE:
+        assert not result and result.reason == "too_few_sites" and "online loadings" in result.detail
+    else:
+        assert result and result.jackknife_reason in {"too_few_sites_per_block", "too_few_blocks"}
+        floats = _finite_floats(result.model_dump())
+        assert floats and all(math.isfinite(x) for x in floats), result
 
 
 def test_the_jackknife_counts_the_sites_read_a_replicate_keeps(tmp_path: Path) -> None:

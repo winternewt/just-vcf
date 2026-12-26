@@ -318,7 +318,9 @@ def infer_ancestry(
     The panel is the one under `panel_dir` named `panel` on the facet's own assembly
     (`facets.assembly_label`). A facet with no assembly label, or one the panel does not have, gets an
     unknown estimate saying so; nothing is lifted or assumed. A facet whose sites cover less than
-    `coverage_floor` of the panel gets `too_few_sites`.
+    `coverage_floor` of the panel gets `too_few_sites`, and so does one reading no more of its sites than the
+    panel's `dim_online`, whatever the floor (`spans_kept_sites`, RM348): that bound is the projection's, not a
+    measure of quality.
 
     The facet is projected on the panel sites it read alone (`project_dosage`, RM346): a site it did
     not read is left out of the projection, never filled with the panel's mean.
@@ -382,6 +384,15 @@ def infer_ancestry(
             reason="too_few_sites",
             detail=f"{counts.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}",
         )
+    if spans_kept_sites(counts.n_used, model.pca):
+        return AncestryEstimate(
+            **measured,
+            reason="too_few_sites",
+            detail=(
+                f"{counts.n_used} panel sites read, no more than the panel's {model.pca.dim_online} online loadings: "
+                "the projection has nothing to augment them with"
+            ),
+        )
 
     pcs = project_dosage(model.pca, counts.dosage)
     labels = model.populations if resolution == "population" else model.superpops
@@ -422,6 +433,21 @@ def jackknife_blocks(chroms: np.ndarray, used: np.ndarray) -> list[tuple[str, in
     """
     present = sorted({str(chrom) for chrom in chroms[used].tolist()} & AUTOSOMES, key=CONTIG_RANK.__getitem__)
     return [(chrom, int(np.count_nonzero(used & (chroms == chrom)))) for chrom in present]
+
+
+def spans_kept_sites(n_kept: int, pca: ReferencePCA) -> bool:
+    """Whether a projection on `n_kept` panel sites alone (`project_restricted`) has no room for OADP: True when
+    `n_kept` is no more than the panel's `dim_online`.
+
+    The kept sites' share of the panel's rank-`dim_online` factors has rank `n_kept` at most, so its loadings span
+    every one of the kept sites' dimensions and any target lies wholly inside them: the residual OADP augments the
+    reference with is zero by construction, whoever the person is, and the eigendecomposition `project_restricted`
+    takes is rank-deficient. The placement then is a plain projection on a reference SVD that holds no more than the
+    sites themselves. `infer_ancestry` withholds such a facet (`too_few_sites`) and `chromosome_jackknife` such a
+    replicate (`too_few_sites_per_block`, audit 16). A bound of the mechanism, not of quality: on a synthetic panel of
+    three groups and 220 sites (2026-12-26) people reading 39, 40 and 41 sites were placed in their own group alike
+    (0.99, 0.96, 0.98 of 90), and the placement thins with the sites read on either side of it (RM348 item 2)."""
+    return n_kept <= pca.dim_online
 
 
 class RestrictedSums(NamedTuple):
@@ -583,7 +609,7 @@ def chromosome_jackknife(
     # than the online loadings' columns, those loadings span all of the kept sites' space: OADP's
     # residual is zero and the replicate says nothing (audit 16). Decided before any replicate is
     # projected.
-    if int(np.count_nonzero(used)) - max(size for _, size in blocks) <= model.pca.dim_online:
+    if spans_kept_sites(int(np.count_nonzero(used)) - max(size for _, size in blocks), model.pca):
         return {"n_jackknife_blocks": len(blocks), "jackknife_reason": "too_few_sites_per_block"}
     w = standardised_target(model.pca, dosage)
     sums = restricted_sums(model.pca, w, used)

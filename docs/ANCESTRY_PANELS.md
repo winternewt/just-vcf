@@ -241,7 +241,7 @@ projected again with each shared autosome left out, giving a standard error per 
 (`pc_errors`) and per proportion (`proportion_errors`), and the share of those replicates, one per
 shared autosome, whose vote agrees (`vote_stability`). A facet that reads sites on fewer than five autosomes gets none, with
 `jackknife_reason = too_few_blocks`, and a facet so thin that leaving an autosome out keeps no more
-of the sites it read than `dim_online` gets none either (`too_few_sites_per_block`); `jackknife=False` skips it. The method, what each replicate
+of the sites it read than `dim_online` gets none either (`too_few_sites_per_block`); `jackknife=False` skips it. A facet reading no more than `dim_online` sites in all gets no estimate (`too_few_sites`, RM348), whatever the coverage floor. The method, what each replicate
 recomputes and the minimum are in docs/SCHEMA.md, "The PCA path's uncertainty". Its tests use
 synthetic panels (`tests/test_ancestry.py`); on `aadr_ho` it is timed by the opt-in build test (below).
 

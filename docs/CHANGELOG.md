@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A facet reading no more panel sites than the panel's online loadings is withheld** (RM348 item 2).
+  `infer_ancestry` projects a facet on the sites it read alone (RM346); with no more of them than the panel's
+  `dim_online` (40 at the defaults) their loadings span every one, the target's residual is zero by construction
+  and the eigendecomposition rank-deficient, the condition the jackknife already withholds a replicate on (audit
+  16). Such a facet now gets `reason = too_few_sites`, its `detail` naming the bound, whatever `coverage_floor` is;
+  one site more and it is placed as before. The two checks share one predicate, `pca.spans_kept_sites`. It is the
+  projection's bound, not a quality one: on a synthetic panel people reading 39, 40 and 41 sites were placed alike.
+  Reachable at the default floor only on a panel of under 200 sites. Tests: `tests/test_ancestry.py` (39, 40 and 41
+  sites at a lowered floor; 40 and 41 on a 198-site panel at the default floor), and the jackknife's small panels
+  reshaped so a facet reading all their sites still has more than 40. Patch.
 - **The opt-in suites read UCSC's hg19ToHg38 chain of 2026-12-15, and the data gone from `/data` is back on `/cache`**
   (RM381). The new edition maps every base as the old one did and joins 121 chains into 29 on hg19 chr10, 8, 2, X, 4,
   17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,422, which RM351's rule reads as

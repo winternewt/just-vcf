@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** unattended; item 1 on main (9ba490c, 35 held-out people; the cut stays 1.5 until the 15 unread people in /cache/just-dna-cache/rm380/queue.full.txt are read, one at a time); items 2 and 3 open · **Owner:** lead
+**State:** building; on branch rm348-heldout-rest (the 15 unread held-out people one at a time, items 2 and 3) · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -77,7 +77,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM385 — Bound `readings`' memory within a contig (F46)
-**State:** building; on branch rm385-readings-window · **Owner:** lead
+**State:** building; on branch rm385-readings-window, built, merging (full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; found by RM371 (2026-12-26)
 
@@ -87,6 +87,19 @@ first: F46's account of where the memory sits was read from the code. Then build
 where only running settles it: windows of positions cut where no allele's REF span or facet record crosses, or each facet's
 slot written as read and joined on the sites at the end. Also judge `consensus`'s 14.1 GB on chr1 minted (11.7 GB unminted,
 RM371 item 4) against the same fix. Inputs: /cache/just-dna-cache/rm371 (cut facets, scripts, figures).
+
+## RM386 — `consensus` reads a contig in windows, and a long record no longer widens a window
+**State:** after RM385 · **Owner:** lead
+
+Severity: medium · Status: not started; RM385's residuals (2026-12-26)
+
+RM385 bounded `readings` by windows of positions (chr1 over RM322's 12 HG002 facets 28.97 → 1.71 GB, output identical), but
+`_consensus` keeps its own whole-contig loop: 14.26 GB on chr1 minted (docs/GRID_TRIALS.md, "RM385"). (1) Move the window
+helpers (`_windows`, `_blocks_in`) out of `readings.py`, which imports `consensus`, and read `_consensus` in the same windows;
+its `calls` and `support` stay whole to the end, so measure what the windows bound and say it. (2) A record spanning a long
+stretch (an SV with END in `calls`) makes its window as long as itself: hand such a record to each window it overlaps, for
+`readings` and `consensus` alike, with a test of a long deletion across several windows. Output identical to the whole-contig
+reading on RM371's cuts (/cache/just-dna-cache/rm371, RM385's scripts in /cache/just-dna-cache/rm385/scripts).
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

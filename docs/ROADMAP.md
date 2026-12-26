@@ -77,7 +77,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM386 — `consensus` reads a contig in windows, and a long record no longer widens a window
-**State:** after RM385 · **Owner:** lead
+**State:** unattended · **Owner:** lead
 
 Severity: medium · Status: not started; RM385's residuals (2026-12-26)
 

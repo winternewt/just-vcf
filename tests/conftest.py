@@ -33,22 +33,32 @@ os.environ.setdefault("TQDM_DISABLE", "1")
 
 
 def _physical_cores() -> int:
-    """The machine's physical cores: distinct (package, core) pairs in /proc/cpuinfo, else the logical count."""
+    """The physical cores this process may run on: distinct (package, core) pairs in /proc/cpuinfo among the logical CPUs
+    of its affinity mask, else the logical CPUs it may use.
+
+    The mask counts because the machine keeps cores apart for the person's desktop (the person, through the sysadmin
+    seat, 2026-12-26: the agents run on CPUs 0-5 and 8-13, "Size thread pools to 6 physical cores, not 8").
+    """
+    allowed = os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else set(range(os.cpu_count() or 1))
     cpuinfo = Path("/proc/cpuinfo")
     if cpuinfo.is_file():
         pairs: set[tuple[str, str]] = set()
+        processor = -1
         package = core = ""
         for line in cpuinfo.read_text().splitlines():
             key, _, value = line.partition(":")
             key, value = key.strip(), value.strip()
-            if key == "physical id":
+            if key == "processor":
+                processor = int(value)
+            elif key == "physical id":
                 package = value
             elif key == "core id":
                 core = value
-                pairs.add((package, core))
+                if processor in allowed:
+                    pairs.add((package, core))
         if pairs:
             return len(pairs)
-    return os.cpu_count() or 1
+    return len(allowed) or 1
 
 
 # Threads per test process: the physical cores shared out among pytest-xdist's workers, never each worker's own pool of

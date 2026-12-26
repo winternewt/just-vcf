@@ -455,3 +455,9 @@ run below (1.59 GB, 244 CPU s); the rest of its row is the first, alone.
   contig against one per window or two, so the spill is smaller), and so does the generation's key.
 - **The working copy** (each facet's graded rows and blocks on the contig, in the spill's stage until the contig is
   done) is the run's transient disk cost: 0.65 GB on chr12, 1.16 GB on chr1.
+- **`consensus` did not move**: on chr1, minted, `atlas=None, default_rate=0.01`, it held 14.26 GB and took 3,849 CPU s
+  for 670,859 alleles on the branch, against RM371's 14.07 GB and 4,063 s at 9786916. It reads the same facets through
+  the same helpers but in its own loop, a contig at a time, so the windows do not reach it. The same cut rule fits its
+  loop (it meets alleles by VRS id as the N-way reading does, and its per-site posterior and tallies are per allele),
+  with two differences: the window helpers would move out of `readings`, which imports `consensus`, and `consensus`
+  keeps its `calls` and `support` in memory to the end, so windows would bound its working set, not its result.

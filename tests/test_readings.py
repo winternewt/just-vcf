@@ -9,6 +9,7 @@ its control meets alleles by spelling, as `consensus` does, and must fail there.
 import itertools
 import math
 import random
+import sys
 from pathlib import Path
 
 import polars as pl
@@ -646,3 +647,115 @@ def test_readings_and_consensus_meet_indels_alike(tmp_path: Path, store: Referen
     unminted = readings(plain)
     assert consensus_mismatches(unminted, consensus(plain, atlas=None, default_rate=0.01).support.collect()) == []
     assert unminted.rows.filter(pl.col("facet_id") == fid(plain[1])).select("pos", "reading").sort("pos").collect().rows() == [(LEFT, "unknown"), (RIGHT, "stated"), (ins, "stated")]
+
+
+# --------------------------------------------------------------------------------------------------
+# A contig read in windows (RM385, F46)
+
+R = sys.modules["just_vcf.readings"]
+"""The module, which the package's function of the same name hides as an attribute."""
+WHOLE = 10**9
+"""A `_WINDOW_READINGS` past any test contig: one window per contig, the contig read whole as before RM385."""
+SOLO = 1400
+"""A record of `e` alone at its position that states no allele: at a window of one position, a window with no allele."""
+
+
+def windowed_grid(tmp_path: Path, store: ReferenceStore) -> list[Loaded]:
+    """`grid`'s facets and two more, so a cut is tried at every edge a window has: `c`'s deletion at 800 over
+    `a`'s SNV at 802 (a record across a cut), the repeat deletion at LEFT and RIGHT (one VRS id at two disjoint
+    spans), `c`'s blocks from 480 and 1190 across the cuts at LEFT and COMPLEX_AT, `b`'s two-ALT row at
+    COMPLEX_AT and its other ALT at 450 (multi-allelic sites); `e` states one SNV twice (a duplicate), holds
+    a `0/0` row alone at `SOLO` (a window with no allele) and a deletion over two blocks of `f` that tile it."""
+    facets = grid(tmp_path, store)
+    e = [snv("1", 1300, "0/1"), snv("1", 1300, "1/1"), ("1", SOLO, base("1", SOLO), ".", "0/0", "PASS", {}), deletion(1500, 4)]
+    f = [block(1495, 1501, GQ="40"), block(1502, 1520, GQ="0")]
+    return [*facets.values(), facet(tmp_path, "e", e, store), facet(tmp_path, "f", f, store)]
+
+
+def read_with(facets: list[Loaded], monkeypatch: pytest.MonkeyPatch, window: int, **patches: object) -> tuple:
+    """`readings` at `_WINDOW_READINGS = window`, the module's names in `patches` replaced; with the windows
+    `_contig` cut and how many gave no frame."""
+    cut: list[list[tuple[int, int | None]]] = []
+    empty = []
+    windows, window_frame = patches.pop("_windows", R._windows), R._window
+
+    def spy_windows(*args: object) -> list:
+        cut.append(windows(*args))
+        return cut[-1]
+
+    def spy_window(*args: object, **kwargs: object) -> pl.DataFrame | None:
+        frame = window_frame(*args, **kwargs)
+        empty.append(frame is None)
+        return frame
+
+    with monkeypatch.context() as patch:
+        patch.setattr(R, "_WINDOW_READINGS", window)
+        patch.setattr(R, "_windows", spy_windows)
+        patch.setattr(R, "_window", spy_window)
+        for name, value in patches.items():
+            patch.setattr(R, name, value)
+        result = readings(facets)
+    return result, result.rows.collect(), cut, sum(empty)
+
+
+def same_reading(a, b) -> bool:
+    return a[1].equals(b[1]) and a[0].summary.equals(b[0].summary) and a[0].pairs.equals(b[0].pairs) and a[0].warnings == b[0].warnings
+
+
+def test_a_contig_read_in_windows_gives_the_whole_contigs_frame(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every window size, from one record position a window (a cut at every clean cut) to the whole contig, gives
+    the same rows in the same order, the same summary, pairs and warnings. The whole-contig run is the reading
+    before RM385; at one position a window, the contig is cut at every place the rule allows, so a cut lands
+    beside each edge `windowed_grid` sets."""
+    facets = windowed_grid(tmp_path, store)
+    whole = read_with(facets, monkeypatch, WHOLE)
+    assert [len(windows) for windows in whole[2]] == [1, 1] and whole[3] == 0
+    finest = read_with(facets, monkeypatch, 1)
+    starts = {start for windows in finest[2] for start, _ in windows}
+    # The cuts the rule refuses: inside c's deletion (800..804), between the repeat deletion's two spellings, and
+    # inside e's deletion (1500..1504). Elsewhere every record position is a cut, the empty window at SOLO among them.
+    assert {802, RIGHT, 1300, 1500, SOLO, COMPLEX_AT} & starts == {1300, 1500, SOLO, COMPLEX_AT}
+    assert finest[3] >= 1 and same_reading(finest, whole)
+    # Each run also warns of e's allele stated twice, counted once whatever the windows.
+    assert any(line.startswith(f"facet {fid(facets[4])}: 1 allele(s) stated by several rows") for line in finest[0].warnings)
+    for window in (2 * len(facets), 3 * len(facets), 5 * len(facets), 12 * len(facets)):
+        assert same_reading(read_with(facets, monkeypatch, window), whole), window
+
+
+def test_each_cut_rule_is_needed(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: each rule of `_windows` and `_contig` broken alone gives another frame than the whole
+    contig's, at the edge it guards. Cutting at every record position reads `a`'s SNV at 802 without `c`'s
+    deletion over it; cutting by records alone, VRS ids aside, splits the repeat deletion into two alleles; a
+    window reading only the blocks starting in it loses `c`'s block from 1190 at COMPLEX_AT."""
+    facets = windowed_grid(tmp_path, store)
+    c = fid(facets[2])
+    whole = read_with(facets, monkeypatch, WHOLE)
+    rule = R._windows
+
+    def every_record(evidence: list[Path], _facets: int) -> list[tuple[int, int | None]]:
+        starts = sorted(set(pl.concat([pl.scan_parquet(path).select(pl.col("pos").cast(pl.Int64)) for path in evidence]).collect()["pos"].to_list()))
+        starts[0] = 0
+        return [(a, b - 1) for a, b in zip(starts, starts[1:])] + [(starts[-1], None)]
+
+    def records_alone(evidence: list[Path], facets_n: int) -> list[tuple[int, int | None]]:
+        bare = []
+        for path in evidence:
+            copy = path.with_name(f"bare-{path.name}")
+            pl.read_parquet(path).with_columns(pl.col("vrs_allele_ids").list.head(1)).write_parquet(copy)
+            bare.append(copy)
+        return rule(bare, facets_n)
+
+    def started_in(start: int, end: int | None) -> pl.Expr:
+        return pl.col("pos") >= start if end is None else pl.col("pos").is_between(start, end)
+
+    def reading(result: tuple, pos: int, facet_id: str) -> list[tuple]:
+        return result[1].filter((pl.col("pos") == pos) & (pl.col("facet_id") == facet_id)).select("state", "reading").rows()
+
+    assert reading(whole, 802, c) == [("other", "covered")]
+    broken = read_with(facets, monkeypatch, 1, _windows=every_record)
+    assert not same_reading(broken, whole) and reading(broken, 802, c) != [("other", "covered")]
+    split = read_with(facets, monkeypatch, 1, _windows=records_alone)
+    assert not same_reading(split, whole) and not whole[1].filter(pl.col("pos") == RIGHT).height and split[1].filter(pl.col("pos") == RIGHT).height
+    assert reading(whole, COMPLEX_AT, c) and all(row == ("reference", "ref_block") for row in reading(whole, COMPLEX_AT, c))
+    lost = read_with(facets, monkeypatch, 1, _blocks_in=started_in)
+    assert not same_reading(lost, whole) and ("reference", "ref_block") not in reading(lost, COMPLEX_AT, c)

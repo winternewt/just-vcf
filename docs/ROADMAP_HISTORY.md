@@ -2752,3 +2752,16 @@ key with a fixed Number above 1; RM376's (1) PLINK 1.9 VCF contig lengths as low
 codes were read, each built only where its cost holds up. (5) RM372's after-figure on one real person (HGDP00557), alone on
 a quiet machine, against a whole-fileset load measured the same way.
 
+
+## RM371 — Measurements RM344 and RM361 owe on real HG002 data
+**Ended:** 2026-12-26 · done in 99976b1, residuals: RM385
+**State:** building; on branch rm371-hg002-measurements · **Owner:** lead
+
+Severity: low · Status: not started; RM344's and RM361's residuals (their runs stalled on /data, 2026-12-25)
+
+On RM322's public HG002 store (/data/just-dna-cache/rm322, read-only; the script is RM361's `readings_mem.py`): (1)
+`readings`'s own peak memory on chr1 over the 12 facets; (2) the block grade's cost on the HG002 pair against the plain call
+(synthetic: about half on top, not the quarter RM339 measured); (3) how many alleles a repeat shift still moves under RM361's
+minimal-spelling rule (left-aligning needs the contig's sequence); (4) `consensus`'s memory now that it holds VRS ids for every
+row of every facet per contig.
+

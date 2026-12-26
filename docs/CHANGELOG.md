@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A long record no longer makes a window as long as itself** (RM386), in `readings` and `consensus` alike. A record
+  spanning more than 1,000 positions (`contig_windows._LONG_RECORD`: a structural deletion in `calls`, a long deletion
+  spelled out) held back every cut inside it. It now holds a cut back only where an allele it states can be spelled,
+  and is handed to each later window it reaches, where a facet's allele inside it reads `covered` from it; it states
+  its alleles once, in the window it starts in, which reads blocks to the end of its REF span. The rows, summary,
+  pairs, calls, support and warnings are unchanged at every window size. A long deletion-insertion or MNV still holds
+  back every cut it spans. Patch.
 - **`consensus` reads a contig in the windows `readings` reads it in** (RM386). It read each contig whole, every
   parent's graded rows and readings at once. The window helpers moved out of `readings` into `just_vcf.contig_windows`,
   which both read a contig through: each parent's rows graded once and written with its blocks to a working copy (for

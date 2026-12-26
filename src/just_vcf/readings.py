@@ -443,15 +443,18 @@ def _contig(chrom: str, pieces: list[Loaded], rows: list[dict], declared: dict[s
         return _evidence(piece, chrom, gq_on_reference, vrs=True)
 
     for window in _contig_windows(pieces, chrom, grade, work=work):
-        frame = _window(chrom, window.evidence, window.pieces, rows, declared, meet=meet, gq_on_reference=gq_on_reference, block_grade=block_grade, force=force, counts=counts)
+        frame = _window(chrom, window.evidence, window.pieces, rows, declared, context=window.context, meet=meet, gq_on_reference=gq_on_reference,
+                        block_grade=block_grade, force=force, counts=counts)  # fmt: skip
         if frame is not None:
             yield frame
 
 
-def _window(chrom: str, evidence: list[pl.DataFrame], pieces: list[Loaded], rows: list[dict], declared: dict[str, set[str]], *, meet: str,
-            gq_on_reference: bool, block_grade: BlockGrade, force: bool, counts: _Counts) -> pl.DataFrame | None:  # fmt: skip
-    """`READINGS` for one window of a contig (`_contig`), from each facet's graded rows there (`evidence`) and its
-    blocks over it (`pieces`' `blocks`), or None where no facet states an allele in it; adds to `counts`."""
+def _window(chrom: str, evidence: list[pl.DataFrame], pieces: list[Loaded], rows: list[dict], declared: dict[str, set[str]], *,
+            context: list[pl.DataFrame], meet: str, gq_on_reference: bool, block_grade: BlockGrade, force: bool, counts: _Counts) -> pl.DataFrame | None:  # fmt: skip
+    """`READINGS` for one window of a contig (`_contig`), from each facet's graded rows starting there (`evidence`,
+    whose alleles are the window's), the rows it is read by (`context`: those and the long records carried into the
+    window, RM386) and its blocks (`pieces`' `blocks`), or None where no facet states an allele in it; adds to
+    `counts`."""
     stated = [_stated_alleles(frame) for frame in evidence]
     for i, frame in enumerate(stated):
         counts.with_vid[i] += frame.filter(pl.col("_vid").is_not_null()).height
@@ -460,7 +463,7 @@ def _window(chrom: str, evidence: list[pl.DataFrame], pieces: list[Loaded], rows
         return None
     sites, keyed = _allele_sites(stated, chrom, meet=meet)
     per_facet = []
-    for slot, (piece, row, frame, own) in enumerate(zip(pieces, rows, evidence, stated)):
+    for slot, (piece, row, frame, own) in enumerate(zip(pieces, rows, context, stated)):
         reading = _readings(
             sites, frame, keyed(own), piece, row, chrom, declared[row["facet_id"]], pass_only=True, gp_as=GpReading.CALL, force=force,
             duplicates=counts.duplicates, part_spans=counts.part_spans, block_grade=block_grade, detail=True,

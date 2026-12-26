@@ -1631,7 +1631,8 @@ def _consensus(
                 sites, keyed = _allele_sites(stated, chrom, meet=meet, read=reads)
                 site_rates = _site_rates(sites, rates, regions)
                 per_facet = []
-                for piece, row, frame, own in zip(window.pieces, rows, window.evidence, stated):
+                # A facet is read by its rows starting in the window and the long records carried into it (RM386).
+                for piece, row, frame, own in zip(window.pieces, rows, window.context, stated):
                     reading = _readings(
                         sites, frame, keyed(own), piece, row, chrom, declared[row["facet_id"]], pass_only=pass_only, gp_as=gp_as, force=force, duplicates=held,
                         part_spans=part_spans, block_grade=block_grade,

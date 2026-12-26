@@ -73,11 +73,12 @@ GB on chr22, 15.70 to 1.68 GB on chr12 and 28.97 to 1.71 GB on chr1, and its CPU
 and 3,143 to 1,373 s; on all three the rows, summary, pairs and warnings were equal to `main`'s, the rows compared
 in slices of 500,000 (docs/GRID_TRIALS.md, RM385). The working copy is the run's transient disk cost: 1.16 GB on
 chr1. Code:
-`readings._contig`, `_windows`, `_blocks_in`, `_window`; tests: `test_a_contig_read_in_windows_gives_the_whole_contigs_frame`
+`readings._contig`, `_window`, and `_windows`, `_blocks_in` (in `contig_windows` since RM386); tests: `test_a_contig_read_in_windows_gives_the_whole_contigs_frame`
 (every window size from one position a window to the whole contig, the cuts the rule refuses named) and its
 control `test_each_cut_rule_is_needed` (each rule broken alone reads another frame at the edge it guards). A record
-spanning a long stretch (a structural deletion in `calls`) still makes its window as long as itself: no cut falls
-inside it.
+spanning a long stretch (a structural deletion in `calls`) still made its window as long as itself; since RM386 one
+past `_LONG_RECORD` positions is handed to each window it reaches instead (`contig_windows._carried`, `_hand_off`,
+`_reach`), and `consensus` reads a contig in the same windows (docs/GRID_TRIALS.md, RM386).
 
 ## F45 — Neither a store nor a cache entry records a digest of its own files
 

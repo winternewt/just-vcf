@@ -5503,6 +5503,17 @@ per-facet readings as rows, which copy the parents' calls into a second place. `
 readings out on demand instead (RM323, "An N-way reading"): computed, spilled to the cache, never part of a
 facet.
 
+**A contig is read in windows** (RM386), as the N-way reading reads it ("An N-way reading"): each parent's graded
+rows and blocks on the contig are written once to a working copy (a `work_copy` entry under the cache's `readings/`,
+its files removed when the run ends), and the contig is read about `_WINDOW_READINGS` readings at a time, cut where no
+record (below `_LONG_RECORD` positions) and no allele's stating rows cross the cut, a longer record handed to each
+later window it reaches. A window's alleles, readings, posterior and tallies are the whole contig's over its
+positions, so the calls, support, rates, facet row and warnings are those read whole at every window size; an allele
+stated by several rows in a window none of whose rows is read is still counted on a contig with a read window, as it
+was. `calls` and `support` are held whole until the facet is returned: the windows bound the reading, not the
+result. The posterior's divisions by a literal are products with its reciprocal (polars divides a one-row column
+truly and a longer one by the reciprocal), so a window of one allele reads what the contig reads.
+
 The first check on a public genome is docs/CONSENSUS.md.
 
 Rejected: a winner per site (charter 8); a joint posterior over a site's union of alleles, which the
@@ -5651,8 +5662,17 @@ base, so a `covered` allele and a REF span read over blocks stay in one window) 
 both sides (an allele written at two places of a repeat keeps its least spelling). Each window's rows are the whole
 contig's rows over its positions, in their order, so the windows change no row: on RM322's twelve HG002 facets the
 frame, summary, pairs and warnings equal those read whole, and the peak on chr1 fell from 29.0 GB to 1.7 GB
-(docs/GRID_TRIALS.md, RM385). The working copy is the run's transient disk cost (1.2 GB on chr1). A record spanning
-a long stretch (a structural deletion) makes its window as long.
+(docs/GRID_TRIALS.md, RM385). The working copy is the run's transient disk cost (1.2 GB on chr1). **A record spanning
+more than `_LONG_RECORD` (1,000) positions holds back no cut inside it** (RM386): a structural deletion in `calls`,
+or a long deletion spelled out, made its window as long as itself. It holds a cut back only to the last position an
+allele it states can be spelled at (`pos` plus the shorter of its REF and its longest ALT, less one: trimming moves an
+allele no further), for its own span and its VRS id's, so every allele stays in its stating rows' window, at a
+position there, in the contig's order. Each later window it reaches gets it as a record to be read by, never to state:
+a facet whose deletion covers an allele there reads `covered` from it, and no allele, support or pair is counted
+twice. The window it starts in reads blocks to the end of the REF spans starting in it, so a facet silent on the
+deletion reads its whole span over its blocks. A long deletion-insertion or MNV, whose allele could be spelled
+anywhere along it, still holds back every cut it spans. The windows (`just_vcf.contig_windows`) are `consensus`'s too
+("A consensus posterior").
 Rejected: writing each facet's readings as read and joining them on the sites at the end, which leaves the graded
 rows and the final join linear in the contig and moves the sort into the spill's reader. `<key>` digests
 the facets' ids and the options; each run writes the frame again and names the generation by its bytes, as

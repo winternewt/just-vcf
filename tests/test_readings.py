@@ -727,9 +727,11 @@ def test_a_contig_read_in_windows_gives_the_whole_contigs_frame(tmp_path: Path, 
 
 def test_each_cut_rule_is_needed(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """The control: each rule of `_windows` and `_contig` broken alone gives another frame than the whole
-    contig's, at the edge it guards. Cutting at every record position reads `a`'s SNV at 802 without `c`'s
-    deletion over it; cutting by records alone, VRS ids aside, splits the repeat deletion into two alleles; a
-    window reading only the blocks starting in it loses `c`'s block from 1190 at COMPLEX_AT."""
+    contig's, at the edge it guards. Cutting at every record position splits the repeat deletion into two alleles,
+    and without the hand-off (RM386) also reads `a`'s SNV at 802 without `c`'s deletion over it: a record a cut
+    falls inside is carried into the next window, so since RM386 the hand-off answers for `covered` wherever a cut
+    falls, and the rule keeps short records from needing it. Cutting by records alone, VRS ids aside, splits the
+    repeat deletion; a window reading only the blocks starting in it loses `c`'s block from 1190 at COMPLEX_AT."""
     facets = windowed_grid(tmp_path, store)
     c = fid(facets[2])
     whole = read_with(facets, monkeypatch, WHOLE)
@@ -756,7 +758,10 @@ def test_each_cut_rule_is_needed(tmp_path: Path, store: ReferenceStore, monkeypa
 
     assert reading(whole, 802, c) == [("other", "covered")]
     broken = read_with(facets, monkeypatch, 1, _windows=every_record)
-    assert not same_reading(broken, whole) and reading(broken, 802, c) != [("other", "covered")]
+    assert not same_reading(broken, whole) and whole[1].filter(pl.col("pos") == RIGHT).height == 0 < broken[1].filter(pl.col("pos") == RIGHT).height
+    assert reading(broken, 802, c) == [("other", "covered")]
+    unhanded = read_with(facets, monkeypatch, 1, _windows=every_record, _hand_off=lambda frame, _carried, _start: frame)
+    assert reading(unhanded, 802, c) != [("other", "covered")]
     split = read_with(facets, monkeypatch, 1, _windows=records_alone)
     assert not same_reading(split, whole) and not whole[1].filter(pl.col("pos") == RIGHT).height and split[1].filter(pl.col("pos") == RIGHT).height
     assert reading(whole, COMPLEX_AT, c) and all(row == ("reference", "ref_block") for row in reading(whole, COMPLEX_AT, c))
@@ -809,3 +814,123 @@ def test_consensus_read_in_windows_gives_the_whole_contigs_facet(tmp_path: Path,
         assert same_consensus(consensus_with(facets, monkeypatch, window), whole), window
     work = [path for path in (isolated_cache / "readings").iterdir() if path.is_dir()]
     assert work and all(not any(path.iterdir()) for path in work)
+
+
+# --------------------------------------------------------------------------------------------------
+# A long record handed to the windows it reaches (RM386)
+
+LONG_AT, LONG_LEN, SV_AT, SV_END = 1600, 300, 1620, 1800
+"""A 300-base deletion at 1600 (1600..1900) and a symbolic `<DEL>` from 1620 to 1800, long at `LONG = 100`."""
+INSIDE = (1750, 1850)
+"""SNVs inside both, or inside the deletion alone, each a window of its own at the finest windows."""
+LONG = 100
+"""A `_LONG_RECORD` the grid's other records stay under (c's and e's deletions span 5 positions)."""
+
+
+def long_grid(tmp_path: Path, store: ReferenceStore) -> list[Loaded]:
+    """`windowed_grid`'s facets and four more around a long deletion: `g` and `h` state it (h also a `<DEL>` with END
+    over part of it), `i` states SNVs inside it, and `j`'s `ref` blocks tile its whole REF span, the second from 1701.
+    At `LONG`, cuts fall at 1620, 1750 and 1850, inside the deletion: a silent facet reads `covered` there only from
+    the deletion carried into the window, and `j` reads the deletion over both blocks only if its window reads blocks
+    past its end."""
+    facets = windowed_grid(tmp_path, store)
+    g = facet(tmp_path, "g", [deletion(LONG_AT, LONG_LEN)], store)
+    h = facet(tmp_path, "h", [deletion(LONG_AT, LONG_LEN, "1/1"), ("1", SV_AT, base("1", SV_AT), "<DEL>", "0/1", "PASS", {"END": str(SV_END)})], store)
+    i = facet(tmp_path, "i", [snv("1", INSIDE[0], "0/1"), snv("1", INSIDE[1], "1/1"), snv("1", 1950, "0/1"), snv("2", PADDED_AT + 1, "0/1", alt=SNV_ALT)], store)
+    j = facet(tmp_path, "j", [block(1590, 1700, GQ="40"), block(1701, 1960, GQ="30")], store)
+    k = facet(tmp_path, "k", [("2", PADDED_AT, base("2", PADDED_AT, LONG_LEN + 1), base("2", PADDED_AT, 2), "0/1", "PASS", {})], store)
+    return [*facets, g, h, i, j, k]
+
+
+PADDED_AT = next(p for p in range(200, 300) if base("2", p + 1) != "A" and base("2", p + LONG_LEN) != base("2", p + 1))
+"""Where `k` deletes 299 bases of contig 2 behind a base of padding (`XY...` to `XY`): trimmed, its allele is `Y...` to
+`Y` a base later (its REF's last base is not `Y`, so no suffix is trimmed), at `PADDED_AT + 1`, where `i` states an SNV
+to `A`, which sorts before it. A cut at `PADDED_AT + 1` would read the deletion in the window before the SNV's, out of
+the contig's order: `_core_end` holds it back."""
+SNV_ALT = "A"
+
+
+def test_a_long_record_is_handed_to_each_window_it_reaches(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM386: a record spanning more than `_LONG_RECORD` positions no longer holds back the cuts inside it. Cut inside
+    a long deletion at every window size, `readings` and `consensus` give the whole contig's frame, summary, pairs and
+    warnings, and its calls, support and warnings: the deletion stated once, in the window it starts in, and read as
+    `covered` by the facets stating it at each allele inside it, in later windows; a facet silent on it reads its
+    whole REF span over its blocks."""
+    facets = long_grid(tmp_path, store)
+    g, h, j = (fid(facets[n]) for n in (6, 7, 9))
+    monkeypatch.setattr(W, "_LONG_RECORD", LONG)
+    whole = read_with(facets, monkeypatch, WHOLE)
+    finest = read_with(facets, monkeypatch, 1)
+    starts = {start for windows in finest[2] for start, _ in windows}
+    assert {SV_AT, *INSIDE} <= starts and not starts & {802, RIGHT}
+    assert PADDED_AT + 1 not in {start for windows in finest[2][1:] for start, _ in windows}
+    for at in INSIDE:
+        assert reading(whole, at, g) == [("other", "covered")] and reading(whole, at, h) == [("other", "covered")]
+    assert reading(whole, LONG_AT, j) == [("reference", "ref_block")]
+    assert same_reading(finest, whole)
+    for window in (2 * len(facets), 3 * len(facets), 5 * len(facets), 12 * len(facets)):
+        assert same_reading(read_with(facets, monkeypatch, window), whole), window
+    whole_c = consensus_with(facets, monkeypatch, WHOLE)
+    for window in (1, 2 * len(facets), 5 * len(facets)):
+        assert same_consensus(consensus_with(facets, monkeypatch, window), whole_c), window
+
+
+def reading(result: tuple, pos: int, facet_id: str) -> list[tuple]:
+    return result[1].filter((pl.col("pos") == pos) & (pl.col("facet_id") == facet_id)).select("state", "reading").rows()
+
+
+def stating_carried(real):
+    """`_contig_windows` whose windows state the records carried into them: the hand-off broken into a double count."""
+
+    def windows(*args: object, **kwargs: object):
+        for window in real(*args, **kwargs):
+            yield window._replace(evidence=window.context)
+
+    return windows
+
+
+def test_each_hand_off_rule_is_needed(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: each part of the hand-off broken alone, at the finest windows, gives another frame than the whole
+    contig's, and another consensus, at the edge it guards. Without the carried records the deletion's facets read
+    nothing at the SNVs inside it; stating the carried records reads the deletion again in each later window (a
+    second allele, a pair counted twice); reading only the blocks over the window loses `j`'s second block under the
+    deletion's REF span."""
+    facets = long_grid(tmp_path, store)
+    g, j = fid(facets[6]), fid(facets[9])
+    monkeypatch.setattr(W, "_LONG_RECORD", LONG)
+    whole = read_with(facets, monkeypatch, WHOLE)
+    whole_c = consensus_with(facets, monkeypatch, WHOLE)
+
+    def unhanded(frame: pl.DataFrame, _carried: pl.DataFrame, _start: int) -> pl.DataFrame:
+        return frame
+
+    def window_only(_frames: list[pl.DataFrame], end: int | None) -> int | None:
+        return end
+
+    lost = read_with(facets, monkeypatch, 1, _hand_off=unhanded)
+    assert not same_reading(lost, whole) and all(reading(lost, at, g) != [("other", "covered")] for at in INSIDE)
+    assert not same_consensus(consensus_with(facets, monkeypatch, 1, _hand_off=unhanded), whole_c)
+    with monkeypatch.context() as patch:
+        patch.setattr(R, "_contig_windows", stating_carried(R._contig_windows))
+        patch.setattr(C, "_contig_windows", stating_carried(C._contig_windows))
+        doubled = read_with(facets, monkeypatch, 1)
+        doubled_c = consensus_with(facets, monkeypatch, 1)
+    assert not same_reading(doubled, whole) and doubled[1].filter(pl.col("pos") == LONG_AT).height > whole[1].filter(pl.col("pos") == LONG_AT).height
+    assert not doubled[0].pairs.equals(whole[0].pairs)
+    assert not same_consensus(doubled_c, whole_c) and doubled_c[0][1].filter(pl.col("pos") == LONG_AT).height > 1
+    short = read_with(facets, monkeypatch, 1, _reach=window_only)
+    assert not same_reading(short, whole) and reading(short, LONG_AT, j) != [("reference", "ref_block")]
+    assert not same_consensus(consensus_with(facets, monkeypatch, 1, _reach=window_only), whole_c)
+    # A long record holding no cut back past its start lets a cut fall where its trimmed allele lies: the padded
+    # deletion is read before the SNV it sorts after.
+    def at_start() -> pl.Expr:
+        return pl.col("pos").cast(pl.Int64)
+
+    def order(result: tuple) -> list[str]:
+        return result[1].filter((pl.col("chrom") == "2") & (pl.col("pos") == PADDED_AT + 1)).unique("alt", maintain_order=True)["alt"].to_list()
+
+    assert order(whole) == [SNV_ALT, base("2", PADDED_AT + 1)]
+    early = read_with(facets, monkeypatch, 1, _core_end=at_start)
+    assert PADDED_AT + 1 in {start for windows in early[2] for start, _ in windows}
+    assert not same_reading(early, whole) and order(early) == [base("2", PADDED_AT + 1), SNV_ALT]
+    assert not same_consensus(consensus_with(facets, monkeypatch, 1, _core_end=at_start), whole_c)

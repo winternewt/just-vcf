@@ -4734,15 +4734,18 @@ base (each picked block carries its row id through `covering`, and the picks are
 67 and 65 s against 84 and 85 s for the same call, back to back in two rounds, the same answer, so the grade's share
 fell from about 41 s to 23 s; peak memory 4.4 to 4.6 GB either way. What is left is carrying the likelihoods through `covering`, about 8 to 12 s; joining them after the pick by the
 row id would read the column of every block again, as the join by coordinates above did.
-On the HG002 pair (RM371, measured 2026-12-26 on `main` at 9786916, four threads, one run at a time, the three
-shapes interleaved over three rounds): every hprc21 allele whose REF is longer than a base, 657,188 spans over 5.05
-million bases, read over cgt7_pdv's 39.1 million blocks on contigs 1 to 22, X and Y, as RM322's store holds them (read
-there at schema 0.0.28, migrated in memory), took 27.2 to 28.2 CPU seconds plain, 41.2 to 41.8 graded in `consensus`'s
-shape and 41.0 to 41.7 with the N-way reading's least GQ beside it: the grade adds about half, as on the synthetic
-contig, not the quarter RM339 measured before RM344 on `concordance`'s 232,774 silent alleles. The other
-way, cgt7_pdv's 637,114 spans (3.17 million bases) over hprc21's 37.7 million blocks: 24.3 and 24.4 s plain, 33.8 to
-34.5 graded, 34.0 to 34.7 with the least GQ, about 40% on top. Peak memory of the call: 4.0 to 4.4 GB plain, 5.5 to
-6.2 GB graded either way. Most spans meet no block (492,370 and 518,610 read `none`); 70,053 and 62,317 read `ref`.
+On the HG002 pair (RM371, measured 2026-12-26 on `main` at 9786916, four threads, each call a process of its own and
+alone among the builder's runs, the three shapes interleaved over three rounds): every hprc21 allele whose REF is
+longer than a base, 657,188 spans over 5.05 million bases, read over cgt7_pdv's 39.1 million blocks on contigs 1 to
+22, X and Y, as RM322's store holds them (read there at schema 0.0.28, migrated in memory), took 26.7 to 27.5 CPU
+seconds plain, 39.4 to 40.3 graded in `consensus`'s shape and 40.0 to 40.4 with the N-way reading's least GQ beside
+it: the grade adds about half, as on the synthetic contig, not the quarter RM339 measured before RM344 on
+`concordance`'s 232,774 silent alleles. Most of those spans meet no block (492,370 read `none`); cut to the 135,411
+spans `consensus` asks (2.15 million bases, a `ref` block over the first base), 24.1 to 24.9 s plain, 35.3 to 35.9
+graded, 36.1 to 36.5 with the least GQ, again about half on top. The other way, cgt7_pdv's 637,114 spans (3.17
+million bases) over hprc21's 37.7 million blocks: 23.4 to 23.9 s plain, 32.6 to 33.5 graded, 33.1 to 33.6 with the
+least GQ, about 40%. The grade adds 1.4 to 2.1 GB to the call's peak (3.9 to 4.3 GB plain, 5.5 to 6.2 GB graded,
+above 0.3 GB held), and the least GQ nothing measurable.
 
 **The weakest block over the span grades it** (RM339). Where several `ref` blocks tile a span, the one
 that states the least confidence in hom-ref grades the whole span, where the block over the first base

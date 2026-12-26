@@ -316,7 +316,8 @@ swap, sampled every 0.2 s, after the peaks were reset with the facets ready) was
 15.3 GB on chr12 (11,100,792) and 28.6 GB on chr1 (21,197,976), from 0.3 to 0.4 GB held before: about 1.35 KB per
 row, linear in the contig's rows, against a spill of 67, 166 and 345 MB. A first chr1 run stopped at a 26 GB guard.
 On this 62 GB machine shared with other work, chr1 ran only alone, and a person with more facets, or a contig of a
-denser callset, will not fit. `_contig` builds the contig's frame whole before it writes it: every facet's
+denser callset, will not fit. Where it sits was read from the code, not profiled: `_contig` builds the contig's
+frame whole before it writes it, every facet's
 `_readings` frame with its detail columns, concatenated, joined to the sites, its genotypes read and sorted. The
 spill writes per contig, but nothing bounds a contig. Not fixed here (RM371 measures). Candidates, each with what
 it costs: reading a contig in windows of positions, cut where no allele's REF span or a facet's record crosses

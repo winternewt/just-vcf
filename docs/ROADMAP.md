@@ -77,7 +77,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM387 — `consensus`'s copies from exact per-site sums, its ties broken explicitly
-**State:** building; on branch rm387-exact-copies · **Owner:** lead
+**State:** building; on branch rm387-exact-copies, built; its merge suite waits for the person film hold (sysadmin 655330611) · **Owner:** lead
 
 Severity: low · Status: not started; RM386's residual (2026-12-26)
 

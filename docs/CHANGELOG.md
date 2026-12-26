@@ -20,8 +20,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `consensus` a `work_copy` entry under the cache's `readings/`, its files removed when the run ends), the contig read
   a window at a time, cut where nothing a window reads crosses the cut. The calls, rates, facet row and warnings are
   unchanged, and so is `support` but for the last bit of a few `confidence` values, which polars' `group_by` sums move
-  with the frame's size and threads (25 of 117,887 alleles on RM322's HG002 chr22, within 3.7e-14, docs/GRID_TRIALS.md
-  RM386); `calls` and `support` are still held whole until the facet is returned, so the windows bound the reading,
+  with the frame's rows and their order (25 of 117,887 alleles on RM322's HG002 chr22, within 3.7e-14,
+  docs/GRID_TRIALS.md RM386); `calls` and `support` are still held whole until the facet is returned, so the windows bound the reading,
   not the result. Over RM322's twelve HG002 facets the peak fell from 3.4 to 1.2 GB on chr22 and from 14.1 to 1.5 GB
   on chr1, whose CPU took 1,335 s against RM385's 3,849 s; the working copy costs 1.2 GB of disk on chr1. Two divisions by a literal became products with the reciprocal, since polars divides a one-row
   column truly and a longer one by the reciprocal: the `confidence` of a contig with one allele, and the spread of a

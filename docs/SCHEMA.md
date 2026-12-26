@@ -5516,9 +5516,9 @@ fell from 14.1 GB to 1.5 GB). The posterior's divisions by a literal are product
 a one-row column truly and a longer one by the reciprocal), and a vector's copies are divided by its total on the
 site's own row (a total joined from a frame of one site is broadcast and divided by as a reciprocal), so a window of
 one allele reads what the contig reads. Its sums, a vector's entries into copies and an allele's readings into its log
-posterior, are still `group_by` sums, whose order moves in the last bit with the frame's size and threads: on RM322's
-HG002 chr22 the windows' `confidence` differs from `main`'s whole contig at 25 of 117,887 alleles, within 3.7e-14,
-every call, rate and warning equal, and the same code read in one window equals `main` bit for bit
+posterior, are still `group_by` sums, whose order moves in the last bit with the frame's rows and their order: on
+RM322's HG002 chr22 the windows' `confidence` differs from `main`'s whole contig at 25 of 117,887 alleles, within
+3.7e-14, every call, rate and warning equal, and the same code read in one window equals `main` bit for bit
 (docs/GRID_TRIALS.md, RM386). Adding in a set order flipped exact ties of the copies, so it is left to a change of the
 consensus of its own.
 

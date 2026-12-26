@@ -493,17 +493,20 @@ and JSON are under `/cache/just-dna-cache/rm386/`, not kept. chr22's working cop
 - **The same facet, but for the last bit of `confidence`**: on chr22 the windows' `calls`, `rates`, facet row and
   warnings equal `main`'s, and so does `support` but for `confidence` at 25 of 117,887 alleles, within 3.7e-14
   (relative 2.3e-15 at most, all at `confidence` 3 to 16). The same code read in one window (`_WINDOW_READINGS` past
-  the contig) equals `main` bit for bit, in every frame. The rest is polars: `consensus` sums a vector's entries into
-  copies and an allele's readings into its log posterior with `group_by` sums, and a `group_by` float sum's order
-  moves with the frame (CLAUDE.md §5); traced through the posterior's inputs, every one of the 25 differs first in a
-  stated row's copy probabilities, by 2.2e-16. `main` read at one thread equals `main` at four on chr22. On chr1 the
+  the contig) equals `main` bit for bit, in every frame. Traced through the posterior's inputs, every one of the 25
+  differs first in a stated row's copy probabilities (`_vector_copies`), by 2.2e-16. Its `group_by` sums move them: the
+  twelve frames it was given on chr22 read in one window (754,885 rows), read again in 72 slices of themselves, gave
+  20 cells of 2.3 million otherwise at four threads and 26 at one, and sorted by site 56,535; with the two sums taken
+  by `list.sum` instead, 0 and 0 (CLAUDE.md §5). A window's frames hold other rows in another order than the whole
+  contig's, so they read a few copies otherwise. `main` read at one thread equals `main` at four on chr22. On chr1 the
   windows' facet equals `main`'s likewise but for `confidence` at 116 of 670,859 alleles, within 1.4e-13 (relative
   6.4e-15 at most).
 - **Not fixed: adding in a set order.** Each sum taken by `list.sum` instead (each vector's entries, each allele's
-  readings in the facets' order) made every window size read alike by construction, and against `main` flipped the
-  most probable copies at 29 chr22 alleles (26 votes moved with them, `confidence` at 2,633): exact ties between two
-  numbers of copies that the group sums read as ties and another order does not. That is a change of the consensus,
-  not of how it is read, so it was not kept.
+  readings in the facets' order) reads a frame alike whatever its size and order (above), and against `main` flipped
+  the most probable copies at 29 chr22 alleles (26 votes moved with them, `confidence` at 2,633): exact ties between
+  two numbers of copies that the group sums read as ties and another order does not. Its run with other windows was
+  stopped before it read, so two window sizes were not compared under it. That is a change of the consensus, not of
+  how it is read, so it was not kept.
 - **A one-site window divided otherwise**: `_vector_copies` divided each copy's sum by the vector's total joined beside
   it; from a frame of one site polars broadcasts the total and multiplies by its reciprocal, a last bit off the
   division. It moved nothing measurable here (the same 25 chr22 alleles differ before and after it); the division

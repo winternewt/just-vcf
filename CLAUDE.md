@@ -437,11 +437,12 @@ workarounds marked "stays while 1.x is admitted".
 - **A polars `group_by` float sum adds a group's values in an order that moves with the frame**: of 20,000 three-value
   Float64 groups, the sum differed from adding them in order for 0 at 2 groups, 22 at 200, 0 at 400 with four threads
   but 52 with one, and 3,320 at 20,000 (Float32 likewise, sometimes summed in Float32 and sometimes in Float64; polars
-  2.1.0 and 1.44.2 alike, checked 2026-12-26). `list.sum` reads the same at every frame size. `consensus` still takes
-  its posterior's and a vector's sums by `group_by`, so its `confidence` can move in the last bit with the frame and
-  the threads (25 of 117,887 alleles on RM322's HG002 chr22 between `main`'s whole contig and RM386's windows). Adding
-  in a set order instead (`list.sum`) flipped the most probable copies at 29 of those alleles, exact ties the group
-  sums had read: a change of the consensus itself, never a refactor (RM386).
+  2.1.0 and 1.44.2 alike, checked 2026-12-26). The rows' order moves it too: `consensus._vector_copies`' frames of
+  HG002 chr22 gave 20 to 26 cells of 2.3 million otherwise in 72 slices, and 56,535 sorted by site; with `list.sum`, 0.
+  `list.sum` reads the same at every frame size and order. `consensus` still takes its posterior's and a vector's sums
+  by `group_by`, so its `confidence` moves in the last bit with the frame (25 of 117,887 alleles on chr22 between
+  `main`'s whole contig and RM386's windows). Adding in a set order instead flipped the most probable copies at 29 of
+  those alleles, exact ties the group sums had read: a change of the consensus itself, never a refactor (RM386).
 - **Polars 2 `explain` fuses a union of scans into one scan of several files** (`Parquet SCAN [a, b]`,
   `[a, ... N other sources]` past two), where 1.x drew a `UNION` of one scan per file. Count the files
   a plan reads, never its `SCAN` nodes (`tests/test_spill_order.py` `scanned_files`; met 2026-11-16).

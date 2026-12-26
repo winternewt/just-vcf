@@ -654,6 +654,8 @@ def test_readings_and_consensus_meet_indels_alike(tmp_path: Path, store: Referen
 
 R = sys.modules["just_vcf.readings"]
 """The module, which the package's function of the same name hides as an attribute."""
+W = sys.modules["just_vcf.contig_windows"]
+"""Where the windows are cut (RM386): `readings` and `consensus` both read a contig through it."""
 WHOLE = 10**9
 """A `_WINDOW_READINGS` past any test contig: one window per contig, the contig read whole as before RM385."""
 SOLO = 1400
@@ -677,7 +679,7 @@ def read_with(facets: list[Loaded], monkeypatch: pytest.MonkeyPatch, window: int
     `_contig` cut and how many gave no frame."""
     cut: list[list[tuple[int, int | None]]] = []
     empty = []
-    windows, window_frame = patches.pop("_windows", R._windows), R._window
+    windows, window_frame = patches.pop("_windows", W._windows), R._window
 
     def spy_windows(*args: object) -> list:
         cut.append(windows(*args))
@@ -689,11 +691,11 @@ def read_with(facets: list[Loaded], monkeypatch: pytest.MonkeyPatch, window: int
         return frame
 
     with monkeypatch.context() as patch:
-        patch.setattr(R, "_WINDOW_READINGS", window)
-        patch.setattr(R, "_windows", spy_windows)
+        patch.setattr(W, "_WINDOW_READINGS", window)
+        patch.setattr(W, "_windows", spy_windows)
         patch.setattr(R, "_window", spy_window)
         for name, value in patches.items():
-            patch.setattr(R, name, value)
+            patch.setattr(W if hasattr(W, name) else R, name, value)
         result = readings(facets)
     return result, result.rows.collect(), cut, sum(empty)
 
@@ -731,7 +733,7 @@ def test_each_cut_rule_is_needed(tmp_path: Path, store: ReferenceStore, monkeypa
     facets = windowed_grid(tmp_path, store)
     c = fid(facets[2])
     whole = read_with(facets, monkeypatch, WHOLE)
-    rule = R._windows
+    rule = W._windows
 
     def every_record(evidence: list[Path], _facets: int) -> list[tuple[int, int | None]]:
         starts = sorted(set(pl.concat([pl.scan_parquet(path).select(pl.col("pos").cast(pl.Int64)) for path in evidence]).collect()["pos"].to_list()))
@@ -760,3 +762,50 @@ def test_each_cut_rule_is_needed(tmp_path: Path, store: ReferenceStore, monkeypa
     assert reading(whole, COMPLEX_AT, c) and all(row == ("reference", "ref_block") for row in reading(whole, COMPLEX_AT, c))
     lost = read_with(facets, monkeypatch, 1, _blocks_in=started_in)
     assert not same_reading(lost, whole) and ("reference", "ref_block") not in reading(lost, COMPLEX_AT, c)
+
+
+C = sys.modules["just_vcf.consensus"]
+"""`consensus`'s module, which reads a contig in the same windows since RM386."""
+
+
+def consensus_with(facets: list[Loaded], monkeypatch: pytest.MonkeyPatch, window: int, **patches: object) -> tuple:
+    """`consensus` at `_WINDOW_READINGS = window` (`atlas=None, default_rate=0.01`), the names in `patches` replaced
+    where they are looked up: its calls, support, rates and facet row collected, its warnings, and the windows cut."""
+    cut: list[list[tuple[int, int | None]]] = []
+    windows = patches.pop("_windows", W._windows)
+
+    def spy_windows(*args: object) -> list:
+        cut.append(windows(*args))
+        return cut[-1]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(W, "_WINDOW_READINGS", window)
+        patch.setattr(W, "_windows", spy_windows)
+        for name, value in patches.items():
+            patch.setattr(W if hasattr(W, name) else C, name, value)
+        result = consensus(facets, atlas=None, default_rate=0.01)
+    return (result.calls.collect(), result.support.collect(), result.rates, result.facets.collect()), result.warnings, cut
+
+
+def same_consensus(a, b) -> bool:
+    return all(x.equals(y) for x, y in zip(a[0], b[0])) and a[1] == b[1]
+
+
+def test_consensus_read_in_windows_gives_the_whole_contigs_facet(tmp_path: Path, store: ReferenceStore, monkeypatch: pytest.MonkeyPatch, isolated_cache: Path) -> None:
+    """RM386: `consensus` reads a contig in `readings`' windows, so every window size gives the same calls, support,
+    rates, facet row and warnings as the whole contig, read whole before RM386. A filtered SNV stated twice alone
+    at the contig's end is a window of its own with no row `consensus` reads: its duplicate is still counted, as
+    the whole contig counted it. The working copy goes when the run ends."""
+    facets = windowed_grid(tmp_path, store)
+    g = facet(tmp_path, "g", [snv("1", 1990, "0/1", filt="LowQual"), snv("1", 1990, "1/1", filt="LowQual"), snv("1", 300, "0/1")], store)
+    facets = [*facets, g]
+    whole = consensus_with(facets, monkeypatch, WHOLE)
+    assert [len(windows) for windows in whole[2]] == [1, 1]
+    assert any(line.startswith(f"facet {fid(g)}: 1 allele(s) stated by several rows") for line in whole[1])
+    finest = consensus_with(facets, monkeypatch, 1)
+    assert 1990 in {start for windows in finest[2] for start, _ in windows}
+    assert same_consensus(finest, whole)
+    for window in (2 * len(facets), 3 * len(facets), 5 * len(facets), 12 * len(facets)):
+        assert same_consensus(consensus_with(facets, monkeypatch, window), whole), window
+    work = [path for path in (isolated_cache / "readings").iterdir() if path.is_dir()]
+    assert work and all(not any(path.iterdir()) for path in work)

@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`consensus` reads a contig in the windows `readings` reads it in** (RM386). It read each contig whole, every
+  parent's graded rows and readings at once. The window helpers moved out of `readings` into `just_vcf.contig_windows`,
+  which both read a contig through: each parent's rows graded once and written with its blocks to a working copy (for
+  `consensus` a `work_copy` entry under the cache's `readings/`, its files removed when the run ends), the contig read
+  a window at a time, cut where nothing a window reads crosses the cut. The calls, support, rates, facet row and
+  warnings are unchanged at every window size; `calls` and `support` are still held whole until the facet is
+  returned, so the windows bound the reading, not the result. Two divisions by a literal became products with the
+  reciprocal, since polars divides a one-row column truly and a longer one by the reciprocal: the `confidence` of a
+  contig with one allele, and the spread of a block graded by its GQ, may change in the last bit. Patch.
 - **`readings` reads a contig in windows of positions, so its memory no longer grows with a contig** (RM385, F46).
   It built each contig's frame whole, about 1.35 KB a row: 28.6 GB on chr1 over RM322's twelve HG002 facets. Each
   facet's rows on a contig are now graded once and written to a working copy, and the contig is read about 500,000

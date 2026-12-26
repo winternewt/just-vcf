@@ -87,6 +87,18 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
+## RM385 — Bound `readings`' memory within a contig (F46)
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; found by RM371 (2026-12-26)
+
+`readings` builds each contig's frame whole before it spills it: about 1.35 KB a row, linear, so chr1 over RM322's 12 HG002
+facets peaks at 28.6 GB (F46, docs/DOGFOODING.md), and a person with more facets does not fit on a 62 GB machine. Profile
+first: F46's account of where the memory sits was read from the code. Then build one of its two candidates and measure both
+where only running settles it: windows of positions cut where no allele's REF span or facet record crosses, or each facet's
+slot written as read and joined on the sites at the end. Also judge `consensus`'s 14.1 GB on chr1 minted (11.7 GB unminted,
+RM371 item 4) against the same fix. Inputs: /cache/just-dna-cache/rm371 (cut facets, scripts, figures).
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

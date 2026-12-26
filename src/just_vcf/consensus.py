@@ -44,8 +44,10 @@ import hashlib
 import json
 import logging
 import math
+import shutil
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from enum import Enum
 from itertools import combinations
 from pathlib import Path
@@ -53,6 +55,7 @@ from pathlib import Path
 import polars as pl
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from just_vcf import cache
 from just_vcf.atlas import ALL, ALL_BANDS, CI_Z, CONFIDENCE_BANDS, NO_CONFIDENCE, RegionSet, confidence_band
 from just_vcf.callset import (
     CLASS_UNSAID,
@@ -64,11 +67,13 @@ from just_vcf.callset import (
     row_class_expr,
     variant_class_expr,
 )
+from just_vcf.cache import cache_dir
 from just_vcf.concordance import _covered, _declared_contigs
+from just_vcf.contig_windows import _contig_windows
 from just_vcf.evidence import BlockGrade, GradeBasis, _calls_evidence, _ref_block_grade, _ref_block_phred
 from just_vcf.intervals import SPAN, SpanReading, covering, nearest_block, span_blocks
 from just_vcf.links import CONSENSUS, LINEAGE_RELATIONS, canonical_links, links_frame
-from just_vcf.loading import Loaded
+from just_vcf.loading import WORK_VERSION, Loaded
 from just_vcf.person import Person, SubjectError, _pieces
 from just_vcf.one_assembly import shared_contigs
 from just_vcf.reference import ReferenceMismatchError, ReferenceStore
@@ -980,16 +985,20 @@ def _vector_copies(frame: pl.DataFrame) -> pl.DataFrame:
         )
     )  # fmt: skip
     total = long.group_by("_site").agg(pl.col("_v").sum().alias("_total")).filter(pl.col("_total") > 0)
-    by = long.group_by("_site", "_copies").agg(pl.col("_v").sum().alias("_p")).join(total, on="_site", how="inner")
-    wide = by.with_columns((pl.col("_p") / pl.col("_total")).alias("_p")).pivot(on="_copies", index="_site", values="_p", aggregate_function="sum")
+    by = long.group_by("_site", "_copies").agg(pl.col("_v").sum().alias("_p"))
+    wide = by.pivot(on="_copies", index="_site", values="_p", aggregate_function="sum")
     for k in range(3):
         if str(k) not in wide.columns:
             wide = wide.with_columns(pl.lit(None, dtype=pl.Float64).alias(str(k)))
+    # Divided on each site's own row, never by a total joined beside every copy of it: joined from a frame of one site,
+    # polars broadcasts the total and multiplies by its reciprocal, a last bit off the division (RM386).
+    wide = wide.join(total, on="_site", how="inner")
+    total = pl.col("_total")
     return wide.join(work.select("_site", "_ploidy"), on="_site").select(
         pl.col("_site").cast(pl.UInt32),
-        pl.col("0").fill_null(0.0).alias("_q0"),
-        pl.col("1").fill_null(0.0).alias("_q1"),
-        pl.when(pl.col("_ploidy") == 2).then(pl.col("2").fill_null(0.0)).alias("_q2"),
+        (pl.col("0").fill_null(0.0) / total).alias("_q0"),
+        (pl.col("1").fill_null(0.0) / total).alias("_q1"),
+        pl.when(pl.col("_ploidy") == 2).then(pl.col("2").fill_null(0.0) / total).alias("_q2"),
         "_ploidy",
     )
 
@@ -1302,7 +1311,9 @@ def _readings(
         pl.when(~pl.col("_covered") & graded_block).then(weights.list.get(0) / total).alias("_q0"),
         pl.when(~pl.col("_covered") & graded_block).then(weights.list.get(1) / total).alias("_q1"),
         pl.when(~pl.col("_covered") & graded_block & (gl.list.len() == 3)).then(weights.list.get(2, null_on_oob=True) / total).alias("_q2"),
-        pl.when(~pl.col("_covered") & gq_block).then((-pl.col("_gq") / 10.0 * _LN10).exp()).alias("_spread"),
+        # A product with the reciprocal, never a division by a literal: polars divides a column of one row truly and a
+        # longer one by the reciprocal, so a window of one allele would read otherwise than the contig (RM386).
+        pl.when(~pl.col("_covered") & gq_block).then((-pl.col("_gq") * (1.0 / 10.0) * _LN10).exp()).alias("_spread"),
     )  # fmt: skip
     schema = {**_READING, **_DETAIL} if detail else _READING
     pieces = [frame for frame in (stated_reading, site_reading, absence_reading) if frame.height]
@@ -1443,7 +1454,8 @@ def _posterior(readings: pl.DataFrame, site_prior: pl.DataFrame | None, prior_na
     others = total - pl.when(pl.col("_copies") == 0).then(pl.col("_w0")).when(pl.col("_copies") == 1).then(pl.col("_w1")).otherwise(pl.col("_w2"))
     sums = sums.with_columns(
         *[(pl.col(f"_w{k}") / total).alias(f"_p{k}") for k in range(3)],
-        (-10.0 * (others.log() - total.log()) / _LN10).alias("confidence"),
+        # By the reciprocal, as polars divides any column longer than a row (`_readings`' `_spread`, RM386).
+        (-10.0 * (others.log() - total.log()) * (1.0 / _LN10)).alias("confidence"),
     )
     votes = work.join(sums.select("_site", "_copies"), on="_site").select(
         "_site", "_facet", "_defaulted", "_gp_lik", "_reading", pl.col("_eb").is_not_null().alias("_banded"),
@@ -1591,57 +1603,75 @@ def _consensus(
     part_spans: Counter[str] = Counter()
     calls_out, support_out = [], []
     covered, alleles = 0, 0
-    for chrom in contigs:
-        evidence = [_evidence(piece, chrom, gq_on_reference, vrs=True) for piece in pieces]
-        stated = [_stated_alleles(frame) for frame in evidence]
-        reads = [
-            frame.filter(
-                _passes(pl.col("filters")) if pass_only else pl.lit(True),
-                ~pl.col("grade_basis").cast(pl.String).is_in([GradeBasis.NO_CALL.value, GradeBasis.DOSAGE.value]),
-            )
-            for frame in stated
-        ]
-        if not reads or all(frame.is_empty() for frame in reads):
-            continue
-        # Alleles meet by VRS id, as the N-way reading meets them (RM361): one row per allele however the
-        # parents spell it, at the least of their minimal spellings.
-        sites, keyed = _allele_sites(stated, chrom, meet=meet, read=reads)
-        site_rates = _site_rates(sites, rates, regions)
-        per_facet = []
-        for piece, row, frame, own in zip(pieces, rows, evidence, stated):
-            reading = _readings(
-                sites, frame, keyed(own), piece, row, chrom, declared[row["facet_id"]], pass_only=pass_only, gp_as=gp_as, force=force, duplicates=duplicates,
-                part_spans=part_spans, block_grade=block_grade,
-            ).with_columns(pl.lit(row["facet_id"]).alias("_facet"))
-            per_facet.append(reading)
-        readings = pl.concat(per_facet).join(site_rates, on=["_site", "_facet"], how="left")
-        site_prior = None
-        if table is not None:
-            site_prior = sites.select("_site", pl.col("pos").cast(pl.UInt32), "_ref_key", pl.col("alt").str.to_uppercase().alias("_alt_key")).join(
-                table.frequencies.filter(pl.col("chrom") == chrom).select("pos", pl.col("ref").alias("_ref_key"), pl.col("alt").alias("_alt_key"), pl.col("alt_frequency").alias("_af")),
-                on=["pos", "_ref_key", "_alt_key"], how="inner",
-            ).select("_site", "_af")  # fmt: skip
-            covered += site_prior.height
-            alleles += sites.height
-        sums, votes = _posterior(readings, site_prior, table.name if table is not None else FLAT_PRIOR)
-        for facet, reason, count in votes.filter(pl.col("_vote") == "silent").group_by("_facet", "_reading").len().iter_rows():
-            silent_counts[(facet, reason)] += count
-        tally = votes.group_by("_site").agg(
-            pl.len().cast(pl.UInt32).alias("facets"),
-            *[(pl.col("_vote") == v).sum().cast(pl.UInt32).alias(v) for v in ("supported", "contradicted", "silent")],
-            ((pl.col("_vote") != "silent") & pl.col("_defaulted").fill_null(False)).sum().cast(pl.UInt32).alias("defaulted"),
-            ((pl.col("_vote") != "silent") & pl.col("_gp_lik")).sum().cast(pl.UInt32).alias("gp_as_likelihood"),
-            ((pl.col("_vote") != "silent") & pl.col("_banded")).sum().cast(pl.UInt32).alias("banded"),
-            ((pl.col("_vote") != "silent") & (pl.col("_reading") == "derived")).sum().cast(pl.UInt32).alias("derived"),
-        )
-        done = sites.join(sums, on="_site").join(tally, on="_site").sort("_site")
-        support_out.append(
-            done.select(
-                "chrom", "pos", pl.col("_ref_key").alias("ref"), "alt", "variant_class", pl.col("_P").alias("ploidy"), pl.col("_copies").alias("copies"),
-                "confidence", "facets", "supported", "contradicted", "silent", "defaulted", "gp_as_likelihood", "banded", "derived", pl.col("_prior").alias("prior"),
-            ).cast(dict(CONSENSUS_SUPPORT))
-        )  # fmt: skip
-        calls_out.append(_calls(done, facet_id))
+    with _work_copy(rows) as work:
+        for chrom in contigs:
+
+            def grade(piece: Loaded, chrom: str = chrom) -> pl.DataFrame:
+                return _evidence(piece, chrom, gq_on_reference, vrs=True)
+
+            # Alleles stated by several rows are counted on a contig some row of which is read, as they were when a contig
+            # was read whole: a window none of whose rows is read keeps its count here until another window reads.
+            held: Counter[str] = Counter()
+            read_any = False
+            for window in _contig_windows(pieces, chrom, grade, work=work / "contig"):
+                stated = [_stated_alleles(frame) for frame in window.evidence]
+                reads = [
+                    frame.filter(
+                        _passes(pl.col("filters")) if pass_only else pl.lit(True),
+                        ~pl.col("grade_basis").cast(pl.String).is_in([GradeBasis.NO_CALL.value, GradeBasis.DOSAGE.value]),
+                    )
+                    for frame in stated
+                ]
+                if not reads or all(frame.is_empty() for frame in reads):
+                    if any(frame.height for frame in stated):
+                        _unread, keyed = _allele_sites(stated, chrom, meet=meet)
+                        for row, own in zip(rows, stated):
+                            mine = keyed(own)
+                            held[row["facet_id"]] += mine.height - mine.select(pl.col("_allele").n_unique()).item()
+                    continue
+                read_any = True
+                # Alleles meet by VRS id, as the N-way reading meets them (RM361): one row per allele however the
+                # parents spell it, at the least of their minimal spellings.
+                sites, keyed = _allele_sites(stated, chrom, meet=meet, read=reads)
+                site_rates = _site_rates(sites, rates, regions)
+                per_facet = []
+                # A facet is read by its rows starting in the window and the long records carried into it (RM386).
+                for piece, row, frame, own in zip(window.pieces, rows, window.context, stated):
+                    reading = _readings(
+                        sites, frame, keyed(own), piece, row, chrom, declared[row["facet_id"]], pass_only=pass_only, gp_as=gp_as, force=force, duplicates=held,
+                        part_spans=part_spans, block_grade=block_grade,
+                    ).with_columns(pl.lit(row["facet_id"]).alias("_facet"))
+                    per_facet.append(reading)
+                readings = pl.concat(per_facet).join(site_rates, on=["_site", "_facet"], how="left")
+                site_prior = None
+                if table is not None:
+                    site_prior = sites.select("_site", pl.col("pos").cast(pl.UInt32), "_ref_key", pl.col("alt").str.to_uppercase().alias("_alt_key")).join(
+                        table.frequencies.filter(pl.col("chrom") == chrom).select("pos", pl.col("ref").alias("_ref_key"), pl.col("alt").alias("_alt_key"), pl.col("alt_frequency").alias("_af")),
+                        on=["pos", "_ref_key", "_alt_key"], how="inner",
+                    ).select("_site", "_af")  # fmt: skip
+                    covered += site_prior.height
+                    alleles += sites.height
+                sums, votes = _posterior(readings, site_prior, table.name if table is not None else FLAT_PRIOR)
+                for facet, reason, count in votes.filter(pl.col("_vote") == "silent").group_by("_facet", "_reading").len().iter_rows():
+                    silent_counts[(facet, reason)] += count
+                tally = votes.group_by("_site").agg(
+                    pl.len().cast(pl.UInt32).alias("facets"),
+                    *[(pl.col("_vote") == v).sum().cast(pl.UInt32).alias(v) for v in ("supported", "contradicted", "silent")],
+                    ((pl.col("_vote") != "silent") & pl.col("_defaulted").fill_null(False)).sum().cast(pl.UInt32).alias("defaulted"),
+                    ((pl.col("_vote") != "silent") & pl.col("_gp_lik")).sum().cast(pl.UInt32).alias("gp_as_likelihood"),
+                    ((pl.col("_vote") != "silent") & pl.col("_banded")).sum().cast(pl.UInt32).alias("banded"),
+                    ((pl.col("_vote") != "silent") & (pl.col("_reading") == "derived")).sum().cast(pl.UInt32).alias("derived"),
+                )
+                done = sites.join(sums, on="_site").join(tally, on="_site").sort("_site")
+                support_out.append(
+                    done.select(
+                        "chrom", "pos", pl.col("_ref_key").alias("ref"), "alt", "variant_class", pl.col("_P").alias("ploidy"), pl.col("_copies").alias("copies"),
+                        "confidence", "facets", "supported", "contradicted", "silent", "defaulted", "gp_as_likelihood", "banded", "derived", pl.col("_prior").alias("prior"),
+                    ).cast(dict(CONSENSUS_SUPPORT))
+                )  # fmt: skip
+                calls_out.append(_calls(done, facet_id))
+            if read_any:
+                duplicates.update(held)
 
     if table is not None:
         hint = "; none matched: are its contigs, positions and alleles on the facets' assembly, spelled as the facets spell them?" if covered == 0 else ""
@@ -1684,6 +1714,32 @@ def _consensus(
         support=support.lazy(),
         rates=rates,
     )
+
+
+@contextmanager
+def _work_copy(rows: list[dict]) -> Iterator[Path]:
+    """Where `consensus` keeps a contig's working copy while it reads the contig in windows (RM386,
+    `contig_windows`): a cache entry of kind `work_copy` under `readings/`, keyed by the parents' ids, held under
+    its lock and in the index, so `clear_cache(source=...)` given any parent's root source finds one a dead run
+    left. Its files go when the run ends, whether it succeeded or not; the manifest stays, with size 0."""
+    key = hashlib.sha256(json.dumps({"consensus_work": [row["facet_id"] for row in rows]}).encode()).hexdigest()[:32]
+    origin = cache.Origin(
+        source_sha256=None,
+        source_path=None,
+        source_sha256s=tuple(sorted({row["source_sha256"] for row in rows if row["source_sha256"]})),
+        source_paths=tuple(sorted({row["source_path"] for row in rows if row["source_path"]})),
+    )
+    entry = cache_dir() / "readings" / key
+    with cache.writing(entry, cache.WORK_COPY, {"WORK_VERSION": WORK_VERSION}, origin):
+        entry.mkdir(parents=True, exist_ok=True)
+        try:
+            yield entry
+        finally:
+            for leftover in entry.iterdir():
+                if leftover.is_dir():
+                    shutil.rmtree(leftover)
+                else:
+                    leftover.unlink()
 
 
 def _calls(done: pl.DataFrame, facet_id: str) -> pl.DataFrame:

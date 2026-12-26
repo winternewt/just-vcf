@@ -271,7 +271,7 @@ are read from env vars with sensible defaults, documented in `.env.template`, an
 | Variable | Default | Meaning |
 |---|---|---|
 | `JUST_VCF_SAMPLES_DIR` | unset | directory of real genomes for opt-in tests and dogfooding; tests skip without it |
-| `JUST_VCF_CACHE_DIR` | platform user cache (`platformdirs`) | rewritten copies of VCFs polars-bio cannot read as they are, the parquet spills the lazy frames read, `alignment_coverage`'s windows (`coverage/`, so a BAM is read once, RM278), a VCF's or VCF Zarr store's load warning counts (`stats/`, so a reload reads the records once, F26, RM362), and the N-way readings' long frames (`readings/`, RM323), each with a manifest; `clear_cache` removes them (RM268). Also the verdicts `resolve_ref` keeps on the reference sequences it read back intact (`reference_checks/`, RM374), keyed by each sequence file's identity, which `clear_cache` leaves; tests point it at `tmp_path` |
+| `JUST_VCF_CACHE_DIR` | platform user cache (`platformdirs`) | rewritten copies of VCFs polars-bio cannot read as they are, the parquet spills the lazy frames read, `alignment_coverage`'s windows (`coverage/`, so a BAM is read once, RM278), a VCF's or VCF Zarr store's load warning counts (`stats/`, so a reload reads the records once, F26, RM362), and the N-way readings' long frames (`readings/`, RM323), with `consensus`'s working copy beside them while it reads a contig in windows (RM386, removed when it ends), each with a manifest; `clear_cache` removes them (RM268). Also the verdicts `resolve_ref` keeps on the reference sequences it read back intact (`reference_checks/`, RM374), keyed by each sequence file's identity, which `clear_cache` leaves; tests point it at `tmp_path` |
 | `JUST_VCF_CACHE_GRACE_DAYS` | `7` | days an entry an older just-vcf version wrote is kept after its last use before the stale-version sweep removes it, since an older session or application sharing the cache may still read it; `0` sweeps at once; anything but a non-negative number is refused |
 | `JUST_VCF_REFERENCE_DIR` | `reference/` under the cache dir | the gtars refget store `resolve_ref` reads REF from; a FASTA given to it is added there once |
 | `JUST_VCF_ANCESTRY_DIR` | unset | directory of ancestry reference panels (docs/ANCESTRY_PANELS.md) for the opt-in panel tests, and of AADR's `compatibility_HO` release (top level or one directory down) for the opt-in `aadr_ho` build; they skip without it. The library itself takes a panel path, and the AADR files' path, as an argument |
@@ -426,6 +426,23 @@ workarounds marked "stays while 1.x is admitted".
   times as long and the load 18 to 49% longer in five pairs of runs, 76% in a sixth (a shared machine, load average
   57 to 98 on 16 logical cores). Joint `collect_all`s that are not sinks, in-memory or streaming, did not wait in the
   same probes. The gate stays while 1.x is admitted.
+- **Polars divides a column by a literal two ways, by its length**: a column of one row is divided truly, a longer one
+  is multiplied by the literal's reciprocal, and the two differ in the last bit for about two values in five
+  (`x / math.log(10)`, polars 2.1.0 and 1.44.2 alike, checked 2026-12-26). A computation run on frames of varying
+  height, a contig read in windows of one allele as much as of thousands, writes `x * (1.0 / c)`, which is the
+  longer column's result at every height (`consensus._posterior`'s `confidence`, `_readings`' `_spread`, RM386). A
+  division by a power of two is exact either way; a column divided by a column is divided truly, except one joined
+  from a frame of one row, which polars broadcasts and divides by as a reciprocal: divide on the rows the divisor
+  belongs to (`consensus._vector_copies`' total, RM386).
+- **A polars `group_by` float sum adds a group's values in an order that moves with the frame**: of 20,000 three-value
+  Float64 groups, the sum differed from adding them in order for 0 at 2 groups, 22 at 200, 0 at 400 with four threads
+  but 52 with one, and 3,320 at 20,000 (Float32 likewise, sometimes summed in Float32 and sometimes in Float64; polars
+  2.1.0 and 1.44.2 alike, checked 2026-12-26). The rows' order moves it too: `consensus._vector_copies`' frames of
+  HG002 chr22 gave 20 to 26 cells of 2.3 million otherwise in 72 slices, and 56,535 sorted by site; with `list.sum`, 0.
+  `list.sum` reads the same at every frame size and order. `consensus` still takes its posterior's and a vector's sums
+  by `group_by`, so its `confidence` moves in the last bit with the frame (25 of 117,887 alleles on chr22 between
+  `main`'s whole contig and RM386's windows). Adding in a set order instead flipped the most probable copies at 29 of
+  those alleles, exact ties the group sums had read: a change of the consensus itself, never a refactor (RM386).
 - **Polars 2 `explain` fuses a union of scans into one scan of several files** (`Parquet SCAN [a, b]`,
   `[a, ... N other sources]` past two), where 1.x drew a `UNION` of one scan per file. Count the files
   a plan reads, never its `SCAN` nodes (`tests/test_spill_order.py` `scanned_files`; met 2026-11-16).

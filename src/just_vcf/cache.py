@@ -22,6 +22,9 @@ The cache (`cache_dir()`) holds seven directories of entries:
   options; each generation is named by the bytes it holds, as `load`'s are, since a filtered `Loaded` keeps its
   facet's id. Its manifest names every parent's root source (`source_sha256s`, `source_paths`), so `clear_cache`
   given any one of those genomes removes it.
+  Beside them, `consensus`'s working copy while it reads a contig in windows (RM386, kind `work_copy`): each
+  parent's graded rows and blocks on the contig, its files removed when the run ends, its manifest naming the
+  parents' root sources as a reading's does.
 - `stats/<key>/`: one `scan_stats` result (`stats.json`, kind `scan_stats`), the counts a VCF load's
   warnings and facet take from a polars-bio pass over the records, so a load run again skips that
   pass (F26); a VCF Zarr store's likewise (`loaders.vcf_zarr.stats_key`, RM362). `<key>` digests what the pass depends on: the bytes polars-bio reads, the source, the

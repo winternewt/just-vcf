@@ -4,6 +4,28 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`consensus` divides a vector's copies by its total on the site's own row** (RM386). The total was joined beside
+  each copy, and from a frame of one site polars broadcasts it and divides by its reciprocal, a last bit off: a window
+  in which a facet has one graded stated allele read its copies otherwise than the contig. Patch.
+- **A long record no longer makes a window as long as itself** (RM386), in `readings` and `consensus` alike. A record
+  spanning more than 1,000 positions (`contig_windows._LONG_RECORD`: a structural deletion in `calls`, a long deletion
+  spelled out) held back every cut inside it. It now holds a cut back only where an allele it states can be spelled,
+  and is handed to each later window it reaches, where a facet's allele inside it reads `covered` from it; it states
+  its alleles once, in the window it starts in, which reads blocks to the end of its REF span. The rows, summary,
+  pairs, calls and warnings are unchanged at every window size, and `support` but for the last bit of `confidence`
+  (below). A long deletion-insertion or MNV still holds back every cut it spans. Patch.
+- **`consensus` reads a contig in the windows `readings` reads it in** (RM386). It read each contig whole, every
+  parent's graded rows and readings at once. The window helpers moved out of `readings` into `just_vcf.contig_windows`,
+  which both read a contig through: each parent's rows graded once and written with its blocks to a working copy (for
+  `consensus` a `work_copy` entry under the cache's `readings/`, its files removed when the run ends), the contig read
+  a window at a time, cut where nothing a window reads crosses the cut. The calls, rates, facet row and warnings are
+  unchanged, and so is `support` but for the last bit of a few `confidence` values, which polars' `group_by` sums move
+  with the frame's rows and their order (25 of 117,887 alleles on RM322's HG002 chr22, within 3.7e-14,
+  docs/GRID_TRIALS.md RM386); `calls` and `support` are still held whole until the facet is returned, so the windows bound the reading,
+  not the result. Over RM322's twelve HG002 facets the peak fell from 3.4 to 1.2 GB on chr22 and from 14.1 to 1.5 GB
+  on chr1, whose CPU took 1,335 s against RM385's 3,849 s; the working copy costs 1.2 GB of disk on chr1. Two divisions by a literal became products with the reciprocal, since polars divides a one-row
+  column truly and a longer one by the reciprocal: the `confidence` of a contig with one allele, and the spread of a
+  block graded by its GQ, may change in the last bit. Patch.
 - **`readings` reads a contig in windows of positions, so its memory no longer grows with a contig** (RM385, F46).
   It built each contig's frame whole, about 1.35 KB a row: 28.6 GB on chr1 over RM322's twelve HG002 facets. Each
   facet's rows on a contig are now graded once and written to a working copy, and the contig is read about 500,000

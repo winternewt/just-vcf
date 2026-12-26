@@ -2,9 +2,9 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-25, 23:00 CET)
+## Now (2026-12-26, 02:15 CET)
 
-- **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM348, RM371, RM380, RM381, RM383), then the release, which is the person's word.
+- **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM371 building; RM348's items 2 and 3; RM383 item 3 on desk #1336; RM380 and RM381 are done, RM384 holds PLINK leftovers judged not worth building), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
   RM280's rejection of per-facet rows.
 - **Liftover is decided, D8 (amends D4):** ours stays in the core, pyliftover is a dev-only comparison, RM349 is dropped; the
@@ -24,13 +24,13 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Settled:** the reference source stays the local gtars refget store; just-dna-compiler/pm advises the same (654178841).
 - **GenoPred read 2026-12-24** on the person's word: `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md`, built as RM363; scripts in the overlay, `genopred-ancestry-2026-12-24/`.
 - **The person builds the imputation branch with an agent of their own** (2026-12-25: "keep lead forces focussed on other planned items and release expedition"); RM365 and RM366 are not the lead's to build, only to review. The
-  agent starts from `BRIEF.md` beside the plan. Gate C1 passed, all 28 runs in the plan's section 6.
+  agent starts from `BRIEF.md` beside the plan. The branch `imputation-extra` is on `origin` (3aa03ba, 2026-12-25), its session's worktrees locked; it holds parts A, B and C and calls its go-or-stop decision D15, a number `main` has used, so it is renumbered at the merge. Gate C1 passed, all 28 runs in the plan's section 6.
 - **The imputation branch's full plan** is private: the overlay, `imputation-branch-2026-12-24/PROPOSAL.md`, on the person's clean-room specification. This pm session has read GenoPred's
   ancestry code, so it writes no code for the branch; a builder must be a fresh session. Phasing (part C, NGP) goes first.
 - **Imputation is in scope, D10:** `docs/proposals/PROPOSAL_IMPUTATION_EXTRA.md`. Phasing first, for NGP (D12). TRUST rows are in, public data only. The HG002 trial is done; files in `/data/just-dna-cache/pm-trials/imputation/`. The
   charter's wording is D14's, not the proposal's.
 - **D13, lift recovery from a plain VCF's silence:** on `main`, off by default (RM367).
-- **D11, ancestry "fits no group":** done, RM363 (42c6e13); its default cut of 1.5 is provisional until RM348 item 1. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
+- **D11, ancestry "fits no group":** done, RM363 (42c6e13); its default cut of 1.5 held on RM348 item 1's 35 held-out people (1.3 is supported too, the lead's choice); 15 people are still unread. GenoPred's score scaling by PC position was passed to just-prs's lead 2026-12-25.
 - **0.2.2 is on PyPI since 2026-12-25 08:24 CET** (D15, D16; uploaded by this seat, hashes as the lead's, clean installs on polars 1.44.2 and 2.1.0). just-prs's lead told. D16's grant is used up.
 - **/data gave back a damaged file** (the lead, 654931577, 2026-12-25: GRCh37 chr7 of a store there). The phasing trial's files sit on that disk: checked 2026-12-25 08:30 CET, all 39 compressed files and the engines pass their checksums (the plain BED, JSON and index files have none).
 - **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). The fix is on `main` (f216d6f), loads 18 to 49% slower on polars 1.x. D16's token grant covers 0.2.2 only.
@@ -40,7 +40,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
-  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM383 items 1 and 2 (5cbcd52); item 3, somalier, waits on the lead's desk #1336.
+  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM381, RM380 and RM348 item 1 (9ba490c).
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.

@@ -439,10 +439,12 @@ workarounds marked "stays while 1.x is admitted".
   but 52 with one, and 3,320 at 20,000 (Float32 likewise, sometimes summed in Float32 and sometimes in Float64; polars
   2.1.0 and 1.44.2 alike, checked 2026-12-26). The rows' order moves it too: `consensus._vector_copies`' frames of
   HG002 chr22 gave 20 to 26 cells of 2.3 million otherwise in 72 slices, and 56,535 sorted by site; with `list.sum`, 0.
-  `list.sum` reads the same at every frame size and order. `consensus` still takes its posterior's and a vector's sums
-  by `group_by`, so its `confidence` moves in the last bit with the frame (25 of 117,887 alleles on chr22 between
-  `main`'s whole contig and RM386's windows). Adding in a set order instead flipped the most probable copies at 29 of
-  those alleles, exact ties the group sums had read: a change of the consensus itself, never a refactor (RM386).
+  `list.sum` reads the same at every frame size and order, but any fixed order still rounds a sum one way: two sums of
+  unlike values whose exact totals are equal can differ in the last bit. Where a sum decides something (a tie, an
+  argmax), take the correctly rounded sum, `math.fsum` over each group's list (`consensus._exact_sum`, RM387): it
+  depends on the values alone. `consensus` took its posterior's and a vector's sums by `group_by` until RM387
+  (`CONSENSUS_VERSION` 15), so its `confidence` moved in the last bit with the window, and exact ties between copies
+  went one way or the other by the order the facets came in.
 - **Polars 2 `explain` fuses a union of scans into one scan of several files** (`Parquet SCAN [a, b]`,
   `[a, ... N other sources]` past two), where 1.x drew a `UNION` of one scan per file. Count the files
   a plan reads, never its `SCAN` nodes (`tests/test_spill_order.py` `scanned_files`; met 2026-11-16).

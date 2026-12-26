@@ -1096,7 +1096,7 @@ def test_a_vectors_copies_do_not_depend_on_the_frame_it_is_read_in(dtype: pl.Dat
 @pytest.mark.parametrize("dtype", [pl.Float32, pl.Float64])
 def test_a_vectors_copies_do_not_depend_on_the_order_of_the_frame(dtype: pl.DataType) -> None:
     """RM387: a window holds other rows in another order than the whole contig, and a thread count cuts a frame
-    otherwise, so a vector's copies are its own entries added in ascending order, never a `group_by` sum, which adds
+    otherwise, so a vector's copies are the correctly rounded sums of its own entries, never a `group_by` sum, which adds
     a site's entries in the frame's order. The same frame read shuffled and in slices of the shuffle is equal to the
     bit. The control: the copies by `group_by` sums, as before RM387, read shuffled, differ."""
     vs = vectors(random.Random(387), 12_000)
@@ -1119,23 +1119,29 @@ def test_a_vectors_copies_do_not_depend_on_the_order_of_the_frame(dtype: pl.Data
     assert not group_sums(frame).equals(group_sums(shuffled))
 
 
+def stated_readings(rows: list[dict]) -> pl.DataFrame:
+    """`_posterior`'s input from `rows` of `_site`, `_facet`, `_q` (a diploid distribution over copies) and `_ge`: each a
+    stated reading of no confidence band, a default rate."""
+    return pl.DataFrame(rows).select(
+        pl.col("_site").cast(pl.UInt32), pl.lit("stated").alias("_reading"), pl.lit(2, dtype=pl.Int8).alias("_ploidy"), pl.lit(None, dtype=pl.Int8).alias("_hard"),
+        *[pl.col("_q").list.get(k).alias(f"_q{k}") for k in range(3)], pl.lit(False).alias("_gp_lik"), pl.lit(NO_CONFIDENCE).alias("_band"),
+        pl.lit(None, dtype=pl.Float64).alias("_spread"), "_facet", "_ge", pl.lit(0.2).alias("_se"), pl.lit(True).alias("_defaulted"),
+        *[pl.lit(None, dtype=pl.Float64).alias(f"_ge_{band}") for band in CONFIDENCE_BANDS],
+    )  # fmt: skip
+
+
 def test_a_posterior_does_not_depend_on_the_order_of_its_readings() -> None:
-    """RM387: an allele's log posterior is its readings added in ascending order, so the readings in any order, and
-    any window's share of them, give the same sums to the bit. The control: the readings summed by `group_by`, as
-    before RM387, in another order, differ."""
+    """RM387: an allele's log posterior is the correctly rounded sum of its readings' terms, so the readings in any
+    order, and any window's share of them, give the same sums to the bit. The control: the readings summed by
+    `group_by`, as before RM387, in another order, differ."""
     rng = random.Random(3870)
     sites, facets = 4_000, 7
     rows = []
     for site in range(sites):
         for f in range(facets):
             raw = [rng.random() * 10 ** -rng.randint(0, 5) for _ in range(3)]
-            rows.append({"_site": site, "_facet": f"f{f}", "_q": [value / sum(raw) for value in raw], "_ge": rng.choice((0.003, 0.007, 0.027, 0.05)), "_se": 0.2})
-    readings = pl.DataFrame(rows).select(
-        pl.col("_site").cast(pl.UInt32), pl.lit("stated").alias("_reading"), pl.lit(2, dtype=pl.Int8).alias("_ploidy"), pl.lit(None, dtype=pl.Int8).alias("_hard"),
-        *[pl.col("_q").list.get(k).alias(f"_q{k}") for k in range(3)], pl.lit(False).alias("_gp_lik"), pl.lit(NO_CONFIDENCE).alias("_band"),
-        pl.lit(None, dtype=pl.Float64).alias("_spread"), "_facet", "_ge", "_se", pl.lit(True).alias("_defaulted"),
-        *[pl.lit(None, dtype=pl.Float64).alias(f"_ge_{band}") for band in CONFIDENCE_BANDS],
-    )  # fmt: skip
+            rows.append({"_site": site, "_facet": f"f{f}", "_q": [value / sum(raw) for value in raw], "_ge": rng.choice((0.003, 0.007, 0.027, 0.05))})
+    readings = stated_readings(rows)
     shuffled = readings.sample(fraction=1.0, shuffle=True, seed=387)
     whole, _ = _posterior(readings, None, FLAT_PRIOR)
     again, _ = _posterior(shuffled, None, FLAT_PRIOR)
@@ -1150,6 +1156,44 @@ def test_a_posterior_does_not_depend_on_the_order_of_its_readings() -> None:
         return f.with_columns(logs).group_by("_site").agg(pl.col("_l0", "_l1", "_l2").sum()).sort("_site")
 
     assert not group_sums(readings).equals(group_sums(shuffled))
+
+
+UNLIKE_TIE = 5e-18
+"""A graded reading's share on one copy (`q = [1 - d, d, 0]`) small enough that, beside a reading of none and two of
+one at one rate, the terms of none and of one differ but add to the same correctly rounded sum: RM387's chr22 case, a
+reference block whose likelihoods put about 5e-18 on a het, beside an absence and two stated hets."""
+
+UNLIKE_LEAN = 1e-17
+"""The same share large enough that the exact sums differ by more than half a unit in the last place: one copy wins."""
+
+
+@pytest.mark.parametrize(("share", "copies"), [(UNLIKE_TIE, 0), (UNLIKE_LEAN, 1)])
+def test_a_tie_of_unlike_terms_is_decided_by_their_exact_sum(share: float, copies: int) -> None:
+    """RM387: where the terms of two numbers of copies differ yet add to the same correctly rounded sum, the posterior
+    ties and the call is the fewer copies, in every order of the readings; where their exact sums differ, the larger
+    wins in every order. Added in a set order, the same readings tie or not by the order. The control: in-order sums
+    over the arrangements disagree in the tie case, and adding the readings in ascending order (RM387's first build)
+    called one copy at 16 such chr22 alleles."""
+    e = 0.01
+    qs = [[1 - share, share, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+    terms = [[math.log((1 - e) * q[k] + e * (1 - q[k]) / 2) for k in range(3)] for q in qs]
+    exact = [math.fsum(t[k] for t in terms) for k in range(2)]
+    assert (exact[0] == exact[1]) == (copies == 0)
+    arrangements = list(itertools.permutations(range(len(qs))))
+    if copies == 0:
+        in_order = set()
+        for order in arrangements:
+            s0 = s1 = 0.0
+            for i in order:
+                s0, s1 = s0 + terms[i][0], s1 + terms[i][1]
+            in_order.add((s0 > s1) - (s0 < s1))
+        assert len(in_order) > 1, "adding in a set order ties in every arrangement, so nothing is tested"
+    rows = [{"_site": site, "_facet": f"f{i}", "_q": qs[i], "_ge": e} for site, order in enumerate(arrangements) for i in order]
+    sums, votes = _posterior(stated_readings(rows), None, FLAT_PRIOR)
+    assert set(sums["_copies"].to_list()) == {copies}
+    assert sums.select(pl.col("_s0") == pl.col("_s1")).to_series().all() == (copies == 0)
+    # The graded reading says none (its own top), so it supports a call of none and contradicts one of one.
+    assert votes.filter(pl.col("_facet") == "f0")["_vote"].unique().to_list() == ["supported" if copies == 0 else "contradicted"]
 
 
 TIE_RATE = 0.05

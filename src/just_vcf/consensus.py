@@ -134,8 +134,8 @@ ref_block` on a `calls` row, speaks with its method's silence error as its block
 counted in the support's `derived`, RM355; 14: alleles meet by VRS id, as the N-way reading and `concordance`
 meet them, one row per allele however the parents spell it, at the least of the stating rows' minimal
 spellings, where indels met by spelling as written, RM361; 15: a vector's copies and an allele's log posterior are
-each site's own values added in ascending order, never `group_by` sums in the frame's order, so an exact tie between
-two numbers of copies is read as one wherever the readings sit, and goes to the fewer, RM387)."""
+each site's own values summed correctly rounded (`math.fsum`), never `group_by` sums in the frame's order, so an exact
+tie between two numbers of copies is read as one wherever the readings sit, and goes to the fewer, RM387)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -945,12 +945,19 @@ def _fully_called(gt_alleles: str) -> pl.Expr:
     return (col.is_not_null() & col.list.len().is_between(1, 2) & ~col.list.eval(pl.element().is_null()).list.any()).fill_null(False)
 
 
-def _ascending(values: pl.Expr) -> pl.Expr:
-    """In an aggregation, a group's values as a list, nulls dropped, in ascending order: `list.sum` over it adds them
-    in that order (RM387). A `group_by` sum adds a group in the order of the frame's rows, which moves its last bit with
-    how the frame is cut and how many threads read it; this sum is the values' own, so two arrangements of the same
-    values sum to the same bits and a tie between them is exact."""
-    return values.drop_nulls().sort()
+def _fsum_each(lists: pl.Series) -> pl.Series:
+    """`math.fsum` of each list of `lists` (a null list stays null)."""
+    return pl.Series(lists.name, [None if values is None else math.fsum(values) for values in lists.to_list()], dtype=pl.Float64)
+
+
+def _exact_sum(terms: pl.Expr) -> pl.Expr:
+    """The correctly rounded sum of each list of `terms` (RM387): the float nearest the exact sum of its values, by
+    `math.fsum`, nulls dropped. It depends on the values alone, never on their order, so a site reads alike in any
+    window and at any thread count, and two sums whose values add to the same exact number are equal to the bit: an
+    exact tie between two numbers of copies is read as one even where their terms differ (a graded block and an absence
+    on one side, two stated rows on the other). A `group_by` sum adds in the order of the frame's rows, and any fixed
+    order (ascending included) rounds such a tie one way or the other."""
+    return terms.list.drop_nulls().map_batches(_fsum_each, return_dtype=pl.Float64, is_elementwise=True)
 
 
 def _vector_copies(frame: pl.DataFrame) -> pl.DataFrame:
@@ -994,14 +1001,13 @@ def _vector_copies(frame: pl.DataFrame) -> pl.DataFrame:
             .alias("_copies")
         )
     )  # fmt: skip
-    # Each sum is its site's own entries gathered and added in ascending order (RM387), never a `group_by` sum, whose
-    # order follows the frame's rows and their order: a site reads alike in any window, at any thread count, and two
-    # sums of the same values in other arrangements are equal to the bit, so a tie between copies is a tie.
+    # Each sum is the correctly rounded sum of its site's own entries (`_exact_sum`, RM387), never a `group_by` sum, whose
+    # order follows the frame's rows: a site reads alike in any window and at any thread count, and a tie is a tie.
     v = pl.col("_v")
     wide = (
         long.group_by("_site")
-        .agg(_ascending(v).alias("_total"), *[_ascending(v.filter(pl.col("_copies") == k)).alias(f"_c{k}") for k in range(3)])
-        .with_columns(pl.col(name).list.sum() for name in ("_total", "_c0", "_c1", "_c2"))
+        .agg(v.alias("_total"), *[v.filter(pl.col("_copies") == k).alias(f"_c{k}") for k in range(3)])
+        .with_columns(_exact_sum(pl.col(name)) for name in ("_total", "_c0", "_c1", "_c2"))
         .filter(pl.col("_total") > 0)
     )
     # Divided on each site's own row, never by a total joined beside every copy of it: joined from a frame of one site,
@@ -1432,12 +1438,12 @@ def _posterior(readings: pl.DataFrame, site_prior: pl.DataFrame | None, prior_na
             for k in range(3)
         ],
     )
-    # Each allele's readings added in ascending order (`_ascending`, RM387): the same in any window and at any thread
-    # count, and equal to the bit where two numbers of copies are read by the same likelihoods from other facets.
+    # Each allele's readings summed correctly rounded (`_exact_sum`, RM387): the same in any window and at any thread
+    # count, and equal to the bit wherever two numbers of copies are read by terms adding to the same exact number.
     sums = work.group_by("_site").agg(
         pl.col("_P").first(),
-        *[_ascending(pl.col(f"_l{k}")).alias(f"_s{k}") for k in range(3)],
-    ).with_columns(pl.col(f"_s{k}").list.sum() for k in range(3))
+        *[pl.col(f"_l{k}").alias(f"_s{k}") for k in range(3)],
+    ).with_columns(_exact_sum(pl.col(f"_s{k}")) for k in range(3))
     if site_prior is None:
         # The flat prior adds the same constant to every entry: nothing to add.
         sums = sums.with_columns(pl.lit(FLAT_PRIOR).alias("_prior"))

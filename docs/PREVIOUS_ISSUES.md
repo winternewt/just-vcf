@@ -68,8 +68,11 @@ stating rows lie on both sides (one allele written at two places of a repeat, RM
 the least spelling). A window reads the rows starting in it and the blocks overlapping it (`readings._blocks_in`).
 Each window's frame is the whole contig's frame over its positions, so the frames written one after another are the
 same rows in the same order; the spill's parts now hold up to `SPILL_PART_ROWS` rows of consecutive windows, not
-whole contigs. On chr22 the reading's own peak fell from 6.46 GB to 1.09 GB, its CPU from 278 s to 233 s, and its
-rows, summary, pairs and warnings were equal to `main`'s, compared in slices of 500,000 rows. Code:
+whole contigs. Its peak (RSS plus swap from a reset with the facets ready, as RM371 measured) fell from 6.78 to 1.47
+GB on chr22, 15.70 to 1.68 GB on chr12 and 28.97 to 1.71 GB on chr1, and its CPU from 278 to 233 s, 1,017 to 656 s
+and 3,143 to 1,373 s; on all three the rows, summary, pairs and warnings were equal to `main`'s, the rows compared
+in slices of 500,000 (docs/GRID_TRIALS.md, RM385). The working copy is the run's transient disk cost: 1.16 GB on
+chr1. Code:
 `readings._contig`, `_windows`, `_blocks_in`, `_window`; tests: `test_a_contig_read_in_windows_gives_the_whole_contigs_frame`
 (every window size from one position a window to the whole contig, the cuts the rule refuses named) and its
 control `test_each_cut_rule_is_needed` (each rule broken alone reads another frame at the edge it guards). A record

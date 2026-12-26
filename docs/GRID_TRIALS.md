@@ -417,3 +417,41 @@ differs from the shipped call at 36 to 104 alleles, so it stands as a second run
   cells (103) in 24 of 36. The commonest moves: `site` (`other`) to `ref_block` (57 cells on chr1), `other_span` to
   `covered` (33), `ref_block` to `unknown` (24), `no_call_block` to `ref_block` (16). So about two in three such
   alleles move a silent facet's reading, and they are about 0.006% of a contig's alleles.
+
+## RM385: `readings` in windows of a contig (2026-12-26)
+
+Measured by a builder for the lead on RM371's cut (the twelve facets cut to one contig and minted, RM371's mint spills
+reused; chr12 cut again from RM322's store, byte for byte the size RM371's was), `main` at f714932 against the
+branch, each run alone among this builder's, at `nice -n 18`, four threads; no run held swap (`main`'s chr1 peak
+pushed 0.7 GB of other processes' pages out). Peaks as RM371 gives them:
+RSS plus swap sampled every 0.2 s from a reset made with the facets ready (0.3 to 0.5 GB held then).
+
+**Where `main`'s memory sat** (chr22, the helpers `_contig` calls wrapped, RSS plus swap sampled every 0.05 s): 0.4 GB
+held at the start, 1.1 GB once the twelve facets' graded rows were read (`_evidence`, 0.43 GB estimated), 2.2 GB
+once their stated alleles were (`_stated_alleles`, 0.35 GB estimated), 3.1 GB after the twelve `_readings` frames
+(0.04 to 0.05 GB estimated each), 4.5 GB after the concatenation and the join to the sites, 6.65 GB after the
+genotype read, the state columns and the sort, and 6.77 GB at `_count_pairs`. Every stage grew with the contig, and
+RSS ran about three times the frames' estimated size. Writing each facet's slot as read and joining at the end would
+have left the graded rows and the final join whole, and moved the sort into the spill's reader, so it was not built.
+
+| Contig | Rows | `main` peak GB | windows peak GB | `main` CPU s | windows CPU s | Windows | Largest window, rows | Working copy MB | Spill MB, `main` / windows |
+|---|---|---|---|---|---|---|---|---|---|
+| 22 | 4,662,012 | 6.78 | 1.47 | 278 | 233 | 9 | 547,896 | 239 | 67 / 57 |
+| 12 | 11,100,792 | 15.70 | 1.68 | 1,017 | 656 | 21 | 550,608 | 654 | 166 / 131 |
+| 1 | 21,197,976 | 28.97 | 1.71 | 3,143 | 1,373 | 40 | 553,284 | 1,163 | 345 / 252 |
+
+chr22's windows, largest window and working copy are from a second run of the branch, made beside the `consensus`
+run below (1.59 GB, 244 CPU s); the rest of its row is the first, alone.
+
+- **The peak no longer grows with the contig**: 1.5 to 1.7 GB on contigs of 4.7 to 21.2 million rows, where `main`
+  held about 1.35 KB a row. What still grows with a contig is one facet's graded rows, read whole before they are
+  written to the working copy, and the cut's pass over every record's span and VRS id; on chr1 neither reaches a
+  window's working set. A record spanning a long stretch makes its window as long, since no cut falls inside it.
+- **The CPU fell too**, and stopped growing faster than the rows: 50, 59 and 65 µs a row on chr22, chr12 and chr1,
+  against `main`'s 60, 92 and 148. Part of `main`'s superlinear term was per-contig work over the whole contig
+  (the minimal spelling's loops in `_allele_sites`, the sort).
+- **The same frame**: on chr22, chr12 and chr1 the windows' spill holds the same rows as `main`'s in the same order,
+  compared in slices of 500,000 rows, and the summary, pairs and warnings are equal. The parts differ (one per
+  contig against one per window or two, so the spill is smaller), and so does the generation's key.
+- **The working copy** (each facet's graded rows and blocks on the contig, in the spill's stage until the contig is
+  done) is the run's transient disk cost: 0.65 GB on chr12, 1.16 GB on chr1.

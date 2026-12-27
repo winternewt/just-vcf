@@ -4,6 +4,18 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`DEFAULT_DISTANCE_CUT` is 1.3, was 1.5** (RM348 item 1, on 50 people held out of `1000g`). The rest of the
+  HGDP+1kGP read is done, one person at a time: 25 HGDP people of five populations `1000g` holds, 5 1000 Genomes people
+  outside both panels (ACB, PUR, PJL, CHS, IBS) and 20 Middle Easterners, whose group it lacks (docs/ANCESTRY_PANELS.md,
+  "Held-out people", replacing the 35-person tables: `range` draws each person's removed sites by their place in IID
+  order, so every earlier person drew anew). With every site read 29 of the 30 held in sit at 1.04 or less and the
+  Middle Easterners at 1.67 or more, so either cut flags the same people, among them an ACB person at 1.68 whom no cut
+  below that spares. With sites removed, over five draws to the coverage floor, 1.3 misses 7 of 400 Middle Eastern
+  placements against 31 at 1.5 and flags 23 of 600 held-in ones against 15: a false flag withholds, a miss answers
+  wrongly. The fine population holds at 0.77 to 0.90 to 80 % removed (0.87 with every site), the broad group at 1.00,
+  so the coverage floor stays. `within_panel` turns False for an estimate between 1.3 and 1.5 when no `distance_cut`
+  is passed. Test: `tests/test_ancestry_range.py::test_the_default_cut_flags_people_the_old_one_let_through` (fails
+  under 1.5). Minor (a default's value).
 - **A facet reading no more panel sites than the panel's online loadings is withheld** (RM348 item 2).
   `infer_ancestry` projects a facet on the sites it read alone (RM346); with no more of them than the panel's
   `dim_online` (40 at the defaults) their loadings span every one, the target's residual is zero by construction
@@ -98,7 +110,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   and 0.74 from 70 to 90 % removed on the sites read, the broad group 1.00 to 95 %, which keeps the coverage floor at
   80 %. Their distance ratio never reaches 1.2, and the 16 Middle Easterners' never falls below 1.15 (1.42 to 60 %
   removed): the default cut, 1.5, false-flags none of them, and 1.3 is supported too (a choice left to the lead). No
-  library change.
+  library change. Superseded by the 50-person read above, whose draws differ.
 
 - **A VCF Zarr store's kept key of a fixed Number above 1 comes back declared as written** (RM380, RM369 item 8). Such
   a key gets a dimension of its own in the store, as a key of `Number=.` does, so `load(store, keep_fields=...)`

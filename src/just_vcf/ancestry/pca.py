@@ -93,15 +93,16 @@ DISTANCE_SEED = 20261225
 """The seed of each comparison sample's draw, with the sample's row in the panel: the same sample is drawn the same
 way whichever others are drawn beside it (charter invariant 12)."""
 
-DEFAULT_DISTANCE_CUT = 1.5
+DEFAULT_DISTANCE_CUT = 1.3
 """`infer_ancestry`'s cut on `neighbour_distance_ratio`: above it a person lies beyond the range of the panel's own
-people of the group named (`within_panel` False). **Provisional**, 2026-12-25 (docs/ANCESTRY_PANELS.md). On real
-held-out genotypes, 60 people left out of an `aadr_ho` rebuild, none reaches 0.85, so every cut from 1.1 up flags
-none of them: that bounds the false flags and cannot choose the value. The value comes from `1000g` with people
-drawn from `hgdp_1kg`'s factors, where 1.5 flags 11 of 12 Middle Eastern people, whose group it lacks, against 2.6 %
-of people of populations it holds, and 1.3 catches no more of the first and twice as many of the second. Drawn
-people sit farther out than real ones, so those shares order the cuts rather than calibrating one. A caller wanting
-a stricter rule passes `distance_cut`."""
+people of the group named (`within_panel` False). Read off 50 real people held out of `1000g` (RM348, 2026-12-27;
+docs/ANCESTRY_PANELS.md, "Held-out people"): 30 of populations it holds, 20 Middle Easterners, whose group it lacks.
+With every site read, 29 of the 30 sit at 1.04 or less and the 20 at 1.67 or more, so any cut between flags the same
+people; the 30th, an admixed ACB person, sits at 1.68 and is flagged by either. With sites removed, over five draws to
+the coverage floor, 1.3 misses 7 of 400 Middle Eastern placements where 1.5 (the default until then) missed 31, and
+flags 23 of 600 held-in ones where 1.5 flagged 15. A false flag withholds and a miss answers wrongly, so the lower
+cut. On 60 people held out of an `aadr_ho` rebuild none reaches 0.85. A caller wanting another rule passes
+`distance_cut`."""
 
 RESOLUTIONS: frozenset[str] = frozenset({"superpop", "population"})
 """`superpop`: the panel's broad groups. `population`: its fine populations, where it has them."""

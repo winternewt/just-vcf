@@ -161,79 +161,102 @@ own Uyghurs and Kyrgyz, where `aadr_ho`'s own Eastern Asian samples are voted to
 Being outside the box is geography and the flag answers distance, so the two need not agree; whether that is the
 right answer for those people is the lead's to weigh.
 
-**The default, `DEFAULT_DISTANCE_CUT` = 1.5.** It is above every held-out person's ratio by a factor of 1.8, so on this
-panel its false-flag rate on real genotypes is 0 of 60. On `1000g` the reading is weaker, and is **drawn people, not held-out
-ones**: 217 people drawn from `hgdp_1kg`'s stored factors and placed at the 24,234 shared sites (2026-12-25, the
-proposal's trial repeated through `pca.panel_fit`, each person's own `1000g` row left in the reference, so the
-in-panel share below is a floor). Of 78 whose population `1000g` holds, 2.6 % are past 1.5 (5.1 % past 1.3); of 12
-Middle Eastern people, whose group it lacks, 11 are (the twelfth, a Druze placed EUR, sits at 1.30). A cut of 1.3
-catches no more of them and flags twice as many people the panel holds. Drawn people sit at another distance than
-real ones (median 0.9 against the fold's 0.64), so these shares order the cuts and do not calibrate one.
+**Drawn people on `1000g`**, before the held-out read: 217 people drawn from `hgdp_1kg`'s stored factors and placed
+at the 24,234 shared sites (2026-12-25, the proposal's trial repeated through `pca.panel_fit`, each person's own
+`1000g` row left in the reference). Of 78 whose population `1000g` holds, 2.6 % are past 1.5 (5.1 % past 1.3); of 12
+Middle Eastern people, whose group it lacks, 11 are (the twelfth, a Druze placed EUR, sits at 1.30). Drawn people sit
+at another distance than real ones (median 0.9 against the fold's 0.64), so these shares order the cuts and do not
+calibrate one. The default rests on the held-out read below.
 
-**The first five real held-out people on `1000g`** (2026-12-25, the HGDP+1kGP read above; three Druze and two
-Bedouin, each read through the loader at 47,808 to 48,329 of `1000g`'s 53,526 sites, 3.2 hours a person):
+**RM348's held-out read on `1000g`: 50 people** (2026-12-27; `scripts/ancestry_held_out.py curve` and `range`, every
+person read through the PLINK 2 loader at 47,623 to 48,542 of the panel's 53,526 sites). None is a `1000g`
+reference sample:
 
-| IID's population | leader | vote | ratio | rank |
-|---|---|---|---|---|
-| Druze (3) | EUR, EUR, EUR | 1.0, 1.0, 1.0 | 1.67, 1.76, 2.01 | 1.0 each |
-| Bedouin (2) | EUR, AMR | 0.9, 0.5 | 2.45, 3.04 | 1.0 each |
+- 25 HGDP people of five populations `1000g` holds under its own labels, 5 each: Yoruba (YRI), Han (CHB or CHS),
+  Japanese (JPT), Tuscan (TSI), Dai (CDX). 817 of HGDP's 819 are `hgdp_1kg` reference samples, so these are held out
+  of `1000g` only.
+- 5 1000 Genomes people of five more populations it holds, one each: ACB, PUR, PJL, CHS, IBS. All five are on the
+  release's KING-cut list (`GRCh38_HGDP+1kGP.king.cutoff.out.id`, relatives PLINK left out of both panels), the only
+  people here outside both panels' reference samples; each has a relative inside them.
+- 20 Middle Easterners of four populations, 5 each: Bedouin, Druze, Mozabite, Palestinian, a broad group `1000g` lacks.
 
-Every one is named a group `1000g` does not hold, three of them by a unanimous vote of all 20 neighbours, and every
-one is flagged at 1.5 and at every cut up to 1.6, each farther from the group's own people than any of the 20
-compared with. The drawn Middle Easterners' ratios (median 2.05) bracket these; real people are not systematically
-nearer. Five people is five people, and none of them is a person `1000g` *does* hold, so this bounds the misses and
-not the false flags.
+31 of the 50 were read by RM363's whole-fileset load on 2026-12-25, while the fileset sat on
+`/data/just-dna-cache/hgdp1kgp` (moved to `/cache` that day, every file's sha256 checked); their dosages on `/cache`
+equal RM363's own files byte for byte. The other 19 were read by the restricted load (RM372, RM380), HGDP00557 both
+ways, bit for bit.
 
-**RM348's held-out curve on `1000g`** (2026-12-25, RM380; `scripts/ancestry_held_out.py curve` and `range`, seed
-20261225, defaults otherwise). 35 HGDP people, none of them a `1000g` reference sample: 19 of five populations
-`1000g` holds under its own labels (Yoruba as YRI, Han as CHB or CHS, Japanese as JPT, Tuscan as TSI, Dai as CDX;
-4, 3, 4, 4 and 4 people) and 16 Middle Easterners of four (Bedouin, Druze, Mozabite, Palestinian, 4 each), a broad
-group it lacks. 31 were read by RM363's whole-fileset load and 4 more Dai by the restricted load, each at 47,623 to
-48,404 of the panel's 53,526 sites; the other 10 of RM363's 45 were not read (about 70 minutes each beside other
-agents' runs). Fine population and broad group are scored on the 19, "as with every site" on all 35:
+The curve, fine population and broad group scored on the 30 held in, "as with every site" on all 50 (seed 20261225):
 
 | Sites removed | 0 | 20 % | 40 % | 60 % | 70 % | 80 % | 90 % | 95 % |
 |---|---|---|---|---|---|---|---|---|
-| fine population, sites read alone | 0.84 | 0.79 | 0.79 | 0.84 | 0.74 | 0.74 | 0.74 | 0.63 |
-| fine population, mean at unread sites | 0.63 | 0.32 | 0.32 | 0.16 | 0 | 0 | 0 | 0 |
+| fine population, sites read alone | 0.87 | 0.87 | 0.83 | 0.80 | 0.77 | 0.80 | 0.77 | 0.70 |
+| fine population, mean at unread sites | 0.70 | 0.40 | 0.40 | 0.27 | 0.07 | 0.07 | 0.03 | 0.03 |
 | broad group, sites read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| broad group, mean at unread sites | 1.00 | 0.79 | 0.79 | 0.79 | 0.21 | 0.21 | 0 | 0 |
-| same fine population as with every site (35), read alone | 1.00 | 0.97 | 0.97 | 0.89 | 0.89 | 0.89 | 0.83 | 0.74 |
-| same broad group as with every site (35), read alone | 1.00 | 1.00 | 0.97 | 0.94 | 0.94 | 0.94 | 0.94 | 0.94 |
+| broad group, mean at unread sites | 1.00 | 0.80 | 0.80 | 0.80 | 0.27 | 0.20 | 0.03 | 0.03 |
+| same fine population as with every site (50), read alone | 1.00 | 1.00 | 0.98 | 0.94 | 0.92 | 0.94 | 0.90 | 0.78 |
+| same broad group as with every site (50), read alone | 1.00 | 1.00 | 0.98 | 0.98 | 0.98 | 0.98 | 0.96 | 0.94 |
 
-So on real held-out genotypes the projection on the sites read keeps every broad group to 95 % removed and the fine
-population near its baseline to 60 %, slipping by a tenth from 70 % (0.84 to 0.74), which is where the coverage
-floor (`DEFAULT_COVERAGE_FLOOR`, 80 % removed) sits; the curve supports keeping it there. The baseline (0.84) is the
-drawn people's 0.62 corrected: real people carry more than the stored factors. It agrees with just-dna-lite's
-five-fold held-out run (0.80 at 0 %, 0.77 to 0.79 to 60 %). Nineteen people of five populations is a small sample,
-and the three misplaced with every site read are voted a neighbouring population (two Yoruba as ESN, one Han as
-KHV).
+Four more seeds (1 to 4) put the fine population at 0.77 to 0.90 from 20 to 80 % removed and the broad group at 1.00
+throughout, 0.97 once at 95 %. So the projection on the sites read keeps every broad group to 95 % removed and the
+fine population within a tenth of its baseline (0.87) to 80 %, where the coverage floor (`DEFAULT_COVERAGE_FLOOR`)
+sits; the curve supports keeping it there. The baseline agrees with just-dna-lite's five-fold held-out run (0.80 at
+0 %, 0.77 to 0.79 to 60 %). The four misplaced with every site read are voted a neighbouring population (three
+Yoruba as ESN, one Han as KHV).
 
-The distance ratio on the same people (`range`; `neighbour_distance_ratio`, the cut's quantity), per person:
+The distance ratio (`range`; `neighbour_distance_ratio`, the cut's quantity). At every site read it does not depend
+on the draw:
 
-| Sites removed | 0 | 40 % | 60 % | 80 % | 90 % |
+| With every site read | n | lowest | median | highest | above 1.3 | above 1.5 |
+|---|---|---|---|---|---|---|
+| held in, HGDP | 25 | 0.23 | 0.50 | 1.04 | 0 | 0 |
+| held in, 1000 Genomes | 5 | 0.43 | 0.87 | 1.68 | 1 | 1 |
+| Middle East | 20 | 1.67 | 2.26 | 3.04 | 20 | 20 |
+
+The held-in person past both cuts is HG01881, an ACB person voted AFR by all 20 neighbours, at 1.68. It is no
+artefact of the panel or the resolution: 1.73 on `hgdp_1kg`, which also leaves the five 1000 Genomes people out, and
+1.75 against its own fine population (voted ACB, 12 of 20). The other 29 sit at 1.04 or less, the Middle Easterners
+at 1.67 or more (EUR for 14, AMR for 6). With every site read no cut separates the two sides: any cut from 1.05 to
+1.66 flags all 20 Middle Easterners and HG01881 alone of the 30.
+
+With sites removed, the draw moves the ratio, so the counts below sum five draws (seeds 20261225 and 1 to 4; per
+draw, 30 held-in people and 20 Middle Easterners). 90 % removed is past the coverage floor, where `infer_ancestry`
+answers `too_few_sites`, so it does not count here:
+
+| Sites removed | 0 | 40 % | 60 % | 80 % | 0 to 80 % |
 |---|---|---|---|---|---|
-| held in (19): highest ratio | 1.04 | 1.08 | 0.99 | 1.16 | 1.05 |
-| held in: median | 0.55 | 0.61 | 0.55 | 0.65 | 0.77 |
-| Middle East (16): lowest ratio | 1.67 | 1.42 | 1.49 | 1.26 | 1.15 |
-| Middle East: share above 1.5 | 1.00 | 0.94 | 0.94 | 0.81 | 0.62 |
-| Middle East: share above 1.3 | 1.00 | 1.00 | 1.00 | 0.94 | 0.81 |
+| held in flagged at 1.3 (of 150) | 5 | 5 | 6 | 7 | 23 |
+| held in flagged at 1.5 (of 150) | 5 | 4 | 5 | 1 | 15 |
+| Middle East missed at 1.3 (of 100) | 0 | 0 | 2 | 5 | 7 |
+| Middle East missed at 1.5 (of 100) | 0 | 2 | 10 | 19 | 31 |
+| held in, highest ratio but HG01881 | 1.04 | 1.18 | 1.32 | 1.36 | |
+| HG01881 | 1.68 | 1.48 to 1.69 | 1.52 to 1.77 | 1.26 to 1.51 | |
+| Middle East, lowest ratio | 1.67 | 1.46 | 1.28 | 1.21 | |
 
-No held-in person reaches 1.2 at any coverage, and every one is voted its own broad group. The Middle Easterners are
-all placed in a group `1000g` holds (EUR for 11, AMR for 5) and all flagged at 1.5 with every site read; with sites
-removed some drift toward the nearest group, Druze the soonest (HGDP00557 at 1.26 with 80 % removed).
+At 1.4 the totals are 17 and 16. These figures replace the 35-person table of 2026-12-25 (5b05733): `range` hands
+each person a random draw by their place in IID order, and the 1000 Genomes IIDs sort first, so every earlier person
+drew another set of sites removed (HGDP01164 at 80 %: 1.16 then, 0.98 in this draw). The draw-free column, every site
+read, is unchanged for the 35.
 
-**The cut these support.** `DEFAULT_DISTANCE_CUT` = 1.5 false-flags none of the 19 at any coverage, so its
-false-flag side on real held-out genotypes is now measured on two panels (0 of 60 on the AADR fold, 0 of 19 here).
-It misses more as coverage falls (1 of 16 at 40 %, 3 at 80 %, 6 at 90 %). A cut of 1.3 would also flag none of the
-19 (their highest, 1.16, is 0.14 below it) and miss none of the 16 to 60 % removed (1 at 80 %, 3 at 90 %): the
-held-out data support 1.3 as well as 1.5, and 1.3 catches more of the people whose group the panel lacks. The margin
-under 1.3 rests on 19 people of five populations, against 60 on the AADR fold (highest 0.84), so 1.3 is the lower
-bound these numbers support, not a measured optimum. The default stays 1.5 here; moving it is the lead's call.
+**The default, `DEFAULT_DISTANCE_CUT` = 1.3** (1.5 until RM348). At every site read the two cuts flag the same people
+here. With sites removed, over five draws, 1.3 misses 7 Middle Eastern placements where 1.5 misses 31, and flags 23
+held-in ones where 1.5 flags 15: 30 errors against 46. Its 8 extra flags lie between 1.32 and 1.48, all but one
+at 60 or 80 % removed: HG01881 four times, a Dai person twice, the PJL person and a Han person once each. The kind of error decides it too. A false flag
+withholds: the group is still named, `within_panel` is False, and a caller who withholds on it says nothing about a
+person the panel does hold. A miss answers: `within_panel` is True for a person whose group the panel lacks, and the
+group named is wrong. Withholding is the error the library prefers. On the AADR fold no held-out person reaches 0.85
+(0 of 60 flagged at either cut), and 1.3 flags 0.42 of the people from outside its box against 0.40 at 1.5.
+
+What the cut does not cover: with every site read, HG01881 is flagged at any cut below 1.68, so an admixed person
+whose population the panel holds can still be named beyond its range, and the reason is not settled (ACB's own
+reference samples may sit nearer each other than this person sits to them). The one PUR person sits at 0.87 to 1.01
+to 80 % removed, under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
+the near side of the cut: these numbers support 1.3 over 1.5 and do not calibrate it further.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut
-at 1.2: at 1.5 some of the missing group would pass. They check the rule, not the default.
+at 1.2: at 1.5 some of the missing group would pass, and at 1.3 some with sites removed. They check the rule, not the
+default, except one (`test_the_default_cut_flags_people_the_old_one_let_through`), which places two people of the
+missing group between 1.3 and 1.5 to show the default is the cut `infer_ancestry` applies.
 
 `infer_ancestry` reports the neighbour vote and its margin, the centroid proportions and the projected
 PC coordinates, and by default their uncertainty from a leave-one-chromosome-out jackknife: the facet

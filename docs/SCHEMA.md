@@ -5820,7 +5820,9 @@ GenoPred, GPL-3.0, with none of its code).
   lies far from both and is flagged too; `proportions` say the mixture.
 - **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
   not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
-  dimensions and sit at another distance than real ones.
+  dimensions and sit at another distance than real ones. It is 1.3 since RM348 (50 people held out of `1000g`; 1.5
+  before): with every site read it flags the same people 1.5 does, and with sites removed it misses fewer of the
+  people whose group the panel lacks for a few more flags of people it holds, the error that withholds.
 - **Cost:** k more projections on the facet's sites, each like a jackknife replicate, at one BLAS thread.
 - `prive_qp` measures no distance: its fields stay null. A `consensus` carries `within_panel` as the Kleene AND of
   the estimates whose readings it used (`within_all`), and does not count a far placement as full evidence: where
@@ -5894,6 +5896,10 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-27, RM348 item 1: `DEFAULT_DISTANCE_CUT` 1.3, was 1.5): no column changes. **Values
+  change**: `within_panel` is False for an answered `pca_knn` estimate whose `neighbour_distance_ratio` lies above 1.3
+  and at or below 1.5, where it was True, when the caller passes no `distance_cut` ("Whether a person lies within a
+  panel's range").
 - **No version change** (2026-12-26, RM348 item 2: a facet reading no more sites than `dim_online`): no column
   changes. **Values change**: `infer_ancestry` answers such a facet `too_few_sites` (an existing reason; the
   `detail` names the panel's `dim_online`), whatever `coverage_floor`, where it placed it from a projection whose

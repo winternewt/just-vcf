@@ -65,7 +65,7 @@ holds up (a smaller whole genome, if the classifier allows one). (3) `somalier_r
 hom-ref to somalier (read from the code, not run): run it on a masked facet and fix what it shows.
 
 ## RM384 — PLINK leftovers judged not worth building yet (after RM380)
-**State:** unattended · **Owner:** lead
+**State:** waits until 2027-01-27 (reread then: build any leftover a real file has met since, cancel the rest) · **Owner:** lead
 
 Severity: low · Status: not started; RM380's not-built items, each with the reason it gave (9ba490c)
 
@@ -77,7 +77,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM388 — `consensus`'s call agrees with its own `gp`
-**State:** building; on branch rm388-gt-gp · **Owner:** lead
+**State:** building; on branch rm388-gt-gp, built, merging (full suite on both majors) · **Owner:** lead
 
 Severity: low · Status: not started; RM387's residual (2026-12-26)
 
@@ -85,18 +85,6 @@ The call `gt` is the argmax of the Float64 posterior, but `gp` is written as Flo
 on a tie) disagrees with `gt` at 100 of chr22's 117,887 alleles and 44 of chr1's 670,859 on RM387's branch (172 and 277 on
 main; RM371's minted HG002 cuts). Decide where the two must agree (round `gp` so its top is `gt`, or write Float64), test the
 agreement over RM387's tie cases, and count against RM387 on the same cuts. Scripts: /cache/just-dna-cache/rm387.
-
-## RM389 — One reference store on /cache: rm381's, rm374's copy retired after a hash match
-**State:** unattended · **Owner:** lead
-
-Severity: low · Status: not started; /cache at 88-97% (the pm, 2026-12-27)
-
-RM381 copied RM374's rebuilt GRCh37/GRCh38 refget store into /cache/just-dna-cache/rm381/reference and added GRCh36 and
-CHM13, so /cache holds GRCh37/38 twice (rm374/reference, 3.8 GB with its scratch). Check that every GRCh37/38 sequence
-file in rm381's store matches rm374's by hash, and that the opt-in tests that name rm374's store (docs/PROVENANCE.md,
-docs/DATA_DIGESTS.md, docs/METHOD_ATLAS.md) read the same on rm381's with its extra assemblies present; then repoint those
-docs at rm381 and hand rm374's folder to the person as a pasteable removal line. If the extra assemblies change an opt-in
-test's answer, say which and keep both. The default just-vcf cache now fills /cache too (898650b), so the room matters.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

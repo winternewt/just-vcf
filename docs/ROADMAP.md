@@ -72,6 +72,93 @@ sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut
 people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
+## RM391 — What just-dna-lite imports from us stays put through 0.3.0, and gets public names
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day.
+
+just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so 0.3.0 reaches it. Its shipped source imports
+`ancestry.pca` (`PcaPanel`, `load_pca_panel`, `panel_paths`, `project_restricted`), `ancestry.sites` (`facet_of`,
+`site_dosages`), four names of the private `ancestry._projection` (`DEFAULT_MISSING`, `ReferencePCA`, `project_samples`,
+`standardize`), and outside ancestry `formats.get_spec`, `formats.spec.Family`, `schema` (`CallsetType`, `ContentFilter`),
+`karyotype` (`DEPTH_REFERENCE_CHROM`, `XCopies`, `estimate`, `measure`) and `loaders.vcf.FORMATS`; its tests and scripts
+add `_projection`'s `oadp`, `svd_eigcov`, `ref_aug_procrustes`, `svd_online_from_projection`, `build_reference_pca`,
+plus `ancestry.pca.build_pca_panel`, `assembly.infer_assembly`, `assembly.ASSEMBLY_LENGTHS` and `bgzf.compress_block`
+(read from its imports at bdbfbfd2, never its method code). (1) A test that imports exactly that list, so a refactor
+that moves one fails here first. (2) Public names in `just_vcf.ancestry` (curated `__all__`) for the private ones lite
+uses, the private names kept as they are beside them. (3) The private names go only in a release after lite has moved
+off them, said in CHANGELOG and told to lite's pm.
+
+## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
+
+just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
+hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
+filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
+`annotation/restoration.py` (the person's own code, MIT here per CLAUDE.md §3), never its ancestry method code. Where they
+differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
+leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
+
+## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
+
+One documented layout for every panel the D21 estimators read: allele frequencies or counts per group per site, or PCA
+loadings, with the method name, parameters, group labels, version, licence record and a content hash; a loader that
+refuses a file whose hash or shape does not hold. Agreed with just-dna-compiler's pm before it is frozen, so a compiler
+module (their D42) can hand over the same file. The code that builds panels from public sources (HGDP+1kGP, AADR) is
+ours, so the estimators' tests run on panels we build; just-dna-lite's own derived files only in opt-in local runs, never
+committed (their gnomAD and PGS Catalog licences are unreviewed).
+
+## RM394 — A frequency classifier and a group mixture with a block bootstrap
+**State:** after RM392 and RM393 · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: two days.
+
+Behind `[ancestry]`, on a panel file the caller passes (RM393): (1) the likelihood of a facet's genotypes under each
+group's allele frequencies, small groups shrunk, one temperature, for any set of groups (just-dna-lite's
+`european_population`); (2) maximum-likelihood shares over fixed group frequencies with a block bootstrap and shares
+summed over groups (its `gnomad_mixture`). Reimplemented from the published methods and lite's documented behaviour
+(the proposal's route 2, the default until the person chooses): the builder never opens lite's method code. Each answers
+unknown with a reason (too few sites, a panel that does not fit). Controls that must fail: the groups' labels shuffled, a
+person from outside the panel. Done when the two public genomes (Zenodo 18370498, 19487816) give lite's published
+results on the same panel, or the difference is explained from its documents.
+
+## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
+**State:** after RM393 · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: two days.
+
+Behind `[ancestry]`, from AADR-derived counts: (1) least-squares shares over ancient sources with each source's sampling
+noise taken off, and a fit distance that says when no mix fits (lite's `ancient_mixture`); (2) an f4 ratio with a block
+jackknife and its error (its `neanderthal_share`). First check that the AADR release we read carries the archaic genomes
+and an outgroup the ratio needs; if not, say which file is needed and from where. Route, controls and done-when as
+RM394.
+
+## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
+**State:** after RM394 and RM395 · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day and a half.
+
+(1) On the PCA panels: a neighbour vote weighted by distance over up to 30 axes, one temperature calibrated on held-out
+people, twin populations merged into one label, and a "not close" cut beside `within_panel` (lite's `fine_population`).
+(2) Gates: a function over estimates that answers yes, no or unknown with its reason (Kleene), e.g. "read as European"
+before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
+Route and controls as RM394.
+
+## RM397 — just-dna-lite gives the same ancestry answers through ours
+**State:** after RM396 · **Owner:** lead
+
+Severity: medium · Status: not started; D21's done-when (2026-12-27). Size: half a day.
+
+Every estimator of RM394 to RM396 reproduces lite's published results on the two public genomes, or the difference is
+in docs/ANCESTRY_PANELS.md; lite's held-out accuracy tables reproduced where the reference people are public; both polars
+majors pass and `import just_vcf` still works without numpy. Then tell lite's pm which of our names replace each of its
+estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

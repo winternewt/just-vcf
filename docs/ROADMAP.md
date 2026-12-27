@@ -76,18 +76,6 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
-## RM387 — `consensus`'s copies from exact per-site sums, its ties broken explicitly
-**State:** building; on branch rm387-exact-copies, built; its merge suite waits for the person film hold (sysadmin 655330611) · **Owner:** lead
-
-Severity: low · Status: not started; RM386's residual (2026-12-26)
-
-`_vector_copies` sums floats with `group_by`, whose order follows the frame polars is given: RM386's windows change
-`support.confidence` in the last bit (chr1: 116 of 670,859 alleles, at most 6.4e-15 relative), and threads can too. Summing
-each site's own list (`list.sum`) makes the answer independent of the frame (shown on chr22: 0 cells differ across 72 slices),
-but flips the copies at 29 chr22 alleles that are exact ties the group sums happened to break. Deterministic output is
-load-bearing (CLAUDE.md §5): sum per site, break a tie by a stated rule (never by summation order), bump `CONSENSUS_VERSION`,
-and count on RM371's chr22 and chr1 cuts how many calls the stated rule moves against main. Scripts: /cache/just-dna-cache/rm386.
-
 ## RM388 — `consensus`'s call agrees with its own `gp`
 **State:** after RM387 · **Owner:** lead
 

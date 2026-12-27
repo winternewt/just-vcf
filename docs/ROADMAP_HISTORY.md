@@ -2794,3 +2794,17 @@ stretch (an SV with END in `calls`) makes its window as long as itself: hand suc
 `readings` and `consensus` alike, with a test of a long deletion across several windows. Output identical to the whole-contig
 reading on RM371's cuts (/cache/just-dna-cache/rm371, RM385's scripts in /cache/just-dna-cache/rm385/scripts).
 
+
+## RM387 — `consensus`'s copies from exact per-site sums, its ties broken explicitly
+**Ended:** 2026-12-27 · done in 64caff6, residuals: RM388
+**State:** building; on branch rm387-exact-copies, built; its merge suite waits for the person film hold (sysadmin 655330611) · **Owner:** lead
+
+Severity: low · Status: not started; RM386's residual (2026-12-26)
+
+`_vector_copies` sums floats with `group_by`, whose order follows the frame polars is given: RM386's windows change
+`support.confidence` in the last bit (chr1: 116 of 670,859 alleles, at most 6.4e-15 relative), and threads can too. Summing
+each site's own list (`list.sum`) makes the answer independent of the frame (shown on chr22: 0 cells differ across 72 slices),
+but flips the copies at 29 chr22 alleles that are exact ties the group sums happened to break. Deterministic output is
+load-bearing (CLAUDE.md §5): sum per site, break a tie by a stated rule (never by summation order), bump `CONSENSUS_VERSION`,
+and count on RM371's chr22 and chr1 cuts how many calls the stated rule moves against main. Scripts: /cache/just-dna-cache/rm386.
+

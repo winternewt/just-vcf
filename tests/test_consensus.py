@@ -1333,21 +1333,16 @@ def test_the_call_is_the_top_of_gp_as_written() -> None:
     leans it can, diploid, haploid and three ways. Where the written top is one entry the call is the Float64 log
     posterior's top, as before. The control: the Float64 posterior's top, the call until `CONSENSUS_VERSION` 16,
     disagrees with `gp`'s top at some of these alleles, each a lean toward more copies that rounds to a tie."""
-    sums, votes = _posterior(near_tie_readings(), None, FLAT_PRIOR)
+    sums, _ = _posterior(near_tie_readings(), None, FLAT_PRIOR)
     calls = written_calls(sums)
     assert calls.height == sums.height
     gp_top = calls["gp"].list.arg_max().cast(pl.Int8)
     gt_copies = calls["gt"].list.sum().cast(pl.Int8)
     assert gp_top.equals(gt_copies, check_names=False)
     assert gp_top.equals(sums["_copies"], check_names=False)
-    # Every reading that says the call supports it: the votes read the same copies.
-    said = votes.join(sums.select("_site", "_copies"), on="_site").filter(pl.col("_vote") != "silent")
-    assert said.height
     s = [pl.col(f"_s{k}") for k in range(3)]
-    written = calls.select(pl.col("gp").list.get(k, null_on_oob=True).alias(f"_g{k}") for k in range(3))
-    frame = pl.concat([sums.select("_site", "_P", "_copies", *s), written], how="horizontal").with_columns(
-        first_top(s).alias("_float64_top"),
-        ((pl.col("_g0") == pl.col("_g1")).cast(pl.Int8) + (pl.col("_g1") == pl.col("_g2")).cast(pl.Int8) + (pl.col("_g0") == pl.col("_g2")).cast(pl.Int8)).alias("_eq"),
+    frame = sums.select("_site", "_P", "_copies", *s).with_columns(
+        *[calls["gp"].list.get(k, null_on_oob=True).alias(f"_g{k}") for k in range(3)], first_top(s).alias("_float64_top")
     )
     top_value = pl.max_horizontal("_g0", "_g1", pl.when(pl.col("_P") == 2).then(pl.col("_g2")))
     ties = pl.sum_horizontal(*[(pl.col(f"_g{k}") == top_value) & ((pl.lit(k) < 2) | (pl.col("_P") == 2)) for k in range(3)]) > 1

@@ -5458,8 +5458,9 @@ they were `group_by` sums, which add in the order of the frame's rows: three fac
 one rate tied or not by which facet came first by `facet_id`. On a tie the call is the fewer copies, and so is what a
 facet says where its own distribution ties at the top (it then supports or contradicts the call by that): the
 readings and the prior do not choose there, and a copy of the ALT is a claim the evidence has to make; it is also the
-first genotype on a tie, as `genotype_index` takes it. Where the exact sums differ by more, however little, the larger
-wins. Rejected: the higher prior, which a flat prior cannot break and which a population prior has already weighed
+first genotype on a tie, as `genotype_index` takes it. Where the exact sums differ by more, the larger wins wherever
+`gp` can write the difference; where it cannot, the written entries tie and the call is the fewer copies (RM388,
+below). Rejected: the higher prior, which a flat prior cannot break and which a population prior has already weighed
 into the tied entries; any fixed order of adding (the facets' `facet_id` order, or ascending values, RM387's first
 build), the same in every window but still rounding a tie of unlike terms one way or the other (ascending called one
 copy at 16 chr22 alleles that tie under the correctly rounded sum); a tolerance in log space, a threshold of its own
@@ -5467,6 +5468,28 @@ choosing that the evidence does not state. Measured against `CONSENSUS_VERSION` 
 (docs/GRID_TRIALS.md, RM387): 72 of 117,887 calls moved on chr22 and 233 of 670,859 on chr1, every one a tie the
 new sums read and the old broke, now the fewer copies; `confidence` moved beyond 1e-12 at 3 and 29 alleles, none past
 1e-12 relative, none with its call.
+
+**The call is `gp`'s own top** (RM388, `CONSENSUS_VERSION` 16). The most probable copies, which `gt`, `gt_alleles` and
+the support's `copies` give, are the top of the posterior as `gp` writes it, in Float32, the fewer copies where two
+entries round to one value; the votes and `confidence` are taken against that call. A reader taking `gp`'s top, the
+first on a tie as `genotype_evidence` does, reads `gt` at every allele. Until 16 the call was the top of the Float64 log
+posterior, and where two entries differed there by less than Float32 can write (about 3e-8 near a probability of a
+half), `gp` tied them while `gt` called the more copies: at 100 of 117,887 chr22 alleles and 44 of 670,859 chr1 alleles
+on RM371's minted HG002 cuts, each now the fewer copies. The rule is the tie rule above, read on the posterior the facet
+states: the readings do not choose between copies its evidence cannot tell apart, and a copy of the ALT is a claim the
+evidence has to make. Float32 is the resolution of the shape the facet is written in, not a threshold of the rule's own
+choosing. The readings can state a finer lean (a PL of 120 states a share of 1e-12 exactly; the moved alleles' Float64
+probabilities were 9e-16 to 2.5e-8 apart) and the log posterior carries it, but the facet cannot, and its call says what
+the facet says. This reverses RM387's "however little, the larger wins" where the difference is below what `gp` writes.
+Rejected: `gp` in Float64,
+which retypes the `list[f32]` column every facet's `calls` share (Decision 3, `SCHEMA_VERSION`), a break of every
+facet's shape and of the store for the consensus's last bits (it would have been total on these cuts, where the
+Float64 probabilities' top was the call at every allele, though `exp` and the division can round two entries to one);
+`gp` rounded so that its top is `gt` (the call's entry one Float32 step up, or the entries tied with it one step down:
+each within a unit of its Float64 value at all 144 alleles), which moves no call but bends the written evidence toward
+its summary, so that `gt` and `gp` agree by construction and `gp` no longer stands for the call it gives (charter 7:
+the vector is the evidence); and leaving the two apart, so that two readers of one facet name two genotypes.
+Measured in docs/GRID_TRIALS.md, RM388.
 
 **A population prior** (`prior=AlleleFrequencyPrior(name=, assembly_label=, frequencies=)`, desk
 #96). Which catalogue to use, and whether to use one, is the person's decision: nothing is downloaded
@@ -5505,11 +5528,11 @@ builds over parents in other states apart. Rejected: digesting the parents' stat
 allele in canonical order: `alts = [alt]`, `source_alleles = [REF, ALT]`, `source_ref` the REF,
 `ref` the same where a parent read it from the reference (charter 10), `ref_check = not_run`, `gp` the
 posterior (VCF genotype order over `[REF, ALT]`), `gt` and `gt_alleles` its most probable genotype
-(the fewer copies on a tie), `evidence_basis = assay`, the rest null. `genotype_evidence` grades
+as `gp` writes it (its top, the fewer copies on a tie, RM388), `evidence_basis = assay`, the rest null. `genotype_evidence` grades
 every row `gp`. `blocks` is empty.
 
 **`Consensus.support`**, one row per `calls` row in its order: `chrom`, `pos`, `ref`, `alt`,
-`variant_class`, `ploidy`, `copies` (the most probable), `confidence` (`-10·log10(1 − p)` of it from
+`variant_class`, `ploidy`, `copies` (the most probable, `gt`'s), `confidence` (`-10·log10(1 − p)` of it from
 the log-space posterior: `gp` is Float32 and rounds a remainder below about 1e-45 to zero, which
 `genotype_evidence` then reads as infinite), `facets`, `supported`, `contradicted`, `silent` (they
 sum to `facets`), `defaulted`, `gp_as_likelihood` and `banded` (the speaking facets read with a

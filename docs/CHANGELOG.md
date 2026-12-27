@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`consensus`'s call is the top of its `gp` as written** (RM388, `CONSENSUS_VERSION` 16). The call was the top of the
+  Float64 posterior while `gp` is written in Float32, so where two entries differed by less than Float32 can write,
+  `gp`'s own top (the first on a tie, as `genotype_evidence` reads it) was another genotype than `gt`. The most probable
+  copies are now taken from the Float32 probabilities, the fewer on a tie (RM387's rule), and `gt`, `gt_alleles`,
+  `support.copies`, the votes and `confidence` follow them; `gp` is unchanged, still `list[f32]`. On RM371's minted
+  HG002 cuts 100 of 117,887 calls moved on chr22 and 44 of 670,859 on chr1, every one to the fewer copies, and no `gp`
+  value changed (docs/GRID_TRIALS.md, RM388; docs/SCHEMA.md "The call is `gp`'s own top" has the options turned down).
+  A consensus facet made before has another `facet_id`, and `readings`' spills, keyed by `CONSENSUS_VERSION`, are
+  written again with the same values. Patch.
 - **`consensus` sums each site's values correctly rounded, and a tie between copies goes to the fewer** (RM387,
   `CONSENSUS_VERSION` 15). A vector's copies and an allele's log posterior were `group_by` sums, added in the order of
   the frame's rows, so `support.confidence` moved in the last bit with the window a site fell in and the thread count,

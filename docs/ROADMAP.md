@@ -10,7 +10,7 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
 ## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** building; on branch rm348-heldout-rest (the 15 unread held-out people one at a time, items 2 and 3) · **Owner:** lead
+**State:** building; on branch rm348-heldout-rest, built, merging (full suite on both majors) · **Owner:** lead
 
 Severity: low · Status: not started; RM346's residuals
 
@@ -75,6 +75,18 @@ under `##chrSet` (no source of them exists), (7) a three-ALT record in the test 
 no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (changes `resolve_ref`'s contig check; no real
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
+
+## RM390 — Held-out ancestry: each person's draw keyed by IID, and admixed held-out people read
+**State:** after RM348 · **Owner:** lead
+
+Severity: low · Status: not started; RM348's residuals (2026-12-27)
+
+(1) `range` and `curve` give each person their random sites by their place in the roster, so adding people redraws
+everyone and the tables in docs/ANCESTRY_PANELS.md change with no change to the code: key each draw by the IID (and the
+seed), test that a person's sites stay the same when others are added. (2) HG01881 (ACB, voted AFR by all 20 neighbours)
+sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut below that: read more admixed held-out
+people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
+admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

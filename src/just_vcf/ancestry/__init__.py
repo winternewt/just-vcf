@@ -2,10 +2,16 @@
 
 Behind the `[ancestry]` extra (numpy, and threadpoolctl to run the jackknife's replicates at one BLAS
 thread). `just_vcf` itself never imports this package; import it as
-`just_vcf.ancestry`. Every function takes a `Loaded` and answers with an `AncestryEstimate`, which is
-an estimate with its uncertainty and its site counts, or unknown with a reason. A facet is matched to a
-panel on its own `assembly_label`; a facet without one, or on another assembly, is never matched on an
+`just_vcf.ancestry`. Every inference function takes a `Loaded` and answers with an `AncestryEstimate`,
+which is an estimate with its uncertainty and its site counts, or unknown with a reason. A facet is matched
+to a panel on its own `assembly_label`; a facet without one, or on another assembly, is never matched on an
 assumed build.
+
+Beneath them, the reference PCA itself works on numpy matrices of dosages, with no `Loaded`:
+`build_reference_pca` makes a `ReferencePCA` from a (sites x people) matrix, `standardize` scales a matrix
+per site against it, `project_samples` places people on it with FRAPOSA's shrinkage correction, and
+`DEFAULT_MISSING` is the dosage that marks a site unread. They are public since RM391 under the names
+`just_vcf.ancestry._projection` gave them, which stay there as the same objects through 0.3.0.
 
 Ported from just-prs `ancestry/` (docs/PROVENANCE.md), without its `PRSCatalog` wrappers and without
 its Hugging Face download: a panel is a local path the caller passes. `build_aadr_panel` builds one
@@ -27,6 +33,13 @@ except ImportError as error:
         "`uv add 'just-vcf[ancestry]'` or `pip install 'just-vcf[ancestry]'`"
     ) from error
 
+from just_vcf.ancestry._projection import (
+    DEFAULT_MISSING,
+    ReferencePCA,
+    build_reference_pca,
+    project_samples,
+    standardize,
+)
 from just_vcf.ancestry.aadr import (
     AADR_REGIONS,
     INDIVIDUAL_EXCLUSIONS,
@@ -80,6 +93,7 @@ __all__ = [
     "DEFAULT_DIM_REF",
     "DEFAULT_DISTANCE_CUT",
     "DEFAULT_KNN_K",
+    "DEFAULT_MISSING",
     "ERROR_METHODS",
     "INDIVIDUAL_EXCLUSIONS",
     "JACKKNIFE_REASONS",
@@ -98,10 +112,12 @@ __all__ = [
     "PanelBuild",
     "PcaPanel",
     "PriveBuild",
+    "ReferencePCA",
     "WitnessReading",
     "build_aadr_panel",
     "build_pca_panel",
     "build_prive_reference",
+    "build_reference_pca",
     "consensus",
     "continental_of",
     "group_label_flag",
@@ -109,6 +125,8 @@ __all__ = [
     "load_pca_panel",
     "panel_assemblies",
     "prive_proportions",
+    "project_samples",
     "region_of",
+    "standardize",
     "to_continental",
 ]

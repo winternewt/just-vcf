@@ -1,14 +1,18 @@
 """The names just-dna-lite imports from just-vcf stay where they are, as the kind of object it uses (RM391).
 
-just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so every release reaches it. The tables below are written
-out by hand from its import lines (read at just-dna-lite bdbfbfd2, its imports only, never its method code; docs/ROADMAP.md
-RM391), never derived from our own `__all__`, so a refactor that moves, renames or retypes one of them fails here before
-it fails there. A name leaves a table only in a release after just-dna-lite has moved off it (docs/CHANGELOG.md).
+just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so every release reaches it. The tables below are
+written out by hand from its import lines (read at just-dna-lite bdbfbfd2, its imports only, never its method code;
+docs/ROADMAP.md RM391), never derived from our own `__all__`, so a refactor that moves, renames or retypes one of them
+fails here before it fails there. A name leaves a table only in a release after just-dna-lite has moved off it
+(docs/CHANGELOG.md).
 
 `LITE_IMPORTS` is RM391's list: the `from just_vcf.<module> import <name>` lines of its shipped code, tests and scripts.
 `LITE_ATTRIBUTES` is what it reaches as an attribute after `import just_vcf` or `from just_vcf import schema`, which an
 import line does not show. Only the kind is pinned, and a constant's value where lite reads it as data; signatures are
 not, since we do not read how lite calls them.
+
+`PUBLIC_PROJECTION` is what RM391 made public in `just_vcf.ancestry` from the private `_projection`: the same objects,
+so code on either name sees one function.
 """
 
 import enum
@@ -89,6 +93,11 @@ LITE_ATTRIBUTES: list[tuple[str, str, str | type]] = [
     ("just_vcf.schema", "contig_map", "function"),
 ]
 
+#: The `_projection` names lite's shipped code imports, public in `just_vcf.ancestry` since RM391, plus the
+#: constructor of the model they work on. The rest of `_projection` lite reaches (`oadp`, `svd_eigcov`,
+#: `ref_aug_procrustes`, `svd_online_from_projection`) is the algebra beneath, kept private and pinned above.
+PUBLIC_PROJECTION = ("DEFAULT_MISSING", "ReferencePCA", "build_reference_pca", "project_samples", "standardize")
+
 #: Fields of `Loaded` lite reads (`loaded.facets`, `result.warnings`, `loaded.schema_version`).
 LOADED_FIELDS = ("facets", "warnings", "schema_version")
 
@@ -161,3 +170,12 @@ def test_constants_lite_reads_as_data_keep_their_values_and_shape() -> None:
     assert "assembly_label_basis" in _resolve("just_vcf.schema", "FACETS")
     assert just_vcf.CallsetType.ARRAY.value == "array"
     assert _resolve("just_vcf.ancestry._projection", "DEFAULT_MISSING") == -9.0
+
+
+@pytest.mark.parametrize("name", PUBLIC_PROJECTION)
+def test_a_public_projection_name_is_the_private_object(name: str) -> None:
+    """`just_vcf.ancestry.<name>` is `just_vcf.ancestry._projection.<name>` itself, and in the curated `__all__`."""
+    ancestry = _module("just_vcf.ancestry")
+    private = _module("just_vcf.ancestry._projection")
+    assert name in ancestry.__all__
+    assert getattr(ancestry, name) is getattr(private, name)

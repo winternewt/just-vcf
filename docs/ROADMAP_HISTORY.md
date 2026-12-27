@@ -2822,3 +2822,15 @@ docs/DATA_DIGESTS.md, docs/METHOD_ATLAS.md) read the same on rm381's with its ex
 docs at rm381 and hand rm374's folder to the person as a pasteable removal line. If the extra assemblies change an opt-in
 test's answer, say which and keep both. The default just-vcf cache now fills /cache too (898650b), so the room matters.
 
+
+## RM388 — `consensus`'s call agrees with its own `gp`
+**Ended:** 2026-12-27 · done in 97a0ce1, residuals: none
+**State:** building; on branch rm388-gt-gp, built, merging (full suite on both majors) · **Owner:** lead
+
+Severity: low · Status: not started; RM387's residual (2026-12-26)
+
+The call `gt` is the argmax of the Float64 posterior, but `gp` is written as Float32, so a reader taking `gp`'s top (first
+on a tie) disagrees with `gt` at 100 of chr22's 117,887 alleles and 44 of chr1's 670,859 on RM387's branch (172 and 277 on
+main; RM371's minted HG002 cuts). Decide where the two must agree (round `gp` so its top is `gt`, or write Float64), test the
+agreement over RM387's tie cases, and count against RM387 on the same cuts. Scripts: /cache/just-dna-cache/rm387.
+

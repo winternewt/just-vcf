@@ -423,8 +423,8 @@ workarounds marked "stays while 1.x is admitted".
   `loading.sink_parquets`, which runs the sinks together on polars 2 and one after the other on 1.x
   (`loading._JOINT_SINKS`). A load's joint sink read the source once per frame anyway, on both majors, so one at a
   time loses only the sinks' parallelism: on a 3.3M-record synthetic gVCF at 4 threads the sinks took 1.5 to 2.0
-  times as long and the load 18 to 49% longer in five pairs of runs, 76% in a sixth (a shared machine, load average
-  57 to 98 on 16 logical cores). Joint `collect_all`s that are not sinks, in-memory or streaming, did not wait in the
+  times as long and the load 18 to 49% longer in five pairs of runs, 76% in a sixth (measured on a shared machine
+  busy with other agents' runs, hence the spread). Joint `collect_all`s that are not sinks, in-memory or streaming, did not wait in the
   same probes. The gate stays while 1.x is admitted.
 - **Polars divides a column by a literal two ways, by its length**: a column of one row is divided truly, a longer one
   is multiplied by the literal's reciprocal, and the two differ in the last bit for about two values in five

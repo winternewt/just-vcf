@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A panel read can leave out sites in regions the caller names** (RM392). `ancestry.sites.site_dosages` and
+  `site_genotypes.read_site_genotypes` take `exclude_regions=`, a BED file (0-based half-open, read as 1-based closed;
+  `chr1`/`1` and `chrM`/`M`/`MT` mapped as every reader maps them; gzip read through), keyword-only and `None` by
+  default, so every existing call reads as before. A site inside a region is unknown whatever the facet shows there,
+  `basis = excluded_region`, counted in the new `SiteDosages.n_excluded_region`. just-vcf ships no region file. A
+  malformed or missing file is refused. docs/ANCESTRY_PANELS.md ("Absent sites") tables our absent-site rule against
+  just-dna-lite's restoration and placement rules case by case, with the decision for each difference (D21 step 1);
+  no other reading changes. Minor (an added argument and field).
+
 - **`consensus`'s call is the top of its `gp` as written** (RM388, `CONSENSUS_VERSION` 16). The call was the top of the
   Float64 posterior while `gp` is written in Float32, so where two entries differed by less than Float32 can write,
   `gp`'s own top (the first on a tie, as `genotype_evidence` reads it) was another genotype than `gt`. The most probable

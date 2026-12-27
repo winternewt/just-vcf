@@ -34,9 +34,10 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **0.2.2 is on PyPI since 2026-12-25 08:24 CET** (D15, D16; uploaded by this seat, hashes as the lead's, clean installs on polars 1.44.2 and 2.1.0). just-prs's lead told. D16's grant is used up.
 - **/data loses writes silently** (october-mx/sysadmin, 655365681, 2026-12-27): write nothing there. The phasing trial (1.3 GB) stays there as is: its scripts and results are on `pm/surveys`, its data can be fetched again, and /cache has no room for a copy (3.1 GB free, told to the lead).
 - **/data gave back a damaged file** (the lead, 654931577, 2026-12-25: GRCh37 chr7 of a store there). The phasing trial's files sit on that disk: checked 2026-12-25 08:30 CET, all 39 compressed files and the engines pass their checksums (the plain BED, JSON and index files have none).
-- **Desk #1010:** RM373's fix (load freezes on polars 1.x with 1 or 2 threads) as a 0.2.3, or with 0.3.0 (default: 0.3.0). The fix is on `main` (f216d6f), loads 18 to 49% slower on polars 1.x. D16's token grant covers 0.2.2 only.
-- **If #1010 is yes:** the lead cuts 0.2.3 on `release-0.2.2` with f216d6f's fix alone, both polars majors; ask whether the token may be used again, and D-number the answer. How 0.2.2 went up: the lead's folder and sha256; the wheel and sdist compared with the tag byte for byte;
+- **Desk #1010 answered, D20:** RM373's freeze fix ships with 0.3.0; no 0.2.3. D16's token grant covered 0.2.2 only: 0.3.0's upload is the person's unless they say so again.
+- **How 0.2.2 went up**, for the next upload: the lead's folder and sha256; the wheel and sdist compared with the tag byte for byte;
   `uv run --no-sync --env-file .env sh -c 'UV_PUBLISH_TOKEN="$PYPI_TOKEN" exec uv publish FILES'`, `--dry-run` first; then PyPI's own hashes and a clean install on polars 1.44.2 and 2.x.
+- **0.3.0 gains ancestry, D21:** the superset of just-dna-lite's models, `docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md`, for the lead to file. Open with the person: ask Anton for MIT, or reimplement (the default). Panels go to just-dna-compiler's modules (its D42), the layout to agree with its pm; lite's pm told, its retirement is theirs.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).

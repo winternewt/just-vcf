@@ -281,3 +281,29 @@ to see downstream-kit tooling seats interaction", then "yes, of course, do it, g
 
 Why: to watch how a downstream repository's tooling seat works with the kit's. Rejected: running the kit's tools with no
 tooling seat here. Amended by D2: the tooling seat retired on 2026-12-16 and the lead holds the machinery.
+
+## D20 — The fix for loads that freeze ships with 0.3.0, not as a 0.2.3 (2026-12-27)
+
+The person, in the pm's chat, of desk #1010: "in 3.0" (read as 0.3.0). RM373's fix (f216d6f) is on `main` already; no 0.2.3 is cut for it.
+
+The cost, named in the question: until 0.3.0, a load on polars 1.x with 1 or 2 threads can wait forever in 0.2.1 and 0.2.2;
+`POLARS_MAX_THREADS=4` avoids it.
+
+Rejected: 0.2.3 with that fix alone, which the pm had recommended.
+
+## D21 — just-vcf 0.3.0 holds everything just-dna-lite's ancestry does, and lite retires its copy (2026-12-27)
+
+The person, in the pm's chat: "we build complete superset of what -lite has for ancestry in 3.0", "we land it in 0.3.0", "we delegate the
+models/declarative part to upstream (optional, discuss what and how)", "-lite then retires their duplicate".
+
+So the ancestry methods live here, once. The scope is `docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md`.
+
+Why: the same kind of panel and the same reading of a genome are kept in two places (just-dna-compiler's D42, the same day: "Same duplication
+problem, haveing same panels logic in two places is excessive").
+
+The cost: 0.3.0 had two open items left before this; what is on `main` now waits for the ancestry work too, D20's fix included.
+
+Not decided here: how the code comes over (just-dna-lite is AGPL-3.0, just-vcf MIT), and what exactly goes upstream; both are in the proposal.
+just-dna-lite's retirement is that repository's to schedule.
+
+Rejected: leaving the methods in just-dna-lite and sharing only the panels.

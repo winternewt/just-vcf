@@ -47,7 +47,7 @@ runs `just-vcf convert` on a whole genome to see exit 16 (`NO_CALL_SPANS`) and `
 holds up (a smaller whole genome, if the classifier allows one). (3) `somalier_relate` adds `--unknown` for
 `weak_reference` facets, and its writes pass `drop_no_calls=True`, so panel sites inside hard-masked spans may read
 hom-ref to somalier (read from the code, not run): run it on a masked facet and fix what it shows.
-Item 3 is built on branch `rm383-gaps-cli-somalier` (a7d05b2) as desk #1336's option 1, the input desk #178's default
+Item 3 is built on branch `rm383-gaps-cli-somalier` (head 5829a7a) as desk #1336's option 1, the input desk #178's default
 turned down: it merges only if #1336 is answered 1; if #1336 ends on its default (option 2, drop `--unknown` from extract and
 keep somalier independent), item 3 is rebuilt that way and the branch is left unmerged.
 

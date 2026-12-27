@@ -126,6 +126,9 @@ a module is not a copy of our bytes (their grain is a row per allele and group w
 a converter sits between, its writer open; large panels (Privé's, 122M rows in their shape) stay local files, so the
 loader's contract is the file, never the module; each group carries the source's spelling, a plain token and the broad group
 it folds onto, read where a panel has it, else `ancestry.consensus.continental_of`, so older panels still load.
+A frequency-only panel cannot run two estimators at all (pm, 2026-12-28, ba7217c): the frequency classifier shrinks a
+small group toward the average by a prior worth so many alleles and the ancient mixture takes off each source's noise
+f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead

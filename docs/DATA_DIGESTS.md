@@ -122,8 +122,8 @@ Compared test by test from each run's JUnit report, **every test had the same ou
 `test_pyliftover_oracle.py` 57, and `test_vrs.py` 13 passed and 1 skipped (`test_pgp_hms_slices_equal_vrs_python`, which
 needs `JUST_VCF_SAMPLES_DIR`), on each store. No test skipped on rm381's store for finding GRCh36 or T2T-CHM13 beside
 GRCh37 and GRCh38: the ones that pick a collection by its label and skip unless there is exactly one
-(`test_masked_reference.py`'s real GRCh38 round trip, `test_vrs.py`'s real-store ids) ran there too. These tests assert and do not print counts,
-so the comparison is of outcomes. Neither run wrote into either store (`find -newer` on both afterwards).
+(`test_masked_reference.py`'s real GRCh38 round trip, `test_vrs.py`'s real-store ids) ran there too. Their output was captured, so the comparison is of outcomes only (`test_pyliftover_oracle.py` prints one
+line of block counts, not compared). Neither run wrote into either store (`find -newer` on both afterwards).
 
 So the extra assemblies change no answer, and the docs name `rm381/reference` for these tests (docs/PROVENANCE.md).
 rm374's folder is handed to the person for removal. Its `src/` held the two GRCh37 FASTAs, Ensembl's and NCBI's (1.7 GB),

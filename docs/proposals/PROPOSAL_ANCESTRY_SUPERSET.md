@@ -72,7 +72,9 @@ As a port, with its tests, under MIT (D22): the person is a co-author of just-dn
 - Its held-out accuracy tables are reproduced where the reference people are public.
 - Each estimator has a control that must fail (`CLAUDE.md`, section 6): a panel with its groups shuffled, a person from outside it.
 - Both polars majors pass, and `just_vcf` still imports without numpy.
-- just-dna-lite can delete its estimators and give the same answers through ours.
+- The three rules of D24 hold together: the vote names the group, the distance cut says "fits none", the frequency likelihood tells close groups
+  apart. Where they answer differently from just-dna-lite, ours stands and the difference is written down with its reason.
+- just-dna-lite can delete its estimators and use ours, with every changed answer listed for it.
 
 ## Charter check
 

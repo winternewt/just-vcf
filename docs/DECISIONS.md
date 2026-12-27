@@ -333,3 +333,21 @@ fine-structure work on shared DNA segments, which needs phased genomes: `docs/RE
 The cost, named in the question: until then a close call still gets one fine label with a low probability.
 
 Rejected: the fallback inside RM396, which needs a middle level of groups that someone has to define, and that is debatable.
+
+## D24 — How an ancestry group is named, kept even where it differs from just-dna-lite (2026-12-28)
+
+The person, in the pm's chat, of the pm's "keep the vote to name the group, a distance cut to say "fits none", and the likelihood for close
+neighbours like Europeans": "that stays though. Even if it means different from lite, it's proper".
+
+So in 0.3.0:
+- the distance-weighted vote of the nearest reference people names the group;
+- a distance cut says when a genome fits none of the panel's groups;
+- the likelihood from allele frequencies tells close groups apart, Europeans first.
+
+Matching just-dna-lite's published answers checks that a port is right; it is not the goal. Where this rule gives another answer, ours stands and
+the difference is written down. Amends the "done when" of D21's proposal. D23 stands: no fallback to a broader group yet.
+
+Why: on lite's held-out people the vote and a Gaussian on group centres were equally accurate (0.868 and 0.866 on 30 axes), and the vote's
+probabilities were nearer the truth (calibration error 0.024 against 0.095).
+
+Rejected: reproducing just-dna-lite exactly where its way is the weaker one.

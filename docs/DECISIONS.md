@@ -264,3 +264,20 @@ release), and keeping PASS rows only (1 of 5 is no better).
 
 So: a lifted single `0/0` record over a base the target writes differently is not written as a variant; it is counted under
 its own reason and the lift says so. Reference blocks keep D9's behaviour. Ships before 0.3.0.
+
+## D18 — just-vcf runs seats: triage, liaison and a lead from the start (2026-10-18)
+
+Backfilled on 2026-12-27 from the kit's seat-builder, which recorded the call in its own week (its B37 backfill). The
+person, onboarding the repository in the seat-builder's session: "I'm planning to onboard just-vcf. For starters I need
+triage and liaison seats plus maybe lead", then, asked whether the lead came now: "Yes, lead (Recommended)".
+
+Why: the build needed a seat holding the roadmap and the design from the first day, beside the inbox and the upstream
+ledgers. Rejected: two seats now and the lead later. Triage and liaison have since become one correspondence seat (D1).
+
+## D19 — just-vcf gets a tooling seat of its own (2026-10-18)
+
+Backfilled on 2026-12-27, as D18. The person, in the same session: "does the just-vcf need tooling? I'm thinking adding it
+to see downstream-kit tooling seats interaction", then "yes, of course, do it, give me bootstrap".
+
+Why: to watch how a downstream repository's tooling seat works with the kit's. Rejected: running the kit's tools with no
+tooling seat here. Amended by D2: the tooling seat retired on 2026-12-16 and the lead holds the machinery.

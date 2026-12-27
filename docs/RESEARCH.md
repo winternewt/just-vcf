@@ -44,3 +44,16 @@ says nothing where it has no row, and the 7 add 11 of the 305 observations.
 
 Limits: lengths were compared within 10 bases, not sequences, which may be why some sites contradict (a guess, not looked into); haploid codes were left out. RM281 keeps waiting for a probe source. **Reopens with** many more
 paired people, or a wish to read the one-code sites as "reference, other allele unknown".
+
+## Ancestry finer than PCA shows, and a label that falls back when unsure (2026-12-28)
+
+Decided for after phasing (D23). Three parts that belong together:
+- **Fine structure from shared DNA segments** (fineSTRUCTURE, or clustering on a graph of who shares how much), which shows recent ancestry that
+  single sites blur. It needs phased genomes, the person's and the panel's.
+- **The fallback:** add the fine populations' probabilities up a tree of groups and name the finest level that passes a cut. Open: who defines
+  the middle level, or whether the segment clusters give it.
+- **Checking a panel's own labels** without them, by HDBSCAN: its leaf selection for fine groups, its excess-of-mass selection for stable
+  broad ones. Families and lab effects also form leaves, so relatives go out first and a cluster that follows the project is no population.
+
+**Reopens with** the phasing extra on `main` (RM365). **Settled by** held-out people: does the fallback give fewer wrong names than one fine label
+does, at how many broader answers.

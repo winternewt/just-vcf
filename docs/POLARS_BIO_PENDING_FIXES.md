@@ -1108,7 +1108,16 @@ ISA, and kept `skylake` for x86_64 without a reason. Cause: `.github/workflows/p
 `bioconda-recipe/build.sh:8-12` clears the flag, and Bioconda carries linux-64 0.38.0 built so (not tested here). A lower
 target may cost overlap speed: `coitrees` (the default algorithm) and `superintervals` choose their AVX2 code at compile time (not measured). **A feature request in form, a packaging
 defect in substance. File at polars-bio.**
-Filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) · Last checked: 2026-12-15, open, just posted
+Filed: https://github.com/biodatageeks/polars-bio/issues/533 (2026-12-15) · Last checked: 2026-12-27, open, no maintainer's answer yet
+Triage (their bot, 2026-12-19): new, size L, with a speed worry "for all x86_64 users" that holds only for lowering the
+existing wheel's target, not for a compat build beside it.
+Commented: https://github.com/biodatageeks/polars-bio/issues/533#issuecomment-8132369657 (2026-12-27, the person: "Add a comment hinting the bot it may have conflated
+things"): the two options told apart, a skylake against x86-64-v2 benchmark offered (polars-bio-bench, AVX2 machine; the
+compat build also on the Xeon), and a PR, OpenSpec proposal first, if they approve the direction.
+Gates (2026-12-27): both AMEND, applied. Size stays L by their own rule (bug-pipeline `prompts/judge.md`: any new public
+API or dependency is L, spec first), so the comment does not contest it; the PR is more than a few config lines (three
+build jobs, a second PyPI package they register, a loader in `__init__.py`, `seq.py:73`'s `plugin_path`). A reply does not
+re-trigger the bot. No benchmark or branch for it exists there.
 
 The text as posted:
 

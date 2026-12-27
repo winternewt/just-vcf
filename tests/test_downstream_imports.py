@@ -1,15 +1,15 @@
 """The names just-dna-lite imports from just-vcf stay where they are, as the kind of object it uses (RM391).
 
 just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so every release reaches it. The tables below are
-written out by hand from its import lines (read at just-dna-lite bdbfbfd2, its imports only, never its method code;
-docs/ROADMAP.md RM391), never derived from our own `__all__`, so a refactor that moves, renames or retypes one of them
-fails here before it fails there. A name leaves a table only in a release after just-dna-lite has moved off it
+written out by hand from its code (read at just-dna-lite bdbfbfd2; docs/ROADMAP.md RM391), never derived from our own
+`__all__`, so a refactor that moves, renames or retypes one of them fails here before it fails there. A name leaves a table only in a release after just-dna-lite has moved off it
 (docs/CHANGELOG.md).
 
 `LITE_IMPORTS` is RM391's list: the `from just_vcf.<module> import <name>` lines of its shipped code, tests and scripts.
 `LITE_ATTRIBUTES` is what it reaches as an attribute after `import just_vcf` or `from just_vcf import schema`, which an
-import line does not show. Only the kind is pinned, and a constant's value where lite reads it as data; signatures are
-not, since we do not read how lite calls them.
+import line does not show. Each is pinned by kind, and a constant by its value where lite reads it as data.
+`LITE_FIELDS` and `LITE_CALLS` come from its shipped code itself (D22, 2026-12-27, let us read it): the fields it reads
+off a result, and how many arguments it passes by position and which by keyword.
 
 `PUBLIC_PROJECTION` is what RM391 made public in `just_vcf.ancestry` from the private `_projection`: the same objects,
 so code on either name sees one function.
@@ -179,3 +179,75 @@ def test_a_public_projection_name_is_the_private_object(name: str) -> None:
     private = _module("just_vcf.ancestry._projection")
     assert name in ancestry.__all__
     assert getattr(ancestry, name) is getattr(private, name)
+
+
+#: What lite's shipped code reads off the objects (D22 let us read its code, 2026-12-27): fields of a result or
+#: model, (class, field names). A class is named by where it lives here; lite reaches it through a function's result.
+LITE_FIELDS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("just_vcf.ancestry.pca", "PcaPanel", ("name", "pca", "sites", "superpops", "populations")),
+    ("just_vcf.ancestry.sites", "SiteDosages", ("dosage", "n_observed")),
+    ("just_vcf.karyotype", "SexChromosomeEvidence", ("x_heterozygosity", "x_copies", "x_copies_reason")),
+]
+
+#: How lite calls them: (module, function, the leading positional parameters it passes, the keywords it passes). Only
+#: the count and order of the positional ones and the keywords' names are pinned; lite passes them by position, so a
+#: parameter renamed in place does not reach it, one moved or inserted does.
+LITE_CALLS: list[tuple[str, str, int, tuple[str, ...]]] = [
+    ("just_vcf.ancestry._projection", "ReferencePCA", 8, ()),
+    ("just_vcf.ancestry._projection", "standardize", 3, ("miss",)),
+    ("just_vcf.ancestry._projection", "project_samples", 2, ()),
+    ("just_vcf.ancestry.pca", "project_restricted", 3, ()),
+    ("just_vcf.ancestry.pca", "panel_paths", 3, ()),
+    ("just_vcf.ancestry.pca", "load_pca_panel", 3, ()),
+    ("just_vcf.ancestry.sites", "site_dosages", 3, ()),
+    ("just_vcf.ancestry.sites", "facet_of", 1, ()),
+    ("just_vcf.karyotype", "measure", 2, ()),
+    ("just_vcf.karyotype", "estimate", 4, ("content_filter",)),
+]
+
+
+def _field_names(cls: type) -> set[str]:
+    fields = getattr(cls, "model_fields", None)
+    if fields is not None:
+        return set(fields)
+    return {*getattr(cls, "__slots__", ()), *getattr(cls, "__dataclass_fields__", {})}
+
+
+@pytest.mark.parametrize(("module", "name", "fields"), LITE_FIELDS, ids=[f"{m}.{n}" for m, n, _ in LITE_FIELDS])
+def test_a_result_lite_reads_keeps_its_fields(module: str, name: str, fields: tuple[str, ...]) -> None:
+    assert set(fields) - _field_names(_resolve(module, name)) == set()
+
+
+def test_reference_pca_keeps_its_constructor_order_and_slots() -> None:
+    """lite rebuilds a `ReferencePCA` positionally from a panel's (`ReferencePCA(mean, std, s, V, U, dim_ref, dim_stu,
+    dim_online)`) and reads `mean`, `std`, `s`, `V` and `U` off it."""
+    reference_pca = _resolve("just_vcf.ancestry._projection", "ReferencePCA")
+    order = ("mean", "std", "s", "V", "U", "dim_ref", "dim_stu", "dim_online")
+    assert tuple(inspect.signature(reference_pca).parameters) == order
+    assert set(order) <= _field_names(reference_pca)
+
+
+def test_estimate_answers_with_the_result_lite_reads() -> None:
+    estimate = _resolve("just_vcf.karyotype", "estimate")
+    assert inspect.signature(estimate, eval_str=True).return_annotation is _resolve(
+        "just_vcf.karyotype", "SexChromosomeEvidence"
+    )
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "positional", "keywords"), LITE_CALLS, ids=[f"{m}.{n}" for m, n, _, _ in LITE_CALLS]
+)
+def test_a_function_lite_calls_takes_what_it_passes(
+    module: str, name: str, positional: int, keywords: tuple[str, ...]
+) -> None:
+    parameters = list(inspect.signature(_resolve(module, name)).parameters.values())
+    leading = parameters[:positional]
+    assert len(leading) == positional and all(
+        p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in leading
+    ), f"{module}.{name} no longer takes {positional} leading positional parameters"
+    variadic = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+    rest = parameters[positional:]
+    required = [p.name for p in rest if p.default is p.empty and p.kind not in variadic and p.name not in keywords]
+    assert required == [], f"{module}.{name} now requires {required}, which lite does not pass"
+    named = {p.name for p in parameters if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
+    assert set(keywords) <= named

@@ -11,9 +11,9 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `_projection` its tests and scripts reach (`oadp`, `svd_eigcov`, `ref_aug_procrustes`, `svd_online_from_projection`)
   gets no public name, being FRAPOSA's algebra beneath the model rather than the model, and is held in place the same way.
   `tests/test_downstream_imports.py` pins every name just-dna-lite imports from us (RM391's list, read from its import
-  lines at bdbfbfd2) where it imports it, as the kind of object it uses, among them `ancestry.pca.panel_paths` and
-  `project_restricted`, `ancestry.sites.facet_of` and `site_dosages`, `assembly.infer_assembly` and
-  `ASSEMBLY_LENGTHS`. Our S10 reply to just-prs counted `panel_paths` and `infer_assembly` among names that can move in
+  lines at bdbfbfd2) where it imports it, as the kind of object it uses, and, from its shipped code (D22), the fields
+  it reads off a result and the arguments it passes. Among them are `ancestry.pca.panel_paths` and `project_restricted`,
+  `ancestry.sites.facet_of` and `site_dosages`, `assembly.infer_assembly` and `ASSEMBLY_LENGTHS`. Our S10 reply to just-prs counted `panel_paths` and `infer_assembly` among names that can move in
   any release; they hold through 0.3.0 now. Minor.
 - **`consensus`'s call is the top of its `gp` as written** (RM388, `CONSENSUS_VERSION` 16). The call was the top of the
   Float64 posterior while `gp` is written in Float32, so where two entries differed by less than Float32 can write,

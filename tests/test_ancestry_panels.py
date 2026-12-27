@@ -213,50 +213,75 @@ HELD_BROAD = 0.97
 and 0.98, 0.85 and 0.81, mean-filled)."""
 MEAN_FILLED_POPULATION = 0.6
 """The control: with an unread site at the panel's mean, fewer than this share keep their fine population at 40 %."""
+MISSING_SITES_MEASURED = ("1000g", "hgdp_1kg")
+"""The panels the three thresholds above were measured on (RM346, 2026-12-24). The test asserts them on these alone:
+another panel's own shares were never read (`aadr_ho`'s regions meet along clines, so its fine populations need not
+hold as these do), and a threshold carried over unmeasured is a guess. Measure a panel and add it here, with its
+figures in the notes above, before the test asserts anything of it."""
 
 
-def test_pca_panels_place_people_missing_sites_as_with_every_site(ancestry_dir: Path) -> None:
-    """RM346 (S11): on every reference-PCA panel there, people drawn from it, two a population, with 20, 40 and 60 % of
-    the panel's sites removed at random (each person's draw nested: a site gone at 20 % is gone at 40 %), are placed in
-    the fine population and the broad group they are placed in reading every site, each voted with the sample they were
-    drawn from left out. The control that must fail: the same people at 40 % with an unread site set to the panel's mean
-    (`project_samples`, what `infer_ancestry` did until RM346) mostly change population.
-
-    The people are drawn from the panel's own factors, not held-out genotypes, which this machine does not have; the
-    panel's SVD still holds the sample each was drawn from."""
-    metas = sorted(ancestry_dir.glob("ancestry_model_*_meta.json"))
-    if not metas:
-        pytest.skip(f"no reference-PCA panel under {ancestry_dir}")
-    for meta_path in metas:
+def _panel_metas(ancestry_dir: Path) -> dict[str, dict]:
+    """Every reference-PCA panel under `ancestry_dir`, by name: its meta file read."""
+    metas = {}
+    for meta_path in sorted(ancestry_dir.glob("ancestry_model_*_meta.json")):
         meta = json.loads(meta_path.read_text())
-        model = load_pca_panel(ancestry_dir, meta["panel"], meta["build"])
-        pops, sups = model.populations.astype(str), model.superpops.astype(str)
-        rng = np.random.default_rng(SEED)
-        picked = []
-        for population in sorted(set(pops.tolist())):
-            index = np.flatnonzero(pops == population)
-            picked += index[np.linspace(0, len(index) - 1, min(PEOPLE_PER_POPULATION, len(index))).astype(int)].tolist()
-        held = {level: [0, 0] for level in MISSING_LEVELS}
-        mean_filled_held = 0
-        for i in picked:
-            dosage = drawn(expected_counts(model, i), rng)
-            draw = rng.random(dosage.size)
-            others = np.arange(len(pops)) != i
-            reference = model.pca.pcs_ref[others]
+        metas[meta["panel"]] = meta
+    return metas
 
-            def votes(coords: np.ndarray) -> tuple[str, str]:
-                return (
-                    knn_vote(reference, pops[others], coords, model.knn_k)[0],
-                    knn_vote(reference, sups[others], coords, model.knn_k)[0],
-                )
 
-            full = votes(project_dosage(model.pca, dosage))
-            for level in MISSING_LEVELS:
-                placed = votes(project_dosage(model.pca, np.where(draw < level, DEFAULT_MISSING, dosage)))
-                held[level][0] += placed[0] == full[0]
-                held[level][1] += placed[1] == full[1]
-            masked = np.where(draw < 0.4, DEFAULT_MISSING, dosage).reshape(-1, 1).astype(float)
-            mean_filled_held += votes(project_samples(model.pca, masked)[0])[0] == full[0]
-        shares = {level: (population / len(picked), broad / len(picked)) for level, (population, broad) in held.items()}
-        assert all(p >= HELD_POPULATION and b >= HELD_BROAD for p, b in shares.values()), (model.name, shares)
-        assert mean_filled_held / len(picked) < MEAN_FILLED_POPULATION, (model.name, mean_filled_held / len(picked))
+@pytest.mark.parametrize("panel", MISSING_SITES_MEASURED)
+def test_pca_panels_place_people_missing_sites_as_with_every_site(ancestry_dir: Path, panel: str) -> None:
+    """RM346 (S11): on each panel the thresholds were measured on (`MISSING_SITES_MEASURED`), people drawn from it, two
+    a population, with 20, 40 and 60 % of the panel's sites removed at random (each person's draw nested: a site gone at
+    20 % is gone at 40 %), are placed in the fine population and the broad group they are placed in reading every site,
+    each voted with the sample they were drawn from left out. The control that must fail: the same people at 40 % with
+    an unread site set to the panel's mean (`project_samples`, what `infer_ancestry` did until RM346) mostly change
+    population. One panel per test, so a run holds one panel at a time.
+
+    The people are drawn from the panel's own factors, not held-out genotypes; the panel's SVD still holds the sample
+    each was drawn from. docs/ANCESTRY_PANELS.md has the curve on real held-out genotypes (RM348)."""
+    metas = _panel_metas(ancestry_dir)
+    if panel not in metas:
+        pytest.skip(f"no reference-PCA panel {panel!r} under {ancestry_dir}")
+    model = load_pca_panel(ancestry_dir, panel, metas[panel]["build"])
+    pops, sups = model.populations.astype(str), model.superpops.astype(str)
+    rng = np.random.default_rng(SEED)
+    picked = []
+    for population in sorted(set(pops.tolist())):
+        index = np.flatnonzero(pops == population)
+        picked += index[np.linspace(0, len(index) - 1, min(PEOPLE_PER_POPULATION, len(index))).astype(int)].tolist()
+    held = {level: [0, 0] for level in MISSING_LEVELS}
+    mean_filled_held = 0
+    for i in picked:
+        dosage = drawn(expected_counts(model, i), rng)
+        draw = rng.random(dosage.size)
+        others = np.arange(len(pops)) != i
+        reference = model.pca.pcs_ref[others]
+
+        def votes(coords: np.ndarray) -> tuple[str, str]:
+            return (
+                knn_vote(reference, pops[others], coords, model.knn_k)[0],
+                knn_vote(reference, sups[others], coords, model.knn_k)[0],
+            )
+
+        full = votes(project_dosage(model.pca, dosage))
+        for level in MISSING_LEVELS:
+            placed = votes(project_dosage(model.pca, np.where(draw < level, DEFAULT_MISSING, dosage)))
+            held[level][0] += placed[0] == full[0]
+            held[level][1] += placed[1] == full[1]
+        masked = np.where(draw < 0.4, DEFAULT_MISSING, dosage).reshape(-1, 1).astype(float)
+        mean_filled_held += votes(project_samples(model.pca, masked)[0])[0] == full[0]
+    shares = {level: (population / len(picked), broad / len(picked)) for level, (population, broad) in held.items()}
+    assert all(p >= HELD_POPULATION and b >= HELD_BROAD for p, b in shares.values()), (model.name, shares)
+    assert mean_filled_held / len(picked) < MEAN_FILLED_POPULATION, (model.name, mean_filled_held / len(picked))
+
+
+def test_panels_without_measured_missing_sites_thresholds_are_named(ancestry_dir: Path) -> None:
+    """The reference-PCA panels there that the missing-sites thresholds were not measured on (`aadr_ho`, a panel of
+    one's own) are skipped by name, with the reason, rather than held to figures read off other panels."""
+    unmeasured = sorted(set(_panel_metas(ancestry_dir)) - set(MISSING_SITES_MEASURED))
+    if unmeasured:
+        pytest.skip(
+            f"missing-sites thresholds measured on {', '.join(MISSING_SITES_MEASURED)} only; not asserted on "
+            f"{', '.join(unmeasured)} under {ancestry_dir}"
+        )

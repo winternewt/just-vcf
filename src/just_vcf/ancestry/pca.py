@@ -93,15 +93,16 @@ DISTANCE_SEED = 20261225
 """The seed of each comparison sample's draw, with the sample's row in the panel: the same sample is drawn the same
 way whichever others are drawn beside it (charter invariant 12)."""
 
-DEFAULT_DISTANCE_CUT = 1.5
+DEFAULT_DISTANCE_CUT = 1.3
 """`infer_ancestry`'s cut on `neighbour_distance_ratio`: above it a person lies beyond the range of the panel's own
-people of the group named (`within_panel` False). **Provisional**, 2026-12-25 (docs/ANCESTRY_PANELS.md). On real
-held-out genotypes, 60 people left out of an `aadr_ho` rebuild, none reaches 0.85, so every cut from 1.1 up flags
-none of them: that bounds the false flags and cannot choose the value. The value comes from `1000g` with people
-drawn from `hgdp_1kg`'s factors, where 1.5 flags 11 of 12 Middle Eastern people, whose group it lacks, against 2.6 %
-of people of populations it holds, and 1.3 catches no more of the first and twice as many of the second. Drawn
-people sit farther out than real ones, so those shares order the cuts rather than calibrating one. A caller wanting
-a stricter rule passes `distance_cut`."""
+people of the group named (`within_panel` False). Read off 50 real people held out of `1000g` (RM348, 2026-12-27;
+docs/ANCESTRY_PANELS.md, "Held-out people"): 30 of populations it holds, 20 Middle Easterners, whose group it lacks.
+With every site read, 29 of the 30 sit at 1.04 or less and the 20 at 1.67 or more, so any cut between flags the same
+people; the 30th, an admixed ACB person, sits at 1.68 and is flagged by either. With sites removed, over five draws at
+the levels above the coverage floor, 1.3 misses 10 of 420 Middle Eastern placements where 1.5 (the default until then)
+missed 40, and flags 25 of 630 held-in ones where 1.5 flagged 15, 21 of them the ACB person's. A false flag withholds
+and a miss answers wrongly, so the lower cut. On 60 people held out of an `aadr_ho` rebuild none reaches 0.85. A caller wanting another rule passes
+`distance_cut`."""
 
 RESOLUTIONS: frozenset[str] = frozenset({"superpop", "population"})
 """`superpop`: the panel's broad groups. `population`: its fine populations, where it has them."""
@@ -318,7 +319,9 @@ def infer_ancestry(
     The panel is the one under `panel_dir` named `panel` on the facet's own assembly
     (`facets.assembly_label`). A facet with no assembly label, or one the panel does not have, gets an
     unknown estimate saying so; nothing is lifted or assumed. A facet whose sites cover less than
-    `coverage_floor` of the panel gets `too_few_sites`.
+    `coverage_floor` of the panel gets `too_few_sites`, and so does one reading no more of its sites than the
+    panel's `dim_online`, whatever the floor (`spans_kept_sites`, RM348): that bound is the projection's, not a
+    measure of quality.
 
     The facet is projected on the panel sites it read alone (`project_dosage`, RM346): a site it did
     not read is left out of the projection, never filled with the panel's mean.
@@ -382,6 +385,15 @@ def infer_ancestry(
             reason="too_few_sites",
             detail=f"{counts.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}",
         )
+    if spans_kept_sites(counts.n_used, model.pca):
+        return AncestryEstimate(
+            **measured,
+            reason="too_few_sites",
+            detail=(
+                f"{counts.n_used} panel sites read, no more than the panel's {model.pca.dim_online} online loadings: "
+                "the projection has nothing to augment them with"
+            ),
+        )
 
     pcs = project_dosage(model.pca, counts.dosage)
     labels = model.populations if resolution == "population" else model.superpops
@@ -422,6 +434,21 @@ def jackknife_blocks(chroms: np.ndarray, used: np.ndarray) -> list[tuple[str, in
     """
     present = sorted({str(chrom) for chrom in chroms[used].tolist()} & AUTOSOMES, key=CONTIG_RANK.__getitem__)
     return [(chrom, int(np.count_nonzero(used & (chroms == chrom)))) for chrom in present]
+
+
+def spans_kept_sites(n_kept: int, pca: ReferencePCA) -> bool:
+    """Whether a projection on `n_kept` panel sites alone (`project_restricted`) has no room for OADP: True when
+    `n_kept` is no more than the panel's `dim_online`.
+
+    The kept sites' share of the panel's rank-`dim_online` factors has rank `n_kept` at most, so its loadings span
+    every one of the kept sites' dimensions and any target lies wholly inside them: the residual OADP augments the
+    reference with is zero by construction, whoever the person is, and the eigendecomposition `project_restricted`
+    takes is rank-deficient. The placement then is a plain projection on a reference SVD that holds no more than the
+    sites themselves. `infer_ancestry` withholds such a facet (`too_few_sites`) and `chromosome_jackknife` such a
+    replicate (`too_few_sites_per_block`, audit 16). A bound of the mechanism, not of quality: on a synthetic panel of
+    three groups and 220 sites (2026-12-26) people reading 39, 40 and 41 sites were placed in their own group alike
+    (0.99, 0.96, 0.98 of 90), and the placement thins with the sites read on either side of it (RM348 item 2)."""
+    return n_kept <= pca.dim_online
 
 
 class RestrictedSums(NamedTuple):
@@ -583,7 +610,7 @@ def chromosome_jackknife(
     # than the online loadings' columns, those loadings span all of the kept sites' space: OADP's
     # residual is zero and the replicate says nothing (audit 16). Decided before any replicate is
     # projected.
-    if int(np.count_nonzero(used)) - max(size for _, size in blocks) <= model.pca.dim_online:
+    if spans_kept_sites(int(np.count_nonzero(used)) - max(size for _, size in blocks), model.pca):
         return {"n_jackknife_blocks": len(blocks), "jackknife_reason": "too_few_sites_per_block"}
     w = standardised_target(model.pca, dosage)
     sums = restricted_sums(model.pca, w, used)

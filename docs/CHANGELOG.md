@@ -61,6 +61,29 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   working copy costs disk while a contig is read (1.2 GB on chr1). The spill's parts now hold consecutive windows, up
   to `SPILL_PART_ROWS` rows, not whole contigs; an entry's earlier generation stays beside the new one until
   `clear_cache`. Patch.
+- **`DEFAULT_DISTANCE_CUT` is 1.3, was 1.5** (RM348 item 1, on 50 people held out of `1000g`). The rest of the
+  HGDP+1kGP read is done, one person at a time: 25 HGDP people of five populations `1000g` holds, 5 1000 Genomes people
+  outside both panels (ACB, PUR, PJL, CHS, IBS) and 20 Middle Easterners, whose group it lacks (docs/ANCESTRY_PANELS.md,
+  "Held-out people", replacing the 35-person tables: `range` draws each person's removed sites by their place in IID
+  order, so every earlier person drew anew). With every site read 29 of the 30 held in sit at 1.04 or less and the
+  Middle Easterners at 1.67 or more, so either cut flags the same people, among them an ACB person at 1.68 whom no cut
+  below that spares. With sites removed, over five draws at the levels above the coverage floor (40 to 75 % removed;
+  these people read about 90 % of the panel, so 80 % removed is under it), 1.3 misses 10 of 420 Middle Eastern
+  placements against 40 at 1.5 and flags 25 of 630 held-in ones against 15, 21 of them the ACB person's: a false flag
+  withholds, a miss answers wrongly. The fine population holds at 0.77 to 0.90 to the floor and past it (0.87 with
+  every site), the broad group at 1.00, so the coverage floor stays. `within_panel` turns False for an estimate between 1.3 and 1.5 when no `distance_cut`
+  is passed. Test: `tests/test_ancestry_range.py::test_the_default_cut_flags_people_the_old_one_let_through` (fails
+  under 1.5). Minor (a default's value).
+- **A facet reading no more panel sites than the panel's online loadings is withheld** (RM348 item 2).
+  `infer_ancestry` projects a facet on the sites it read alone (RM346); with no more of them than the panel's
+  `dim_online` (40 at the defaults) their loadings span every one, the target's residual is zero by construction
+  and the eigendecomposition rank-deficient, the condition the jackknife already withholds a replicate on (audit
+  16). Such a facet now gets `reason = too_few_sites`, its `detail` naming the bound, whatever `coverage_floor` is;
+  one site more and it is placed as before. The two checks share one predicate, `pca.spans_kept_sites`. It is the
+  projection's bound, not a quality one: on a synthetic panel people reading 39, 40 and 41 sites were placed alike.
+  Reachable at the default floor only on a panel of under 200 sites. Tests: `tests/test_ancestry.py` (39, 40 and 41
+  sites at a lowered floor; 40 and 41 on a 198-site panel at the default floor), and the jackknife's small panels
+  reshaped so a facet reading all their sites still has more than 40. Patch.
 - **The opt-in suites read UCSC's hg19ToHg38 chain of 2026-12-15, and the data gone from `/data` is back on `/cache`**
   (RM381). The new edition maps every base as the old one did and joins 121 chains into 29 on hg19 chr10, 8, 2, X, 4,
   17, Y, 19, 9, 1, 16 and 7. One of the joins leaves a one-base gap, at chr2:19,212,422, which RM351's rule reads as
@@ -145,7 +168,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   and 0.74 from 70 to 90 % removed on the sites read, the broad group 1.00 to 95 %, which keeps the coverage floor at
   80 %. Their distance ratio never reaches 1.2, and the 16 Middle Easterners' never falls below 1.15 (1.42 to 60 %
   removed): the default cut, 1.5, false-flags none of them, and 1.3 is supported too (a choice left to the lead). No
-  library change.
+  library change. Superseded by the 50-person read above, whose draws differ.
 
 - **A VCF Zarr store's kept key of a fixed Number above 1 comes back declared as written** (RM380, RM369 item 8). Such
   a key gets a dimension of its own in the store, as a key of `Number=.` does, so `load(store, keep_fields=...)`

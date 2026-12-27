@@ -16,6 +16,7 @@ np = pytest.importorskip("numpy")
 import just_vcf.ancestry.pca as pca_module  # noqa: E402
 from just_vcf import load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
+    DEFAULT_DISTANCE_CUT,
     MIN_DISTANCE_REFERENCES,
     WITHIN_PANEL_REASONS,
     AncestryEstimate,
@@ -74,6 +75,33 @@ def test_a_group_the_panel_lacks_is_flagged_and_its_held_groups_are_not(panels, 
     on_their_panel = [_place(panels, tmp_path, "EAS", 200 + i, "all3") for i in range(PEOPLE)]
     assert all(e.estimate == "EAS" and e.within_panel is True for e in on_their_panel)
     assert all(e.n_distance_references == 20 for e in missing + on_their_panel)
+
+
+PREVIOUS_DEFAULT_CUT = 1.5
+"""`DEFAULT_DISTANCE_CUT` until RM348 moved it to 1.3 on 50 held-out people (docs/ANCESTRY_PANELS.md)."""
+BETWEEN_THE_CUTS = (611, 615)
+"""EAS people (their `person` seeds) whom `no_eas` places at a ratio between the default and the previous cut, 1.42
+and 1.40, with every site read."""
+
+
+def test_the_default_cut_flags_people_the_old_one_let_through(panels, tmp_path: Path) -> None:
+    """RM348: `infer_ancestry` with no `distance_cut` applies `DEFAULT_DISTANCE_CUT`. Two EAS people on `no_eas`, whose
+    group it lacks, lie between it and the previous default: flagged now, where 1.5 let them through. The control:
+    AFR and EUR people on the same panel stay within it at the default, so the lower cut does not flag a held group."""
+    panel_dir, sites, freqs = panels
+    assert DEFAULT_DISTANCE_CUT < PREVIOUS_DEFAULT_CUT
+    for seed in BETWEEN_THE_CUTS:
+        loaded = load(write_vcf(tmp_path / f"EAS{seed}.vcf", sites, person(freqs, "EAS", seed)))
+        result = infer_ancestry(loaded, panel_dir, "no_eas", jackknife=False)
+        assert DEFAULT_DISTANCE_CUT < result.neighbour_distance_ratio <= PREVIOUS_DEFAULT_CUT, (seed, result.neighbour_distance_ratio)
+        assert result.within_panel is False and result.estimate in {"AFR", "EUR"}
+        old = infer_ancestry(loaded, panel_dir, "no_eas", jackknife=False, distance_cut=PREVIOUS_DEFAULT_CUT)
+        assert old.within_panel is True and old.neighbour_distance_ratio == result.neighbour_distance_ratio
+    for group in ("AFR", "EUR"):
+        for seed in range(700, 700 + PEOPLE):
+            loaded = load(write_vcf(tmp_path / f"{group}{seed}.vcf", sites, person(freqs, group, seed)))
+            result = infer_ancestry(loaded, panel_dir, "no_eas", jackknife=False)
+            assert result.within_panel is True and result.estimate == group, (group, seed, result.neighbour_distance_ratio)
 
 
 @pytest.mark.parametrize("share", [0.5, 0.3])

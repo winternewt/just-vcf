@@ -5838,6 +5838,17 @@ the PCA path reports a **weighted delete-one-block jackknife** (the lead's call)
   vendored file, docs/PROVENANCE.md). Above it the code is FRAPOSA's, unchanged. Rejected: dropping the
   degenerate replicate and jackknifing over the rest, which would change the weights of every block
   and report an error the dropped chromosome did not take part in.
+- **The facet itself, the same bound** (RM348 item 2, 2026-12-26). The full projection is one on the sites
+  read (RM346), so a facet reading p sites, p no more than `dim_online`, meets the same condition as such a
+  replicate: the kept sites' share of the factors has rank p at most, its loadings span all of R^p, the target's
+  residual is zero by construction (its coordinates hold all of `|w|^2`), and the eigendecomposition is
+  rank-deficient. It runs without error (the deficient singular values come out near 1e-8 of the largest, and
+  the coordinates along them carry under 1e-10 of `|w|^2`), but OADP has nothing to augment with, so `infer_ancestry` withholds such a facet as
+  `too_few_sites`, its `detail` naming the bound, whatever `coverage_floor` is (`pca.spans_kept_sites`, the one
+  predicate the jackknife's check uses too). It is the mechanism's bound, not a quality one: on a synthetic panel
+  of three groups and 220 sites, people reading 39, 40 and 41 sites were placed in their own group alike (0.99,
+  0.96 and 0.98 of 90), and the placement thins with the sites read on both sides of it. At the default floor
+  only a panel of under 200 sites lets a facet reach it.
 - **On by default**; `infer_ancestry(..., jackknife=False)` skips it (`not_requested`). It costs about
   one projection per autosome, 22 for a genome. A replicate never forms the kept sites' loadings
   (RM306): the panel's sums `U^T U`, `U^T w` and `|w|^2` are taken once per placement, each replicate
@@ -5891,7 +5902,9 @@ GenoPred, GPL-3.0, with none of its code).
   lies far from both and is flagged too; `proportions` say the mixture.
 - **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
   not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
-  dimensions and sit at another distance than real ones.
+  dimensions and sit at another distance than real ones. It is 1.3 since RM348 (50 people held out of `1000g`; 1.5
+  before): with every site read it flags the same people 1.5 does, and with sites removed it misses fewer of the
+  people whose group the panel lacks for a few more flags of people it holds, the error that withholds.
 - **Cost:** k more projections on the facet's sites, each like a jackknife replicate, at one BLAS thread.
 - `prive_qp` measures no distance: its fields stay null. A `consensus` carries `within_panel` as the Kleene AND of
   the estimates whose readings it used (`within_all`), and does not count a far placement as full evidence: where
@@ -5965,6 +5978,15 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-27, RM348 item 1: `DEFAULT_DISTANCE_CUT` 1.3, was 1.5): no column changes. **Values
+  change**: `within_panel` is False for an answered `pca_knn` estimate whose `neighbour_distance_ratio` lies above 1.3
+  and at or below 1.5, where it was True, when the caller passes no `distance_cut` ("Whether a person lies within a
+  panel's range").
+- **No version change** (2026-12-26, RM348 item 2: a facet reading no more sites than `dim_online`): no column
+  changes. **Values change**: `infer_ancestry` answers such a facet `too_few_sites` (an existing reason; the
+  `detail` names the panel's `dim_online`), whatever `coverage_floor`, where it placed it from a projection whose
+  residual is zero by construction ("The PCA path's uncertainty", the bound beside the jackknife's). Only a panel of
+  under 200 sites at the default floor, or a lowered floor, reaches it.
 - **No version change** (2026-12-25, RM378, D17: a single `0/0` record no longer derives a variant): no column changes.
   `liftover` leaves a single-base `0/0` record with no ALT over a base the target writes otherwise behind as
   `ref_call_mismatch_after_lift` ("Lifting", step 3a; `LIFT_VERSION` 27), added to `UNLIFTED_REASONS`, where RM355

@@ -113,6 +113,12 @@ module (their D42) can hand over the same file. The code that builds panels from
 ours, so the estimators' tests run on panels we build; just-dna-lite's own derived files only in opt-in local runs, never
 committed (their gnomAD and PGS Catalog licences are unreviewed).
 
+From just-dna-compiler's pm, 2026-12-27 (zulip 655597383): their native shape is allele counts per (variant, group), AC and
+AN, the frequency derived; a frequency-only panel needs counts kept at the build (lite's gnomAD AIM builder drops AN one
+line before writing) or a table of its own; PCA loadings would be a new table kind keyed (variant, axis) with per-variant
+mean and std; method name, parameters and group labels may ride as data; a panel's version keys on its frequency
+signature, not the content signature. The reference people's coordinates are put to the person by that pm as a fork.
+
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead
 

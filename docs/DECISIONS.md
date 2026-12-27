@@ -321,3 +321,15 @@ The ground is the person's word. just-dna-lite's `LICENSE` file at bdbfbfd2 is t
 It covers code. The derived panel files rest on the terms of their sources (gnomAD, the PGS Catalog), which are not reviewed.
 
 Rejected: a rewrite from the published methods, slower and with differences in the numbers to explain.
+
+## D23 — An ancestry answer that falls back to a broader group waits until after phasing (2026-12-28)
+
+The person, in the pm's chat, asked whether an estimate should name the finest group that passes a cut (a population, else a region, else a
+continent) in 0.3.0 or later: "2. After phasing as you said yourself".
+
+So 0.3.0 names a group at the level the caller asks for, as today, and matches just-dna-lite (D21). The fallback is taken up with the
+fine-structure work on shared DNA segments, which needs phased genomes: `docs/RESEARCH.md`.
+
+The cost, named in the question: until then a close call still gets one fine label with a low probability.
+
+Rejected: the fallback inside RM396, which needs a middle level of groups that someone has to define, and that is debatable.

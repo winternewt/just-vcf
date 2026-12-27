@@ -631,7 +631,8 @@ fetched again, and for the GRCh37 store to be rebuilt.
 **RM327's counts, recounted on an intact store, give back October's totals, and every count that moves is on
 chromosome 7.** `scripts/atlas_dispersion.py count` ran again on the same two CGI vcfBeta / freeBayes pairs, the same
 GIAB GRCh37 `notinalldifficultregions` and `alldifficultregions` BEDs (copied from RM327's run, byte for byte), RM374's
-rebuilt store (`/cache/just-dna-cache/rm374/reference`, which `verify` reads as 265 matches) and an empty cache. It
+rebuilt store (`/cache/just-dna-cache/rm374/reference`, which `verify` read as 265 matches; since RM389 the same files, by
+sha256, are in `/cache/just-dna-cache/rm381/reference`) and an empty cache. It
 took 2 h 27 min on a loaded machine. The counts are at `/cache/just-dna-cache/rm375/out/` (`000.parquet`,
 `001.parquet`) and `spread`'s report beside them; aggregates only. Compared cell by cell with RM327's files
 (`variant_class` × `region_class` × `scope`, both bands `all`, per contig):

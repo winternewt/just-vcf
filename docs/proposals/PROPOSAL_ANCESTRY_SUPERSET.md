@@ -53,17 +53,8 @@ of their own.
 
 ## How the code comes over
 
-just-dna-lite is AGPL-3.0; just-vcf is MIT. The ancestry package there is almost wholly Anton Kulaga's by `git blame`, so it is not copied
-(`CLAUDE.md`, section 3). Two routes, the person's to choose:
-
-1. **Anton licenses the ancestry package to just-vcf under MIT.** A port with its tests. It waits on Anton's answer.
-2. **Reimplement from the published methods and the documented behaviour.** Waits on no one. More work, and small differences in the
-   numbers have to be explained, from its documents alone. The builder then does not open just-dna-lite's method code.
-
-Its `annotation/restoration.py` was the exception, being the person's own work. At bdbfbfd2 `git blame` gives 345 of its 974 lines to Anton Kulaga, so
-only the version at 18d28d3 is read for RM392, and later behaviour from the documents.
-
-The default is 2, started with the parts that are the same on either route.
+As a port, with its tests, under MIT (D22): the person is a co-author of just-dna-lite and has Anton Kulaga's approval. Each port gets its row in
+`docs/PROVENANCE.md`. What reads texts, stores records or downloads files stays behind.
 
 ## Order
 
@@ -90,7 +81,6 @@ clinical, and a share is always "like this reference group", never a statement o
 
 ## Open
 
-- The route above: the person's.
 - Licences of the derived files: just-dna-lite's own registry says those from gnomAD and the PGS Catalog panel have not been reviewed.
   They go into the module's licence record, and nothing here ships them.
 - When just-dna-lite retires its copy: theirs, after 0.3.0 is on PyPI.

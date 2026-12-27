@@ -307,3 +307,17 @@ Not decided here: how the code comes over (just-dna-lite is AGPL-3.0, just-vcf M
 just-dna-lite's retirement is that repository's to schedule.
 
 Rejected: leaving the methods in just-dna-lite and sharing only the panels.
+
+## D22 — just-dna-lite's ancestry code is ported here under MIT, not rewritten (2026-12-27)
+
+The person, in the pm's chat, asked whether to seek Anton Kulaga's licence or to reimplement (D21's open point): "Lite is dual-licensed. I'm the
+co-author. I have Anton's approval, no need for clean rewrite."
+
+So just-dna-lite's code may be copied into just-vcf under MIT, its ancestry package and today's `annotation/restoration.py` included, each port
+with its row in `docs/PROVENANCE.md`. This amends the 2026-09-28 rule in `CLAUDE.md` section 3, which allowed only what the person wrote.
+
+The ground is the person's word. just-dna-lite's `LICENSE` file at bdbfbfd2 is the AGPL-3.0 text.
+
+It covers code. The derived panel files rest on the terms of their sources (gnomAD, the PGS Catalog), which are not reviewed.
+
+Rejected: a rewrite from the published methods, slower and with differences in the numbers to explain.

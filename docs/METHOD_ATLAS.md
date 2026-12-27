@@ -411,8 +411,8 @@ hu250634's is in the timing build:
 - **One key, a fourteen-fold spread between people.** Across the nine 2.5.0.33/2.5.0.37 pairs, easy-region
   SNV discordance runs from 0.131% to 1.841% (median 0.78%), and the three 2.5.0.33/2.5.0.36 pairs from
   0.057% to 3.505%. A pooled row's interval is sampling error over its alleles, so it says nothing of
-  this spread. The measurement went to desk #101 (whether one person's rates may stand for another's);
-  pooling stays as today until it is answered.
+  this spread. The measurement went to desk #101 (whether one person's rates may stand for another's),
+  which ended on its default (2026-11-22): pooling by caller and version stays as it is.
 - **Pairs with a 2.0 or 2.5.0.24 run agree best** (0.036% to 0.084% easy SNV); the 2.5.0.33 against
   2.5.0.36 or 2.5.0.37 pairs run from 0.057% to 3.505%. Whether some runs were weaker sequencing or the
   later versions changed the calling is not settled here: the version and the run change together in
@@ -548,7 +548,7 @@ What it says:
   (`scripts/atlas_dispersion.py between`), over the eight 2.5.0.33 / 2.5.0.37 drift pairs' saved counts,
   gives a between-pair φ of about 11,700 for SNVs (`all`; 95% 5,100 to 49,000), 10,900 in easy
   regions. A chromosome-level correction fixes a pair's own interval; it says nothing about whether one
-  person's rate stands for another's, which is desk #101's question and stays there.
+  person's rate stands for another's, which desk #101 settled on its default (2026-11-22): pooled by caller and version.
 - **Small cells hold no interval.** The pm's simulation (2026-12-23) found a Wilson interval at the
   jackknife's effective size covering 93 to 96% at 1,000 expected errors in clusters of 5 or 20, where
   today's plain Wilson covered 25 to 50%, and no form reaching 95% at about 30 clustered errors or fewer.
@@ -563,7 +563,8 @@ and MT outside them), computed per pair from per-contig counts. `pair_counts(by_
 makes those counts and sums them away. Keep the plain interval beside it rather than replacing it, so a
 reader sees how much the clustering costs. A row with 30 discordant alleles or fewer, or with fewer than a
 handful of autosomes holding any, gets its rate and no interval, marked as too small. Pooling across pairs
-keeps the pair as an outer block, or reports the between-pair spread on its own, as desk #101 decides.
+keeps the pair as an outer block, or reports the between-pair spread on its own; desk #101 ended on its default
+(2026-11-22), pooling by caller and version, so this is a choice of how to show the spread, not whether to pool.
 That is step 2, a schema change (new columns, additive) with its own tests.
 
 **Built (step 2, 2026-12-24).** `method_atlas` now does this: each row's `discordance_block_*` and

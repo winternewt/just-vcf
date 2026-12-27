@@ -443,8 +443,8 @@ needs the expected copy number at the locus, which differs on X and Y, and is th
 built is the strict reading, type from the ALT's name, reversible by adding a mapping in
 `concordance._sv_side`); whether the frame should keep SVLEN, without which an `<INS>` pair meets by
 type and distance only (*built 2026-12-05*, below); and the question whether VRS 2's
-`CopyNumberCount`/`CopyNumberChange` and `Adjacency` should be minted for CNVs and breakends, which
-the reason's name presumes away.
+`CopyNumberCount`/`CopyNumberChange` and `Adjacency` should be minted for CNVs and breakends (desk #89
+ended on its default, 2026-11-22: not minted, the reason `sv_no_vrs_model` stands).
 
 *2026-12-05:* desk #208 ended on its default: a copy-number allele meets only a copy-number allele of the
 same count, as built. The SVLEN question is the lead's, not the person's: an `svlen` column is an

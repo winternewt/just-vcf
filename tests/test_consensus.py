@@ -1353,7 +1353,7 @@ def test_the_call_is_the_top_of_gp_as_written() -> None:
     assert moved.filter(ties).height == moved.height
     assert (moved["_copies"] < moved["_float64_top"]).all()
     # The sweep crosses Float32's resolution: in the lean toward one copy, small gaps call none and large gaps one.
-    lean_one = frame.filter(pl.col("_site") % 6 == 0)
+    lean_one = frame.filter((pl.col("_site") % 6 == 0) & (pl.col("_site") < 6 * len(NEAR_TIE_GAPS)))
     assert set(lean_one["_copies"].to_list()) == {0, 1}
 
 

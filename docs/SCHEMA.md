@@ -5477,8 +5477,11 @@ posterior, and where two entries differed there by less than Float32 can write (
 half), `gp` tied them while `gt` called the more copies: at 100 of 117,887 chr22 alleles and 44 of 670,859 chr1 alleles
 on RM371's minted HG002 cuts, each now the fewer copies. The rule is the tie rule above, read on the posterior the facet
 states: the readings do not choose between copies its evidence cannot tell apart, and a copy of the ALT is a claim the
-evidence has to make. Float32 is the resolution of the written shape, not a threshold of the rule's own choosing, and it
-is finer than the parents' own evidence, itself Float32 (`gl`, `gp`) or coarser (PL, GQ). Rejected: `gp` in Float64,
+evidence has to make. Float32 is the resolution of the shape the facet is written in, not a threshold of the rule's own
+choosing. The readings can state a finer lean (a PL of 120 states a share of 1e-12 exactly; the moved alleles' Float64
+probabilities were 9e-16 to 2.5e-8 apart) and the log posterior carries it, but the facet cannot, and its call says what
+the facet says. This reverses RM387's "however little, the larger wins" where the difference is below what `gp` writes.
+Rejected: `gp` in Float64,
 which retypes the `list[f32]` column every facet's `calls` share (Decision 3, `SCHEMA_VERSION`), a break of every
 facet's shape and of the store for the consensus's last bits (it would have been total on these cuts, where the
 Float64 probabilities' top was the call at every allele, though `exp` and the division can round two entries to one);

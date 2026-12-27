@@ -121,6 +121,12 @@ signature, not the content signature. The reference people's coordinates are put
 AC and AN wherever the source has them, a frequency-only panel marked as such, and the reference people's PCA
 coordinates a separate file, so either answer fits.
 
+From just-dna-compiler's probe via our pm, 2026-12-28 (zulip 655602222; their docs/probes/ANCESTRY_PANEL_LAYOUTS.md):
+a module is not a copy of our bytes (their grain is a row per allele and group with integer counts, ours a row per site), so
+a converter sits between, its writer open; large panels (Privé's, 122M rows in their shape) stay local files, so the
+loader's contract is the file, never the module; each group carries the source's spelling, a plain token and the broad group
+it folds onto, read where a panel has it, else , so older panels still load.
+
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead
 
@@ -169,6 +175,41 @@ likelihood tells close groups apart, Europeans first), ours stands and each diff
 its reason, listed for lite; no fallback to a broader group (D23); lite's held-out accuracy tables reproduced where the reference people are public; both polars
 majors pass and `import just_vcf` still works without numpy. Then tell lite's pm which of our names replace each of its
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
+
+## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
+**State:** after RM392 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
+
+RM392 gave `site_dosages` and `read_site_genotypes` a keyword-only `exclude_regions` and `SiteDosages.n_excluded_region`.
+Pass it through `infer_ancestry`, `prive_proportions` and every other public entry that reads a facet at a panel's sites,
+and carry the count onto `AncestryEstimate` (an added field, default 0), so a caller sees how many panel sites the map took
+away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
+
+## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
+**State:** after RM392 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: half a day.
+
+Ours reads a non-PASS row as written (a DeepVariant `RefCall` 0/0 counts 0, a `LowQual` 0/1 counts 1); just-dna-lite drops
+them. Dropping loses a caller's reference calls; keeping takes weak hets at face value. Measure on the two public genomes
+(Zenodo 18370498, 19487816) and on HG002 at the panels' sites: how many sites are non-PASS, by FILTER value, and how far the
+PCA placement, the vote and Privé's proportions move under each of keep, drop, and read `RefCall` as reference while leaving
+other non-PASS rows unknown. If no estimate moves past its own error, keep ours and write the numbers in
+docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
+
+## RM400 — An SNV-only facet's silence read at a panel's sites: the estimate says so
+**State:** after RM392 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
+
+`site_genotypes` reads an SNV-only facet's silence as reference at a panel's SNV sites with
+`absence_is_reference(facet, "snv", force=True)` (its module docstring): the class is one the filter kept, so the
+2026-10-22 ruling's "absence reads as reference only for those" holds, but the ruling also wanted a caveat ("can't be treated
+same as WGS anymore, or it can, but with a caveat that ref restoration is additionally gated (needs force)"), and a panel
+read passes the gate itself with no word to the caller. Check whether an ancestry estimate already carries that caveat; if
+not, add one (an added field or warning reason naming the filtered facet), the reading itself unchanged. Test on a
+synthetic `snv_only` facet.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

@@ -97,7 +97,9 @@ Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a d
 just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
 hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
 filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
-`annotation/restoration.py` (the person's own code, MIT here per CLAUDE.md §3), never its ancestry method code. Where they
+`annotation/restoration.py` read only at 18d28d3, the commit docs/PROVENANCE.md names (at lite's head 345 of its 974 lines
+are Anton Kulaga's, 2026-12-25/26, outside CLAUDE.md §3's MIT exception: later behaviour from lite's documents only, no line
+copied), never its ancestry method code. Where they
 differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
 leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
 
@@ -117,7 +119,9 @@ From just-dna-compiler's pm, 2026-12-27 (zulip 655597383): their native shape is
 AN, the frequency derived; a frequency-only panel needs counts kept at the build (lite's gnomAD AIM builder drops AN one
 line before writing) or a table of its own; PCA loadings would be a new table kind keyed (variant, axis) with per-variant
 mean and std; method name, parameters and group labels may ride as data; a panel's version keys on its frequency
-signature, not the content signature. The reference people's coordinates are put to the person by that pm as a fork.
+signature, not the content signature. The reference people's coordinates are put to the person by that pm as a fork. Our layout:
+AC and AN wherever the source has them, a frequency-only panel marked as such, and the reference people's PCA
+coordinates a separate file, so either answer fits.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead

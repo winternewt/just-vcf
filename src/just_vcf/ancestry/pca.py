@@ -98,10 +98,10 @@ DEFAULT_DISTANCE_CUT = 1.3
 people of the group named (`within_panel` False). Read off 50 real people held out of `1000g` (RM348, 2026-12-27;
 docs/ANCESTRY_PANELS.md, "Held-out people"): 30 of populations it holds, 20 Middle Easterners, whose group it lacks.
 With every site read, 29 of the 30 sit at 1.04 or less and the 20 at 1.67 or more, so any cut between flags the same
-people; the 30th, an admixed ACB person, sits at 1.68 and is flagged by either. With sites removed, over five draws to
-the coverage floor, 1.3 misses 7 of 400 Middle Eastern placements where 1.5 (the default until then) missed 31, and
-flags 23 of 600 held-in ones where 1.5 flagged 15. A false flag withholds and a miss answers wrongly, so the lower
-cut. On 60 people held out of an `aadr_ho` rebuild none reaches 0.85. A caller wanting another rule passes
+people; the 30th, an admixed ACB person, sits at 1.68 and is flagged by either. With sites removed, over five draws at
+the levels above the coverage floor, 1.3 misses 10 of 420 Middle Eastern placements where 1.5 (the default until then)
+missed 40, and flags 25 of 630 held-in ones where 1.5 flagged 15, 21 of them the ACB person's. A false flag withholds
+and a miss answers wrongly, so the lower cut. On 60 people held out of an `aadr_ho` rebuild none reaches 0.85. A caller wanting another rule passes
 `distance_cut`."""
 
 RESOLUTIONS: frozenset[str] = frozenset({"superpop", "population"})

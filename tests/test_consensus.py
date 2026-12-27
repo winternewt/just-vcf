@@ -9,6 +9,7 @@ docstring states, `L(k) = (1 - e)·q(k) + e·(1 - q(k))/P`.
 import itertools
 import math
 import random
+import struct
 from pathlib import Path
 
 import polars as pl
@@ -26,6 +27,7 @@ from just_vcf.consensus import (
     Consensus,
     GpReading,
     RateBasis,
+    _calls,
     _posterior,
     _vector_copies,
     consensus,
@@ -1120,10 +1122,13 @@ def test_a_vectors_copies_do_not_depend_on_the_order_of_the_frame(dtype: pl.Data
 
 
 def stated_readings(rows: list[dict]) -> pl.DataFrame:
-    """`_posterior`'s input from `rows` of `_site`, `_facet`, `_q` (a diploid distribution over copies) and `_ge`: each a
-    stated reading of no confidence band, a default rate."""
-    return pl.DataFrame(rows).select(
-        pl.col("_site").cast(pl.UInt32), pl.lit("stated").alias("_reading"), pl.lit(2, dtype=pl.Int8).alias("_ploidy"), pl.lit(None, dtype=pl.Int8).alias("_hard"),
+    """`_posterior`'s input from `rows` of `_site`, `_facet`, `_q` (a distribution over copies, three entries, the third 0
+    for a haploid row), `_ge` and optionally `_ploidy` (2 where absent): each a stated reading of no confidence band, a
+    default rate."""
+    frame = pl.DataFrame(rows)
+    ploidy = pl.col("_ploidy").cast(pl.Int8) if "_ploidy" in frame.columns else pl.lit(2, dtype=pl.Int8)
+    return frame.select(
+        pl.col("_site").cast(pl.UInt32), pl.lit("stated").alias("_reading"), ploidy.alias("_ploidy"), pl.lit(None, dtype=pl.Int8).alias("_hard"),
         *[pl.col("_q").list.get(k).alias(f"_q{k}") for k in range(3)], pl.lit(False).alias("_gp_lik"), pl.lit(NO_CONFIDENCE).alias("_band"),
         pl.lit(None, dtype=pl.Float64).alias("_spread"), "_facet", "_ge", pl.lit(0.2).alias("_se"), pl.lit(True).alias("_defaulted"),
         *[pl.lit(None, dtype=pl.Float64).alias(f"_ge_{band}") for band in CONFIDENCE_BANDS],
@@ -1165,23 +1170,28 @@ chr22 case: a graded reference block whose term for one copy was one unit in the
 beside an absence and two stated rows of one copy."""
 
 UNLIKE_LEAN = 1e-17
-"""The same share large enough that the exact sums differ by more than half a unit in the last place: one copy wins."""
+"""The same share large enough that the exact sums differ by more than half a unit in the last place, yet too small for
+the Float32 posterior `gp` writes to show: the written entries tie, and the call is none (RM388)."""
+
+UNLIKE_SHOWN = 1e-8
+"""The same share large enough that `gp` writes the lean: one copy wins."""
 
 
-@pytest.mark.parametrize(("share", "copies"), [(UNLIKE_TIE, 0), (UNLIKE_LEAN, 1)])
-def test_a_tie_of_unlike_terms_is_decided_by_their_exact_sum(share: float, copies: int) -> None:
+@pytest.mark.parametrize(("share", "sums_tie", "copies"), [(UNLIKE_TIE, True, 0), (UNLIKE_LEAN, False, 0), (UNLIKE_SHOWN, False, 1)])
+def test_a_tie_of_unlike_terms_is_decided_by_their_exact_sum(share: float, sums_tie: bool, copies: int) -> None:
     """RM387: where the terms of two numbers of copies differ yet add to the same correctly rounded sum, the posterior
-    ties and the call is the fewer copies, in every order of the readings; where their exact sums differ, the larger
-    wins in every order. Added in a set order, the same readings tie or not by the order. The control: in-order sums
-    over the arrangements disagree in the tie case, and adding the readings in ascending order (RM387's first build)
-    called one copy at 16 such chr22 alleles."""
+    ties and the call is the fewer copies, in every order of the readings; where their exact sums differ, the log
+    posteriors differ in every order, and the larger wins where `gp` can write the difference (RM388: a lean below
+    Float32's resolution is a tie as written, and goes to the fewer copies). Added in a set order, the same readings
+    tie or not by the order. The control: in-order sums over the arrangements disagree in the tie case, and adding the
+    readings in ascending order (RM387's first build) called one copy at 16 such chr22 alleles."""
     e = 0.01
     qs = [[1 - share, share, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
     terms = [[math.log((1 - e) * q[k] + e * (1 - q[k]) / 2) for k in range(3)] for q in qs]
     exact = [math.fsum(t[k] for t in terms) for k in range(2)]
-    assert (exact[0] == exact[1]) == (copies == 0)
+    assert (exact[0] == exact[1]) == sums_tie
     arrangements = list(itertools.permutations(range(len(qs))))
-    if copies == 0:
+    if sums_tie:
         in_order = set()
         for order in arrangements:
             s0 = s1 = 0.0
@@ -1192,7 +1202,8 @@ def test_a_tie_of_unlike_terms_is_decided_by_their_exact_sum(share: float, copie
     rows = [{"_site": site, "_facet": f"f{i}", "_q": qs[i], "_ge": e} for site, order in enumerate(arrangements) for i in order]
     sums, votes = _posterior(stated_readings(rows), None, FLAT_PRIOR)
     assert set(sums["_copies"].to_list()) == {copies}
-    assert sums.select(pl.col("_s0") == pl.col("_s1")).to_series().all() == (copies == 0)
+    assert sums.select(pl.col("_s0") == pl.col("_s1")).to_series().all() == sums_tie
+    assert not sums.select(pl.col("_s0") == pl.col("_s1")).to_series().any() or sums_tie
     # The graded reading says none (its own top), so it supports a call of none and contradicts one of one.
     assert votes.filter(pl.col("_facet") == "f0")["_vote"].unique().to_list() == ["supported" if copies == 0 else "contradicted"]
 
@@ -1265,6 +1276,118 @@ def test_a_facet_whose_own_distribution_ties_says_the_fewest_copies(tmp_path: Pa
     assert (row["s_copies"], row["s_supported"], row["s_contradicted"]) == (0, 2, 0)
     (row,) = rows_of(consensus([x, one], atlas=TRIANGLE))
     assert (row["s_copies"], row["s_supported"], row["s_contradicted"]) == (1, 1, 1)
+
+
+NEAR_TIE_GAPS = (0.0, *(m * 10.0**-x for x in range(17, 4, -1) for m in (1, 2, 3, 5, 7)))
+"""How far a graded reading leans between copies in the near-tie cases: from nothing, through gaps the Float64 posterior
+carries but Float32 cannot write (about 3e-8 near a probability of a half), to gaps `gp` shows."""
+
+
+def near_tie_readings() -> pl.DataFrame:
+    """Alleles whose posterior ties or nearly ties at its top, as `_posterior`'s input, each a site of stated readings at
+    one rate: hard readings that cancel between the copies they split over, and a graded one leaning by each of
+    `NEAR_TIE_GAPS` (toward more copies, and toward fewer); RM387's unlike-terms cases; and its tie cases, the facets'
+    genotypes as point masses at `TIE_RATE`."""
+    point = {0: [1.0, 0.0, 0.0], 1: [0.0, 1.0, 0.0], 2: [0.0, 0.0, 1.0]}
+    cases: list[tuple[int, list[list[float]], float]] = []
+    for d in NEAR_TIE_GAPS:
+        third = 1.0 / 3.0
+        cases += [
+            (2, [point[0], point[1], [0.5 - d, 0.5 + d, 0.0]], 0.01),
+            (2, [point[0], point[1], [0.5 + d, 0.5 - d, 0.0]], 0.01),
+            (2, [point[1], point[2], [0.0, 0.5 - d, 0.5 + d]], 0.01),
+            (2, [point[0], point[1], point[2], [third - d, third, third + d]], 0.01),
+            (2, [point[0], point[1], point[2], [third, third - d, third + d]], 0.01),
+            (1, [point[0], point[1], [0.5 - d, 0.5 + d, 0.0]], 0.01),
+        ]
+    for share in (UNLIKE_TIE, UNLIKE_LEAN, UNLIKE_SHOWN):
+        cases.append((2, [[1 - share, share, 0.0], point[0], point[1], point[1]], 0.01))
+    for gts, _ in TIE_CASES.values():
+        cases.append((1 if len(gts[0]) == 1 else 2, [point[copies_of(gt)] for gt in gts], TIE_RATE))
+    rows = [
+        {"_site": site, "_facet": f"f{i}", "_q": q, "_ge": e, "_ploidy": ploidy}
+        for site, (ploidy, qs, e) in enumerate(cases)
+        for i, q in enumerate(qs)
+    ]
+    return stated_readings(rows)
+
+
+def written_calls(sums: pl.DataFrame) -> pl.DataFrame:
+    """`_calls` over `_posterior`'s sums, as `consensus` hands them on: the rows `gt` and `gp` are written to."""
+    done = sums.with_columns(
+        pl.lit("1").alias("chrom"), (pl.col("_site").cast(pl.Int64) + 1).alias("pos"), pl.lit("G").alias("_ref_key"),
+        pl.lit("T").alias("alt"), pl.lit(True).alias("_read"),
+    )  # fmt: skip
+    return _calls(done, "f")
+
+
+def first_top(columns: list[pl.Expr]) -> pl.Expr:
+    """The copies at the top of three entries, the fewest on a tie, the third read only on a diploid row."""
+    third = pl.when(pl.col("_P") == 2).then(columns[2]).otherwise(float("-inf"))
+    return pl.when(columns[0] >= pl.max_horizontal(columns[1], third)).then(0).when(columns[1] >= third).then(1).otherwise(2).cast(pl.Int8)
+
+
+def test_the_call_is_the_top_of_gp_as_written() -> None:
+    """RM388: `gt` is `gp`'s own top, the fewest copies on a tie, as `genotype_evidence` reads it (`list.arg_max`, the
+    first on a tie), and so is the support's `copies`, at every allele: exact ties, leans `gp` cannot write in Float32,
+    leans it can, diploid, haploid and three ways. Where the written top is one entry the call is the Float64 log
+    posterior's top, as before. The control: the Float64 posterior's top, the call until `CONSENSUS_VERSION` 16,
+    disagrees with `gp`'s top at some of these alleles, each a lean toward more copies that rounds to a tie."""
+    sums, votes = _posterior(near_tie_readings(), None, FLAT_PRIOR)
+    calls = written_calls(sums)
+    assert calls.height == sums.height
+    gp_top = calls["gp"].list.arg_max().cast(pl.Int8)
+    gt_copies = calls["gt"].list.sum().cast(pl.Int8)
+    assert gp_top.equals(gt_copies, check_names=False)
+    assert gp_top.equals(sums["_copies"], check_names=False)
+    # Every reading that says the call supports it: the votes read the same copies.
+    said = votes.join(sums.select("_site", "_copies"), on="_site").filter(pl.col("_vote") != "silent")
+    assert said.height
+    s = [pl.col(f"_s{k}") for k in range(3)]
+    written = calls.select(pl.col("gp").list.get(k, null_on_oob=True).alias(f"_g{k}") for k in range(3))
+    frame = pl.concat([sums.select("_site", "_P", "_copies", *s), written], how="horizontal").with_columns(
+        first_top(s).alias("_float64_top"),
+        ((pl.col("_g0") == pl.col("_g1")).cast(pl.Int8) + (pl.col("_g1") == pl.col("_g2")).cast(pl.Int8) + (pl.col("_g0") == pl.col("_g2")).cast(pl.Int8)).alias("_eq"),
+    )
+    top_value = pl.max_horizontal("_g0", "_g1", pl.when(pl.col("_P") == 2).then(pl.col("_g2")))
+    ties = pl.sum_horizontal(*[(pl.col(f"_g{k}") == top_value) & ((pl.lit(k) < 2) | (pl.col("_P") == 2)) for k in range(3)]) > 1
+    one_top = frame.filter(~ties)
+    assert one_top.height and (one_top["_copies"] == one_top["_float64_top"]).all()
+    moved = frame.filter(pl.col("_copies") != pl.col("_float64_top"))
+    assert moved.height, "the Float64 top agrees with gp's top everywhere, so nothing is tested"
+    assert moved.filter(ties).height == moved.height
+    assert (moved["_copies"] < moved["_float64_top"]).all()
+    # The sweep crosses Float32's resolution: in the lean toward one copy, small gaps call none and large gaps one.
+    lean_one = frame.filter(pl.col("_site") % 6 == 0)
+    assert set(lean_one["_copies"].to_list()) == {0, 1}
+
+
+def test_a_consensus_writes_its_call_as_gps_top(tmp_path: Path, store: ReferenceStore) -> None:
+    """RM388, through `consensus`: a facet's posterior read as a likelihood (`gp_as = likelihood`), its two first entries
+    a few Float32 steps apart, beside facets saying none and one copy that cancel, gives alleles whose posterior leans
+    to one copy by less than `gp` can write, and by more. At every allele `gt`, the support's `copies` and `gp`'s top
+    (the first on a tie) are one. The case is met: at some allele the facet leans to one copy and the written
+    posterior ties, so the call is none; before `CONSENSUS_VERSION` 16 it was one, `gp`'s top none."""
+    a = struct.unpack("f", struct.pack("f", 1e-4))[0]
+
+    def step(x: float, n: int) -> float:
+        return struct.unpack("f", struct.pack("I", struct.unpack("I", struct.pack("f", x))[0] + n))[0]
+
+    leans = [0, 1, 2, 4, 8, 16, 64, 256, 1024, 4096, 16384]
+    positions = [100 + 10 * i for i in range(len(leans))]
+    gps = {pos: [a, step(a, n), 1.0 - a - step(a, n)] for pos, n in zip(positions, leans)}
+    z = facet(tmp_path, "z", "Z", "1", [snv("1", pos, "0/1", GP=",".join(repr(v) for v in gp)) for pos, gp in gps.items()], store)
+    none = facet(tmp_path, "x", "X", "1", [snv("1", pos, "0/0") for pos in positions], store)
+    one = facet(tmp_path, "y", "Y", "1", [snv("1", pos, "0/1") for pos in positions], store)
+    rows = rows_of(consensus([none, one, z], atlas=None, default_rate=0.01, gp_as=GpReading.LIKELIHOOD))
+    assert sorted(row["pos"] for row in rows) == positions
+    for row in rows:
+        top = max(range(len(row["gp"])), key=lambda k: (row["gp"][k], -k))
+        assert sum(row["gt"]) == row["s_copies"] == top, row["pos"]
+    leaning = {row["pos"]: row for row in rows if gps[row["pos"]][1] > gps[row["pos"]][0]}
+    tied = [row for row in leaning.values() if row["gp"][0] == row["gp"][1]]
+    assert tied and all(row["s_copies"] == 0 for row in tied), "no lean rounds to a tie, so nothing is tested"
+    assert any(row["s_copies"] == 1 for row in leaning.values()), "no lean shows in gp, so the sweep does not cross it"
 
 
 def ref_block(start: int, end: int, gt: str = "0/0") -> tuple:

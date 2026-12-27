@@ -114,7 +114,7 @@ __all__ = [
     "method_error_rates",
 ]
 
-CONSENSUS_VERSION = 15
+CONSENSUS_VERSION = 16
 """Part of the consensus `facet_id` and its links' `step_version`: bumped whenever the rule changes
 what it emits (3: a CGI row graded by its allele scores, `hq`, speaks with its confidence band; 4: so
 does a VCF row graded by its FORMAT HQ, which the loader now reads into `hq`; 5: a row whose source
@@ -135,7 +135,9 @@ counted in the support's `derived`, RM355; 14: alleles meet by VRS id, as the N-
 meet them, one row per allele however the parents spell it, at the least of the stating rows' minimal
 spellings, where indels met by spelling as written, RM361; 15: a vector's copies and an allele's log posterior are
 each site's own values summed correctly rounded (`math.fsum`), never `group_by` sums in the frame's order, so an exact
-tie between two numbers of copies is read as one wherever the readings sit, and goes to the fewer, RM387)."""
+tie between two numbers of copies is read as one wherever the readings sit, and goes to the fewer, RM387; 16: the
+most probable copies are the top of the posterior as `gp` writes it, in Float32, the fewer where two entries round to
+one value, so `gt` is always `gp`'s own top, RM388)."""
 
 CALLER = "just-vcf consensus"
 """The consensus facet's `caller`: the rule that made its rows, versioned by `CONSENSUS_VERSION`."""
@@ -230,7 +232,7 @@ CONSENSUS_SUPPORT = pl.Schema(
     }
 )
 """`Consensus.support`: one row per consensus row, in its order. `copies` is the most probable number
-of copies of `alt`, `confidence` `-10·log10(1 - p)` of it from the log-space posterior (the `gp`
+of copies of `alt` as `gp` writes it (its top, the fewest on a tie, RM388), `confidence` `-10·log10(1 - p)` of it from the log-space posterior (the `gp`
 column is Float32 and can round a tiny remainder to zero). `supported` + `contradicted` + `silent` =
 `facets`, the parents. `defaulted` counts the facets that spoke with a default rate,
 `gp_as_likelihood` those whose posterior was multiplied in (`GpReading.LIKELIHOOD`), `banded` those
@@ -1465,18 +1467,21 @@ def _posterior(readings: pl.DataFrame, site_prior: pl.DataFrame | None, prior_na
     s = [pl.col(f"_s{k}") for k in range(3)]
     s2 = pl.when(pl.col("_P") == 2).then(s[2]).otherwise(float("-inf"))
     top = pl.max_horizontal(s[0], s[1], s2)
-    # The most probable copies, the fewest on an exact tie (RM387, docs/SCHEMA.md "A consensus posterior"): the readings and
-    # the prior do not choose there, and a copy of the ALT is a claim only evidence makes. The facets' `_says` ties alike.
-    copies = pl.when(s[0] >= pl.max_horizontal(s[1], s2)).then(0).when(s[1] >= s2).then(1).otherwise(2).cast(pl.Int8)
-    sums = sums.with_columns(
-        top.alias("_top"), copies.alias("_copies")
-    ).with_columns(
+    sums = sums.with_columns(top.alias("_top")).with_columns(
         *[((pl.col(f"_s{k}") - pl.col("_top")) if k < 2 else (s2 - pl.col("_top"))).exp().alias(f"_w{k}") for k in range(3)]
-    )  # fmt: skip
+    )
     total = pl.col("_w0") + pl.col("_w1") + pl.col("_w2")
+    sums = sums.with_columns(*[(pl.col(f"_w{k}") / total).alias(f"_p{k}") for k in range(3)])
+    # The most probable copies as `gp` writes them (RM388, docs/SCHEMA.md "Sums, and a tie between copies"): the top of
+    # the Float32 probabilities, the fewest where they tie (RM387). The readings and the prior do not choose between
+    # copies the written posterior cannot tell apart, and a copy of the ALT is a claim only evidence makes. The facets'
+    # `_says` ties alike.
+    written = [pl.col(f"_p{k}").cast(pl.Float32) for k in range(3)]
+    written2 = pl.when(pl.col("_P") == 2).then(written[2]).otherwise(pl.lit(float("-inf"), dtype=pl.Float32))
+    copies = pl.when(written[0] >= pl.max_horizontal(written[1], written2)).then(0).when(written[1] >= written2).then(1).otherwise(2).cast(pl.Int8)
+    sums = sums.with_columns(copies.alias("_copies"))
     others = total - pl.when(pl.col("_copies") == 0).then(pl.col("_w0")).when(pl.col("_copies") == 1).then(pl.col("_w1")).otherwise(pl.col("_w2"))
     sums = sums.with_columns(
-        *[(pl.col(f"_w{k}") / total).alias(f"_p{k}") for k in range(3)],
         # By the reciprocal, as polars divides any column longer than a row (`_readings`' `_spread`, RM386).
         (-10.0 * (others.log() - total.log()) * (1.0 / _LN10)).alias("confidence"),
     )
@@ -1544,7 +1549,8 @@ def consensus(
     The rows are every sequence ALT allele a parent states in a row it would be read by, on every
     contig, in canonical order. Each is a `calls` row of the consensus facet: `alts = [alt]`,
     `source_alleles = [REF, ALT]`, `gp` the posterior over 0..ploidy copies (VCF genotype order over
-    `[REF, ALT]`), `gt` the most probable, `ref` the REF where a parent read it from the reference.
+    `[REF, ALT]`), `gt` the most probable as `gp` writes it (its top, the fewest copies on a tie), `ref` the REF
+    where a parent read it from the reference.
     """
     return _consensus(
         person, atlas=atlas, regions=regions, prior=prior, default_rate=default_rate, scope=scope, pass_only=pass_only, gp_as=gp_as,

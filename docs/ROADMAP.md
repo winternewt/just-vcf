@@ -125,7 +125,7 @@ From just-dna-compiler's probe via our pm, 2026-12-28 (zulip 655602222; their do
 a module is not a copy of our bytes (their grain is a row per allele and group with integer counts, ours a row per site), so
 a converter sits between, its writer open; large panels (Privé's, 122M rows in their shape) stay local files, so the
 loader's contract is the file, never the module; each group carries the source's spelling, a plain token and the broad group
-it folds onto, read where a panel has it, else , so older panels still load.
+it folds onto, read where a panel has it, else `ancestry.consensus.continental_of`, so older panels still load.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead

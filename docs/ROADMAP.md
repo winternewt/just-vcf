@@ -65,7 +65,7 @@ holds up (a smaller whole genome, if the classifier allows one). (3) `somalier_r
 hom-ref to somalier (read from the code, not run): run it on a masked facet and fix what it shows.
 
 ## RM384 — PLINK leftovers judged not worth building yet (after RM380)
-**State:** unattended · **Owner:** lead
+**State:** waits until 2027-01-27 (reread then: build any leftover a real file has met since, cancel the rest) · **Owner:** lead
 
 Severity: low · Status: not started; RM380's not-built items, each with the reason it gave (9ba490c)
 

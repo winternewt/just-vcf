@@ -90,7 +90,7 @@ uses, the private names kept as they are beside them. (3) The private names go o
 off them, said in CHANGELOG and told to lite's pm.
 
 ## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** unattended · **Owner:** lead
+**State:** building; a builder is on it (the two rules tabled from lite's documents and restoration.py, region map argument) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
 

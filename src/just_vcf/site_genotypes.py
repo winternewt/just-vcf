@@ -79,6 +79,7 @@ from just_vcf.atlas import read_bed
 from just_vcf.callset import CLASS_UNSAID, absence_is_reference, class_gate, reads_per_probe, row_class_expr
 from just_vcf.concordance import _covered, _merged_intervals
 from just_vcf.loading import Loaded
+from just_vcf.loaders.text import scan_text_lines
 from just_vcf.schema import AbsenceMeans, BlockKind, VariantClass, canonical_chrom_expr, unstated_sequence_alt
 
 AUTOSOMES: frozenset[str] = frozenset(str(n) for n in range(1, 23))
@@ -185,8 +186,9 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, ex
 
     One row per site of `sites`, in its order: `site` (the row index in `sites`), `count` (`UInt8`,
     null when unknown) and `basis` (a `SiteBasis` value). `exclude_regions` is a BED file of regions
-    whose sites are left out (`excluded_region`, step 3); a missing file, or a line whose start or end
-    is not a whole number or whose end lies before its start, is refused, never read as no region.
+    whose sites are left out (`excluded_region`, step 3); a missing file, or a line that is not three
+    tab-separated fields (a contig, a start and an end, whole numbers with 0 <= start <= end), is
+    refused, never read as no region.
     """
     sites = sites.with_row_index("_site")
     keys = sites.lazy().select("_site", "chrom", "pos", "ref_allele", "effect_allele")
@@ -271,9 +273,27 @@ def _inside_regions(sites: pl.DataFrame, path: Path) -> pl.Series:
     file at `path` holds it. The BED's 0-based half-open `[start, end)` is read as 1-based closed
     `[start + 1, end]` (`atlas.read_bed`), so a site at `pos` is inside where `start < pos <= end`."""
     intervals = read_bed(path).collect()
-    malformed = intervals.filter((pl.col("pos") < 1) | (pl.col("end_pos") < pl.col("pos") - 1)).height
-    if malformed:
-        raise ValueError(f"{path}: {malformed} region line(s) with a negative start or an end before the start")
+    # Every line that is not a comment, a header or blank must be an interval: `read_bed` reads three
+    # tab-separated fields by name, so a space-separated line, a short one or one with no contig would
+    # otherwise come out as nulls or not at all, and leave out nothing without a word.
+    data_lines = (
+        scan_text_lines(path, "line")
+        .filter(~pl.col("line").str.contains(r"^(?:#|track(?:\s|$)|browser(?:\s|$))") & (pl.col("line").str.strip_chars() != ""))
+        .select(pl.len())
+        .collect()
+        .item()
+    )
+    unread = intervals.filter(
+        pl.any_horizontal(pl.all().is_null())
+        | (pl.col("chrom").str.strip_chars() == "")
+        | (pl.col("pos") < 1)
+        | (pl.col("end_pos") < pl.col("pos") - 1)
+    ).height
+    if unread or data_lines != intervals.height:
+        raise ValueError(
+            f"{path}: {unread + data_lines - intervals.height} region line(s) that are not a tab-separated chrom, start "
+            "and end with 0 <= start <= end"
+        )
     merged = _merged_intervals(intervals)
     probe = sites.select("_site", "chrom", pl.col("pos").cast(pl.Int64).alias("_at")).sort("chrom", "_at")
     return probe.with_columns(_covered(probe, merged)).sort("_site")["_covered"]

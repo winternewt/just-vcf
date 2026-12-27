@@ -401,13 +401,18 @@ by rules of their own, and D21 brings those models here, so the two readings are
 of them is built. Ours is read from the code and, where the code alone did not settle a cell, from a synthetic
 VCF read through it (2026-12-27; a `FILTER` of `LowQual` or `RefCall` was the one such cell). just-dna-lite's is
 read at bdbfbfd2 from its `docs/ANCESTRY.md`, its `annotation/restoration.py` and its mixtures' marker reading
-(`ancestry/mixture.py`, `called_copies` and `read_sample`), which D22 allows here. No code was taken from them.
+(`ancestry/mixture.py`, `called_copies` and `read_sample`), its placement's (`ancestry/fine.py`,
+`read_panel_dosage`) and just-prs's `ancestry_adapter.loaded_from_genotypes` behind it, which D22 allows here. No
+code was taken from them.
 
 just-dna-lite has three readings, not one:
 
-- **Its PCA placement** (`fine_population`) reads absence as just-prs does: in a variant-only file that lists at
-  least 40 % of the panel's sites, a site with no record is the reference genotype; in any other file it is
-  unknown and left out (ANCESTRY.md).
+- **Its PCA placement** (`fine_population`, `fine.read_panel_dosage`) reads through our own `site_dosages`, on a
+  facet just-prs's `ancestry_adapter` builds from the normalized file: `absence_means = weak_reference` for any
+  variant-only file that is not an array, `unknown` otherwise; then `unknown` again where the file lists fewer than
+  40 % of the panel's sites or its record says chip. So it is our rule with two changes: a variant-only file is
+  taken for a whole genome by that share, not by its type (RM4), and a whole genome listing under 40 % of the
+  sites reads its silence as unknown.
 - **Its gnomAD mixture** reads absence by the restoration rules (below). Where restoration is refused for the
   file, it reads only the markers the file lists, through a likelihood that allows for having seen carriers only
   (`absent_read_as = truncated`).
@@ -442,14 +447,15 @@ indel starting at the position, two records) makes the marker unreadable.
 | Any facet: a row inside a hard-to-read region | read until RM392; with `exclude_regions`, `excluded_region` | left out where restoration ran; the `truncated` reading does not read the map | **differed**; fixed by `exclude_regions`, on every facet (below) |
 | Whole genome cut to SNVs (`content_filter = snv_only`) | rows read; no row is reference (the filter's hold is lifted for SNVs, `force=True`) | no content filter is read; such a genome passes its whole-genome count | same in effect |
 | Whole genome cut to indels (`indel_only`) | rows `class_not_carried`, unknown (RM302); no row unknown | no content filter is read; such a genome falls under its site count, so nothing is restored | ours stands (stricter on the rows) |
-| Exome or panel (`wes`, `panel`) | rows read; no row unknown | restoration refused; the placement reads a site with no record as unknown | same |
-| Array (`array`) | rows that probe an SNV read (RM303); no row unknown | restoration refused (a position the chip does not list was not tested); the placement reads rows, and absence as unknown (a chip is not variant-only) | same |
+| Exome or panel (`wes`, `panel`) | rows read; no row unknown | restoration refused; the placement reads a site with no record as unknown under its 40 % share | same |
+| Whole genome listing under 40 % of a panel's sites | absence read by the type, as above | the placement reads the silence as unknown | **differs**; ours stands (the type, not a count of one panel's sites, says what silence means) |
+| Array (`array`) | rows that probe an SNV read (RM303); no row unknown | restoration refused (a position the chip does not list was not tested); the placement reads rows, and absence as unknown (the adapter's array, or the record's chip) | same |
 | gVCF (`blocks`): a row | read | read | same |
 | gVCF: no row, inside a `ref` block | reference, on the autosomes | restoration refused for a gVCF; mixture `truncated`, the other models no answer | **differs**; ours stands (below) |
 | gVCF: no row, in a no-call block or outside every block | unknown | refused, as above | same |
 | CGI's VCF (`reference`): no row, outside every block | reference, on the autosomes | allowed by the record; its counts and the flank decide | same where both read it; ours stands |
 | Lifted facet (`absence_means = unknown`) | rows read; no row unknown (`absence_not_carried`) | refused | same |
-| Imputed (`imputed`, `absence_means = unknown`) | rows read; no row unknown | `unknown` does not refuse it; its counts decide | **differs**; ours stands (below, with the unknown type) |
+| Imputed (`imputed`, `absence_means = unknown`) | rows read; no row unknown | `unknown` does not refuse it; its counts decide; the placement reads a variant-only file's silence as reference where it lists 40 % of the sites | **differs**; ours stands (below, with the unknown type) |
 | Callset type unknown (`absence_means = unknown`) | rows read; no row unknown (`callset_type_unknown`) | `unknown` does not refuse it; restoration decides the whole genome from its own two counts, the placement from the 40 % share | **differs**; ours stands (below) |
 | No assembly named | the reading does not ask; `infer_ancestry` and `prive_proportions` answer `assembly_unknown` | refused | same in effect; RM394 to RM396 keep the gate |
 
@@ -495,10 +501,14 @@ RM394 to RM396's.
 exclude_regions=path)` take a file of regions whose sites are left out, keyword-only, `None` by default (nothing left
 out, as before). just-vcf ships no region file. GIAB's stratifications are one source (`GRCh38_lowmappabilityall.bed.gz`
 and `GRCh38_segdups.bed.gz`, release v3.6, as `atlas.GIAB_V36_FILES` names them); just-dna-lite uses their union.
+The argument takes one file, and overlapping intervals are merged as they are read, so the union is the two files
+concatenated (`cat` works on gzipped files too).
 
 The layout is BED's, read by `atlas.read_bed`:
 
 - one interval a line, tab-separated: `chrom`, `start`, `end`; further columns are ignored;
+- the intervals must be on the facet's assembly, which nothing here can check: a GRCh37 file against a GRCh38 facet
+  leaves out the wrong sites;
 - `start` is 0-based and `end` exclusive, so `1	99	100` is the one base at 1-based position 100. Each interval is
   turned into 1-based closed positions as it is read (`[start + 1, end]`), the only coordinates the reading uses;
 - `chrom` in any spelling the loaders take: `chr1` and `1` are one contig, and `chrM`, `M` and `MT` are all `MT`
@@ -506,8 +516,9 @@ The layout is BED's, read by `atlas.read_bed`:
 - lines starting with `#`, `track` or `browser` are skipped; intervals may overlap and come in any order;
 - a gzipped file is read through, whatever its name.
 
-A missing file is refused (`FileNotFoundError`), and so is a line whose start or end is not a whole number, whose
-start is negative or whose end lies before its start: a broken file is never read as no region. A file of comments
+A missing file is refused (`FileNotFoundError`), and so is a line that is not three tab-separated fields (a
+space-separated or two-field line, one with no contig), whose start or end is not a whole number, whose start is
+negative or whose end lies before its start: a broken file is never read as no region. A file of comments
 alone leaves out nothing. A site left out is `basis = excluded_region` in `read_site_genotypes`' frame, unknown,
 and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
 

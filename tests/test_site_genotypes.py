@@ -215,8 +215,15 @@ def test_a_region_file_of_comments_alone_leaves_out_nothing(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     ("text", "error"),
-    [("1\t310\t300\n", ValueError), ("1\t-5\t10\n", ValueError), ("1\tten\t20\n", pl.exceptions.PolarsError)],
-    ids=["end_before_start", "negative_start", "not_a_number"],
+    [
+        ("1\t310\t300\n", ValueError),
+        ("1\t-5\t10\n", ValueError),
+        ("1\tten\t20\n", pl.exceptions.PolarsError),
+        ("1 99 100\n", ValueError),
+        ("1\t99\t100\n1\t100\n", ValueError),
+        ("\t99\t100\n", ValueError),
+    ],
+    ids=["end_before_start", "negative_start", "not_a_number", "space_separated", "two_fields", "no_contig"],
 )
 def test_a_malformed_region_file_is_refused(tmp_path: Path, text: str, error: type[Exception]) -> None:
     """A line that cannot be an interval is refused, never read as no region; so is a missing file."""
@@ -244,3 +251,23 @@ def test_regions_leave_out_an_array_s_probes_and_a_gvcf_s_blocks_too(tmp_path: P
     gvcf = with_columns(Loaded(facets=loaded.facets, calls=loaded.calls, blocks=conform(blocks, BLOCKS)), absence_means="blocks")
     assert read_regions(array, None)[1] == (1, OBSERVED) and read_regions(array, bed)[1] == (None, EXCLUDED)
     assert read_regions(gvcf, None)[7] == (0, ABSENT_REF) and read_regions(gvcf, bed)[7] == (None, EXCLUDED)
+
+
+def test_a_row_that_failed_its_filters_is_read_as_written(tmp_path: Path) -> None:
+    """RM392 pins the reading docs/ANCESTRY_PANELS.md ("Absent sites") tables against just-dna-lite's, which
+    drops such rows: a `LowQual` `0/1` reads one copy, a `RefCall` `0/0` zero, a `RefCall` `./.` is unusable.
+    None of them is an absence, so a whole genome's silence is read only at the site with no row."""
+    records = [
+        "1\t100\t.\tA\tG\t.\tLowQual\t.\tGT\t0/1",
+        "1\t200\t.\tA\tG\t.\tRefCall\t.\tGT\t0/0",
+        "1\t300\t.\tA\tG\t.\tRefCall\t.\tGT\t./.",
+    ]
+    panel = panel_sites(pl.DataFrame({"chrom": ["1"] * 4, "pos": [100, 200, 300, 400], "ref_allele": ["A"] * 4, "effect_allele": ["G"] * 4}))
+    genome = with_columns(vcf(tmp_path / "filtered.vcf", records), callset_type="wgs", absence_means="weak_reference")
+    got = read_site_genotypes(genome, facet_of(genome), panel)
+    assert list(zip(got["count"].to_list(), got["basis"].to_list(), strict=True)) == [
+        (1, SiteBasis.OBSERVED.value),
+        (0, SiteBasis.OBSERVED.value),
+        (None, SiteBasis.UNUSABLE.value),
+        (0, SiteBasis.ABSENT_AS_REFERENCE.value),
+    ]

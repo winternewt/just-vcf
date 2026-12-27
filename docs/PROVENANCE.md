@@ -3,12 +3,12 @@
 Every piece ported from a sibling repo gets a row: where it came from (repo, path, commit), what was
 cut, and what was changed. Update this in the same commit as the port.
 
-Licensing: just-prs is MIT. just-dna-lite is AGPL. From just-dna-lite, only
-`just-dna-pipelines/src/just_dna_pipelines/annotation/restoration.py` may be copied. Every line of it
-is the user's (git blame, 2026-09-28), and the user relicenses it to MIT here. `annotation/chromosomes.py`
-and `io.py` are entirely antonkulaga's, and `QualityFilters` in `module_config.py` is mostly his, so
-those are reimplemented from their behaviour, never copied, unless he gives permission. Check `git blame`
-before porting anything else from that repo.
+Licensing: just-prs is MIT. just-dna-lite is AGPL-3.0 and dual-licensed: since D22 (2026-12-27) its code may be copied
+here under MIT, its ancestry package with its tests and `annotation/restoration.py` as it is today included. The person:
+"Lite is dual-licensed. I'm the co-author. I have Anton's approval, no need for clean rewrite." Each such row names D22.
+Until then only `restoration.py` came over, every line of it the person's at the time (git blame, 2026-09-28), and
+`chromosomes.py`, `io.py` and `QualityFilters` were reimplemented from their behaviour. Derived data files (panels built
+from gnomAD or the PGS Catalog) are not code: their sources' terms are unreviewed, so none is committed or shipped.
 
 The downloads the rows below keep on `/data/just-dna-cache` were checked against their publishers' digests on
 2026-12-25, after the copy from the old NTFS disk (RM379): [DATA_DIGESTS.md](DATA_DIGESTS.md).

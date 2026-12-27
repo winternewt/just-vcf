@@ -73,7 +73,7 @@ people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, a
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
 ## RM391 — What just-dna-lite imports from us stays put through 0.3.0, and gets public names
-**State:** building; a builder is on it (pinning test, public names beside the private ones) · **Owner:** lead
+**State:** building; on branch worktree-agent-afb5e91b698fad298, built, merging (full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day.
 

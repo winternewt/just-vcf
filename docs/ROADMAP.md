@@ -87,7 +87,7 @@ main; RM371's minted HG002 cuts). Decide where the two must agree (round `gp` so
 agreement over RM387's tie cases, and count against RM387 on the same cuts. Scripts: /cache/just-dna-cache/rm387.
 
 ## RM389 — One reference store on /cache: rm381's, rm374's copy retired after a hash match
-**State:** unattended · **Owner:** lead
+**State:** building; on branch rm389-one-store · **Owner:** lead
 
 Severity: low · Status: not started; /cache at 88-97% (the pm, 2026-12-27)
 

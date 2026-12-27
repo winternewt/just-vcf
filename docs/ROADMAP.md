@@ -61,7 +61,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM390 — Held-out ancestry: each person's draw keyed by IID, and admixed held-out people read
-**State:** after RM348 · **Owner:** lead
+**State:** unattended · **Owner:** lead
 
 Severity: low · Status: not started; RM348's residuals (2026-12-27)
 

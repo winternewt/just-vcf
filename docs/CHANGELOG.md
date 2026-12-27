@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The opt-in suites read one GRCh37 and GRCh38 store, `/cache/just-dna-cache/rm381/reference`** (RM389). RM381's store
+  was a copy of RM374's with GRCh36 and T2T-CHM13 added: its 265 sequence files and both collections equal rm374's by
+  sha256, and no file is in rm374's alone. `test_liftover_chain_edge.py`, `test_liftover_chain.py`,
+  `test_masked_reference.py`, `test_pyliftover_oracle.py` and `test_vrs.py` gave the same outcome on both stores, test by
+  test, so the extra assemblies change no answer. PROVENANCE, DATA_DIGESTS and METHOD_ATLAS name rm381's store, and
+  rm374's copy (3.8 GB with the GRCh37 FASTAs) goes to the person to remove. Data only.
 - **`consensus` sums each site's values correctly rounded, and a tie between copies goes to the fewer** (RM387,
   `CONSENSUS_VERSION` 15). A vector's copies and an allele's log posterior were `group_by` sums, added in the order of
   the frame's rows, so `support.confidence` moved in the last bit with the window a site fell in and the thread count,

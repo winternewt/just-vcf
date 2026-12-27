@@ -13,7 +13,8 @@ elsewhere, and a `find -newer` afterwards showed nothing written under the store
 **Result: 36 match, 1 mismatch (already fetched again), no digest for 5 files and 3 caches.** The one
 mismatch is RM374's known chr7. RM374 rebuilt that store at `/cache/just-dna-cache/rm374/reference`, which
 `verify-reference` read today as 265 of 265, and the tests and PROVENANCE already name the `/cache` copy, so
-nothing was fetched again and no path moved.
+nothing was fetched again and no path moved. Since RM389 (2026-12-27) the tests read the same two collections,
+byte for byte, from `/cache/just-dna-cache/rm381/reference` ("One GRCh37 and GRCh38 store on `/cache`", below).
 
 Which files came over in the copy cannot be told for every file. The rm327 files (273, born on `/data`
 2026-12-24 13:46) and the rm351 files (20, born 18:43) have modification times older than their birth, so they
@@ -58,7 +59,7 @@ is checked by hashing the file in the same parts.
 | `rm322/refstore` | `verify-reference`: 3,384 of 3,384 sequences match (collections `Cs-_YD8a…`, `EiFob05a…`, `oLfPx0NO…`) | match |
 | `rm337/store` | `verify-reference`: 24 of 24 (`JCJDEkvc…`, GRCh37) | match |
 | `rm351/ref/store` | `verify-reference`: 4 of 4 | match |
-| `rm327/reference` | `verify-reference`: 264 of 265. GRCh37 chr7 does not match (4,133 letters outside IUPAC), as RM374 found | **mismatch**: rebuilt by RM374 at `/cache/just-dna-cache/rm374/reference`, 265 of 265 today |
+| `rm327/reference` | `verify-reference`: 264 of 265. GRCh37 chr7 does not match (4,133 letters outside IUPAC), as RM374 found | **mismatch**: rebuilt by RM374 at `/cache/just-dna-cache/rm374/reference`, 265 of 265 today; since RM389 read from `rm381/reference`, the same files by sha256 |
 | `rm322/ref/README_analysis_sets.txt` | not in NCBI's `md5checksums.txt` | no digest |
 | `rm322/ref/*.rgsi`, `rm351/ref/*.rgsi` (4) | gtars' index of a FASTA, written here; nothing records its digest | no digest (4) |
 | `rm322/store_hg002/` (`manifest.json` and 12 facets of 4 parquet files each) | the store's manifest keeps each facet's id, time and warnings, and no digest of its files | no digest |
@@ -97,6 +98,39 @@ bytes smaller. RM351's, RM352's, RM355's and RM367's counts were measured on the
 the two: every base maps alike, the new edition joins 121 chains into 29 on ten autosomes, X and Y, chr21 and chr22
 are untouched, and the HG002 lifts and the opt-in tests' figures are the same on both. The opt-in runs now read the
 new edition from `/cache/just-dna-cache/rm381/liftover` (docs/PROVENANCE.md, RM381's row).
+
+## One GRCh37 and GRCh38 store on `/cache` (RM389, 2026-12-27)
+
+RM381 built `/cache/just-dna-cache/rm381/reference` from a copy of RM374's store, `/cache/just-dna-cache/rm374/reference`,
+and added GRCh36 and T2T-CHM13 to it, so `/cache` held GRCh37 and GRCh38 twice. Every file of both stores was hashed
+(sha256, at `nice -n 18`) and the two lists paired by each file's path inside its store:
+
+- rm374's store holds 271 files and rm381's 346. **No file is in rm374's alone.**
+- **267 are identical**: the 265 sequence files (`sequences/*/*.seq`) and the two collections' indexes,
+  `collections/fOP7cqLAXIU31eAMrGsK0WN_Htp__AcH.rgsi` (GRCh37) and `collections/oLfPx0NOBKKXMIngGeQ4YewtU4Ge_wKz.rgsi`
+  (GRCh38).
+- 4 differ, each a store-wide index that adding two collections rewrites: `rgstore.json` (its `modified` time, its
+  three digests, its alias namespaces and its sequence bytes), `sequences.rgsi`, `collections.rgci` and
+  `aliases/collections/just_vcf_fasta.tsv`. Every line of rm374's copy of the last three is in rm381's.
+- 75 are in rm381's alone: 72 sequence files, GRCh36's and T2T-CHM13's two collection indexes, and
+  `aliases/collections/just_vcf_assembly.tsv`.
+
+The opt-in tests that read a whole GRCh37 and GRCh38 store then ran once on each store, one file at a time, with
+`JUST_VCF_TEST_CHAIN_DIR=/cache/just-dna-cache/rm381/liftover` and `JUST_VCF_GIAB_DIR=/cache/just-dna-cache/rm367/giab`.
+Compared test by test from each run's JUnit report, **every test had the same outcome on both**:
+`test_liftover_chain_edge.py` 1 passed, `test_liftover_chain.py` 3, `test_masked_reference.py` 63,
+`test_pyliftover_oracle.py` 57, and `test_vrs.py` 13 passed and 1 skipped (`test_pgp_hms_slices_equal_vrs_python`, which
+needs `JUST_VCF_SAMPLES_DIR`), on each store. No test skipped on rm381's store for finding GRCh36 or T2T-CHM13 beside
+GRCh37 and GRCh38: the ones that pick a collection by its label and skip unless there is exactly one
+(`test_masked_reference.py`'s real GRCh38 round trip, `test_vrs.py`'s real-store ids) ran there too. Their output was captured, so the comparison is of outcomes only (`test_pyliftover_oracle.py` prints one
+line of block counts, not compared). Neither run wrote into either store (`find -newer` on both afterwards).
+
+So the extra assemblies change no answer, and the docs name `rm381/reference` for these tests (docs/PROVENANCE.md).
+rm374's folder is handed to the person for removal. Its `src/` held the two GRCh37 FASTAs, Ensembl's and NCBI's (1.7 GB),
+which PROVENANCE's RM374 row names with their URLs and digests, to fetch again if they are wanted. The small files beside
+them, the md5s computed from each FASTA, Ensembl's `CHECKSUMS`, NCBI's deflines, ENA's registry answers, the md5s the
+damaged store recorded, and RM374's `verify` reports, are copied to `/cache/just-dna-cache/rm381/src/rm374/` (96 KB,
+each sha256 checked against its original).
 
 ## How to repeat it
 

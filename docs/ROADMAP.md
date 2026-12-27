@@ -77,7 +77,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM388 — `consensus`'s call agrees with its own `gp`
-**State:** building; on branch rm388-gt-gp · **Owner:** lead
+**State:** building; on branch rm388-gt-gp, built, merging (full suite on both majors) · **Owner:** lead
 
 Severity: low · Status: not started; RM387's residual (2026-12-26)
 

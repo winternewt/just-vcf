@@ -559,3 +559,33 @@ another builder's and this builder's test runs, so CPU times are not compared. T
   in Float64 but round to one Float32, `gp`'s own top, the first on a tie as `genotype_evidence` reads it, is another
   genotype than `gt`: at 100 chr22 and 44 chr1 alleles on the branch, against 172 and 277 on `main` (the moved calls
   were among them).
+
+## RM388: `consensus`'s call is the top of its `gp` as written (2026-12-27)
+
+Measured by a builder for the lead on RM371's cut (the twelve HG002 facets cut to chr22 and chr1 and minted, RM371's mint
+spills reused), `main` at c646413 (`CONSENSUS_VERSION` 15) against the branch's build (16: the most probable copies
+taken from the Float32 probabilities `gp` writes, the fewer on a tie), at `nice -n 18`, four threads,
+`atlas=None, default_rate=0.01`, RM387's run script with each allele's log posterior and Float64 probabilities kept
+beside the result. Peaks as RM371 gives them: 1.17 and 1.19 GB on chr22, 1.53 and 1.72 GB on chr1 (`main`, branch), on
+a machine shared with other builders' runs, so wall times (584 to 3,714 s) are not compared. The scripts and JSON are
+under `/cache/just-dna-cache/rm388/`, not kept.
+
+| Contig | Alleles | `gt` moved | of them 1 → 0, 2 → 0 | `gp` values changed | Votes moved | `confidence` changed | `gt` not `gp`'s top, `main` / branch |
+|---|---|---|---|---|---|---|---|
+| 22 | 117,887 | 100 | 85, 15 | 0 of 353,661 | 6 | 100 | 100 / 0 |
+| 1 | 670,859 | 44 | 43, 1 | 0 of 2,012,577 | 13 | 44 | 44 / 0 |
+
+- **Agreement is total on the branch**: at every allele of both contigs `gt`'s copies are `gp`'s top, read with
+  `list.arg_max` (the first on a tie, as `genotype_evidence` reads it), and the support's `copies`. On `main` they
+  disagreed at 100 and 44 alleles, the counts RM387 left as found.
+- **Every moved call went to the fewer copies, and only those moved**: each is an allele whose two top Float64
+  probabilities round to one Float32 value (their gap 9e-16 to 2.5e-8, the top probability 0.4947 to 0.49999994;
+  log posteriors 1.8e-15 to 5.0e-8 apart). No three entries tied in Float32. `gp` is bit for bit `main`'s, `gt_alleles`
+  moved with `gt`, and `confidence` changed at the moved alleles only, by at most 2.2e-7 (2.96 to 3.01, a near-tie's,
+  on both sides).
+- **The options, counted on `main`'s kept posterior before building**: `gp` in Float64 would have agreed with the call
+  at every allele of both contigs (its top, the first on a tie, was `main`'s call throughout), at the cost of
+  retyping the `calls` column every facet shares; rounding `gp` so its top is the call would have moved one entry by
+  one Float32 step at the same 144 alleles (137 the call's entry up, 7 the entries tied with it down), each within a
+  unit of its Float64 value, moving no call. docs/SCHEMA.md ("The call is `gp`'s own top") says why both were
+  turned down; neither was built.

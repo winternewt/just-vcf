@@ -238,7 +238,7 @@ Sibling repos, read-only unless a task explicitly targets them:
 | Path | What we take from it |
 |---|---|
 | `../just-prs` (MIT) | array loading, VCF build detection, REF lookup (`reference_allele.py`), liftover, ancestry |
-| `../just-dna-lite` (AGPL) | `annotation/restoration.py` only: callset-scope (WGS vs targeted) detection, gVCF detection, hom-ref restoration. The user wrote all of it (git blame, 2026-09-28) and relicenses it to MIT here. Everything else there is AGPL and mostly antonkulaga's (`chromosomes.py`, `io.py`, most of `QualityFilters`): **never copy it**. Reimplement from the behaviour, or ask the user to get permission first |
+| `../just-dna-lite` (AGPL-3.0, dual-licensed) | Copied in under MIT on the person's word (D22, 2026-12-27: "Lite is dual-licensed. I'm the co-author. I have Anton's approval, no need for clean rewrite."): its ancestry package with its tests, and `annotation/restoration.py` as it is today (callset-scope detection, gVCF detection, hom-ref restoration). Each port gets its row in `docs/PROVENANCE.md` naming D22, path, commit and what was cut or changed. Derived panel files (from gnomAD, the PGS Catalog) are not code: their sources' terms are unreviewed, so none is committed or shipped. Until D22 only the lines the person wrote came over (2026-09-28) |
 | `../just-dna-format` | producer runs the same triage loop; a model for inbox and charter shape |
 
 ---

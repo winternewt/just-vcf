@@ -97,9 +97,7 @@ Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a d
 just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
 hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
 filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
-`annotation/restoration.py` read only at 18d28d3, the commit docs/PROVENANCE.md names (at lite's head 345 of its 974 lines
-are Anton Kulaga's, 2026-12-25/26, outside CLAUDE.md §3's MIT exception: later behaviour from lite's documents only, no line
-copied), never its ancestry method code. Where they
+`annotation/restoration.py` and its ancestry package as they are today (D22: ported under MIT, read and copied freely). Where they
 differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
 leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
 
@@ -126,38 +124,38 @@ coordinates a separate file, so either answer fits.
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead
 
-Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: two days.
+Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
 
 Behind `[ancestry]`, on a panel file the caller passes (RM393): (1) the likelihood of a facet's genotypes under each
 group's allele frequencies, small groups shrunk, one temperature, for any set of groups (just-dna-lite's
 `european_population`); (2) maximum-likelihood shares over fixed group frequencies with a block bootstrap and shares
-summed over groups (its `gnomad_mixture`). Reimplemented from the published methods and lite's documented behaviour
-(the proposal's route 2, the default until the person chooses): the builder never opens lite's method code. Each answers
+summed over groups (its `gnomad_mixture`). Ported from lite's ancestry package with its tests (D22), onto our panel layout
+(RM393) and our site reading (RM392), with a docs/PROVENANCE.md row each (path, commit, what was cut or changed). Each answers
 unknown with a reason (too few sites, a panel that does not fit). Controls that must fail: the groups' labels shuffled, a
 person from outside the panel. Done when the two public genomes (Zenodo 18370498, 19487816) give lite's published
-results on the same panel, or the difference is explained from its documents.
+results on the same panel; a difference is traced to the site reading or the panel and written in docs/ANCESTRY_PANELS.md.
 
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
 **State:** after RM393 · **Owner:** lead
 
-Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: two days.
+Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
 
 Behind `[ancestry]`, from AADR-derived counts: (1) least-squares shares over ancient sources with each source's sampling
 noise taken off, and a fit distance that says when no mix fits (lite's `ancient_mixture`); (2) an f4 ratio with a block
 jackknife and its error (its `neanderthal_share`). First check that the AADR release we read carries the archaic genomes
-and an outgroup the ratio needs; if not, say which file is needed and from where. Route, controls and done-when as
+and an outgroup the ratio needs; if not, say which file is needed and from where. Port, controls and done-when as
 RM394.
 
 ## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
 **State:** after RM394 and RM395 · **Owner:** lead
 
-Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day and a half.
+Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
 
 (1) On the PCA panels: a neighbour vote weighted by distance over up to 30 axes, one temperature calibrated on held-out
 people, twin populations merged into one label, and a "not close" cut beside `within_panel` (lite's `fine_population`).
 (2) Gates: a function over estimates that answers yes, no or unknown with its reason (Kleene), e.g. "read as European"
 before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
-Route and controls as RM394.
+Port and controls as RM394.
 
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
 **State:** after RM396 · **Owner:** lead

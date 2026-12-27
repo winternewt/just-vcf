@@ -4,6 +4,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`scripts/ancestry_held_out.py` draws each person's removed sites from the seed and their IID** (RM390 item 1).
+  `range` and `curve` handed the draws out in the roster's IID order, so reading one more person redrew everyone whose
+  IID sorted after theirs and docs/ANCESTRY_PANELS.md's tables moved with no change to the code. Each person's draw is
+  now seeded by the seed and the SHA-256 of their IID. RM348's 50 people re-run with the new draws (docs/ANCESTRY_PANELS.md,
+  "Held-out people"): the every-site column is unchanged; with sites removed, over five draws above the floor, 1.3
+  flags 21 of 630 held-in placements (25 under the old draws), every one HG01881's, and misses 5 of 420 Middle Eastern
+  ones (10); 1.5 flags 14 (15) and misses 41 (40). The cut's order is the same, and `DEFAULT_DISTANCE_CUT` stays 1.3.
+  Test: `tests/test_ancestry_held_out_draws.py` (a person's ratio stays put when others join the roster; fails under
+  the position-keyed draw and, for its control, under a draw keyed on the seed alone). No library change.
 - **`consensus`'s call is the top of its `gp` as written** (RM388, `CONSENSUS_VERSION` 16). The call was the top of the
   Float64 posterior while `gp` is written in Float32, so where two entries differed by less than Float32 can write,
   `gp`'s own top (the first on a tie, as `genotype_evidence` reads it) was another genotype than `gt`. The most probable

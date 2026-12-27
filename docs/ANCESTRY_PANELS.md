@@ -187,23 +187,32 @@ copies of RM363's own (equal byte for byte, which shows the copy, not a second r
 the time is not recorded. One of them, HGDP00557, was read again from `/cache` by the restricted load, bit for bit the
 same. The other 19 were read by the restricted load (RM372, RM380) from `/cache` alone, written to `/cache`.
 
+**The draws changed with RM390 (2026-12-27).** Every figure below with sites removed comes from each person's own
+draw, seeded by the seed and the person's IID (`_masks` in the script). Until then `range` and `curve` handed the draws
+out in the roster's IID order, so reading one more person redrew everyone whose IID sorted after theirs, and these
+tables moved with no change to the code: the 35-person tables of 2026-12-25 (5b05733) and RM348's own 50-person ones
+(8982327) each came from a roster's draws that no longer exist. The same 50 dosage files were re-run with the new
+draws; now a person added to the roster changes no one else's row (`tests/test_ancestry_held_out_draws.py`). The
+draw-free column, every site read, is unchanged.
+
 The curve, fine population and broad group scored on the 30 held in, "as with every site" on all 50 (seed 20261225):
 
 | Sites removed | 0 | 20 % | 40 % | 60 % | 70 % | 80 % | 90 % | 95 % |
 |---|---|---|---|---|---|---|---|---|
-| fine population, sites read alone | 0.87 | 0.87 | 0.83 | 0.80 | 0.77 | 0.80 | 0.77 | 0.70 |
+| fine population, sites read alone | 0.87 | 0.87 | 0.83 | 0.83 | 0.80 | 0.80 | 0.73 | 0.73 |
 | fine population, mean at unread sites | 0.70 | 0.40 | 0.40 | 0.27 | 0.07 | 0.07 | 0.03 | 0.03 |
 | broad group, sites read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| broad group, mean at unread sites | 1.00 | 0.80 | 0.80 | 0.80 | 0.27 | 0.20 | 0.03 | 0.03 |
-| same fine population as with every site (50), read alone | 1.00 | 1.00 | 0.98 | 0.94 | 0.92 | 0.94 | 0.90 | 0.78 |
-| same broad group as with every site (50), read alone | 1.00 | 1.00 | 0.98 | 0.98 | 0.98 | 0.98 | 0.96 | 0.94 |
+| broad group, mean at unread sites | 1.00 | 0.83 | 0.80 | 0.80 | 0.27 | 0.20 | 0.03 | 0.03 |
+| same fine population as with every site (50), read alone | 1.00 | 0.96 | 0.98 | 0.94 | 0.92 | 0.92 | 0.84 | 0.76 |
+| same broad group as with every site (50), read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0.98 | 0.92 |
 
-Four more seeds (1 to 4) put the fine population at 0.77 to 0.90 from 20 to 80 % removed and the broad group at 1.00
-throughout, 0.97 once at 95 %. A share removed here is of the panel's sites, and these people read about 90 % of them
+Four more seeds (1 to 4) put the fine population at 0.70 to 0.93 from 20 to 80 % removed (0.70 once, at 80 % on seed
+2) and the broad group at 1.00 at every level. A share removed here is of the panel's sites, and these people read about 90 % of them
 to begin with, so the coverage floor (`DEFAULT_COVERAGE_FLOOR`, a fifth of the panel read) falls at about 78 % removed:
-at 80 % they read 0.177 to 0.186 of the panel, and `infer_ancestry` would answer `too_few_sites`. So the projection on
-the sites read keeps every broad group to 95 % removed and the fine population within a tenth of its baseline (0.87)
-to the floor and a little past it; the curve supports keeping the floor where it is. The baseline agrees with just-dna-lite's five-fold held-out run (0.80 at
+at 80 % they read 0.175 to 0.185 of the panel, and `infer_ancestry` would answer `too_few_sites`. So the projection on
+the sites read keeps every broad group to 95 % removed and the fine population at 0.77 to 0.93 from 20 to 70 % removed
+over the five draws, against its baseline of 0.87 (0.70 to 0.87 at 80 %, under the floor); the curve supports keeping
+the floor where it is. The baseline agrees with just-dna-lite's five-fold held-out run (0.80 at
 0 %, 0.77 to 0.79 to 60 %). The four misplaced with every site read are voted a neighbouring population (three
 Yoruba as ESN, one Han as KHV).
 
@@ -230,26 +239,27 @@ are under the floor, where `infer_ancestry` answers `too_few_sites`, so they do 
 | Sites removed | 0 | 40 % | 60 % | 70 % | 75 % | all |
 |---|---|---|---|---|---|---|
 | held-in placements | 30 | 150 | 150 | 150 | 150 | 630 |
-| flagged at 1.3 | 1 | 5 | 6 | 7 | 6 | 25 |
-| flagged at 1.4 | 1 | 5 | 5 | 6 | 4 | 21 |
-| flagged at 1.5 | 1 | 4 | 5 | 2 | 3 | 15 |
+| flagged at 1.2 | 1 | 5 | 9 | 8 | 6 | 29 |
+| flagged at 1.3 | 1 | 5 | 5 | 5 | 5 | 21 |
+| flagged at 1.4 | 1 | 4 | 4 | 4 | 4 | 17 |
+| flagged at 1.5 | 1 | 4 | 3 | 4 | 2 | 14 |
 | Middle Eastern placements | 20 | 100 | 100 | 100 | 100 | 420 |
-| missed at 1.3 | 0 | 0 | 2 | 2 | 6 | 10 |
-| missed at 1.4 | 0 | 0 | 4 | 6 | 9 | 19 |
-| missed at 1.5 | 0 | 2 | 10 | 10 | 18 | 40 |
-| held in, highest ratio but HG01881 | 1.04 | 1.18 | 1.32 | 1.47 | 1.40 | |
-| HG01881 | 1.68 | 1.48 to 1.69 | 1.52 to 1.77 | 1.40 to 1.63 | 1.35 to 1.59 | |
-| Middle East, lowest ratio | 1.67 | 1.46 | 1.28 | 1.15 | 1.22 | |
+| missed at 1.2 | 0 | 0 | 1 | 1 | 1 | 3 |
+| missed at 1.3 | 0 | 0 | 1 | 1 | 3 | 5 |
+| missed at 1.4 | 0 | 0 | 6 | 5 | 8 | 19 |
+| missed at 1.5 | 0 | 2 | 10 | 13 | 16 | 41 |
+| held in, highest ratio but HG01881 | 1.04 | 1.16 | 1.28 | 1.29 | 1.26 | |
+| HG01881 | 1.68 | 1.37 to 1.85 | 1.35 to 1.79 | 1.39 to 1.72 | 1.33 to 1.59 | |
+| Middle East, lowest ratio | 1.67 | 1.41 | 1.18 | 1.16 | 1.04 | |
 
-These figures replace the 35-person table of 2026-12-25 (5b05733): `range` hands each person a random draw by their
-place in IID order, and the 1000 Genomes IIDs sort first, so every earlier person drew another set of sites removed
-(HGDP01164 at 80 %: 1.16 then, 0.98 in this draw). The draw-free column, every site read, is unchanged for the 35.
+RM348's position-keyed draws gave 25 flags and 10 misses at 1.3 and 15 and 40 at 1.5 on the same people; the
+counts moved by the draw alone (above), and the cut's ordering did not.
 
 **The default, `DEFAULT_DISTANCE_CUT` = 1.3** (1.5 until RM348). At every site read the two cuts flag the same people
-here. With sites removed, over five draws above the floor, 1.3 misses 10 Middle Eastern placements where 1.5 misses
-40, and flags 25 held-in ones where 1.5 flags 15: 35 errors against 55, and 40 at 1.4. 21 of 1.3's 25 flags are
-HG01881's; its 10 extra flags over 1.5 lie between 1.32 and 1.50, HG01881 six times, a Dai person twice and a Han
-person twice. The kind of error decides it too. A false flag withholds: the group is still named, `within_panel` is
+here. With sites removed, over five draws above the floor, 1.3 misses 5 Middle Eastern placements where 1.5 misses
+41, and flags 21 held-in ones where 1.5 flags 14: 26 errors against 55, 36 at 1.4 and 32 at 1.2. Every one of 1.3's 21
+flags is HG01881's, in all 21 of its placements; no other held-in placement passes 1.29. Its 7 extra flags over 1.5
+are HG01881's too, between 1.33 and 1.50. The kind of error decides it too. A false flag withholds: the group is still named, `within_panel` is
 False, and a caller who withholds on it says nothing about a person the panel does hold. A miss answers:
 `within_panel` is True for a person whose group the panel lacks, and the group named is wrong. Withholding is the error
 the library prefers. On the AADR fold no held-out person reaches 0.85 (0 of 60 flagged at either cut), and 1.3 flags
@@ -257,8 +267,8 @@ the library prefers. On the AADR fold no held-out person reaches 0.85 (0 of 60 f
 
 What the cut does not cover: with every site read, HG01881 is flagged at any cut below 1.68, so an admixed person
 whose population the panel holds can still be named beyond its range, and the reason is not settled (ACB's own
-reference samples may sit nearer each other than this person sits to them). The one PUR person sits at 0.87 to 1.01
-to the floor in the first draw, under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
+reference samples may sit nearer each other than this person sits to them). The one PUR person sits at 0.82 to 0.99
+to the floor in the first draw (0.70 to 0.95 over all five), under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
 the near side of the cut: these numbers support 1.3 over 1.5 and do not calibrate it further.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three

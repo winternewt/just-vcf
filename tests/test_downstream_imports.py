@@ -2,8 +2,8 @@
 
 just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so every release reaches it. The tables below are
 written out by hand from its code (read at just-dna-lite bdbfbfd2; docs/ROADMAP.md RM391), never derived from our own
-`__all__`, so a refactor that moves, renames or retypes one of them fails here before it fails there. A name leaves a table only in a release after just-dna-lite has moved off it
-(docs/CHANGELOG.md).
+`__all__`, so a refactor that moves, renames or retypes one of them fails here before it fails there. A name leaves a
+table only in a release after just-dna-lite has moved off it (docs/CHANGELOG.md).
 
 `LITE_IMPORTS` is RM391's list: the `from just_vcf.<module> import <name>` lines of its shipped code, tests and scripts.
 `LITE_ATTRIBUTES` is what it reaches as an attribute after `import just_vcf` or `from just_vcf import schema`, which an

@@ -40,6 +40,8 @@ The ledgers are the state: `docs/POLARS_BIO_PENDING_FIXES.md`, `docs/GTARS_PENDI
 
 - Filed: P27, [polars-bio #533](https://github.com/biodatageeks/polars-bio/issues/533) (2026-12-15), heard by the
   watcher `polars-bio-issues`; RM315 (the lead's) waits on its answer, which goes to the lead.
+  Commented 2026-12-27 with two offers we owe if mwiewior says yes: the skylake against x86-64-v2 benchmark, and a PR
+  (spec first); P27 in the ledger has the parts.
 - G1 (https://github.com/databio/gtars/issues/282) is closed: fixed in gtars 0.12.1, the lock on it since RM319 (`4b7fecc`),
   moved to `docs/PREVIOUS_ISSUES.md` 2026-12-19. G2 is filed as https://github.com/databio/gtars/issues/285 (2026-12-16;
   the maintainer says fixed in 0.13.0): read it at each start; G3 waits until #285 is dealt with.

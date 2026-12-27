@@ -133,7 +133,8 @@ summed over groups (its `gnomad_mixture`). Ported from lite's ancestry package w
 (RM393) and our site reading (RM392), with a docs/PROVENANCE.md row each (path, commit, what was cut or changed). Each answers
 unknown with a reason (too few sites, a panel that does not fit). Controls that must fail: the groups' labels shuffled, a
 person from outside the panel. Done when the two public genomes (Zenodo 18370498, 19487816) give lite's published
-results on the same panel; a difference is traced to the site reading or the panel and written in docs/ANCESTRY_PANELS.md.
+results on the same panel as a check of the port (D24: matching lite is not the goal); where our rule answers otherwise,
+ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
 
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
 **State:** after RM393 · **Owner:** lead
@@ -162,8 +163,10 @@ Port and controls as RM394.
 
 Severity: medium · Status: not started; D21's done-when (2026-12-27). Size: half a day.
 
-Every estimator of RM394 to RM396 reproduces lite's published results on the two public genomes, or the difference is
-in docs/ANCESTRY_PANELS.md; lite's held-out accuracy tables reproduced where the reference people are public; both polars
+Every estimator of RM394 to RM396 is checked against lite's published results on the two public genomes; where ours
+answers otherwise (D24: the distance-weighted vote names the group, a distance cut says "fits none", the frequency
+likelihood tells close groups apart, Europeans first), ours stands and each difference is in docs/ANCESTRY_PANELS.md with
+its reason, listed for lite; no fallback to a broader group (D23); lite's held-out accuracy tables reproduced where the reference people are public; both polars
 majors pass and `import just_vcf` still works without numpy. Then tell lite's pm which of our names replace each of its
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
 

@@ -86,18 +86,6 @@ on a tie) disagrees with `gt` at 100 of chr22's 117,887 alleles and 44 of chr1's
 main; RM371's minted HG002 cuts). Decide where the two must agree (round `gp` so its top is `gt`, or write Float64), test the
 agreement over RM387's tie cases, and count against RM387 on the same cuts. Scripts: /cache/just-dna-cache/rm387.
 
-## RM389 — One reference store on /cache: rm381's, rm374's copy retired after a hash match
-**State:** building; on branch rm389-one-store · **Owner:** lead
-
-Severity: low · Status: not started; /cache at 88-97% (the pm, 2026-12-27)
-
-RM381 copied RM374's rebuilt GRCh37/GRCh38 refget store into /cache/just-dna-cache/rm381/reference and added GRCh36 and
-CHM13, so /cache holds GRCh37/38 twice (rm374/reference, 3.8 GB with its scratch). Check that every GRCh37/38 sequence
-file in rm381's store matches rm374's by hash, and that the opt-in tests that name rm374's store (docs/PROVENANCE.md,
-docs/DATA_DIGESTS.md, docs/METHOD_ATLAS.md) read the same on rm381's with its extra assemblies present; then repoint those
-docs at rm381 and hand rm374's folder to the person as a pasteable removal line. If the extra assemblies change an opt-in
-test's answer, say which and keep both. The default just-vcf cache now fills /cache too (898650b), so the room matters.
-
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

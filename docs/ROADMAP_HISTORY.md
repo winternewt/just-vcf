@@ -2808,3 +2808,17 @@ but flips the copies at 29 chr22 alleles that are exact ties the group sums happ
 load-bearing (CLAUDE.md §5): sum per site, break a tie by a stated rule (never by summation order), bump `CONSENSUS_VERSION`,
 and count on RM371's chr22 and chr1 cuts how many calls the stated rule moves against main. Scripts: /cache/just-dna-cache/rm386.
 
+
+## RM389 — One reference store on /cache: rm381's, rm374's copy retired after a hash match
+**Ended:** 2026-12-27 · done in 21f9225, residuals: none
+**State:** building; on branch rm389-one-store · **Owner:** lead
+
+Severity: low · Status: not started; /cache at 88-97% (the pm, 2026-12-27)
+
+RM381 copied RM374's rebuilt GRCh37/GRCh38 refget store into /cache/just-dna-cache/rm381/reference and added GRCh36 and
+CHM13, so /cache holds GRCh37/38 twice (rm374/reference, 3.8 GB with its scratch). Check that every GRCh37/38 sequence
+file in rm381's store matches rm374's by hash, and that the opt-in tests that name rm374's store (docs/PROVENANCE.md,
+docs/DATA_DIGESTS.md, docs/METHOD_ATLAS.md) read the same on rm381's with its extra assemblies present; then repoint those
+docs at rm381 and hand rm374's folder to the person as a pasteable removal line. If the extra assemblies change an opt-in
+test's answer, say which and keep both. The default just-vcf cache now fills /cache too (898650b), so the room matters.
+

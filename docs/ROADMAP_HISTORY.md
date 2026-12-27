@@ -2834,3 +2834,21 @@ on a tie) disagrees with `gt` at 100 of chr22's 117,887 alleles and 44 of chr1's
 main; RM371's minted HG002 cuts). Decide where the two must agree (round `gp` so its top is `gt`, or write Float64), test the
 agreement over RM387's tie cases, and count against RM387 on the same cuts. Scripts: /cache/just-dna-cache/rm387.
 
+
+## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
+**Ended:** 2026-12-27 · done in 8982327, residuals: RM390
+**State:** building; on branch rm348-heldout-rest, built, merging (full suite on both majors) · **Owner:** lead
+
+Severity: low · Status: not started; RM346's residuals
+
+1. RM346's curve on `hgdp_1kg` used people drawn from the panel's own factors, whose source samples the panel's SVD
+   still holds (baseline 0.62 fine population, against the consumer's 0.80 on held-out people). Rerun it on held-out
+   genotypes: just-dna-lite's script (their lead's 1d7447f, through the secretaries; read, never run) or the PGS
+   Catalog's HGDP+1kGP release, and put the table in docs/ANCESTRY_PANELS.md.
+2. A facet reading no more sites than the panel's online dimensions now goes through `project_restricted`, whose
+   eigendecomposition is rank-deficient there; reachable only on a panel of about 200 sites or fewer at the 0.2 floor.
+   Gate it with a stated reason, or show the answer stays meaningful.
+3. The opt-in panel test's thresholds were measured on `hgdp_1kg` and `1000g` only, and the test loops over every PCA
+   panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
+   smaller-side branch has no direct test of its own.
+

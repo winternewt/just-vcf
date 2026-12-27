@@ -9,22 +9,6 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
-## RM348 — Ancestry after RM346: a held-out curve, tiny panels, the opt-in test's reach
-**State:** building; on branch rm348-heldout-rest, built, merging (full suite on both majors) · **Owner:** lead
-
-Severity: low · Status: not started; RM346's residuals
-
-1. RM346's curve on `hgdp_1kg` used people drawn from the panel's own factors, whose source samples the panel's SVD
-   still holds (baseline 0.62 fine population, against the consumer's 0.80 on held-out people). Rerun it on held-out
-   genotypes: just-dna-lite's script (their lead's 1d7447f, through the secretaries; read, never run) or the PGS
-   Catalog's HGDP+1kGP release, and put the table in docs/ANCESTRY_PANELS.md.
-2. A facet reading no more sites than the panel's online dimensions now goes through `project_restricted`, whose
-   eigendecomposition is rank-deficient there; reachable only on a panel of about 200 sites or fewer at the 0.2 floor.
-   Gate it with a stated reason, or show the answer stays meaningful.
-3. The opt-in panel test's thresholds were measured on `hgdp_1kg` and `1000g` only, and the test loops over every PCA
-   panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
-   smaller-side branch has no direct test of its own.
-
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
 

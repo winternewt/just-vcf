@@ -4,6 +4,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
+  `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
+  (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's
+  eigenvectors in a file of their own. The metadata has the assembly, method, parameters, sources with their licences, the
+  numbers fitted per method, and per group the source's spelling, a token and the broad group (just-dna-compiler's column
+  names; an empty broad group means none and is never guessed). Hashes cover the content, equal on both polars majors.
+  `load_panel` refuses what does not hold with a reason (`PanelRefused`), and with a reference store finds swapped
+  alleles. `AncestryPanel.carries_counts()` says, with a reason, whether a method that needs sample sizes can run.
+  The layout is not frozen until just-dna-compiler agrees (docs/ANCESTRY_PANELS.md, "A panel's files"). `load_pca_panel`,
+  `panel_paths`, `PcaPanel` and Privé's reference are untouched, and no panel needs rebuilding. Minor.
 - **An admixed person of a population `1000g` holds is not flagged as a rule** (RM390 item 2). Eleven more held-out ACB,
   ASW, CLM, MXL and PUR people were read and placed: with every site read they sit at 0.63 to 1.14, and none passes 1.3
   at any level above the coverage floor. HG01881, the ACB person at 1.68, is the outlier: a mixture with a South Asian

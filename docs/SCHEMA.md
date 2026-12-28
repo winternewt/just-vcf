@@ -5972,6 +5972,15 @@ The lead's calls, open for the person's veto:
   neighbours are, against what fractions the genome is), as they were in the port's product; the
   consensus is relative support, not a calibrated probability, and `spread` shows where the two part.
 
+## Ancestry panel files: a layout beside the frames (RM393, draft)
+
+A panel is reference data the caller passes, never a facet, so no frame changes. Its files, columns, metadata and hashes are
+in docs/ANCESTRY_PANELS.md, "A panel's files, layout version 0"; the metadata model is
+`just_vcf.ancestry.PanelMetadata`. It follows the frames' conventions: canonical `chrom`, 1-based `pos`, `ref` the assembly's
+base, `alt` the counted allele, one of `ASSEMBLY_LENGTHS`' labels, and null for unknown (a group nothing was read of at a
+site is unknown there, never a frequency of 0). `AncestryPanel.sites` is the table `site_genotypes.read_site_genotypes`
+reads. Not frozen: version 0 until just-dna-compiler agrees to it.
+
 ## Open questions
 
 Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5 (`end_pos`) and Q6

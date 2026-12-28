@@ -567,6 +567,109 @@ negative or whose end lies before its start: a broken file is never read as no r
 alone leaves out nothing. A site left out is `basis = excluded_region` in `read_site_genotypes`' frame, unknown,
 and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
 
+## A panel's files, layout version 0 (RM393)
+
+**A draft, not frozen.** Version 0 may change without notice until it is agreed with just-dna-compiler; it becomes 1 then,
+and a version 0 file is refused from that day. This is the layout the methods of `docs/DECISIONS.md` D21 read: the
+frequency classifier, the group mixture, the ancient mixture, the f4 ratio. The two layouts above are unchanged and are
+still read by their own functions; no panel has to be rebuilt.
+
+`just_vcf.ancestry.load_panel(panel_dir, panel, assembly)` reads one, `build_counts_panel` makes one from people's
+genotypes, `write_panel` from numbers already counted. The contract is the files below, whoever wrote them.
+
+| File | What it is |
+|---|---|
+| `ancestry_panel_<panel>_<assembly>.json` | the metadata, with the hash of each table and of itself |
+| `ancestry_panel_<panel>_<assembly>_sites.parquet` | one row per site |
+| `ancestry_panel_<panel>_<assembly>_people.parquet` | the reference people's PCA eigenvectors, only for a PCA panel |
+
+The people are a file of their own because whether a published module may carry them is with the person. Their file may be
+left behind: the panel still loads, and `carries_people()` says `people_file_absent`.
+
+**The sites.** Columns in this order, and no others:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `chrom` | string | `1` to `22`; no `chr`, no other contig |
+| `pos` | int64 | the 1-based VCF position on the panel's assembly |
+| `ref` | string | the assembly's reference base, A, C, G or T |
+| `alt` | string | the other base. **Every number below counts or describes `alt`** |
+| `ac_<group>`, `an_<group>` | int32 | a counts panel: copies of `alt` in the group, and alleles read there. A pair a group, in the groups' order. Both null, or `an` 0: nothing is known of the group at the site |
+| `af_<group>` | float64 | a frequency panel, instead of the pair: the source's own frequency of `alt`, null where unknown |
+| `mean`, `std` | float64 | a PCA panel: what a person's copies of `alt` are standardized by, `(copies - mean) / std` |
+| `load_1` … | float64 | a PCA panel: the site's loading on each axis |
+
+One row a position (two ALTs at one place are two rows and refused: an absent site would be read as reference twice). Rows
+are sorted by chromosome (1 to 22 as numbers), then position. **The order carries no meaning**, and a method that draws
+blocks sorts for itself; a fixed order only makes one panel one file. A panel may carry group columns and loadings together.
+
+**Keep the counts wherever the source publishes them.** The frequency classifier shrinks a small group by a prior worth so
+many alleles and the ancient mixture takes off `f(1-f)/(n-1)`; both read `an`. A panel of bare frequencies says so
+(`group_data: frequencies`), and `AncestryPanel.carries_counts()` answers no, `frequencies_only`; those two methods refuse
+it with that reason. Counts are never computed back from a frequency.
+
+**The people.** `iid` and `population` (a group's token), strings, then `v_1` … float64, an eigenvector a column, sorted by
+`iid`. A person's coordinate on axis j is `v_j` times the axis's `singular_value`; with every axis kept, the standardized
+genotypes are `load · diag(singular_value) · vᵀ`. Eigenvectors and not coordinates, because the projection on the sites a
+genome was read at (RM346) starts from them.
+
+**The metadata.** A key not listed here is refused.
+
+| Key | Meaning |
+|---|---|
+| `layout_version` | 0 |
+| `panel`, `version`, `assembly` | its name (lower case, digits, `_`), its maker's own version, one of `GRCh36`, `GRCh37`, `GRCh38`, `T2T-CHM13` |
+| `ref_collection` | the refget collection every `ref` was checked against, null where nobody checked |
+| `method`, `method_version`, `parameters` | how it was made, and with what settings |
+| `group_data` | `counts`, `frequencies`, or null for loadings alone |
+| `groups` | a list of `population_index` (1 to N), `population` (the token its columns are named by), `source_label` (the source's spelling), `ancestry`, `n_people` (null where not stated) |
+| `axes` | a list of `axis_index` (1 to N), `singular_value`, `correction` (Privé's shrinkage a PC, null where there is none) |
+| `fitted` | a list of `method`, `parameters`, `basis`: numbers fitted for that method on this panel, and what they were measured on or that they were chosen |
+| `sources` | a list, at least one, of `name`, `version`, `url`, `sha256`, `licence` (as the source states it, null where not known), `licence_reviewed` |
+| `sites`, `people` | `rows` and `sha256` of each table; `people` null where there are none |
+| `content_sha256` | the hash of all of the above, so of the panel |
+
+- `population_index`, `population`, `source_label` and `ancestry` are just-dna-compiler's names (its
+  `docs/proposals/PROPOSAL_0_16.md`, section 3).
+- `ancestry` is AFR, AMR, EAS, EUR, SAS or null. **Null means the group folds onto none**, and is never guessed at from the
+  name. `ancestry.consensus.continental_of`'s rule on the name is only for a panel of the older layouts, which has no such
+  table (`broad_groups` answers for both).
+- A fitted number belongs to a panel and a method together: a classifier's prior and temperature, a vote's temperature and
+  its "not close" distance, a mixture's fit cut, a floor on sites read. Neighbours counted, block length and bootstrap
+  draws belong to the method and are not stored here.
+
+**The hashes** are of the content, not of the parquet file, whose bytes differ between versions of its writer.
+A table's is the sha256 over its columns in order, for each: the line `name<TAB>type<TAB>rows<LF>` (`string`, `int32`,
+`int64`, `float64`); one byte a row, 1 where there is a value and 0 where null; then the values, null as 0 or as an empty
+string. Numbers are little-endian; strings are every length in UTF-8 bytes as uint32, then every string one after another.
+`content_sha256` is the sha256 of the JSON object without that key, keys sorted, separators `,` and `:`, not
+ASCII-escaped, in UTF-8. Both polars majors reach the same values (a pinned test). A hash says the panel is the one its maker
+wrote, never that it is right.
+
+**What a loader refuses** (`PanelRefused.reason`, `PANEL_REFUSALS`): a missing or unreadable file, another layout version, a
+file that disagrees with its name, an assembly not in the list, a key or a value out of shape, columns or types that are
+not those the metadata implies, a hash that does not hold; and, in a table wrong when it was hashed, a site twice, a
+chromosome or position not on the assembly, an allele that is not a base, `ac` above `an`, a negative or half-known count,
+more alleles than the group's people carry, a frequency outside 0 to 1, a loading that is no number, a `std` of 0, a
+person twice or of no listed group, rows out of order.
+
+**Swapped alleles.** Swapped after writing, they fail the hash. Swapped before it, nothing in the files shows it, and every
+absent site would be read as the wrong genotype: `load_panel(..., reference=store)` compares each `ref` with the assembly's
+base and refuses (`ref_not_reference`). `write_panel` and `build_counts_panel` take the same argument and record the
+collection. A panel whose `ref_collection` is null was not checked by its maker.
+
+**Building one from genotypes.** `build_counts_panel(genotypes, people, groups, ...)` takes a frame of copies of `alt`, a
+column a person; `iid, population, pseudo_haploid`; and the groups' labels. `pseudo_haploid` has no default, since it
+decides n: most ancient genotypes are one read written as a homozygote, so such a person counts as one allele a site.
+Which people and sites go in is decided before, and recorded in `parameters`; nothing is dropped here. Measured 2026-12-28
+on random genotypes, 200,000 sites by 1,000 people in 20 groups, two polars threads at nice 18 beside other runs: 28 s, a
+peak of 0.76 GB (0.37 GB of it before the build began, with the genotypes loaded), the load 1.5 s.
+
+**As a just-dna-compiler module** (proposed for our 0.4.0): `ac_*` and `an_*` in `population_index` order become its
+`allele_counts` and `allele_numbers` lists, `af_*` its `allele_frequencies`, `pos` its `start`, `groups` its
+`ancestry_groups.csv` without `n_people`. Nothing here writes a module. No panel derived from a source is published before
+that source's terms are read.
+
 ## How the panels are checked
 
 `tests/test_ancestry_panels.py`, opt-in through `JUST_VCF_ANCESTRY_DIR`, draws 12 people a group from the panel's own factors and

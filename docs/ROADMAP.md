@@ -116,6 +116,13 @@ A frequency-only panel cannot run two estimators at all (pm, 2026-12-28, ba7217c
 small group toward the average by a prior worth so many alleles and the ancient mixture takes off each source's noise
 f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
 
+just-dna-compiler agreed to layout version 0 as it stands on 2026-12-28 (zulip 655813352; their docs/proposals/PROPOSAL_0_16.md,
+sections 2, 3 and 7): one `alt` per position, `alt` the counted allele, an empty broad group never guessed. They added people
+per group and a table of fitted numbers, one finite number a row; `ref_collection` stays ours. A panel made from a module
+records the module's version and `content_signature` in `sources`. Left before version 1 is frozen: RM394 and RM395 say
+whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
+file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
+
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
 

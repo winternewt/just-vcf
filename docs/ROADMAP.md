@@ -75,18 +75,6 @@ sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut
 people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
-## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** building; on branch merge-rm392, full suite running on both majors · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
-
-just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
-hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
-filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
-`annotation/restoration.py` and its ancestry package as they are today (D22: ported under MIT, read and copied freely). Where they
-differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
-leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
-
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
 **State:** building; built as layout version 0, merged with RM390 on merge-rm390-rm393, full suite next; frozen as version 1 once just-dna-compiler agrees · **Owner:** lead
 

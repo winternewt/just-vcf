@@ -112,7 +112,7 @@ whether every number they fit is a single finite one (if not, their pm hears fir
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
-**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
+**State:** building; built on worktree-agent-aa4376716bc8412f5, merging with RM395 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
 

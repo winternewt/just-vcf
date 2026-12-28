@@ -64,7 +64,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM390 — Held-out ancestry: each person's draw keyed by IID, and admixed held-out people read
-**State:** building; a builder is on it (IID-keyed draws, then admixed held-out people one at a time) · **Owner:** lead
+**State:** building; on branch worktree-agent-a7ee66c6fea07ea83, built, merges with RM393 (one full suite on both majors) · **Owner:** lead
 
 Severity: low · Status: not started; RM348's residuals (2026-12-27)
 
@@ -88,7 +88,7 @@ differ, charter invariants 11 and 9 decide, and the decision is written in docs/
 leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
 
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** unattended · **Owner:** lead
+**State:** building; a builder drafts the layout and its loader, frozen once just-dna-compiler agrees · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 
@@ -199,6 +199,33 @@ same as WGS anymore, or it can, but with a caveat that ref restoration is additi
 read passes the gate itself with no word to the caller. Check whether an ancestry estimate already carries that caveat; if
 not, add one (an added field or warning reason naming the filtered facet), the reading itself unchanged. Test on a
 synthetic `snv_only` facet.
+
+## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
+**State:** after RM390 · **Owner:** lead
+
+Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
+
+(1) RM390 read 12 more admixed people and none passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
+samples puts 13 of 95 ACB and 14 of 55 ASW past it, so HG01881 may stand for a minority rather than alone. Find out how far
+the leave-one-out ratio agrees with a true held-out read (the 13 people read both ways), then read a few of the ACB and ASW
+people it flags; write the expected share of false flags per population in docs/ANCESTRY_PANELS.md. (2) Four queued people are
+unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one person):
+/cache/just-dna-cache/rm390/scripts/runner.sh skips the finished ones, and its worktree path and its 03:00 stop need editing.
+(3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
+the figures with 60 % of sites removed.
+
+## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
+**State:** after RM393 · **Owner:** lead
+
+Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
+
+RM393 brought the layout, its writer and `build_counts_panel`, tried on synthetic people only; RM394 and RM395 need real
+panels to check themselves on. (1) HGDP+1kGP (on /cache, 13.2 GB `.pgen`): a reader that takes many people's genotypes at a
+panel's sites at once. One person at a time costs about 1,257 CPU-seconds, so 3,330 people would take some 48 CPU-days.
+(2) AADR (v66.p1 on Krypton, read by `aadr.py`): choose the source groups and mark the pseudo-haploid people, ported from
+just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so comparing with them needs that release.
+Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
+unreviewed.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

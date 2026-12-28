@@ -127,7 +127,7 @@ results on the same panel as a check of the port (D24: matching lite is not the 
 ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
 
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
-**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
+**State:** building; built on worktree-agent-a837c240427adb851, merges with RM394 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
 

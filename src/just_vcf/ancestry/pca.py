@@ -380,6 +380,7 @@ def infer_ancestry(
         "n_sites_ref_unstated": counts.n_ref_unstated,
         "n_sites_class_not_carried": counts.n_class_not_carried,
         "n_sites_excluded_region": counts.n_excluded_region,
+        "filtered_absence_facets": counts.filtered_absence_facets,
         "coverage": coverage,
     }
     logger.info(

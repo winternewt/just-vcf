@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An estimate that read a filtered genome's silence as reference names the facet** (RM400). A panel read takes the
+  silence of a whole genome cut to its SNVs (`content_filter = snv_only`) as reference by passing `force=True` itself, and
+  nothing told the caller. The reading stays; `AncestryEstimate`, `Relatedness`, `RELATEDNESS_FRAME`, `PEDIGREE_CHECKS`
+  and `SiteDosages` gain `filtered_absence_facets`, the ids of such facets with at least one absent site read so. An uncut
+  genome, a gVCF's reference blocks, and a cut genome that wrote every site read get none. An ancestry `consensus` names those
+  of every estimate it was given. `same_person` answers a bare True, False or None and cannot say it (`relatedness` does),
+  and somalier's rows leave it null. No value changes. Minor (added fields and columns).
 - **A region file reaches every estimate read at a panel's sites** (RM398). `infer_ancestry`, `prive_proportions`,
   `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take `exclude_regions=`, the BED file
   `site_dosages` has taken since RM392, keyword-only and `None` by default. The panel sites it took away are counted in

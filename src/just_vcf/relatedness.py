@@ -260,6 +260,10 @@ class Relatedness(BaseModel):
     n_sites_excluded_region: int | None = None
     """Panel sites inside a region the caller asked to leave out (`exclude_regions`, RM398), not read in either
     facet; 0 where no region file was given. None where the pair was not compared, and for somalier."""
+    filtered_absence_facets: tuple[str, ...] | None = None
+    """A caveat (RM400): which of the two facets, in their order, is a whole genome cut to its SNVs
+    (`Facet.silence_forced`) and had an absent site, among the shared ones, read as reference. Empty for neither.
+    None where the pair was not compared, and for somalier, which does not say."""
 
     @field_validator("method")
     @classmethod
@@ -299,6 +303,7 @@ RELATEDNESS_FRAME = pl.Schema(
         "n_vrs_differ": pl.UInt32,
         "somalier_relatedness": pl.Float64,
         "n_sites_excluded_region": pl.UInt32,
+        "filtered_absence_facets": pl.List(pl.String),
     }
 )
 """The frame `pairwise_relatedness` returns: one row per pair of facets, the fields of `Relatedness`."""
@@ -397,7 +402,8 @@ def same_person(
     True when the kinship's interval lies wholly above KING's same-person floor (0.354), False when it
     lies wholly below it, None when it crosses it or relatedness is unknown for another reason (no
     shared assembly, no panel, too few shared sites). A monozygotic twin reads True. `exclude_regions` is
-    `relatedness`'s, whose answer says what a bare True or False cannot: how many sites it left out.
+    `relatedness`'s, whose answer says what a bare True or False cannot: how many sites it left out, and
+    whether it rests on the silence of a genome cut to its SNVs (`filtered_absence_facets`).
     """
     found = relatedness(a, b, panel, min_sites=min_sites, exclude_regions=exclude_regions)
     if found.kinship is None or found.kinship_se is None:
@@ -419,7 +425,7 @@ class _Reading(NamedTuple):
     """One facet at a panel's sites."""
 
     genotypes: pl.DataFrame
-    """`site, count, vrs_id` where the facet has a genotype."""
+    """`site, count, silent, vrs_id` where the facet has a genotype; `silent` where that is an absence read as reference."""
     n_excluded_region: int
 
 
@@ -464,9 +470,9 @@ def _pairs(
 
 def _known_genotypes(loaded: Loaded, facet: Facet, panel: SitePanel, exclude_regions: Path | None) -> _Reading:
     read = read_site_genotypes(loaded, facet, panel.sites, exclude_regions=exclude_regions)
-    known = read.filter(pl.col("count").is_not_null())
+    known = read.filter(pl.col("count").is_not_null()).with_columns(silent=pl.col("basis") == SiteBasis.ABSENT_AS_REFERENCE.value)
     return _Reading(
-        genotypes=known.join(_effect_vrs_ids(loaded, facet, panel), on="site", how="left").select("site", "count", "vrs_id"),
+        genotypes=known.join(_effect_vrs_ids(loaded, facet, panel), on="site", how="left").select("site", "count", "silent", "vrs_id"),
         n_excluded_region=int((read["basis"] == SiteBasis.EXCLUDED_REGION.value).sum()),
     )
 
@@ -501,6 +507,8 @@ def _compare(first: Facet, second: Facet, a: _Reading, b: _Reading, panel: SiteP
         ibs2=pl.col("count") == pl.col("count_b"),
         hom_ref_a=pl.col("count") == 0,
         hom_ref_b=pl.col("count_b") == 0,
+        silent_a="silent",
+        silent_b="silent_b",
         vrs_compared=pl.col("vrs_id").is_not_null() & pl.col("vrs_id_b").is_not_null(),
         vrs_differ=pl.col("vrs_id") != pl.col("vrs_id_b"),
     )
@@ -513,6 +521,8 @@ def _compare(first: Facet, second: Facet, a: _Reading, b: _Reading, panel: SiteP
         ibs2=pl.col("ibs2").sum(),
         hom_ref_a=pl.col("hom_ref_a").sum(),
         hom_ref_b=pl.col("hom_ref_b").sum(),
+        silent_a=pl.col("silent_a").sum(),
+        silent_b=pl.col("silent_b").sum(),
         vrs_compared=pl.col("vrs_compared").sum(),
         vrs_differ=pl.col("vrs_differ").fill_null(False).sum(),
     ).sort("block")  # group_by's order varies; the jackknife's float sums must not (charter 12)
@@ -529,6 +539,9 @@ def _compare(first: Facet, second: Facet, a: _Reading, b: _Reading, panel: SiteP
         "n_vrs_compared": totals["vrs_compared"],
         "n_vrs_differ": totals["vrs_differ"],
         "n_sites_excluded_region": a.n_excluded_region,  # the file decides it, so `b`'s is the same
+        "filtered_absence_facets": [
+            facet.facet_id for facet, silent in ((first, totals["silent_a"]), (second, totals["silent_b"])) if facet.silence_forced and silent
+        ],
     }
     if totals["n"] < min_sites:
         return _unknown(first, second, TOO_FEW_SITES, **known)

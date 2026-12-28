@@ -43,6 +43,7 @@ from just_vcf.relatedness import (
     relatedness,
     same_person,
 )
+from just_vcf.site_genotypes import facet_of
 
 SEED = 20261023
 CONTIGS = ("1", "2", "3")
@@ -301,7 +302,18 @@ def test_a_genome_cut_to_its_indels_says_nothing_at_an_snv_site(family, tmp_path
         )
         return Loaded(facets=facets, calls=vcf.calls, blocks=vcf.blocks)
 
-    assert relatedness(cut("snv_only"), vcf, panel).n_sites == N_SITES
+    snv_only = relatedness(cut("snv_only"), vcf, panel)
+    assert snv_only.n_sites == N_SITES
+    # RM400: the reading is the uncut genome's, and says whose silence it forced; the uncut one gets no caveat.
+    cut_id = facet_of(vcf).facet_id
+    array = load(write_23andme(tmp_path / "a.txt", panel, people["a"]))
+    cut_and_array, plain = relatedness(cut("snv_only"), array, panel), relatedness(vcf, array, panel)
+    assert (cut_and_array.filtered_absence_facets, plain.filtered_absence_facets) == ((cut_id,), ())
+    assert cut_and_array.model_copy(update={"filtered_absence_facets": ()}) == plain
+    assert relatedness(array, cut("snv_only"), panel).filtered_absence_facets == (cut_id,)
+    # Nothing of its silence among the shared sites: an array listing only the sites it wrote rows at.
+    listed = load(write_23andme(tmp_path / "n.txt", panel, people["a"], skip={i for i, pair in enumerate(people["a"]) if pair == (0, 0)}))
+    assert relatedness(cut("snv_only"), listed, panel).filtered_absence_facets == ()
     indel_only = relatedness(cut("indel_only"), vcf, panel)
     assert (indel_only.n_sites, indel_only.reason) == (0, TOO_FEW_SITES)
 
@@ -418,6 +430,7 @@ def test_relatedness_leaves_out_and_counts_the_sites_of_a_region_file(family, tm
 
     pedigree = _family_pedigree([("a", KIN_MOTHER, "c")], "ac")
     checked = check_pedigree(pedigree, a, c, panel=panel, exclude_regions=bed).row(0, named=True)
+    assert checked["filtered_absence_facets"] == [], "neither genome is cut"
     assert (checked["n_sites_excluded_region"], checked["n_sites"], checked["kinship"]) == (inside.sum(), got.n_sites, got.kinship)
 
 

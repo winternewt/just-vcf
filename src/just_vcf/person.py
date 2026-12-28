@@ -238,12 +238,14 @@ PEDIGREE_CHECKS = pl.Schema(
         "agreement": enum_dtype(PedigreeAgreement),
         "reason": pl.String,
         "n_sites_excluded_region": pl.UInt32,
+        "filtered_absence_facets": pl.List(pl.String),
     }
 )
 """`check_pedigree`: `EXPECTED_KINSHIP`'s pair, a facet of each (`facet_a` the individual's, `facet_b`
 the relative's), the measured `relatedness` (`band`, `kinship`, `kinship_se`, `ibs0`, `n_sites`, and
 its `reason` as `relatedness_reason`), and the `agreement`, with `reason` when it is `cannot_tell`.
-`n_sites_excluded_region` is `relatedness`'s, the panel sites `exclude_regions` left out."""
+`n_sites_excluded_region` is `relatedness`'s, the panel sites `exclude_regions` left out, and
+`filtered_absence_facets` its caveat: the facets cut to their SNVs whose silence was read as reference."""
 
 
 def _measured_ladder(kinship: float, se: float | None) -> list[RelationBand]:
@@ -350,6 +352,7 @@ def check_pedigree(
                 "agreement": agreement.value,
                 "reason": reason,
                 "n_sites_excluded_region": found["n_sites_excluded_region"],
+                "filtered_absence_facets": found["filtered_absence_facets"],
             }
         )
     unknown = sorted({row["reason"] for row in out if row["reason"] is not None} - PEDIGREE_CHECK_REASONS)

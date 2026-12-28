@@ -180,6 +180,7 @@ def prive_proportions(
         "n_sites_ref_unstated": counts.n_ref_unstated,
         "n_sites_class_not_carried": counts.n_class_not_carried,
         "n_sites_excluded_region": counts.n_excluded_region,
+        "filtered_absence_facets": counts.filtered_absence_facets,
         "coverage": counts.n_used / n_panel if n_panel else 0.0,
     }
     logger.info(

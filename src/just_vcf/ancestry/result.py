@@ -265,6 +265,12 @@ class AncestryEstimate(BaseModel):
     """Panel sites inside a region the caller asked to leave out (`exclude_regions`, RM398): unknown whatever
     the facet shows there, and in no other count but `n_sites_panel`. 0 where no region file was given, where the
     estimate stopped before the sites were read, and on a consensus, whose estimates carry their own."""
+    filtered_absence_facets: tuple[str, ...] = ()
+    """A caveat (RM400): those of `facet_ids` that are a whole genome cut to its SNVs (`content_filter = snv_only`)
+    and had absent sites read as reference here (`n_sites_absent_as_reference`). The filter kept the SNVs, so the
+    reading holds, but `absence_is_reference` holds such a silence back unless forced, and a panel read forces it:
+    a cut file can have lost SNVs too, and each would read as reference. Empty where no such silence was read. A
+    consensus names those of every estimate it was given."""
     coverage: float | None = None
     """`n_sites_used / n_sites_panel`."""
 

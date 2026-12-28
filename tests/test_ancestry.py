@@ -445,6 +445,58 @@ def test_a_region_file_over_every_site_leaves_the_estimate_unknown(panel, prive,
         infer_ancestry(loaded, panel_dir, "synth", exclude_regions=tmp_path / "absent.bed")
 
 
+def with_filter(loaded: Loaded, kept: str | None, absence: str = "weak_reference", blocks: pl.LazyFrame | None = None) -> Loaded:
+    """The same facet as a genome cut to one class, as the loader labels one (`None`: not cut)."""
+    filtered = with_absence(loaded, absence, blocks)
+    facets = filtered.facets.with_columns(content_filter=pl.lit(kept).cast(FACETS["content_filter"]))
+    return Loaded(facets=facets, calls=filtered.calls, blocks=filtered.blocks)
+
+
+def test_an_estimate_names_the_snv_only_facet_whose_silence_it_read(panel, prive, tmp_path: Path) -> None:
+    """RM400: a genome cut to its SNVs has its silence read as reference as an uncut one has, the same estimate to
+    the last number, and says so: the facet is named, on an answer and on `too_few_sites`, and by a consensus."""
+    panel_dir, sites, freqs, _ = panel
+    loaded = load(write_vcf(tmp_path / "v.vcf", sites, person(freqs, "EUR", seed=33), variant_only=True))
+    facet_id = facet_of(loaded).facet_id
+    cut, uncut = with_filter(loaded, "snv_only"), with_filter(loaded, None)
+    caveat = {"filtered_absence_facets"}
+
+    def estimates(facet: Loaded) -> list[AncestryEstimate]:
+        found = [infer_ancestry(facet, panel_dir, "synth"), prive_proportions(facet, prive[0])]
+        few = [infer_ancestry(facet, panel_dir, "synth", coverage_floor=1.1), prive_proportions(facet, prive[0], min_sites=sites.height + 1)]
+        assert all(found) and [estimate.reason for estimate in few] == ["too_few_sites"] * 2
+        return [*found, *few, consensus(found), consensus(few), consensus([found[0], few[1]])]
+
+    for of_cut, of_uncut in zip(estimates(cut), estimates(uncut), strict=True):
+        assert (of_cut.filtered_absence_facets, of_uncut.filtered_absence_facets) == ((facet_id,), ()), of_cut.method
+        assert of_cut.model_dump(exclude=caveat) == of_uncut.model_dump(exclude=caveat)
+
+
+def test_an_snv_only_facet_whose_silence_was_not_read_gets_no_caveat(panel, tmp_path: Path) -> None:
+    """RM400's other side: nothing is said of a cut genome that lists every site, of one whose silence is unknown, or
+    of a gVCF cut to its SNVs, whose reference blocks state what an absent row is; nor of one cut to its indels."""
+    panel_dir, sites, freqs, _ = panel
+    dosage = person(freqs, "AFR", seed=34)
+    listed = with_filter(load(write_vcf(tmp_path / "l.vcf", sites, dosage)), "snv_only")
+    variants = load(write_vcf(tmp_path / "v.vcf", sites, dosage, variant_only=True))
+    blocks = conform(
+        pl.LazyFrame(
+            {"facet_id": [facet_of(variants).facet_id] * 3, "chrom": list(CONTIGS), "pos": [1] * 3, "end_pos": [_length("GRCh37", c) for c in CONTIGS], "kind": ["ref"] * 3},
+            schema_overrides={"pos": pl.UInt32, "end_pos": pl.UInt32},
+        ),
+        BLOCKS,
+    )
+    absent = int((dosage == 0).sum())
+    for loaded, silent in (
+        (listed, 0),
+        (with_filter(variants, "snv_only", "unknown"), 0),
+        (with_filter(variants, "snv_only", "blocks", blocks), absent),
+        (with_filter(variants, "indel_only"), 0),
+    ):
+        result = infer_ancestry(loaded, panel_dir, "synth", jackknife=False, check_range=False)
+        assert (result.n_sites_absent_as_reference, result.filtered_absence_facets) == (silent, ())
+
+
 def test_site_dosages_count_rows_spelled_against_an_unstated_ref_apart(tmp_path: Path, store) -> None:  # noqa: F811
     """A row whose source REF is only `N` reads no dosage at a site where its ALT is a sequence allele
     (`tests/test_unstated_ref.py` has the reading): those sites are counted as `n_ref_unstated`, apart

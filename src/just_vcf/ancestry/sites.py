@@ -33,6 +33,9 @@ class SiteDosages:
     n_excluded_region: int = 0
     """Sites inside a region the caller asked to leave out (`exclude_regions`, RM392), whatever the facet
     shows there; 0 when no region file was given."""
+    filtered_absence_facets: tuple[str, ...] = ()
+    """The facet's id where it is a genome cut to its SNVs (`Facet.silence_forced`) and at least one absent site
+    of it was read as reference; empty otherwise. An estimate made from these dosages carries it (RM400)."""
 
     @property
     def n_used(self) -> int:
@@ -52,12 +55,14 @@ def site_dosages(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, exclude_r
     read = read_site_genotypes(loaded, facet, sites, exclude_regions=exclude_regions)
     dosage = read["count"].cast(pl.Float64).fill_null(DEFAULT_MISSING).to_numpy().copy()
     basis = read["basis"]
+    n_absent_as_reference = int((basis == SiteBasis.ABSENT_AS_REFERENCE.value).sum())
     return SiteDosages(
         dosage=dosage,
         n_observed=int((basis == SiteBasis.OBSERVED.value).sum()),
-        n_absent_as_reference=int((basis == SiteBasis.ABSENT_AS_REFERENCE.value).sum()),
+        n_absent_as_reference=n_absent_as_reference,
         n_unusable=int((basis == SiteBasis.UNUSABLE.value).sum()),
         n_ref_unstated=int((basis == SiteBasis.REF_UNSTATED.value).sum()),
         n_class_not_carried=int((basis == SiteBasis.CLASS_NOT_CARRIED.value).sum()),
         n_excluded_region=int((basis == SiteBasis.EXCLUDED_REGION.value).sum()),
+        filtered_absence_facets=(facet.facet_id,) if facet.silence_forced and n_absent_as_reference else (),
     )

@@ -47,6 +47,9 @@ runs `just-vcf convert` on a whole genome to see exit 16 (`NO_CALL_SPANS`) and `
 holds up (a smaller whole genome, if the classifier allows one). (3) `somalier_relate` adds `--unknown` for
 `weak_reference` facets, and its writes pass `drop_no_calls=True`, so panel sites inside hard-masked spans may read
 hom-ref to somalier (read from the code, not run): run it on a masked facet and fix what it shows.
+Item 3 is built on branch `rm383-gaps-cli-somalier` (head 5829a7a) as desk #1336's option 1, the input desk #178's default
+turned down: it merges only if #1336 is answered 1; if #1336 ends on its default (option 2, drop `--unknown` from extract and
+keep somalier independent), item 3 is rebuilt that way and the branch is left unmerged.
 
 ## RM384 — PLINK leftovers judged not worth building yet (after RM380)
 **State:** waits until 2027-01-27 (reread then: build any leftover a real file has met since, cancel the rest) · **Owner:** lead
@@ -73,7 +76,7 @@ people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, a
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
 ## RM391 — What just-dna-lite imports from us stays put through 0.3.0, and gets public names
-**State:** building; a builder is on it (pinning test, public names beside the private ones) · **Owner:** lead
+**State:** building; on branch worktree-agent-afb5e91b698fad298, built, merging (full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day.
 
@@ -90,7 +93,7 @@ uses, the private names kept as they are beside them. (3) The private names go o
 off them, said in CHANGELOG and told to lite's pm.
 
 ## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** building; a builder is on it (the two rules tabled from lite's documents and restoration.py, region map argument) · **Owner:** lead
+**State:** building; on branch worktree-agent-a6c72f8ca3ddea0b9, built, merges after RM391 (full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
 
@@ -120,6 +123,15 @@ mean and std; method name, parameters and group labels may ride as data; a panel
 signature, not the content signature. The reference people's coordinates are put to the person by that pm as a fork. Our layout:
 AC and AN wherever the source has them, a frequency-only panel marked as such, and the reference people's PCA
 coordinates a separate file, so either answer fits.
+
+From just-dna-compiler's probe via our pm, 2026-12-28 (zulip 655602222; their docs/probes/ANCESTRY_PANEL_LAYOUTS.md):
+a module is not a copy of our bytes (their grain is a row per allele and group with integer counts, ours a row per site), so
+a converter sits between, its writer open; large panels (Privé's, 122M rows in their shape) stay local files, so the
+loader's contract is the file, never the module; each group carries the source's spelling, a plain token and the broad group
+it folds onto, read where a panel has it, else `ancestry.consensus.continental_of`, so older panels still load.
+A frequency-only panel cannot run two estimators at all (pm, 2026-12-28, ba7217c): the frequency classifier shrinks a
+small group toward the average by a prior worth so many alleles and the ancient mixture takes off each source's noise
+f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
 **State:** after RM392 and RM393 · **Owner:** lead
@@ -169,6 +181,41 @@ likelihood tells close groups apart, Europeans first), ours stands and each diff
 its reason, listed for lite; no fallback to a broader group (D23); lite's held-out accuracy tables reproduced where the reference people are public; both polars
 majors pass and `import just_vcf` still works without numpy. Then tell lite's pm which of our names replace each of its
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
+
+## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
+**State:** after RM392 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
+
+RM392 gave `site_dosages` and `read_site_genotypes` a keyword-only `exclude_regions` and `SiteDosages.n_excluded_region`.
+Pass it through `infer_ancestry`, `prive_proportions` and every other public entry that reads a facet at a panel's sites,
+and carry the count onto `AncestryEstimate` (an added field, default 0), so a caller sees how many panel sites the map took
+away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
+
+## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
+**State:** after RM392 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: half a day.
+
+Ours reads a non-PASS row as written (a DeepVariant `RefCall` 0/0 counts 0, a `LowQual` 0/1 counts 1); just-dna-lite drops
+them. Dropping loses a caller's reference calls; keeping takes weak hets at face value. Measure on the two public genomes
+(Zenodo 18370498, 19487816) and on HG002 at the panels' sites: how many sites are non-PASS, by FILTER value, and how far the
+PCA placement, the vote and Privé's proportions move under each of keep, drop, and read `RefCall` as reference while leaving
+other non-PASS rows unknown. If no estimate moves past its own error, keep ours and write the numbers in
+docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
+
+## RM400 — An SNV-only facet's silence read at a panel's sites: the estimate says so
+**State:** after RM392 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
+
+`site_genotypes` reads an SNV-only facet's silence as reference at a panel's SNV sites with
+`absence_is_reference(facet, "snv", force=True)` (its module docstring): the class is one the filter kept, so the
+2026-10-22 ruling's "absence reads as reference only for those" holds, but the ruling also wanted a caveat ("can't be treated
+same as WGS anymore, or it can, but with a caveat that ref restoration is additionally gated (needs force)"), and a panel
+read passes the gate itself with no word to the caller. Check whether an ancestry estimate already carries that caveat; if
+not, add one (an added field or warning reason naming the filtered facet), the reading itself unchanged. Test on a
+synthetic `snv_only` facet.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
@@ -399,8 +446,8 @@ needs the expected copy number at the locus, which differs on X and Y, and is th
 built is the strict reading, type from the ALT's name, reversible by adding a mapping in
 `concordance._sv_side`); whether the frame should keep SVLEN, without which an `<INS>` pair meets by
 type and distance only (*built 2026-12-05*, below); and the question whether VRS 2's
-`CopyNumberCount`/`CopyNumberChange` and `Adjacency` should be minted for CNVs and breakends, which
-the reason's name presumes away.
+`CopyNumberCount`/`CopyNumberChange` and `Adjacency` should be minted for CNVs and breakends (desk #89
+ended on its default, 2026-11-22: not minted, the reason `sv_no_vrs_model` stands).
 
 *2026-12-05:* desk #208 ended on its default: a copy-number allele meets only a copy-number allele of the
 same count, as built. The SVLEN question is the lead's, not the person's: an `svlen` column is an

@@ -187,23 +187,32 @@ copies of RM363's own (equal byte for byte, which shows the copy, not a second r
 the time is not recorded. One of them, HGDP00557, was read again from `/cache` by the restricted load, bit for bit the
 same. The other 19 were read by the restricted load (RM372, RM380) from `/cache` alone, written to `/cache`.
 
+**The draws changed with RM390 (2026-12-27).** Every figure below with sites removed comes from each person's own
+draw, seeded by the seed and the person's IID (`_masks` in the script). Until then `range` and `curve` handed the draws
+out in the roster's IID order, so reading one more person redrew everyone whose IID sorted after theirs, and these
+tables moved with no change to the code: the 35-person tables of 2026-12-25 (5b05733) and RM348's own 50-person ones
+(8982327) each came from draws the script no longer makes. The same 50 dosage files were re-run with the new
+draws; now a person added to the roster changes no one else's row (`tests/test_ancestry_held_out_draws.py`). The
+draw-free column, every site read, is unchanged.
+
 The curve, fine population and broad group scored on the 30 held in, "as with every site" on all 50 (seed 20261225):
 
 | Sites removed | 0 | 20 % | 40 % | 60 % | 70 % | 80 % | 90 % | 95 % |
 |---|---|---|---|---|---|---|---|---|
-| fine population, sites read alone | 0.87 | 0.87 | 0.83 | 0.80 | 0.77 | 0.80 | 0.77 | 0.70 |
+| fine population, sites read alone | 0.87 | 0.87 | 0.83 | 0.83 | 0.80 | 0.80 | 0.73 | 0.73 |
 | fine population, mean at unread sites | 0.70 | 0.40 | 0.40 | 0.27 | 0.07 | 0.07 | 0.03 | 0.03 |
 | broad group, sites read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
-| broad group, mean at unread sites | 1.00 | 0.80 | 0.80 | 0.80 | 0.27 | 0.20 | 0.03 | 0.03 |
-| same fine population as with every site (50), read alone | 1.00 | 1.00 | 0.98 | 0.94 | 0.92 | 0.94 | 0.90 | 0.78 |
-| same broad group as with every site (50), read alone | 1.00 | 1.00 | 0.98 | 0.98 | 0.98 | 0.98 | 0.96 | 0.94 |
+| broad group, mean at unread sites | 1.00 | 0.83 | 0.80 | 0.80 | 0.27 | 0.20 | 0.03 | 0.03 |
+| same fine population as with every site (50), read alone | 1.00 | 0.96 | 0.98 | 0.94 | 0.92 | 0.92 | 0.84 | 0.76 |
+| same broad group as with every site (50), read alone | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0.98 | 0.92 |
 
-Four more seeds (1 to 4) put the fine population at 0.77 to 0.90 from 20 to 80 % removed and the broad group at 1.00
-throughout, 0.97 once at 95 %. A share removed here is of the panel's sites, and these people read about 90 % of them
+Four more seeds (1 to 4) put the fine population at 0.70 to 0.93 from 20 to 80 % removed (0.70 once, at 80 % on seed
+2) and the broad group at 1.00 at every level. A share removed here is of the panel's sites, and these people read about 90 % of them
 to begin with, so the coverage floor (`DEFAULT_COVERAGE_FLOOR`, a fifth of the panel read) falls at about 78 % removed:
-at 80 % they read 0.177 to 0.186 of the panel, and `infer_ancestry` would answer `too_few_sites`. So the projection on
-the sites read keeps every broad group to 95 % removed and the fine population within a tenth of its baseline (0.87)
-to the floor and a little past it; the curve supports keeping the floor where it is. The baseline agrees with just-dna-lite's five-fold held-out run (0.80 at
+at 80 % they read 0.175 to 0.185 of the panel, and `infer_ancestry` would answer `too_few_sites`. So the projection on
+the sites read keeps every broad group to 95 % removed and the fine population at 0.77 to 0.93 from 20 to 70 % removed
+over the five draws, against its baseline of 0.87 (0.70 to 0.87 at 80 %, under the floor); the curve supports keeping
+the floor where it is. The baseline agrees with just-dna-lite's five-fold held-out run (0.80 at
 0 %, 0.77 to 0.79 to 60 %). The four misplaced with every site read are voted a neighbouring population (three
 Yoruba as ESN, one Han as KHV).
 
@@ -230,36 +239,72 @@ are under the floor, where `infer_ancestry` answers `too_few_sites`, so they do 
 | Sites removed | 0 | 40 % | 60 % | 70 % | 75 % | all |
 |---|---|---|---|---|---|---|
 | held-in placements | 30 | 150 | 150 | 150 | 150 | 630 |
-| flagged at 1.3 | 1 | 5 | 6 | 7 | 6 | 25 |
-| flagged at 1.4 | 1 | 5 | 5 | 6 | 4 | 21 |
-| flagged at 1.5 | 1 | 4 | 5 | 2 | 3 | 15 |
+| flagged at 1.2 | 1 | 5 | 9 | 8 | 6 | 29 |
+| flagged at 1.3 | 1 | 5 | 5 | 5 | 5 | 21 |
+| flagged at 1.4 | 1 | 4 | 4 | 4 | 4 | 17 |
+| flagged at 1.5 | 1 | 4 | 3 | 4 | 2 | 14 |
 | Middle Eastern placements | 20 | 100 | 100 | 100 | 100 | 420 |
-| missed at 1.3 | 0 | 0 | 2 | 2 | 6 | 10 |
-| missed at 1.4 | 0 | 0 | 4 | 6 | 9 | 19 |
-| missed at 1.5 | 0 | 2 | 10 | 10 | 18 | 40 |
-| held in, highest ratio but HG01881 | 1.04 | 1.18 | 1.32 | 1.47 | 1.40 | |
-| HG01881 | 1.68 | 1.48 to 1.69 | 1.52 to 1.77 | 1.40 to 1.63 | 1.35 to 1.59 | |
-| Middle East, lowest ratio | 1.67 | 1.46 | 1.28 | 1.15 | 1.22 | |
+| missed at 1.2 | 0 | 0 | 1 | 1 | 1 | 3 |
+| missed at 1.3 | 0 | 0 | 1 | 1 | 3 | 5 |
+| missed at 1.4 | 0 | 0 | 6 | 5 | 8 | 19 |
+| missed at 1.5 | 0 | 2 | 10 | 13 | 16 | 41 |
+| held in, highest ratio but HG01881 | 1.04 | 1.16 | 1.28 | 1.29 | 1.26 | |
+| HG01881 | 1.68 | 1.37 to 1.85 | 1.35 to 1.79 | 1.39 to 1.72 | 1.33 to 1.59 | |
+| Middle East, lowest ratio | 1.67 | 1.41 | 1.18 | 1.16 | 1.04 | |
 
-These figures replace the 35-person table of 2026-12-25 (5b05733): `range` hands each person a random draw by their
-place in IID order, and the 1000 Genomes IIDs sort first, so every earlier person drew another set of sites removed
-(HGDP01164 at 80 %: 1.16 then, 0.98 in this draw). The draw-free column, every site read, is unchanged for the 35.
+RM348's position-keyed draws gave 25 flags and 10 misses at 1.3 and 15 and 40 at 1.5 on the same people; the
+counts moved by the draw alone (above), and the cut's ordering did not.
 
 **The default, `DEFAULT_DISTANCE_CUT` = 1.3** (1.5 until RM348). At every site read the two cuts flag the same people
-here. With sites removed, over five draws above the floor, 1.3 misses 10 Middle Eastern placements where 1.5 misses
-40, and flags 25 held-in ones where 1.5 flags 15: 35 errors against 55, and 40 at 1.4. 21 of 1.3's 25 flags are
-HG01881's; its 10 extra flags over 1.5 lie between 1.32 and 1.50, HG01881 six times, a Dai person twice and a Han
-person twice. The kind of error decides it too. A false flag withholds: the group is still named, `within_panel` is
+here. With sites removed, over five draws above the floor, 1.3 misses 5 Middle Eastern placements where 1.5 misses
+41, and flags 21 held-in ones where 1.5 flags 14: 26 errors against 55, 36 at 1.4 and 32 at 1.2. Every one of 1.3's 21
+flags is HG01881's, in all 21 of its placements; no other held-in placement passes 1.29. Its 7 extra flags over 1.5
+are HG01881's too, between 1.33 and 1.50. The kind of error decides it too. A false flag withholds: the group is still named, `within_panel` is
 False, and a caller who withholds on it says nothing about a person the panel does hold. A miss answers:
 `within_panel` is True for a person whose group the panel lacks, and the group named is wrong. Withholding is the error
 the library prefers. On the AADR fold no held-out person reaches 0.85 (0 of 60 flagged at either cut), and 1.3 flags
 0.42 of the people from outside its box against 0.40 at 1.5.
 
-What the cut does not cover: with every site read, HG01881 is flagged at any cut below 1.68, so an admixed person
-whose population the panel holds can still be named beyond its range, and the reason is not settled (ACB's own
-reference samples may sit nearer each other than this person sits to them). The one PUR person sits at 0.87 to 1.01
-to the floor in the first draw, under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
-the near side of the cut: these numbers support 1.3 over 1.5 and do not calibrate it further.
+**Admixed people of populations the panel holds** (RM390 item 2, 2026-12-28). HG01881 left the question whether an
+admixed person is flagged as a rule. Eleven more were read from the release's KING-cut list, picked evenly through
+each population's IID order before any was placed, and placed on `1000g` as above. With HG01881 and HG00552 from the 50:
+
+| Person | Population | Broad group, vote | Ratio, every site | Above 1.3 | Range, 40 to 75 % removed (20 draws) | Fine population, ratio | Ratio on `hgdp_1kg` |
+|---|---|---|---|---|---|---|---|
+| HG01881 | ACB | AFR, 1.00 | 1.68 | yes | 1.33 to 1.85 | ACB, 1.75 | 1.73 |
+| HG01887 | ACB | AFR, 1.00 | 0.80 | no | 0.59 to 1.27 | ACB, 0.74 | 0.68 |
+| HG02011 | ACB | AFR, 1.00 | 1.05 | no | 0.85 to 1.21 | ACB, 1.05 | 0.71 |
+| HG02479 | ACB | AFR, 1.00 | 0.63 | no | 0.68 to 1.07 | ACB, 0.63 | 0.81 |
+| NA19702 | ASW | AFR, 1.00 | 0.75 | no | 0.64 to 0.98 | ACB, 0.68 | 0.85 |
+| NA19924 | ASW | AFR, 0.95 | 0.85 | no | 0.79 to 1.09 | ASW, 0.87 | 0.95 |
+| NA20362 | ASW | AFR, 1.00 | 0.70 | no | 0.66 to 0.96 | ASW, 0.69 | 0.92 |
+| HG01114 | CLM | AMR, 1.00 | 0.91 | no | 0.73 to 1.20 | CLM, 0.93 | 1.10 |
+| HG01355 | CLM | AMR, 1.00 | 0.98 | no | 0.65 to 1.12 | CLM, 0.95 | 0.90 |
+| NA19650 | MXL | AMR, 1.00 | 0.76 | no | 0.75 to 1.10 | PUR, 0.75 | 0.94 |
+| HG00552 | PUR | AMR, 1.00 | 0.87 | no | 0.70 to 0.99 | PUR, 0.88 | 1.15 |
+| HG00555 | PUR | AMR, 1.00 | 1.14 | no | 0.75 to 1.15 | PUR, 1.14 | 0.67 |
+| HG01096 | PUR | AMR, 1.00 | 0.93 | no | 0.82 to 1.16 | PUR, 0.93 | 0.86 |
+
+An admixed person of a held population is not flagged as a rule: none of the other 12 is, at any level above the
+floor (0 of 240 placements with sites removed), and HG01881 is the outlier, on both panels. Its offset from its 20
+neighbours says why. As a rough least-squares mix of group centroids in PC space it reads about 0.70 African, 0.15
+South Asian and 0.10 European, where its neighbours' mean reads 0.80 and 0.20 with nothing South Asian, and the other
+six ACB and ASW people read as African and European with at most 0.05 of anything else. The panel holds almost nobody
+of that mixture, so the flag says what it is meant to say (docs/SCHEMA.md: a mixture the panel has nobody like is
+flagged too).
+
+Such people are a minority, not a single case. By a leave-one-out analogue of the ratio on the panel's own stored
+coordinates, a different quantity from the cut's that runs higher (median 1.07), 13 of `1000g`'s 95 ACB samples and
+14 of its 55 ASW ones lie past 1.3. None flagged of 12 bounds the share on held-out people below about 22 % (95 %,
+one-sided), no tighter, and MXL is one person.
+
+The cut stays at 1.3. The 11 new people add 231 held-in placements and no flag at 1.3, 1.4 or 1.5, and two at 1.2: over
+all 861 and the 420 Middle Eastern ones, errors are 34 at 1.2 (31 flags, 3 misses), 26 at 1.3 (21, 5), 36 at 1.4
+(17, 19) and 55 at 1.5 (14, 41). Four Middle Eastern populations are a small sample for the far side: these numbers
+support 1.3 and do not calibrate it further.
+
+The queue held 15 new people. HG01249 (PUR), HG01552 (CLM), NA19727 and NA19796 (MXL) were not read: the reads were
+stopped after 11, with none past 1.14, when each was taking hours on a busy machine.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut
@@ -521,6 +566,200 @@ space-separated or two-field line, one with no contig), whose start or end is no
 negative or whose end lies before its start: a broken file is never read as no region. A file of comments
 alone leaves out nothing. A site left out is `basis = excluded_region` in `read_site_genotypes`' frame, unknown,
 and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
+
+## A panel's files, layout version 0 (RM393)
+
+**A draft, not frozen.** Version 0 may change without notice until it is agreed with just-dna-compiler; it becomes 1 then,
+and a version 0 file is refused from that day. This is the layout the methods of `docs/DECISIONS.md` D21 read: the
+frequency classifier, the group mixture, the ancient mixture, the f4 ratio. The two layouts above are unchanged and are
+still read by their own functions; no panel has to be rebuilt.
+
+`just_vcf.ancestry.load_panel(panel_dir, panel, assembly)` reads one, `build_counts_panel` makes one from people's
+genotypes, `write_panel` from numbers already counted. The contract is the files below, whoever wrote them.
+
+| File | What it is |
+|---|---|
+| `ancestry_panel_<panel>_<assembly>.json` | the metadata, with the hash of each table and of itself |
+| `ancestry_panel_<panel>_<assembly>_sites.parquet` | one row per site |
+| `ancestry_panel_<panel>_<assembly>_people.parquet` | the reference people's PCA eigenvectors, only for a PCA panel |
+
+The people are a file of their own because whether a published module may carry them is with the person. Their file may be
+left behind: the panel still loads, and `carries_people()` says `people_file_absent`.
+
+**The sites.** Columns in this order, and no others:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `chrom` | string | `1` to `22`; no `chr`, no other contig |
+| `pos` | int64 | the 1-based VCF position on the panel's assembly |
+| `ref` | string | the assembly's reference base, A, C, G or T |
+| `alt` | string | the other base. **Every number below counts or describes `alt`** |
+| `ac_<group>`, `an_<group>` | int32 | a counts panel: copies of `alt` in the group, and alleles read there. A pair a group, in the groups' order. Both null, or `an` 0: nothing is known of the group at the site |
+| `af_<group>` | float64 | a frequency panel, instead of the pair: the source's own frequency of `alt`, null where unknown |
+| `mean`, `std` | float64 | a PCA panel: what a person's copies of `alt` are standardized by, `(copies - mean) / std` |
+| `load_1` … | float64 | a PCA panel: the site's loading on each axis |
+
+One row a position (two ALTs at one place are two rows and refused: an absent site would be read as reference twice). Rows
+are sorted by chromosome (1 to 22 as numbers), then position. **The order carries no meaning**, and a method that draws
+blocks sorts for itself; a fixed order only makes one panel one file. A panel may carry group columns and loadings together.
+
+**Keep the counts wherever the source publishes them.** The frequency classifier shrinks a small group by a prior worth so
+many alleles and the ancient mixture takes off `f(1-f)/(n-1)`; both read `an`. A panel of bare frequencies says so
+(`group_data: frequencies`), and `AncestryPanel.carries_counts()` answers no, `frequencies_only`; those two methods refuse
+it with that reason. Counts are never computed back from a frequency.
+
+**The people.** `iid` and `population` (a group's token), strings, then `v_1` … float64, an eigenvector a column, sorted by
+`iid`. A person's coordinate on axis j is `v_j` times the axis's `singular_value`; with every axis kept, the standardized
+genotypes are `load · diag(singular_value) · vᵀ`. Eigenvectors and not coordinates, because the projection on the sites a
+genome was read at (RM346) starts from them.
+
+**The metadata.** A key not listed here is refused.
+
+| Key | Meaning |
+|---|---|
+| `layout_version` | 0 |
+| `panel`, `version`, `assembly` | its name (lower case, digits, `_`), its maker's own version, one of `GRCh36`, `GRCh37`, `GRCh38`, `T2T-CHM13` |
+| `ref_collection` | the refget collection every `ref` was checked against, null where nobody checked |
+| `method`, `method_version`, `parameters` | how it was made, and with what settings |
+| `group_data` | `counts`, `frequencies`, or null for loadings alone |
+| `groups` | a list of `population_index` (1 to N), `population` (the token its columns are named by), `source_label` (the source's spelling), `ancestry`, `n_people` (null where not stated) |
+| `axes` | a list of `axis_index` (1 to N), `singular_value`, `correction` (Privé's shrinkage a PC, null where there is none) |
+| `fitted` | a list of `method`, `parameters`, `basis`: numbers fitted for that method on this panel, and what they were measured on or that they were chosen |
+| `sources` | a list, at least one, of `name`, `version`, `url`, `sha256`, `licence` (as the source states it, null where not known), `licence_reviewed` |
+| `sites`, `people` | `rows` and `sha256` of each table; `people` null where there are none |
+| `content_sha256` | the hash of all of the above, so of the panel |
+
+- `population_index`, `population`, `source_label` and `ancestry` are just-dna-compiler's names (its
+  `docs/proposals/PROPOSAL_0_16.md`, section 3).
+- `ancestry` is AFR, AMR, EAS, EUR, SAS or null. **Null means the group folds onto none**, and is never guessed at from the
+  name. `ancestry.consensus.continental_of`'s rule on the name is only for a panel of the older layouts, which has no such
+  table (`broad_groups` answers for both).
+- A fitted number belongs to a panel and a method together: a classifier's prior and temperature, a vote's temperature and
+  its "not close" distance, a mixture's fit cut, a floor on sites read. Neighbours counted, block length and bootstrap
+  draws belong to the method and are not stored here.
+
+**The hashes** are of the content, not of the parquet file, whose bytes differ between versions of its writer.
+A table's is the sha256 over its columns in order, for each: the line `name<TAB>type<TAB>rows<LF>` (`string`, `int32`,
+`int64`, `float64`); one byte a row, 1 where there is a value and 0 where null; then the values, null as 0 or as an empty
+string. Numbers are little-endian; strings are every length in UTF-8 bytes as uint32, then every string one after another.
+`content_sha256` is the sha256 of the JSON object without that key, keys sorted, separators `,` and `:`, not
+ASCII-escaped, in UTF-8. Both polars majors reach the same values (a pinned test). A hash says the panel is the one its maker
+wrote, never that it is right.
+
+**What a loader refuses** (`PanelRefused.reason`, `PANEL_REFUSALS`): a missing or unreadable file, another layout version, a
+file that disagrees with its name, an assembly not in the list, a key or a value out of shape, columns or types that are
+not those the metadata implies, a hash that does not hold; and, in a table wrong when it was hashed, a site twice, a
+chromosome or position not on the assembly, an allele that is not a base, `ac` above `an`, a negative or half-known count,
+more alleles than the group's people carry, a frequency outside 0 to 1, a loading that is no number, a `std` of 0, a
+person twice or of no listed group, rows out of order.
+
+**Swapped alleles.** Swapped after writing, they fail the hash. Swapped before it, nothing in the files shows it, and every
+absent site would be read as the wrong genotype: `load_panel(..., reference=store)` compares each `ref` with the assembly's
+base and refuses (`ref_not_reference`). `write_panel` and `build_counts_panel` take the same argument and record the
+collection. A panel whose `ref_collection` is null was not checked by its maker.
+
+**Building one from genotypes.** `build_counts_panel(genotypes, people, groups, ...)` takes a frame of copies of `alt`, a
+column a person; `iid, population, pseudo_haploid`; and the groups' labels. `pseudo_haploid` has no default, since it
+decides n: most ancient genotypes are one read written as a homozygote, so such a person counts as one allele a site.
+Which people and sites go in is decided before, and recorded in `parameters`; nothing is dropped here. Measured 2026-12-28
+on random genotypes, 200,000 sites by 1,000 people in 20 groups, two polars threads at nice 18 beside other runs: 28 s, a
+peak of 0.76 GB (0.37 GB of it before the build began, with the genotypes loaded), the load 1.5 s.
+
+**As a just-dna-compiler module** (proposed for our 0.4.0): `ac_*` and `an_*` in `population_index` order become its
+`allele_counts` and `allele_numbers` lists, `af_*` its `allele_frequencies`, `pos` its `start`, `groups` its
+`ancestry_groups.csv` without `n_people`. Nothing here writes a module. No panel derived from a source is published before
+that source's terms are read.
+
+## Shares over ancient sources, and an f4 ratio (RM395)
+
+Two methods read a counts panel of the layout above. Both are ported from just-dna-lite (D22), and both say how much of a genome is
+**like a reference group**, never where anyone comes from.
+
+```python
+from pathlib import Path
+from just_vcf.ancestry import ancient_mixture, f4_ratio, load_panel
+
+panel = load_panel(Path("panels"), "ancient_europe", "GRCh38")
+mixture = ancient_mixture(loaded, panel, sources=("whg", "farmer", "steppe"))
+archaic = load_panel(Path("panels"), "archaic", "GRCh38")
+share = f4_ratio(loaded, archaic, source="vindija", sister="altai", outgroup="chimp", baseline="africa")
+```
+
+The panel and group names are the caller's. **No real panel of either kind is built yet** (RM402).
+
+- **`ancient_mixture`** gives least-squares shares over two to eight groups, with each group's sampling noise `f(1-f)/(n-1)` taken
+  off, the interval and standard error of each share (a bootstrap over 5 Mb stretches), and `distance`, the squared frequency
+  difference between the person's own population and the nearest mixture, over heterozygosity. Above `distance_limit` there are no
+  shares: `no_fit`.
+- **`f4_ratio`** gives one share with its error, a jackknife over the same stretches. Four groups take part; three may be single genomes.
+- **Every other unknown** is a reason too: `frequencies_only`, `no_group_data`, `group_missing`, `assembly_unknown`,
+  `assembly_mismatch`, `too_few_sites`, `too_few_blocks` (under 20 stretches), `carriers_only`, and for the ratio `source_not_separated`
+  (its denominator is within three standard errors of 0).
+- **`frequencies_only` holds for the ratio too.** Its formula needs no n, but the floor on baseline alleles (50) cannot be checked
+  without it.
+- **`carriers_only`** is not a second rule for absent sites. A file that lists variants alone, and whose silence is unknown (an exome,
+  a lifted or imputed file), is read only where the person carries `alt`, which biases any comparison of frequencies, and the mixture's
+  distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 75 % of
+  what the panel's frequencies predict, there is no answer. An array, or a file that writes its `0/0` rows, passes.
+
+**One person's limits.**
+
+- The mixture's distance does not see a child of parents from two populations; it can fall below 0 for one. `heterozygosity_excess` does:
+  about 0 for a person of one population, well above it for such a child. Whether to answer is a gate, and gates are RM396's.
+- A sample called from one read a site has no heterozygous sites and gets `no_fit`, whoever it is.
+- A person who is among a source's people is pulled towards it. Leave them out of the counts.
+- An f4 share is as the ratio came out: chance puts it below 0 for a genome with none.
+
+**The numbers that belong to a panel.** `distance_limit`, `min_sites` and `min_alleles` of `ancient_mixture`, `min_sites` and
+`min_baseline_alleles` of `f4_ratio`: each one finite number, taken from the caller, else from the panel's `fitted` entry for the
+method, else from the defaults, which are just-dna-lite's. The limit is 0.06, just above the largest distance among 254
+present-day Europeans on its three sources; 50,000 sites of 166,087 and 90,000 of 185,779, chosen and not measured; 20 alleles in
+every source, 50 in the baseline. The 5 Mb stretch belongs to the methods and is not read from a panel. The numbers were
+found on its panels from AADR v62.0, so RM402's panels should state their own. `distance_limit_from` says which was used.
+
+### Does AADR v66.p1 hold the genomes the ratio needs?
+
+Yes, all four groups, by its individual list and annotation table (`v66.p1_1240K.aadr.patch.PUB.ind` and `.anno`, read 2026-12-28; no
+genotype was read):
+
+| Role | Individuals (group) | Autosomal 1240K sites read, as the table states |
+|---|---|---|
+| source | `Vindija.DG` (`VindijaCave_Neanderthal`): Vindija 33.19, Prüfer et al. 2017 | 1,061,414 |
+| sister | `AltaiNeanderthal_snpAD.DG` (`Altai_Neanderthal`); `AltaiNeanderthal.DG` is the same genome called another way | 1,061,534 |
+| outgroup | `Chimp.REF` (`Chimp`); also `Gorilla.REF`, `Ancestor.REF` | 1,102,442 |
+| baseline | 24 `Yoruba` and 102 `YRI`, all `.DG`. Not the `-o`, `-oRelative` and `-Discovery` groups | not summed |
+
+- **Use the 1240K files, not Human Origins.** Vindija is read at 263,138 sites of `compatibility_HO`, a quarter as many. just-dna-lite kept 185,779
+  of the 1240K's; a quarter of that is under the ratio's floor.
+- just-dna-lite's panel, from v62.0, used `Vindija_snpAD.DG`. v66.p1 has no individual of that name. `Vindija.DG` is the same
+  genome; whether its calls are the same was not checked.
+- `VindijaG1_final.SG` is another, low-coverage Vindija genome, and `Vindija_light.HO` (Human Origins only) a thinned one: neither is
+  the source.
+- `Chagyrskaya8.DG` and `Denisova3_snpAD.DG` are there to try the ratio on: just-dna-lite's scored 100.0 % and 24 %.
+
+### Against just-dna-lite
+
+**Its published results on the two public genomes were not reproduced: its panel files are not on this machine** (looked for by name on every
+mounted disk, 2026-12-28). `tests/test_ancestry_lite_panels.py` makes the comparison when they are put under `JUST_VCF_ANCESTRY_DIR`:
+`ancient_panel.parquet` (sha256 `fd1c98bb…`; not published, built by its `pipelines ancestry build-ancient-panel` from AADR v62.0's Poseidon
+packages) and `neanderthal_panel.parquet` (`e82418c7…`, in its public Hugging Face dataset). The packages are from the Poseidon community archive.
+
+**What was checked instead** (2026-12-28): its own `ancient.py` and `neanderthal.py` at 2eb7ab90 and ours, run on the same made-up counts and
+people. Shares, distance and heterozygosity excess differ by less than 1e-14, and the f4 share likewise.
+
+What differs, and stays (D24):
+
+| | just-dna-lite | Here | Why |
+|---|---|---|---|
+| A site read | its restoration rules | `site_dosages` | "Absent sites" above. It says its shares moved by 0.0003 at most when hard-to-read regions were left out |
+| The f4 error | a jackknife with every stretch weighted alike | weighted by its sites (Busing et al. 1999) | the stretches hold unequal numbers of sites; it is ADMIXTOOLS' rule and the one our PCA uses. 1 to 3 % smaller in the check above |
+| The mixture's interval | draws over stretches in the order of their names as text (`10:…` before `2:…`) | in genome order | the same bootstrap with other draws: ends moved by up to 0.005 |
+| A file whose silence is unknown | refused | refused only if what was read is mostly variants | an array writes its homozygous-reference sites, so nothing is biased |
+| A gVCF | refused | answered | its reference blocks are the caller's own calls |
+| A denominator near 0, few stretches | not checked | `source_not_separated`, `too_few_blocks` | either would be a number that means nothing |
+| The share's range | cut to 0 to 1 for the page | as it came out | what a page shows is the page's |
+| "Read as European" before the mixture answers | built in | not here | a gate, RM396 |
+| How many sources | three | two to eight, any groups of the panel | the method is not tied to Europe |
 
 ## How the panels are checked
 

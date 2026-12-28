@@ -5899,7 +5899,9 @@ GenoPred, GPL-3.0, with none of its code).
   `not_requested`), the distance still given. `estimate` still names the group: a Sardinian on `1000g` is
   European, and far. A caller wanting no answer for a person the panel's groups do not hold withholds on
   `within_panel` being False. A person between two groups the panel holds, a recent mixture it has nobody like,
-  lies far from both and is flagged too; `proportions` say the mixture.
+  lies far from both and is flagged too; `proportions` say the mixture. Admixture alone does not
+  flag: of 13 held-out admixed people of populations `1000g` holds (ACB, ASW, CLM, MXL, PUR), one is (RM390,
+  docs/ANCESTRY_PANELS.md).
 - **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
   not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
   dimensions and sit at another distance than real ones. It is 1.3 since RM348 (50 people held out of `1000g`; 1.5
@@ -5969,6 +5971,19 @@ The lead's calls, open for the person's veto:
 - **A vote and proportions are both readings.** They are different quantities (which group the
   neighbours are, against what fractions the genome is), as they were in the port's product; the
   consensus is relative support, not a calibrated probability, and `spread` shows where the two part.
+
+## Ancestry panel files: a layout beside the frames (RM393, draft)
+
+A panel is reference data the caller passes, never a facet, so no frame changes. Its files, columns, metadata and hashes are
+in docs/ANCESTRY_PANELS.md, "A panel's files, layout version 0"; the metadata model is
+`just_vcf.ancestry.PanelMetadata`. It follows the frames' conventions: canonical `chrom`, 1-based `pos`, `ref` the assembly's
+base, `alt` the counted allele, one of `ASSEMBLY_LENGTHS`' labels, and null for unknown (a group nothing was read of at a
+site is unknown there, never a frequency of 0). `AncestryPanel.sites` is the table `site_genotypes.read_site_genotypes`
+reads. Not frozen: version 0 until just-dna-compiler agrees to it.
+
+The ancient mixture and the f4 ratio (RM395) read such a panel and answer with a value, not a frame: `just_vcf.ancestry.AncientMixture` and
+`F4Ratio`, whose fields and reasons (`ANCIENT_MIXTURE_REASONS`, `F4_RATIO_REASONS`, both growing additively) are documented on the
+models. No frame, column or `schema_version` changes.
 
 ## Open questions
 

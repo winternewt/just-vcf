@@ -4,6 +4,20 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An admixed person of a population `1000g` holds is not flagged as a rule** (RM390 item 2). Eleven more held-out ACB,
+  ASW, CLM, MXL and PUR people were read and placed: with every site read they sit at 0.63 to 1.14, and none passes 1.3
+  at any level above the coverage floor. HG01881, the ACB person at 1.68, is the outlier: a mixture with a South Asian
+  share the panel holds almost nobody like. `DEFAULT_DISTANCE_CUT` stays 1.3 (errors 34 at 1.2, 26 at 1.3, 36 at 1.4, 55
+  at 1.5). Table and limits in docs/ANCESTRY_PANELS.md, "Held-out people". Documentation only.
+- **`scripts/ancestry_held_out.py` draws each person's removed sites from the seed and their IID** (RM390 item 1).
+  `range` and `curve` handed the draws out in the roster's IID order, so reading one more person redrew everyone whose
+  IID sorted after theirs and docs/ANCESTRY_PANELS.md's tables moved with no change to the code. Each person's draw is
+  now seeded by the seed and the SHA-256 of their IID. RM348's 50 people re-run with the new draws (docs/ANCESTRY_PANELS.md,
+  "Held-out people"): the every-site column is unchanged; with sites removed, over five draws above the floor, 1.3
+  flags 21 of 630 held-in placements (25 under the old draws), every one HG01881's, and misses 5 of 420 Middle Eastern
+  ones (10); 1.5 flags 14 (15) and misses 41 (40). The cut's order is the same, and `DEFAULT_DISTANCE_CUT` stays 1.3.
+  Test: `tests/test_ancestry_held_out_draws.py` (a person's ratio stays put when others join the roster; fails under
+  the position-keyed draw and, for its control, under a draw keyed on the seed alone). No library change.
 - **The reference PCA has public names in `just_vcf.ancestry`: `DEFAULT_MISSING`, `ReferencePCA`, `build_reference_pca`,
   `project_samples` and `standardize`** (RM391). just-dna-lite's shipped code imports the four besides the constructor
   from the private `just_vcf.ancestry._projection`; the public names are the same objects, re-exported. The private

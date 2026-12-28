@@ -1,6 +1,6 @@
 """The ancient mixture and the f4 ratio against just-dna-lite's published results, on its own panels (RM395), opt-in.
 
-It checks the port, and is not the goal (docs/DECISIONS.md D24). `JUST_VCF_ANCESTRY_DIR` holds just-dna-lite's
+It checks the port, and is not the goal (docs/DECISIONS.md D24). `JUST_VCF_LITE_PANELS_DIR` holds just-dna-lite's
 `ancient_panel.parquet` and `neanderthal_panel.parquet`, at its top level or one directory down, and
 `JUST_VCF_PUBLIC_GENOMES_DIR` the two public genomes (Zenodo 18370498 and 19487816). Each case skips without its files.
 The panels' sources' terms are unreviewed, so neither file is in the repository; each is converted into a temporary
@@ -48,25 +48,25 @@ def convert_neanderthal(table: pl.DataFrame, panel_dir: Path) -> AncestryPanel:
     return counts_panel(panel_dir, table.select("chrom", "pos", "ref", "alt"), counts | {"africa": (table["x_africa"].to_numpy(), table["n_africa"].to_numpy())})
 
 
-def _lite(ancestry_dir: Path, name: str) -> pl.DataFrame:
-    found = [path for path in (ancestry_dir / name, *sorted(ancestry_dir.glob(f"*/{name}"))) if path.is_file()]
+def _lite(lite_panels_dir: Path, name: str) -> pl.DataFrame:
+    found = [path for path in (lite_panels_dir / name, *sorted(lite_panels_dir.glob(f"*/{name}"))) if path.is_file()]
     if not found:
-        pytest.skip(f"no {name} under JUST_VCF_ANCESTRY_DIR")
+        pytest.skip(f"no {name} under JUST_VCF_LITE_PANELS_DIR")
     assert hashlib.sha256(found[0].read_bytes()).hexdigest() == SHA256[name], "not the file the published numbers rest on"
     return pl.read_parquet(found[0])
 
 
 @pytest.fixture(scope="module")
-def panel_of(ancestry_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], AncestryPanel]:
+def panel_of(lite_panels_dir: Path, tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], AncestryPanel]:
     convert = {"ancient_panel.parquet": convert_ancient, "neanderthal_panel.parquet": convert_neanderthal}
-    return lambda name: convert[name](_lite(ancestry_dir, name), tmp_path_factory.mktemp("lite"))
+    return lambda name: convert[name](_lite(lite_panels_dir, name), tmp_path_factory.mktemp("lite"))
 
 
 @pytest.fixture(scope="module", params=GENOMES)
-def genome(request: pytest.FixtureRequest, ancestry_dir: Path, public_genomes_dir: Path) -> tuple[str, Loaded]:
+def genome(request: pytest.FixtureRequest, lite_panels_dir: Path, public_genomes_dir: Path) -> tuple[str, Loaded]:
     """One genome at a time. Loaded only where a panel is there to read it at."""
-    if not any(list(ancestry_dir.glob(name)) + list(ancestry_dir.glob(f"*/{name}")) for name in SHA256):
-        pytest.skip("neither of just-dna-lite's panels is under JUST_VCF_ANCESTRY_DIR")
+    if not any(list(lite_panels_dir.glob(name)) + list(lite_panels_dir.glob(f"*/{name}")) for name in SHA256):
+        pytest.skip("neither of just-dna-lite's panels is under JUST_VCF_LITE_PANELS_DIR")
     path = public_genomes_dir / request.param
     if not path.is_file():
         pytest.skip(f"{request.param} is absent")

@@ -9,12 +9,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many
   alleles (`prior_alleles`), the summed log-likelihoods divided by one `temperature` and turned into probabilities over
   any subset of the panel's groups. It reads the groups' sample sizes, so a panel of bare frequencies is refused with
-  `panel_frequencies_only` and no n is ever assumed. The mixture fits maximum-likelihood shares over the panel's fixed
+  `frequencies_only` and no n is ever assumed. The mixture fits maximum-likelihood shares over the panel's fixed
   frequencies (supervised ADMIXTURE's model, EM with SQUAREM), with a block bootstrap over stretches of the genome for
   the errors and the percentiles, and the same shares summed over the broad groups the panel folds its groups onto,
   each interval from the draws summed within each draw. Both read the facet through `ancestry.sites.site_dosages`, with
   `exclude_regions`, so the facet's own `absence_means` is the one absent-site rule; both answer unknown with a reason
-  (`too_few_sites`, `panel_frequencies_only`, `panel_no_group_data`, `assembly_unknown`, `assembly_mismatch`); both are
+  (`too_few_sites`, `frequencies_only`, `no_group_data`, `assembly_unknown`, `assembly_mismatch`); both are
   seeded and deterministic, and say which panel, which version and hash, and which fitted numbers they used. Ported
   from just-dna-lite's `ancestry/european.py` and `ancestry/mixture.py` under MIT (D22, docs/PROVENANCE.md); its
   restoration gates, hard-region mask, model files and the Fisher errors stayed behind. A share is always "like this

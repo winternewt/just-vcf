@@ -205,7 +205,8 @@ def public_genomes_dir() -> Path:
 @pytest.fixture(scope="session")
 def lite_panels_dir() -> Path:
     """`JUST_VCF_LITE_PANELS_DIR`, a directory holding just-dna-lite's own derived ancestry panel files
-    (`gnomad_aims.parquet`), for the opt-in comparison of our estimators with its published results (RM394). Their
+    (`gnomad_aims.parquet`, `ancient_panel.parquet`, `neanderthal_panel.parquet`), for the opt-in comparison of our
+    estimators with its published results (RM394, RM395). Their
     licences are unreviewed, so nothing from there is ever copied into this repository. Read like `samples_dir`."""
     return _opt_in_dir("JUST_VCF_LITE_PANELS_DIR")
 

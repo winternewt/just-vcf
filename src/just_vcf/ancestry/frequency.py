@@ -8,7 +8,7 @@ one of their own — and answer with an estimate that carries its reason when it
   group's counts shrunk toward the mean of all the groups by a prior worth so many alleles, the summed
   log-likelihoods divided by one temperature and turned into probabilities over the groups. It reads the groups'
   sample sizes, so it refuses a panel of bare frequencies with `AncestryPanel.carries_counts()`'s own reason
-  (`panel_frequencies_only`): no n is ever assumed.
+  (`frequencies_only`): no n is ever assumed.
 - `group_mixture`: maximum-likelihood shares over the panel's fixed group frequencies (supervised ADMIXTURE's
   model with the frequencies held), with a block bootstrap over stretches of the genome for the errors, and the
   shares summed over the broad groups the panel folds its groups onto (`panels.broad_groups`).
@@ -43,6 +43,7 @@ import polars as pl
 from pydantic import ConfigDict
 from threadpoolctl import threadpool_limits
 
+from just_vcf.ancestry._counts_reading import setting
 from just_vcf.ancestry.panels import AncestryPanel, broad_groups
 from just_vcf.ancestry.pca import DEFAULT_COVERAGE_FLOOR
 from just_vcf.ancestry.result import AncestryEstimate
@@ -103,8 +104,8 @@ UNASSIGNED_BROAD_GROUP = "unassigned"
 """The key `broad_shares` sums under for the panel's groups that fold onto no broad group (a `null` `ancestry` in the
 panel's own table). It is never one of `CANONICAL_SUPERPOPS`, and it is not a guess at a group."""
 
-FITTED_SOURCES: frozenset[str] = frozenset({"panel", "argument", "default"})
-"""Where a result's fitted numbers came from: the panel's own entry for the method, the caller's argument, or this
+FITTED_SOURCES: frozenset[str] = frozenset({"panel", "caller", "default"})
+"""Where a result's fitted numbers came from: the panel's own entry for the method, the caller, or this
 module's default. A mixture of sources is reported per number, so `fitted_from` is the strongest claim that holds for
 every number used: `panel` only where every one came from the panel."""
 
@@ -132,7 +133,7 @@ class FrequencyClassification(AncestryEstimate):
     """Whether the temperature was fitted for this panel and method (it came from the panel's `fitted` entry). False
     means the probabilities order the groups and are not calibrated."""
     fitted_from: str | None = None
-    """`panel`, `argument` or `default` (`FITTED_SOURCES`)."""
+    """`panel`, `caller` or `default` (`FITTED_SOURCES`)."""
     fitted_basis: str | None = None
     """What the panel says its fitted numbers were measured on; None where none came from the panel."""
 
@@ -183,6 +184,8 @@ def _chosen_groups(panel: AncestryPanel, groups: Sequence[str] | None) -> tuple[
     """The panel groups to answer over, in the panel's own order, or `ValueError` naming what it does not have."""
     known = panel.groups
     if groups is None:
+        if len(known) == 1:
+            raise ValueError(f"a classification or a mixture needs at least two groups; panel {panel.metadata.panel} has one")
         return known
     asked = tuple(groups)
     if len(set(asked)) != len(asked):
@@ -304,31 +307,19 @@ def _posterior(scores: np.ndarray, temperature: float) -> np.ndarray:
 
 def _fitted_numbers(
     panel: AncestryPanel, method: str, asked: dict[str, float | None], defaults: dict[str, float]
-) -> tuple[dict[str, float], str, str | None, bool]:
-    """Each number, where they came from together, the panel's basis, and whether the panel supplied every one."""
-    stored = panel.fitted_for(method)
-    parameters = stored.parameters if stored is not None else {}
+) -> tuple[dict[str, float], str, str | None]:
+    """Each number, where they came from together, and the panel's basis where it supplied one of them. Each is read as
+    `_counts_reading.setting` reads it, and must be above 0: a prior or a temperature of 0 or less gives no probabilities."""
     used: dict[str, float] = {}
-    sources: set[str] = set()
-    from_panel: set[str] = set()
+    sources: dict[str, str] = {}
     for name, given in asked.items():
-        stored_value = parameters.get(name)
-        if given is not None:
-            used[name], source = float(given), "argument"
-        elif stored_value is None:
-            used[name], source = defaults[name], "default"
-        elif isinstance(stored_value, bool) or not isinstance(stored_value, (int, float)):
-            # A fitted number is one finite number (just-dna-compiler's row is method, parameter, value, basis), so
-            # anything else here is a panel that cannot be read, never a value to pass over in silence.
-            raise ValueError(
-                f"panel {panel.metadata.panel}'s fitted {method} gives {name} as {stored_value!r}; a fitted number is one number"
-            )
-        else:
-            used[name], source = float(stored_value), "panel"
-            from_panel.add(name)
-        sources.add(source)
-    together = sources.pop() if len(sources) == 1 else "argument" if "argument" in sources else "default"
-    return used, together, (stored.basis if stored is not None and from_panel else None), set(asked) == from_panel
+        used[name], sources[name] = setting(panel, method, name, given, defaults[name])
+        if used[name] <= 0:
+            raise ValueError(f"{name} is {used[name]}, not a number above 0")
+    kinds = set(sources.values())
+    together = kinds.pop() if len(kinds) == 1 else "caller" if "caller" in kinds else "default"
+    stored = panel.fitted_for(method)
+    return used, together, stored.basis if stored is not None and "panel" in sources.values() else None
 
 
 def classify_frequency(
@@ -347,7 +338,7 @@ def classify_frequency(
 
     The panel must carry the groups' allele counts (`AncestryPanel.carries_counts()`): the prior shrinks a group by
     the alleles behind its frequencies, and a panel of bare frequencies has none. Such a panel is refused with
-    `panel_frequencies_only`, and one holding no group data at all with `panel_no_group_data`; no sample size is
+    `frequencies_only`, and one holding no group data at all with `no_group_data`; no sample size is
     ever assumed for either.
 
     `groups` answers over a subset of the panel's groups (every one of them by default), which is how a panel of
@@ -356,7 +347,7 @@ def classify_frequency(
     and the result says so (`fitted_from`, `temperature_fitted`).
 
     Unknown, with its reason: the facet states no assembly or another one (`assembly_unknown`, `assembly_mismatch`),
-    the panel does not fit (`panel_frequencies_only`, `panel_no_group_data`), or too few of the panel's sites were
+    the panel does not fit (`frequencies_only`, `no_group_data`), or too few of the panel's sites were
     read (`too_few_sites`, by `min_sites` and `coverage_floor`).
 
     The answer is a probability among this panel's groups. It is not a statement of where anyone comes from, and a
@@ -369,8 +360,7 @@ def classify_frequency(
         return FrequencyClassification(**common, reason=refusal, detail=_assembly_detail(facet, panel, refusal))
     carried = panel.carries_counts()
     if not carried:
-        reason = "panel_frequencies_only" if carried.reason == "frequencies_only" else "panel_no_group_data"
-        return FrequencyClassification(**common, reason=reason, detail=carried.detail)
+        return FrequencyClassification(**common, reason=carried.reason, detail=carried.detail)
 
     n_panel = panel.table.height
     measured = {**common, **_site_counts(dosages, n_panel)}
@@ -378,7 +368,7 @@ def classify_frequency(
     if too_few is not None:
         return FrequencyClassification(**measured, reason="too_few_sites", detail=too_few)
 
-    numbers, fitted_from, basis, _ = _fitted_numbers(
+    numbers, fitted_from, basis = _fitted_numbers(
         panel,
         FREQUENCY_METHOD,
         {"prior_alleles": prior_alleles, "temperature": temperature},
@@ -530,7 +520,7 @@ def group_mixture(
     *,
     facet_id: str | None = None,
     groups: Sequence[str] | None = None,
-    bootstrap: int = DEFAULT_BOOTSTRAP,
+    n_bootstrap: int = DEFAULT_BOOTSTRAP,
     block_bp: int = DEFAULT_BLOCK_BP,
     seed: int = 0,
     af_floor: float = AF_FLOOR,
@@ -545,14 +535,14 @@ def group_mixture(
     probability `sum_k q_k f_k` (Hardy-Weinberg within each group), so the copies read are Binomial(2, p). It runs
     on whatever the panel states per group, counts or bare frequencies alike, since only the frequencies are read.
 
-    With `bootstrap` replicates, blocks of `block_bp` base pairs are drawn with replacement for each: the standard
+    With `n_bootstrap` replicates (none by default, else at least 2), blocks of `block_bp` base pairs are drawn with replacement for each: the standard
     deviation of the draws per group is `proportion_errors`, and `proportion_low` and `proportion_high` are their
     2.5th and 97.5th percentiles. `seed` fixes them, so two runs of one call give one answer.
 
     `broad_shares` is the same fit summed over the broad groups the panel folds its groups onto; its interval comes
     from the draws summed within each draw, never from its members' ends added.
 
-    Unknown, with its reason: `assembly_unknown`, `assembly_mismatch`, `panel_no_group_data` (a panel of loadings
+    Unknown, with its reason: `assembly_unknown`, `assembly_mismatch`, `no_group_data` (a panel of loadings
     alone), or `too_few_sites`. A site where a group asked for states no frequency is left out of the fit and
     counted in `n_sites_group_unknown`.
 
@@ -560,13 +550,15 @@ def group_mixture(
     never that an ancestor belonged to one. A person from a population the panel lacks is fitted as a mixture of
     the nearest groups it has.
     """
+    if n_bootstrap < 0 or n_bootstrap == 1:
+        raise ValueError("n_bootstrap is 0 for no errors, or at least 2: one draw has no spread")
     chosen = _chosen_groups(panel, groups)
     facet, dosages, common, refusal = _read(loaded, panel, facet_id, exclude_regions)
     common = {**common, "method": MIXTURE_METHOD, "groups_read": chosen}
     if refusal is not None:
         return GroupMixture(**common, reason=refusal, detail=_assembly_detail(facet, panel, refusal))
     if panel.metadata.group_data is None:
-        return GroupMixture(**common, reason="panel_no_group_data", detail=panel.carries_counts().detail)
+        return GroupMixture(**common, reason="no_group_data", detail=panel.carries_counts().detail)
 
     n_panel = panel.table.height
     measured = {**common, **_site_counts(dosages, n_panel)}
@@ -601,9 +593,9 @@ def group_mixture(
     sorted_index = sorted_sites["row"].to_numpy()
     blocks = _blocks(sorted_sites["chrom"].to_numpy(), sorted_sites["pos"].to_numpy(), block_bp)
     draws = None
-    if bootstrap > 0:
+    if n_bootstrap > 0:
         start = 0.9 * q + 0.1 / len(chosen)  # EM cannot leave an exact zero
-        draws = _bootstrap(fitted[sorted_index], freqs[sorted_index], blocks, start, bootstrap, seed)
+        draws = _bootstrap(fitted[sorted_index], freqs[sorted_index], blocks, start, n_bootstrap, seed)
     folds = broad_groups(panel)
     broad_of = {group: folds[group] or UNASSIGNED_BROAD_GROUP for group in chosen}
     broad_names = sorted(set(broad_of.values()))
@@ -630,7 +622,7 @@ def group_mixture(
         broad_high=None if draws is None else {n: float(np.quantile(draws[:, members[n]].sum(axis=1), 0.975)) for n in broad_names},
         broad_of_group=broad_of,
         group_to_continental={group: folds[group] for group in chosen},
-        n_bootstrap=bootstrap,
+        n_bootstrap=n_bootstrap,
         bootstrap_seed=seed,
         block_bp=block_bp,
         n_blocks=int(blocks.max()) + 1 if blocks.size else 0,

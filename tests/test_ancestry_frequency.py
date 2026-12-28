@@ -26,15 +26,21 @@ import numpy  # noqa: E402
 from just_vcf import load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     ANCESTRY_REASONS,
+    ANCIENT_MIXTURE_REASONS,
     DEFAULT_PRIOR_ALLELES,
     DEFAULT_TEMPERATURE,
+    F4_RATIO_REASONS,
     FREQUENCY_METHOD,
     MIXTURE_METHOD,
     PANEL_ANSWER_REASONS,
     UNASSIGNED_BROAD_GROUP,
     AncestryPanel,
+    AncientMixture,
+    F4Ratio,
     FittedNumbers,
+    FrequencyClassification,
     GroupData,
+    GroupMixture,
     PanelGroup,
     PanelSource,
     build_counts_panel,
@@ -242,7 +248,7 @@ def test_the_prior_shrinks_the_small_group_furthest_and_a_huge_one_erases_the_gr
     spread = lambda answer: max(answer.log_likelihoods.values()) - min(answer.log_likelihoods.values())  # noqa: E731
     assert spread(heavy) < spread(light), "shrinking toward one mean makes the groups harder to tell apart"
     assert spread(huge) < 0.01 * spread(light), "every group at the mean: nothing left between them"
-    assert (light.prior_alleles, light.fitted_from) == (5.0, "argument")
+    assert (light.prior_alleles, light.fitted_from) == (5.0, "caller")
 
 
 def test_a_higher_temperature_only_flattens_the_probabilities(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
@@ -271,13 +277,53 @@ def test_the_fitted_numbers_come_from_the_panel_when_it_carries_them(made: Made,
     assert answer.fitted_basis == fitted.basis
     mixed = classify_frequency(loaded, panel, temperature=1.0)
     assert (mixed.prior_alleles, mixed.temperature) == (40.0, 1.0)
-    assert mixed.fitted_from == "argument" and mixed.temperature_fitted is False
+    assert mixed.fitted_from == "caller" and mixed.temperature_fitted is False
 
     # Each fitted number is one finite number, as just-dna-compiler stores a fitted row; a panel that gives one as
     # anything else is refused by name, never passed over for the default.
     worded = FittedNumbers(method=FREQUENCY_METHOD, parameters={"temperature": "warm"}, basis="not a number")
-    with pytest.raises(ValueError, match="a fitted number is one number"):
+    with pytest.raises(ValueError, match="not a finite number"):
         classify_frequency(loaded, made.panel(tmp_path / "worded", fitted=(worded,)))
+    nought = FittedNumbers(method=FREQUENCY_METHOD, parameters={"temperature": 0.0}, basis="no temperature")
+    with pytest.raises(ValueError, match="above 0"):
+        classify_frequency(loaded, made.panel(tmp_path / "nought", fitted=(nought,)))
+
+
+@pytest.mark.parametrize("name", ["temperature", "prior_alleles"])
+@pytest.mark.parametrize("value", [0.0, -1.0, math.nan, math.inf])
+def test_a_number_that_gives_no_probabilities_is_an_error(made: Made, panel: AncestryPanel, tmp_path: Path, name: str, value: float) -> None:
+    """A temperature or a prior of 0 answered with NaN probabilities and a named group before this was refused."""
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=5))
+    with pytest.raises(ValueError, match=name):
+        classify_frequency(loaded, panel, **{name: value})
+
+
+@pytest.mark.parametrize("estimator", [classify_frequency, group_mixture], ids=["classifier", "mixture"])
+def test_a_panel_of_one_group_is_an_error_with_words(made: Made, panel: AncestryPanel, tmp_path: Path, estimator) -> None:
+    """Nothing to choose between: both met an IndexError here before."""
+    group = next(g for g in panel.metadata.groups if g.population == "ireland")
+    alone = write_panel(
+        tmp_path / "one", panel.table.select("chrom", "pos", "ref", "alt", "ac_ireland", "an_ireland"), panel="one", version="1",
+        assembly=ASSEMBLY, method="made up", method_version="1", parameters={}, sources=[SOURCE], group_data=GroupData.COUNTS,
+        groups=[PanelGroup(population_index=1, population=group.population, source_label=group.source_label, ancestry=group.ancestry)],
+    )
+    with pytest.raises(ValueError, match="at least two groups"):
+        estimator(loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=5)), alone)
+
+
+@pytest.mark.parametrize("n_bootstrap", [1, -1])
+def test_a_bootstrap_of_one_draw_is_an_error(made: Made, panel: AncestryPanel, tmp_path: Path, n_bootstrap: int) -> None:
+    """One draw has no spread, and its error was NaN."""
+    with pytest.raises(ValueError, match="at least 2"):
+        group_mixture(loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=5)), panel, n_bootstrap=n_bootstrap)
+
+
+def test_the_two_frequency_modules_share_their_words() -> None:
+    """RM394's and RM395's answers name the panel, its refusals and a number's source alike."""
+    assert PANEL_ANSWER_REASONS & ANCIENT_MIXTURE_REASONS <= ANCESTRY_REASONS & F4_RATIO_REASONS
+    for field in ("panel", "panel_version", "panel_content_sha256", "panel_assembly", "facet_assembly"):
+        for model in (FrequencyClassification, GroupMixture, AncientMixture, F4Ratio):
+            assert field in model.model_fields, (model.__name__, field)
 
 
 def test_a_subset_of_the_groups_can_be_asked_for(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
@@ -319,24 +365,24 @@ def test_half_of_each_group_is_fitted_near_half(made: Made, panel: AncestryPanel
 
 def test_the_bootstrap_is_seeded_and_its_errors_are_positive(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
     loaded = loaded_person(made, tmp_path / "p.vcf", made.child("ireland", "japan", seed=6))
-    answer = group_mixture(loaded, panel, bootstrap=40, seed=394)
+    answer = group_mixture(loaded, panel, n_bootstrap=40, seed=394)
     assert answer.error_method == "block_bootstrap" and answer.n_bootstrap == 40 and answer.bootstrap_seed == 394
     assert set(answer.proportion_errors) == set(panel.groups)
     assert all(error > 0 for error in answer.proportion_errors.values())
     for group, share in answer.proportions.items():
         assert answer.proportion_low[group] <= share + 1e-9 <= answer.proportion_high[group] + 2e-9
-    assert group_mixture(loaded, panel, bootstrap=40, seed=394) == answer, "one seed, one answer"
-    other = group_mixture(loaded, panel, bootstrap=40, seed=395)
+    assert group_mixture(loaded, panel, n_bootstrap=40, seed=394) == answer, "one seed, one answer"
+    other = group_mixture(loaded, panel, n_bootstrap=40, seed=395)
     assert other.proportions == answer.proportions and other.proportion_low != answer.proportion_low
 
 
 def test_the_blocks_are_the_stretches_of_the_genome_the_sites_fall_in(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
     """`n_blocks` is counted here from the fixture's own positions, and the bootstrap draws that many."""
     loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=8))
-    answer = group_mixture(loaded, panel, bootstrap=5, block_bp=5_000_000)
+    answer = group_mixture(loaded, panel, n_bootstrap=5, block_bp=5_000_000)
     expected = made.sites.select((pl.col("chrom") + ":" + (pl.col("pos") // 5_000_000).cast(pl.String)).alias("b")).n_unique()
     assert answer.n_blocks == expected and answer.block_bp == 5_000_000
-    assert group_mixture(loaded, panel, bootstrap=5, block_bp=50_000_000).n_blocks < expected
+    assert group_mixture(loaded, panel, n_bootstrap=5, block_bp=50_000_000).n_blocks < expected
 
 
 def test_the_broad_shares_sum_the_groups_and_their_interval_comes_from_the_summed_draws(
@@ -345,7 +391,7 @@ def test_the_broad_shares_sum_the_groups_and_their_interval_comes_from_the_summe
     """Ireland and Sardinia both fold onto EUR, so the European share is their sum, and its interval is narrower
     than the two groups' interval ends added: a draw that gives one of them more gives the other less."""
     loaded = loaded_person(made, tmp_path / "p.vcf", made.child("ireland", "sardinia", seed=10))
-    answer = group_mixture(loaded, panel, bootstrap=60, seed=1)
+    answer = group_mixture(loaded, panel, n_bootstrap=60, seed=1)
     assert set(answer.broad_shares) == {"EUR", "EAS"}
     assert answer.broad_shares["EUR"] == pytest.approx(answer.proportions["ireland"] + answer.proportions["sardinia"])
     assert sum(answer.broad_shares.values()) == pytest.approx(1.0)
@@ -391,7 +437,7 @@ def test_the_mixture_runs_on_a_panel_of_bare_frequencies(made: Made, panel: Ance
     for group in panel.groups:
         assert from_frequencies.proportions[group] == pytest.approx(from_counts.proportions[group], abs=1e-6)
     refused = classify_frequency(loaded, bare)
-    assert not refused and refused.reason == "panel_frequencies_only"
+    assert not refused and refused.reason == "frequencies_only"
     assert "frequencies_only" in PANEL_ANSWER_REASONS and refused.reason in ANCESTRY_REASONS
     assert not bare.carries_counts() and bare.carries_counts().reason == "frequencies_only"
 
@@ -437,7 +483,7 @@ def test_a_panel_of_loadings_alone_is_refused_by_both(made: Made, panel: Ancestr
     )
     loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=16))
     answer = estimator(loaded, loadings)
-    assert not answer and answer.reason == "panel_no_group_data"
+    assert not answer and answer.reason == "no_group_data"
     assert "no_group_data" in PANEL_ANSWER_REASONS and answer.reason in ANCESTRY_REASONS
 
 

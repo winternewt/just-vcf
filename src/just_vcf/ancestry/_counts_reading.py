@@ -1,7 +1,7 @@
 """What the ancient mixture and the f4 ratio share (RM395): the gates before either answers, the facet's genotypes at
 a counts panel's sites, and the stretches of genome their errors are taken over.
 
-Private to `ancestry.ancient` and `ancestry.f4`. The genotypes come from `sites.site_dosages` and from nowhere else.
+Private to `ancestry.ancient` and `ancestry.f4`, but for `setting`, which `ancestry.frequency` reads its numbers by too. The genotypes come from `sites.site_dosages` and from nowhere else.
 """
 
 import logging
@@ -55,7 +55,7 @@ class CountsPanelAnswer(BaseModel):
 
     panel: str
     panel_version: str
-    panel_sha256: str
+    panel_content_sha256: str
     """The panel's `content_sha256`."""
     panel_assembly: str
     facet_id: str
@@ -158,7 +158,7 @@ def read_counts_panel(
     measured: dict[str, object] = {
         "panel": metadata.panel,
         "panel_version": metadata.version,
-        "panel_sha256": metadata.content_sha256,
+        "panel_content_sha256": metadata.content_sha256,
         "panel_assembly": metadata.assembly,
         "facet_id": facet.facet_id,
         "facet_assembly": facet.assembly_label,

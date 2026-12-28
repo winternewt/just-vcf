@@ -5924,12 +5924,12 @@ written to a frame, as nowhere on the ancestry path is.
 - **Shared with every estimate**: `method` (`frequency_likelihood`, `group_mixture`), `panel`, `panel_assembly`,
   `facet_ids`, `facet_assembly`, the site counts by origin (`n_sites_panel`, `n_sites_used`, `n_sites_observed`,
   `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_class_not_carried`,
-  `coverage`), and `estimate` with `reason` exactly one of the two (`too_few_sites`, `panel_frequencies_only`,
-  `panel_no_group_data`, `assembly_unknown`, `assembly_mismatch`).
+  `coverage`), and `estimate` with `reason` exactly one of the two (`too_few_sites`, `frequencies_only`,
+  `no_group_data`, `assembly_unknown`, `assembly_mismatch`).
 - **Both add** `panel_version`, `panel_content_sha256` and `panel_method`, so a stored answer names the panel that
   produced it, and `groups_read`, the panel groups it answered over.
 - **`FrequencyClassification`**: `probabilities` and `log_likelihoods` per group, `margin`, and the fitted numbers
-  it ran with — `prior_alleles`, `temperature`, `temperature_fitted`, `fitted_from` (`panel`, `argument` or
+  it ran with — `prior_alleles`, `temperature`, `temperature_fitted`, `fitted_from` (`panel`, `caller` or
   `default`, `FITTED_SOURCES`) and `fitted_basis`. Each fitted number in a panel is one finite number, as
   just-dna-compiler stores a fitted row; a panel giving one as anything else is refused with a `ValueError`.
 - **`GroupMixture`**: `proportions` with `proportion_method = group_mixture`, and, where a bootstrap ran,

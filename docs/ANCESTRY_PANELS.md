@@ -740,7 +740,7 @@ genotype was read):
 ### Against just-dna-lite
 
 **Its published results on the two public genomes were not reproduced: its panel files are not on this machine** (looked for by name on every
-mounted disk, 2026-12-28). `tests/test_ancestry_lite_panels.py` makes the comparison when they are put under `JUST_VCF_ANCESTRY_DIR`:
+mounted disk, 2026-12-28). `tests/test_ancestry_lite_panels.py` makes the comparison when they are put under `JUST_VCF_LITE_PANELS_DIR`:
 `ancient_panel.parquet` (sha256 `fd1c98bb…`; not published, built by its `pipelines ancestry build-ancient-panel` from AADR v62.0's Poseidon
 packages) and `neanderthal_panel.parquet` (`e82418c7…`, in its public Hugging Face dataset). The packages are from the Poseidon community archive.
 
@@ -840,7 +840,7 @@ extra, both reading a facet through `ancestry.sites.site_dosages` with `exclude_
 ```python
 panel = load_panel(panel_dir, "hgdp_eur", "GRCh38")
 named = classify_frequency(loaded, panel)                       # probabilities over the panel's groups
-mixed = group_mixture(loaded, panel, bootstrap=100, seed=0)     # shares, with a block bootstrap
+mixed = group_mixture(loaded, panel, n_bootstrap=100, seed=0)   # shares, with a block bootstrap
 ```
 
 **`classify_frequency`** is a naive-Bayes classifier over the panel's groups. Each group is described at a site by
@@ -850,13 +850,13 @@ two alleles, the group's counts shrunk toward the mean of all the groups' freque
 over the sites read, divided by one `temperature` and normalized over the groups. The temperature is there because
 people of one group are not independent draws from one frequency vector; without a temperature fitted for the panel
 the probabilities order the groups and are not calibrated, and `temperature_fitted` is False. It needs the sample
-sizes, so it refuses a frequency-only panel (`panel_frequencies_only`, from `AncestryPanel.carries_counts()`): no n
+sizes, so it refuses a frequency-only panel (`frequencies_only`, from `AncestryPanel.carries_counts()`): no n
 is assumed. `groups=` answers over a subset, which is how a worldwide panel is read as, say, its European groups.
 
 **`group_mixture`** fits maximum-likelihood shares `q` over the panel's fixed frequencies: with `p = sum_k q_k f_k`
 each of the person's two alleles carries `alt` with probability `p` (Hardy-Weinberg inside each group), so the
 copies read are Binomial(2, p); EM with SQUAREM, never lowering the likelihood. Frequencies are kept within
-`[af_floor, 1 - af_floor]`. With `bootstrap` replicates, whole stretches of `block_bp` base pairs are drawn with
+`[af_floor, 1 - af_floor]`. With `n_bootstrap` replicates, whole stretches of `block_bp` base pairs are drawn with
 replacement, so linked sites travel together: `proportion_errors` is the draws' standard deviation per group and
 `proportion_low`/`proportion_high` their 2.5th and 97.5th percentiles. **The sites are sorted before the blocks are
 drawn**, since a panel's file order carries no meaning. `broad_shares` sums the shares over the broad groups the
@@ -868,11 +868,11 @@ one member more gives another less. It reads frequencies alone, so a frequency-o
 this reference group", which reference groups' allele frequencies explain the genome best. Neither says where anyone
 comes from, neither is clinical, and a person from a population the panel lacks still gets the nearest groups — as a
 mixture of them, or as the nearest one. Both answer unknown with a reason (charter invariant 9): `too_few_sites`
-(`min_sites`, `coverage_floor`), `panel_frequencies_only`, `panel_no_group_data`, `assembly_unknown`,
+(`min_sites`, `coverage_floor`), `frequencies_only`, `no_group_data`, `assembly_unknown`,
 `assembly_mismatch`.
 
-**Fitted numbers belong to a panel and a method.** `prior_alleles` and `temperature` are read from the panel's own
-`fitted` entry for `frequency_likelihood` where it has one, else from the caller's argument, else from the module's
+**Fitted numbers belong to a panel and a method.** `prior_alleles` and `temperature` come from the caller, else
+from the panel's own `fitted` entry for `frequency_likelihood` where it has one, else from the module's
 defaults (60 alleles, temperature 1); every answer says which (`fitted_from`, `fitted_basis`). 60 is just-dna-lite's,
 chosen on its own European panel by the log loss of five folds; on another panel it is a starting point, not a
 measured value. The floors (`DEFAULT_MIN_SITES` 1,000 sites, `DEFAULT_COVERAGE_FLOOR` 0.2) are chosen, not measured
@@ -926,7 +926,7 @@ above what was measured and far below what would be a different answer.
   alternate allele more often.
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
-  passes the map as `exclude_regions`, and the counts in the result say how many sites it took out.
+  passes the map as `exclude_regions`; the result does not yet count the sites it took out (RM398).
 - **The column compared is the one read the way we read these files.** The shares above are just-dna-lite's with
   the markers its file lists inside hard-to-read regions kept, which is our default reading. Its shipped model
   (`gnomad_mixture` version 3, its docs/ANCESTRY.md "The two public genomes") leaves those 3,246 and 3,323

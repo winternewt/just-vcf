@@ -208,7 +208,7 @@ def test_the_four_groups_must_be_four(world: World, tenth: Loaded) -> None:
 
 
 def test_a_result_holds_an_answer_or_a_reason() -> None:
-    known = {"panel": "p", "panel_version": "1", "panel_sha256": "0" * 64, "panel_assembly": ASSEMBLY, "facet_id": "f", **ROLES}
+    known = {"panel": "p", "panel_version": "1", "panel_content_sha256": "0" * 64, "panel_assembly": ASSEMBLY, "facet_id": "f", **ROLES}
     answered = {"share": 0.0, "error": 0.1, "low": -0.1, "high": 0.1}
     assert F4Ratio(**known, **answered), "a share of 0 is an answer"
     assert not F4Ratio(**known, reason="too_few_sites")

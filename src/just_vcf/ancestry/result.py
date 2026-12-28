@@ -31,8 +31,8 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
         "too_few_sites",
         "no_estimates",
         "no_continental_groups",
-        "panel_frequencies_only",
-        "panel_no_group_data",
+        "frequencies_only",
+        "no_group_data",
     }
 )
 """Why an estimate is unknown. Grows additively.
@@ -45,9 +45,9 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
   reference-PCA panel, no more than its `dim_online` whatever the floor (`pca.spans_kept_sites`: the projection on
   so few sites has no residual for OADP to augment with); `detail` says which.
 - `no_estimates`: a consensus was asked of estimates none of which answered.
-- `panel_frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
+- `frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
   that sample size (`AncestryPanel.carries_counts()`); no n is assumed for it.
-- `panel_no_group_data`: the panel holds loadings and nothing per group, so a frequency method has nothing to read.
+- `no_group_data`: the panel holds loadings and nothing per group, so a frequency method has nothing to read.
 - `no_continental_groups`: the estimates answered, but every group they put weight on folds onto none of
   the five continental groups (an `aadr_ho` placement in Central Asia or Siberia), so a consensus over
   those groups has nothing to read.

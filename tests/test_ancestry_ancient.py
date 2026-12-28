@@ -132,7 +132,7 @@ def test_the_answer_says_what_it_rests_on(world: World, mixed: Loaded) -> None:
     assert answer.n_sites_used == answer.n_sites_observed + answer.n_sites_absent_as_reference == N_SITES
     assert answer.n_sites_absent_as_reference > 0
     assert answer.n_blocks == world.sites.select(pl.struct("chrom", (pl.col("pos") - 1) // 5_000_000).n_unique()).item()
-    assert answer.panel_sha256 == world.panel.metadata.content_sha256
+    assert answer.panel_content_sha256 == world.panel.metadata.content_sha256
 
 
 def test_the_bootstrap_error_is_the_spread_between_people(world: World) -> None:
@@ -394,7 +394,7 @@ def test_without_the_noise_term_the_thinnest_source_loses(world: World) -> None:
 
 
 def test_a_result_holds_an_answer_or_a_reason() -> None:
-    known = {"panel": "p", "panel_version": "1", "panel_sha256": "0" * 64, "panel_assembly": ASSEMBLY, "facet_id": "f", "sources": ("a", "b")}
+    known = {"panel": "p", "panel_version": "1", "panel_content_sha256": "0" * 64, "panel_assembly": ASSEMBLY, "facet_id": "f", "sources": ("a", "b")}
     both = {"a": 0.5, "b": 0.5}
     answered = {"shares": both, "errors": both, "low": both, "high": both, "fit": "inside"}
     assert AncientMixture(**known, **answered) and not AncientMixture(**known, reason="no_fit")

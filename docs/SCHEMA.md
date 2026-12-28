@@ -5978,6 +5978,13 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-27, RM392: regions left out of a panel read): no column changes. `read_site_genotypes`
+  and `ancestry.sites.site_dosages` take `exclude_regions`, a BED file of regions, keyword-only and `None` by default; a
+  site inside one is `basis = excluded_region` (a new `SiteBasis` member in that computed frame, none stored), unknown
+  whatever the facet shows there, counted as `SiteDosages.n_excluded_region` (a new field, 0 by default) and outside
+  `n_used`. Without the file nothing changes. The rules, the file's layout and the comparison with just-dna-lite's are in
+  docs/ANCESTRY_PANELS.md ("Absent sites").
+
 - **No version change** (2026-12-27, RM348 item 1: `DEFAULT_DISTANCE_CUT` 1.3, was 1.5): no column changes. **Values
   change**: `within_panel` is False for an answered `pca_knn` estimate whose `neighbour_distance_ratio` lies above 1.3
   and at or below 1.5, where it was True, when the caller passes no `distance_cut` ("Whether a person lies within a

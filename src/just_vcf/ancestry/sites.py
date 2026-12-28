@@ -6,6 +6,7 @@ one effect-allele dosage per site, `DEFAULT_MISSING` where unknown.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -29,15 +30,21 @@ class SiteDosages:
     """Sites whose every row spells a sequence ALT against a source REF that states no base (F23)."""
     n_class_not_carried: int
     """Sites with rows of a facet that carries no SNV, whose rows are not read (RM302)."""
+    n_excluded_region: int = 0
+    """Sites inside a region the caller asked to leave out (`exclude_regions`, RM392), whatever the facet
+    shows there; 0 when no region file was given."""
 
     @property
     def n_used(self) -> int:
         return self.n_observed + self.n_absent_as_reference
 
 
-def site_dosages(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> SiteDosages:
-    """The facet's effect-allele dosage at each panel site (`just_vcf.site_genotypes` has the rules)."""
-    read = read_site_genotypes(loaded, facet, sites)
+def site_dosages(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, exclude_regions: Path | None = None) -> SiteDosages:
+    """The facet's effect-allele dosage at each panel site (`just_vcf.site_genotypes` has the rules).
+
+    `exclude_regions` is a BED file of regions to leave out (docs/ANCESTRY_PANELS.md, "Absent sites"): a
+    site inside one is unknown whatever the facet shows there. None, the default, leaves out nothing."""
+    read = read_site_genotypes(loaded, facet, sites, exclude_regions=exclude_regions)
     dosage = read["count"].cast(pl.Float64).fill_null(DEFAULT_MISSING).to_numpy().copy()
     basis = read["basis"]
     return SiteDosages(
@@ -47,4 +54,5 @@ def site_dosages(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> SiteDosag
         n_unusable=int((basis == SiteBasis.UNUSABLE.value).sum()),
         n_ref_unstated=int((basis == SiteBasis.REF_UNSTATED.value).sum()),
         n_class_not_carried=int((basis == SiteBasis.CLASS_NOT_CARRIED.value).sum()),
+        n_excluded_region=int((basis == SiteBasis.EXCLUDED_REGION.value).sum()),
     )

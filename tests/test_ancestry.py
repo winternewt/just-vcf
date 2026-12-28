@@ -367,6 +367,24 @@ def test_site_rules_weak_reference_reads_autosomal_absence_as_reference(tmp_path
     assert (got.n_observed, got.n_absent_as_reference, got.n_unusable) == (5, 2, 6)
 
 
+def test_site_dosages_leave_out_the_sites_of_a_region_file(tmp_path: Path) -> None:
+    """RM392: `exclude_regions` leaves out 1:100 (observed, 0/1) and 1:800 (absent, read as reference
+    on a whole genome). They are counted as `n_excluded_region`, and enter neither `n_observed`,
+    `n_absent_as_reference` nor `n_used`; every other site reads as without the file, which is the
+    default and leaves `n_excluded_region` at 0."""
+    loaded = with_absence(load(_rules_vcf(tmp_path / "rules.vcf")), "weak_reference")
+    bed = tmp_path / "regions.bed"
+    bed.write_text("chr1\t99\t100\n1\t799\t800\n")
+    before = site_dosages(loaded, facet_of(loaded), panel_sites(RULE_SITES))
+    got = site_dosages(loaded, facet_of(loaded), panel_sites(RULE_SITES), exclude_regions=bed)
+    expected = before.dosage.tolist()
+    expected[0] = expected[7] = M
+    assert got.dosage.tolist() == expected
+    assert before.n_excluded_region == 0 and got.n_excluded_region == 2
+    assert (got.n_observed, got.n_absent_as_reference, got.n_used) == (before.n_observed - 1, before.n_absent_as_reference - 1, before.n_used - 2)
+    assert (got.n_unusable, got.n_ref_unstated, got.n_class_not_carried) == (before.n_unusable, before.n_ref_unstated, before.n_class_not_carried)
+
+
 def test_site_dosages_count_rows_spelled_against_an_unstated_ref_apart(tmp_path: Path, store) -> None:  # noqa: F811
     """A row whose source REF is only `N` reads no dosage at a site where its ALT is a sequence allele
     (`tests/test_unstated_ref.py` has the reading): those sites are counted as `n_ref_unstated`, apart

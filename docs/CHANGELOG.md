@@ -107,14 +107,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 - **`DEFAULT_DISTANCE_CUT` is 1.3, was 1.5** (RM348 item 1, on 50 people held out of `1000g`). The rest of the
   HGDP+1kGP read is done, one person at a time: 25 HGDP people of five populations `1000g` holds, 5 1000 Genomes people
   outside both panels (ACB, PUR, PJL, CHS, IBS) and 20 Middle Easterners, whose group it lacks (docs/ANCESTRY_PANELS.md,
-  "Held-out people", replacing the 35-person tables: `range` draws each person's removed sites by their place in IID
+  "Held-out people", replacing the 35-person tables: `range` then drew each person's removed sites by their place in IID
   order, so every earlier person drew anew). With every site read 29 of the 30 held in sit at 1.04 or less and the
   Middle Easterners at 1.67 or more, so either cut flags the same people, among them an ACB person at 1.68 whom no cut
   below that spares. With sites removed, over five draws at the levels above the coverage floor (40 to 75 % removed;
   these people read about 90 % of the panel, so 80 % removed is under it), 1.3 misses 10 of 420 Middle Eastern
   placements against 40 at 1.5 and flags 25 of 630 held-in ones against 15, 21 of them the ACB person's: a false flag
   withholds, a miss answers wrongly. The fine population holds at 0.77 to 0.90 to the floor and past it (0.87 with
-  every site), the broad group at 1.00, so the coverage floor stays. `within_panel` turns False for an estimate between 1.3 and 1.5 when no `distance_cut`
+  every site), the broad group at 1.00, so the coverage floor stays. The figures here with sites removed are from
+  RM348's own draws; RM390 (above) keyed the draws by IID and re-ran them (1.3 misses 5 and flags 21, 1.5 misses 41 and
+  flags 14), and docs/ANCESTRY_PANELS.md holds the new ones. `within_panel` turns False for an estimate between 1.3 and 1.5 when no `distance_cut`
   is passed. Test: `tests/test_ancestry_range.py::test_the_default_cut_flags_people_the_old_one_let_through` (fails
   under 1.5). Minor (a default's value).
 - **A facet reading no more panel sites than the panel's online loadings is withheld** (RM348 item 2).

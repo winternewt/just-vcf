@@ -225,6 +225,16 @@ just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so com
 Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
 unreviewed.
 
+## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
+**State:** after RM394 · **Owner:** lead
+
+Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
+
+RM394's check of `group_mixture` on the two public genomes took about 38 minutes each on just-dna-lite's 250,292-site panel,
+on a machine running other agents' suites. just-dna-lite is to drop its own copy for ours (D21), so the time counts. Measure
+the parts apart (the load, `site_dosages`, the fit, the bootstrap) and against just-dna-lite's own run on the same genome and
+panel, then cut the largest, with results identical before and after. Before RM397 closes.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

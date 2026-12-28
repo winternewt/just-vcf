@@ -47,6 +47,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
+- **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): RM391 and RM392 2026-12-28; RM390, RM393 and RM398 to RM400 2026-12-29; RM394 and RM395 2026-12-30; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
 - **Dates ahead:** 2026-12-29 (polars-bio's wheel answer), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 

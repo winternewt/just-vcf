@@ -385,6 +385,66 @@ def test_site_dosages_leave_out_the_sites_of_a_region_file(tmp_path: Path) -> No
     assert (got.n_unusable, got.n_ref_unstated, got.n_class_not_carried) == (before.n_unusable, before.n_ref_unstated, before.n_class_not_carried)
 
 
+REGION_BED = "chr1\t9999\t60000\n2\t100000\t200500\n"
+"""Two regions of the synthetic panel's sites, one in each spelling of a contig."""
+
+
+def _in_region_bed(sites: pl.DataFrame) -> pl.Series:
+    """The sites `REGION_BED` holds, by its 0-based half-open rule: `start < pos <= end`."""
+    inside = pl.any_horizontal(
+        (pl.col("chrom") == chrom.removeprefix("chr")) & (pl.col("pos") > int(start)) & (pl.col("pos") <= int(end))
+        for chrom, start, end in (line.split("\t") for line in REGION_BED.splitlines())
+    )
+    return sites.select(inside=inside)["inside"]
+
+
+@pytest.mark.parametrize("method", ["pca_knn", "prive_qp"])
+def test_an_estimate_leaves_out_and_counts_the_sites_of_a_region_file(panel, prive, tmp_path: Path, method: str) -> None:
+    """RM398: `exclude_regions` reaches both estimators. The count is the panel's sites the file covers, on a facet
+    whose silence reads as reference as on one whose silence is unknown, and the placement is the one of a person
+    whose rows there were never written. A file that names no region changes nothing."""
+    panel_dir, sites, freqs, _ = panel
+
+    def estimate(loaded: Loaded, **options) -> AncestryEstimate:
+        return infer_ancestry(loaded, panel_dir, "synth", **options) if method == "pca_knn" else prive_proportions(loaded, prive[0], min_sites=1, **options)
+
+    inside = _in_region_bed(sites)
+    assert 0 < inside.sum() < sites.height // 2
+    bed, comments = tmp_path / "regions.bed", tmp_path / "none.bed"
+    bed.write_text(REGION_BED)
+    comments.write_text("# no region\n")
+    dosage = person(freqs, "EUR", seed=31)
+    whole = with_absence(load(write_vcf(tmp_path / "v.vcf", sites, dosage, variant_only=True)), "weak_reference")
+    before, got = estimate(whole), estimate(whole, exclude_regions=bed)
+    assert before.n_sites_excluded_region == 0 and estimate(whole, exclude_regions=comments) == before
+    assert got and got.n_sites_excluded_region == inside.sum()
+    assert got.n_sites_panel == sites.height and got.n_sites_used == sites.height - inside.sum()
+    assert got.n_sites_observed == int(((dosage > 0) & ~inside.to_numpy()).sum())
+
+    listed = load(write_vcf(tmp_path / "l.vcf", sites, dosage))
+    never_written = load(write_vcf(tmp_path / "n.vcf", sites.filter(~inside), dosage[~inside.to_numpy()]))
+    counts = {"facet_ids", "n_sites_excluded_region"}
+    assert estimate(listed, exclude_regions=bed).model_dump(exclude=counts) == estimate(never_written).model_dump(exclude=counts)
+
+
+def test_a_region_file_over_every_site_leaves_the_estimate_unknown(panel, prive, tmp_path: Path) -> None:
+    """RM398: too few sites, said so with the count, on both estimators, even with the floors lowered to nothing."""
+    panel_dir, sites, freqs, _ = panel
+    loaded = with_absence(load(write_vcf(tmp_path / "v.vcf", sites, person(freqs, "AFR", seed=32), variant_only=True)), "weak_reference")
+    bed = tmp_path / "all.bed"
+    bed.write_text("".join(f"{contig}\t0\t{_length('GRCh37', contig)}\n" for contig in CONTIGS))
+    for result in (
+        infer_ancestry(loaded, panel_dir, "synth", exclude_regions=bed),
+        infer_ancestry(loaded, panel_dir, "synth", coverage_floor=0.0, exclude_regions=bed),
+        prive_proportions(loaded, prive[0], min_sites=0, exclude_regions=bed),
+    ):
+        assert not result and (result.estimate, result.reason) == (None, "too_few_sites")
+        assert (result.n_sites_excluded_region, result.n_sites_used) == (sites.height, 0)
+        assert f"{sites.height} more lie in regions left out" in result.detail
+    with pytest.raises(FileNotFoundError):
+        infer_ancestry(loaded, panel_dir, "synth", exclude_regions=tmp_path / "absent.bed")
+
+
 def test_site_dosages_count_rows_spelled_against_an_unstated_ref_apart(tmp_path: Path, store) -> None:  # noqa: F811
     """A row whose source REF is only `N` reads no dosage at a site where its ALT is a sequence allele
     (`tests/test_unstated_ref.py` has the reading): those sites are counted as `n_ref_unstated`, apart

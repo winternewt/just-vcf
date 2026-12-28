@@ -3327,7 +3327,8 @@ supplies, read into frames of its own. docs/RELATEDNESS.md has the method.
   `no_heterozygous_sites`, `between_bands`, `variant_sites_only`; an open vocabulary), `assembly_label`, `panel`, `kinship`
   and `kinship_se` (KING's scale, one person 0.5), `ibs0` and `ibs2` (shares of the shared sites), the
   counts `n_sites`, `n_het_a`, `n_het_b`, `n_het_both`, `n_ibs0`, `n_ibs2`, `n_vrs_compared`,
-  `n_vrs_differ`, and `somalier_relatedness` (somalier's own value, verbatim). A pair not compared at
+  `n_vrs_differ`, `somalier_relatedness` (somalier's own value, verbatim), and `n_sites_excluded_region` (the panel
+  sites the caller's `exclude_regions` left out, RM398; null for somalier). A pair not compared at
   all (no shared assembly, no panel) has null counts: not measured is not zero. The bands are
   just-vcf's own terms (KING's inference criteria); GA4GH's KIN ontology names stated relationships,
   not degrees measured from genotypes.
@@ -3362,6 +3363,7 @@ supplies, read into frames of its own. docs/RELATEDNESS.md has the method.
   of those facets, one row with null facets when an individual has none. The pedigree is never changed
   and nothing is relabelled (charter invariant 8). `people(..., pedigree=...)` runs it and warns each
   person in a disagreeing pair, naming facet ids and bands, never a subject.
+  Last, `n_sites_excluded_region`, as in `RELATEDNESS_FRAME`.
 
 ## Sex-chromosome evidence: computed per facet, not stored (RM269)
 
@@ -5989,6 +5991,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-28, RM398: a region file on every estimate at a panel's sites): no column of the stored
+  frames changes. `AncestryEstimate` gains `n_sites_excluded_region` (0 by default); `RELATEDNESS_FRAME`, `Relatedness`
+  and `PEDIGREE_CHECKS` gain it as their last column (`UInt32`, null where the pair was not compared and for somalier).
+  `infer_ancestry`, `prive_proportions`, `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take
+  `exclude_regions` as `site_dosages` does (RM392, below). Without a file no existing value changes.
 - **No version change** (2026-12-27, RM392: regions left out of a panel read): no column changes. `read_site_genotypes`
   and `ancestry.sites.site_dosages` take `exclude_regions`, a BED file of regions, keyword-only and `None` by default; a
   site inside one is `basis = excluded_region` (a new `SiteBasis` member in that computed frame, none stored), unknown

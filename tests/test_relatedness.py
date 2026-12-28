@@ -390,6 +390,37 @@ def test_pairwise_matches_each_pair(family, tmp_path: Path) -> None:
         assert Relatedness(**row) == relatedness(loaded[i], loaded[j], panel)
 
 
+def test_relatedness_leaves_out_and_counts_the_sites_of_a_region_file(family, tmp_path: Path) -> None:
+    """RM398: a region file reaches every relatedness entry. A pair is measured as on a panel without those sites,
+    whose count the answer carries; over every site it is unknown, too few sites; naming no region changes nothing."""
+    panel, _, people = family
+    inside = (panel.sites["chrom"] == CONTIGS[0]) & (panel.sites["pos"] <= 200_000)
+    assert 0 < inside.sum() < N_SITES // 2
+    bed, comments, everything = (tmp_path / name for name in ("some.bed", "none.bed", "all.bed"))
+    bed.write_text(f"chr{CONTIGS[0]}\t0\t200000\n")
+    comments.write_text("# no region\n")
+    everything.write_text("".join(f"{contig}\t0\t{_length(contig)}\n" for contig in CONTIGS))
+    a, c = (wgs(write_vcf(tmp_path / f"{x}.vcf", panel, people[x]), subject=f"subject-{x}") for x in "ac")
+
+    before, got = relatedness(a, c, panel), relatedness(a, c, panel, exclude_regions=bed)
+    assert before.n_sites_excluded_region == 0 and relatedness(a, c, panel, exclude_regions=comments) == before
+    assert (got.n_sites_excluded_region, got.n_sites) == (inside.sum(), N_SITES - inside.sum())
+    smaller = relatedness(a, c, SitePanel(assembly_label="GRCh37", sites=panel.sites.filter(~inside), source="smaller"))
+    assert (got.kinship, got.ibs0, got.n_het_a, got.n_het_b) == (smaller.kinship, smaller.ibs0, smaller.n_het_a, smaller.n_het_b)
+    assert Relatedness(**pairwise_relatedness([a, c], panel, exclude_regions=bed).row(0, named=True)) == got
+
+    nothing = relatedness(a, c, panel, exclude_regions=everything)
+    assert (nothing.band, nothing.reason) == (RelationBand.UNKNOWN, TOO_FEW_SITES)
+    assert (nothing.n_sites_excluded_region, nothing.n_sites) == (N_SITES, 0)
+    assert same_person(a, a, panel) is True and same_person(a, a, panel, exclude_regions=everything) is None
+    unlabelled = c.model_copy(update={"facets": c.facets.with_columns(assembly_label=pl.lit(None, dtype=FACETS["assembly_label"]))})
+    assert relatedness(a, unlabelled, panel, exclude_regions=bed).n_sites_excluded_region is None, "not compared"
+
+    pedigree = _family_pedigree([("a", KIN_MOTHER, "c")], "ac")
+    checked = check_pedigree(pedigree, a, c, panel=panel, exclude_regions=bed).row(0, named=True)
+    assert (checked["n_sites_excluded_region"], checked["n_sites"], checked["kinship"]) == (inside.sum(), got.n_sites, got.kinship)
+
+
 def test_a_person_is_checked_by_same_person_by_default(family, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """RM273's `Person.of` runs `same_person` when no check is named: one person's VCF and array read
     as one person; an unrelated array under the same label reads as two, and is kept, warned."""

@@ -567,6 +567,10 @@ negative or whose end lies before its start: a broken file is never read as no r
 alone leaves out nothing. A site left out is `basis = excluded_region` in `read_site_genotypes`' frame, unknown,
 and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
 
+`infer_ancestry` and `prive_proportions` take the same `exclude_regions` (RM398) and carry the count as
+`AncestryEstimate.n_sites_excluded_region`. The coverage floor still counts the whole panel, so a file that leaves too
+little of it gives `too_few_sites`. `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take it too.
+
 ## A panel's files, layout version 0 (RM393)
 
 **A draft, not frozen.** Version 0 may change without notice until it is agreed with just-dna-compiler; it becomes 1 then,

@@ -314,6 +314,7 @@ def infer_ancestry(
     jackknife: bool = True,
     check_range: bool = True,
     distance_cut: float = DEFAULT_DISTANCE_CUT,
+    exclude_regions: Path | None = None,
 ) -> AncestryEstimate:
     """Place a facet on a reference-PCA panel: the nearest group by a neighbour vote, and proportions.
 
@@ -340,6 +341,11 @@ def infer_ancestry(
     way; a caller who wants no answer for a person the panel's groups do not hold withholds on `within_panel`
     being False. `check_range=False` skips it (`within_panel_reason = not_requested`, the distance still
     given).
+
+    `exclude_regions` is a BED file of regions to leave out, on the facet's assembly (`site_dosages` has the
+    rules, docs/ANCESTRY_PANELS.md the layout): a panel site inside one is not read whatever the facet shows
+    there, and is counted as `n_sites_excluded_region`. The floor still counts the whole panel, so a map that
+    leaves too little of it gives `too_few_sites`. None, the default, leaves out nothing.
     """
     if resolution not in RESOLUTIONS:
         raise ValueError(f"resolution {resolution!r}; known: {sorted(RESOLUTIONS)}")
@@ -360,7 +366,7 @@ def infer_ancestry(
         )
 
     model = load_pca_panel(panel_dir, panel, facet.assembly_label)
-    counts = site_dosages(loaded, facet, model.sites)
+    counts = site_dosages(loaded, facet, model.sites, exclude_regions=exclude_regions)
     n_panel = model.sites.height
     coverage = counts.n_used / n_panel if n_panel else 0.0
     measured = {
@@ -373,18 +379,20 @@ def infer_ancestry(
         "n_sites_unusable": counts.n_unusable,
         "n_sites_ref_unstated": counts.n_ref_unstated,
         "n_sites_class_not_carried": counts.n_class_not_carried,
+        "n_sites_excluded_region": counts.n_excluded_region,
         "coverage": coverage,
     }
     logger.info(
-        "%s on %s/%s: %d of %d sites (%d observed, %d absent read as reference, %d unusable, %d with a REF that states no base, %d from a facet that carries no SNV)",
+        "%s on %s/%s: %d of %d sites (%d observed, %d absent read as reference, %d unusable, %d with a REF that states no base, %d from a facet that carries no SNV, %d in regions left out)",
         facet.facet_id, panel, model.assembly, counts.n_used, n_panel,
         counts.n_observed, counts.n_absent_as_reference, counts.n_unusable, counts.n_ref_unstated, counts.n_class_not_carried,
+        counts.n_excluded_region,
     )
     if counts.n_used == 0 or coverage < coverage_floor:
         return AncestryEstimate(
             **measured,
             reason="too_few_sites",
-            detail=f"{counts.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}",
+            detail=f"{counts.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}{counts.left_out}",
         )
     if spans_kept_sites(counts.n_used, model.pca):
         return AncestryEstimate(
@@ -392,7 +400,7 @@ def infer_ancestry(
             reason="too_few_sites",
             detail=(
                 f"{counts.n_used} panel sites read, no more than the panel's {model.pca.dim_online} online loadings: "
-                "the projection has nothing to augment them with"
+                f"the projection has nothing to augment them with{counts.left_out}"
             ),
         )
 

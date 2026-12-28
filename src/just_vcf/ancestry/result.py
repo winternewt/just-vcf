@@ -261,6 +261,10 @@ class AncestryEstimate(BaseModel):
     """Sites the source wrote rows at, from a facet that carries no SNV (none among its
     `variant_classes`, or its `content_filter` cut SNVs away): its rows say no more of a panel SNV than
     its silence would (RM302), so unknown, never read as a genotype and never as an absence."""
+    n_sites_excluded_region: int = 0
+    """Panel sites inside a region the caller asked to leave out (`exclude_regions`, RM398): unknown whatever
+    the facet shows there, and in no other count but `n_sites_panel`. 0 where no region file was given, where the
+    estimate stopped before the sites were read, and on a consensus, whose estimates carry their own."""
     coverage: float | None = None
     """`n_sites_used / n_sites_panel`."""
 

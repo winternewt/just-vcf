@@ -64,12 +64,14 @@ from collections.abc import Sequence
 from enum import Enum
 from functools import cache
 from importlib import resources
+from pathlib import Path
+from typing import NamedTuple
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from just_vcf.loading import Loaded
-from just_vcf.site_genotypes import AUTOSOMES, Facet, facet_of, facets_of, read_site_genotypes
+from just_vcf.site_genotypes import AUTOSOMES, Facet, SiteBasis, facet_of, facets_of, read_site_genotypes
 
 PANEL_VERSION = 1
 """The layout of `relatedness_sites.json`; `scripts/relatedness_sites.py` writes it."""
@@ -255,6 +257,9 @@ class Relatedness(BaseModel):
     n_vrs_differ: int | None = None
     somalier_relatedness: float | None = None
     """somalier's own `relatedness` column, verbatim (twice the kinship scale), for `method = somalier`."""
+    n_sites_excluded_region: int | None = None
+    """Panel sites inside a region the caller asked to leave out (`exclude_regions`, RM398), not read in either
+    facet; 0 where no region file was given. None where the pair was not compared, and for somalier."""
 
     @field_validator("method")
     @classmethod
@@ -293,6 +298,7 @@ RELATEDNESS_FRAME = pl.Schema(
         "n_vrs_compared": pl.UInt32,
         "n_vrs_differ": pl.UInt32,
         "somalier_relatedness": pl.Float64,
+        "n_sites_excluded_region": pl.UInt32,
     }
 )
 """The frame `pairwise_relatedness` returns: one row per pair of facets, the fields of `Relatedness`."""
@@ -348,14 +354,17 @@ def relatedness(
     facet_a: str | None = None,
     facet_b: str | None = None,
     min_sites: int = DEFAULT_MIN_SITES,
+    exclude_regions: Path | None = None,
 ) -> Relatedness:
     """KING-robust relatedness of one facet of `a` and one of `b` (the module docstring has the method).
 
     `a` and `b` may be the same `Loaded` (two facets of one file, like F3's two exports) when
     `facet_a` and `facet_b` name them. `panel` defaults to the package's panel for the facets' assembly.
+    `exclude_regions` is a BED file of regions, on that assembly, whose panel sites are read in neither facet
+    (`site_genotypes`, step 3); they are counted as `n_sites_excluded_region`.
     """
     first, second = facet_of(a, facet_a), facet_of(b, facet_b)
-    frame = _pairs([(a, first), (b, second)], panel, min_sites, [(0, 1)])
+    frame = _pairs([(a, first), (b, second)], panel, min_sites, [(0, 1)], exclude_regions)
     return Relatedness(**frame.row(0, named=True))
 
 
@@ -365,27 +374,32 @@ def pairwise_relatedness(
     *,
     min_sites: int = DEFAULT_MIN_SITES,
     pairs: Sequence[tuple[int, int]] | None = None,
+    exclude_regions: Path | None = None,
 ) -> pl.DataFrame:
     """KING-robust relatedness of every pair of facets across `loaded`, one row per pair.
 
     Facets are taken in order, each `Loaded`'s facets in its `facets` order; a pair is `(i, j)` with
     `i < j`. `pairs` limits the rows to those index pairs, in the order given. Each facet's calls are
-    read once. Columns are `RELATEDNESS_FRAME`.
+    read once. Columns are `RELATEDNESS_FRAME`. `exclude_regions` is `relatedness`'s, one file for every pair, so
+    it holds for facets on one assembly.
     """
     facets = [(item, facet) for item in loaded for facet in facets_of(item)]
     if pairs is None:
         pairs = [(i, j) for i in range(len(facets)) for j in range(i + 1, len(facets))]
-    return _pairs(facets, panel, min_sites, list(pairs))
+    return _pairs(facets, panel, min_sites, list(pairs), exclude_regions)
 
 
-def same_person(a: Loaded, b: Loaded, panel: SitePanel | None = None, *, min_sites: int = DEFAULT_MIN_SITES) -> bool | None:
+def same_person(
+    a: Loaded, b: Loaded, panel: SitePanel | None = None, *, min_sites: int = DEFAULT_MIN_SITES, exclude_regions: Path | None = None
+) -> bool | None:
     """Whether the one facet of `a` and the one facet of `b` are one person's: True, False, or None.
 
     True when the kinship's interval lies wholly above KING's same-person floor (0.354), False when it
     lies wholly below it, None when it crosses it or relatedness is unknown for another reason (no
-    shared assembly, no panel, too few shared sites). A monozygotic twin reads True.
+    shared assembly, no panel, too few shared sites). A monozygotic twin reads True. `exclude_regions` is
+    `relatedness`'s, whose answer says what a bare True or False cannot: how many sites it left out.
     """
-    found = relatedness(a, b, panel, min_sites=min_sites)
+    found = relatedness(a, b, panel, min_sites=min_sites, exclude_regions=exclude_regions)
     if found.kinship is None or found.kinship_se is None:
         return None
     low = found.kinship - INTERVAL_SES * found.kinship_se
@@ -401,19 +415,33 @@ def _unknown(first: Facet, second: Facet, reason: str, **known: object) -> dict:
     return {"facet_a": first.facet_id, "facet_b": second.facet_id, "method": KING_METHOD, "band": RelationBand.UNKNOWN.value, "reason": reason, **known}
 
 
-def _pairs(facets: list[tuple[Loaded, Facet]], panel: SitePanel | None, min_sites: int, pairs: list[tuple[int, int]]) -> pl.DataFrame:
+class _Reading(NamedTuple):
+    """One facet at a panel's sites."""
+
+    genotypes: pl.DataFrame
+    """`site, count, vrs_id` where the facet has a genotype."""
+    n_excluded_region: int
+
+
+def _pairs(
+    facets: list[tuple[Loaded, Facet]],
+    panel: SitePanel | None,
+    min_sites: int,
+    pairs: list[tuple[int, int]],
+    exclude_regions: Path | None,
+) -> pl.DataFrame:
     panels: dict[str, SitePanel | None] = {}
-    reads: dict[int, pl.DataFrame] = {}
+    reads: dict[int, _Reading] = {}
 
     def panel_for(assembly: str) -> SitePanel | None:
         if assembly not in panels:
             panels[assembly] = panel if panel is not None and panel.assembly_label == assembly else (None if panel is not None else packaged_panel(assembly))
         return panels[assembly]
 
-    def read(index: int, sites: SitePanel) -> pl.DataFrame:
+    def read(index: int, sites: SitePanel) -> _Reading:
         if index not in reads:
             loaded, facet = facets[index]
-            reads[index] = _known_genotypes(loaded, facet, sites)
+            reads[index] = _known_genotypes(loaded, facet, sites, exclude_regions)
         return reads[index]
 
     rows: list[dict] = []
@@ -434,10 +462,13 @@ def _pairs(facets: list[tuple[Loaded, Facet]], panel: SitePanel | None, min_site
     return pl.DataFrame(rows, schema=RELATEDNESS_FRAME) if rows else pl.DataFrame(schema=RELATEDNESS_FRAME)
 
 
-def _known_genotypes(loaded: Loaded, facet: Facet, panel: SitePanel) -> pl.DataFrame:
-    """`site, count, vrs_id` at the panel sites where the facet has a genotype."""
-    read = read_site_genotypes(loaded, facet, panel.sites).filter(pl.col("count").is_not_null())
-    return read.join(_effect_vrs_ids(loaded, facet, panel), on="site", how="left").select("site", "count", "vrs_id")
+def _known_genotypes(loaded: Loaded, facet: Facet, panel: SitePanel, exclude_regions: Path | None) -> _Reading:
+    read = read_site_genotypes(loaded, facet, panel.sites, exclude_regions=exclude_regions)
+    known = read.filter(pl.col("count").is_not_null())
+    return _Reading(
+        genotypes=known.join(_effect_vrs_ids(loaded, facet, panel), on="site", how="left").select("site", "count", "vrs_id"),
+        n_excluded_region=int((read["basis"] == SiteBasis.EXCLUDED_REGION.value).sum()),
+    )
 
 
 def _effect_vrs_ids(loaded: Loaded, facet: Facet, panel: SitePanel) -> pl.DataFrame:
@@ -459,9 +490,9 @@ def _effect_vrs_ids(loaded: Loaded, facet: Facet, panel: SitePanel) -> pl.DataFr
     )
 
 
-def _compare(first: Facet, second: Facet, a: pl.DataFrame, b: pl.DataFrame, panel: SitePanel, min_sites: int) -> dict:
+def _compare(first: Facet, second: Facet, a: _Reading, b: _Reading, panel: SitePanel, min_sites: int) -> dict:
     blocks = max(1, math.ceil(panel.sites.height / JACKKNIFE_BLOCKS))
-    joined = a.join(b, on="site", how="inner", suffix="_b").select(
+    joined = a.genotypes.join(b.genotypes, on="site", how="inner", suffix="_b").select(
         (pl.col("site") // blocks).alias("block"),
         het_a=pl.col("count") == 1,
         het_b=pl.col("count_b") == 1,
@@ -497,6 +528,7 @@ def _compare(first: Facet, second: Facet, a: pl.DataFrame, b: pl.DataFrame, pane
         "n_ibs2": totals["ibs2"],
         "n_vrs_compared": totals["vrs_compared"],
         "n_vrs_differ": totals["vrs_differ"],
+        "n_sites_excluded_region": a.n_excluded_region,  # the file decides it, so `b`'s is the same
     }
     if totals["n"] < min_sites:
         return _unknown(first, second, TOO_FEW_SITES, **known)

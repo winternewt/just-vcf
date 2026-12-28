@@ -38,6 +38,11 @@ class SiteDosages:
     def n_used(self) -> int:
         return self.n_observed + self.n_absent_as_reference
 
+    @property
+    def left_out(self) -> str:
+        """How many sites the region file took, to end a sentence saying too few were read; empty for none."""
+        return f"; {self.n_excluded_region} more lie in regions left out" if self.n_excluded_region else ""
+
 
 def site_dosages(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, exclude_regions: Path | None = None) -> SiteDosages:
     """The facet's effect-allele dosage at each panel site (`just_vcf.site_genotypes` has the rules).

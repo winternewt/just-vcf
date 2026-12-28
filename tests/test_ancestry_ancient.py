@@ -232,16 +232,29 @@ def test_the_distance_is_the_expected_squared_difference_over_heterozygosity(wor
     assert found.distance == pytest.approx(expected, rel=0.08)
 
 
+def test_the_distance_and_the_excess_are_nought_on_average_for_a_mixture_of_the_sources(world: World) -> None:
+    """The mixture's own sampling noise, q squared times each source's, is taken off both. Taken off in proportion to q
+    instead it moves this mean distance by about -0.011."""
+    ac, an = world.matrices()
+    fits = [moment_fit(world.person(TRUTH), ac, an, genome_blocks(world.sites), 2, 0) for _ in range(30)]
+    assert abs(np.mean([f.distance for f in fits])) < 0.005
+    assert abs(np.mean([f.heterozygosity_excess for f in fits])) < 0.01
+
+
 def test_the_limit_and_the_floor_come_from_the_caller_then_the_panel_then_the_default(world: World, mixed: Loaded, tmp_path: Path) -> None:
-    fitted = [FittedNumbers(method="ancient_mixture", parameters={"distance_limit": -1.0, "min_sites": FLOOR}, basis="chosen for this test")]
+    fitted = [FittedNumbers(method="ancient_mixture", parameters={"distance_limit": -1.0, "min_sites": FLOOR, "min_alleles": 31}, basis="chosen for this test")]
     panel = counts_panel(tmp_path, world.sites, world.counts, fitted=fitted)
-    by_panel = ancient_mixture(mixed, panel)
+    assert ancient_mixture(mixed, panel).n_sites_usable == 0  # the steppe source has 30 alleles a site
+    by_panel = ancient_mixture(mixed, panel, min_alleles=30)
     assert (by_panel.reason, by_panel.distance_limit, by_panel.distance_limit_from) == ("no_fit", -1.0, "panel")
-    by_caller = ancient_mixture(mixed, panel, distance_limit=0.5)
+    by_caller = ancient_mixture(mixed, panel, distance_limit=0.5, min_alleles=30)
     assert by_caller and by_caller.distance_limit_from == "caller"
     wrong = panel.model_copy(update={"metadata": panel.metadata.model_copy(update={"fitted": (fitted[0].model_copy(update={"parameters": {"min_sites": "many"}}),)})})
-    with pytest.raises(ValueError, match="not a number"):
+    with pytest.raises(ValueError, match="not a finite number"):
         ancient_mixture(mixed, wrong)
+    for never in (float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="not a finite number"):
+            ancient_mixture(mixed, panel, distance_limit=never)
 
 
 # --- no answer ---------------------------------------------------------------------------------------------------------

@@ -151,6 +151,17 @@ def test_a_source_no_nearer_the_sister_than_the_baseline_is_not_separated(world:
     assert abs(answer.separation) < 3
 
 
+def test_a_denominator_above_nought_by_chance_alone_gives_no_ratio() -> None:
+    """Forty stretches of one site. The source leans 0.4 and -0.2 by turns: 0.1 on average, about two errors from 0, and
+    still above 0 whichever stretch is left out. Leaning 0.4 and 0 it is clear of 0."""
+    copies, one, block = np.ones(40), np.ones(40), np.arange(40)
+    for low, answered in ((-0.2, False), (0.0, True)):
+        lean = np.tile([0.4, low], 20)
+        fit = ratio_fit(copies, 0.5 + lean, one, 0 * one, 0.5 * one, block)
+        assert fit.separation == pytest.approx(lean.mean() / (lean.std(ddof=1) / np.sqrt(40)))
+        assert (fit.share is not None) == answered and (fit.separation > 3) == answered and fit.separation > 2
+
+
 def test_a_missing_group_too_few_sites_and_too_few_stretches(world: World, tenth: Loaded, tmp_path: Path) -> None:
     assert "denisova" in _nothing(f4_ratio(tenth, world.panel, **ROLES | {"source": "denisova"}), "group_missing").detail
     _nothing(f4_ratio(tenth, world.panel, **ROLES), "too_few_sites")  # the default floor
@@ -160,9 +171,11 @@ def test_a_missing_group_too_few_sites_and_too_few_stretches(world: World, tenth
     assert _nothing(short, "too_few_blocks").n_blocks < MIN_BLOCKS
 
 
-def test_the_panels_own_floor_is_read(world: World, tenth: Loaded, tmp_path: Path) -> None:
+def test_the_panels_own_floors_are_read(world: World, tenth: Loaded, tmp_path: Path) -> None:
     fitted = [FittedNumbers(method="f4_ratio", parameters={"min_sites": FLOOR}, basis="chosen for this test")]
-    assert f4_ratio(tenth, counts_panel(tmp_path, world.sites, world.counts, fitted=fitted), **ROLES)
+    assert f4_ratio(tenth, counts_panel(tmp_path / "sites", world.sites, world.counts, fitted=fitted), **ROLES)
+    fitted = [FittedNumbers(method="f4_ratio", parameters={"min_sites": FLOOR, "min_baseline_alleles": 2 * AFRICANS + 1}, basis="chosen for this test")]
+    _nothing(f4_ratio(tenth, counts_panel(tmp_path / "alleles", world.sites, world.counts, fitted=fitted), **ROLES), "too_few_sites")
 
 
 def test_assemblies_bare_frequencies_and_a_list_of_variants(world: World, tenth: Loaded, tmp_path: Path) -> None:

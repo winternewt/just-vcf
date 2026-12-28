@@ -5,6 +5,7 @@ Private to `ancestry.ancient` and `ancestry.f4`. The genotypes come from `sites.
 """
 
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -101,15 +102,18 @@ class CountsReading:
 
 def setting(panel: AncestryPanel, method: str, name: str, given: float | None, default: float) -> tuple[float, str]:
     """A number that belongs to a panel and a method together, and where it came from: the caller, the panel's own
-    `fitted` numbers for the method, or this module's default."""
+    `fitted` numbers for the method, or this module's default. Each is one finite number, so that a panel can be stored
+    as a row a number (just-dna-compiler's tables); a limit that is no number would refuse nobody."""
     if given is not None:
+        if not math.isfinite(given):
+            raise ValueError(f"{name} is {given}, not a finite number")
         return given, "caller"
     fitted = panel.fitted_for(method)
     if fitted is None or name not in fitted.parameters:
         return default, "default"
     value = fitted.parameters[name]
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"panel {panel.metadata.panel} states {name} for {method} as {value!r}, not a number")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"panel {panel.metadata.panel} states {name} for {method} as {value!r}, not a finite number")
     return value, "panel"
 
 
@@ -120,7 +124,7 @@ def genome_blocks(sites: pl.DataFrame, block_bp: int = BLOCK_BP) -> np.ndarray:
     return sites.select(stretch.rle_id()).to_series().to_numpy().astype(np.int64)
 
 
-def _usable(panel: AncestryPanel, min_alleles: Mapping[str, int], keep: pl.Expr | None) -> pl.DataFrame:
+def _usable(panel: AncestryPanel, min_alleles: Mapping[str, float], keep: pl.Expr | None) -> pl.DataFrame:
     """The panel's sites with enough alleles in each group, sorted here because a panel's row order carries no meaning.
 
     A site whose two bases are each other's complement (A/T, C/G) is left out: read from the other strand it looks like
@@ -135,7 +139,7 @@ def _usable(panel: AncestryPanel, min_alleles: Mapping[str, int], keep: pl.Expr 
 def read_counts_panel(
     loaded: Loaded,
     panel: AncestryPanel,
-    min_alleles: Mapping[str, int],
+    min_alleles: Mapping[str, float],
     *,
     min_sites: float,
     keep: pl.Expr | None = None,

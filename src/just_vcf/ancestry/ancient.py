@@ -44,7 +44,8 @@ from just_vcf.ancestry.panels import AncestryPanel
 from just_vcf.loading import Loaded
 
 METHOD = "ancient_mixture"
-"""The name its numbers go under in a panel's `fitted`: `distance_limit` and `min_sites`."""
+"""The name its numbers go under in a panel's `fitted`, each a single number: `distance_limit`,
+`min_sites` and `min_alleles`."""
 
 ANCIENT_MIXTURE_REASONS: frozenset[str] = READING_REASONS | {"no_fit"}
 """Why there are no shares (`AncientMixture.reason`). Grows additively.
@@ -148,7 +149,7 @@ def ancient_mixture(
     sources: Sequence[str] | None = None,
     facet_id: str | None = None,
     exclude_regions: Path | None = None,
-    min_alleles: int = DEFAULT_MIN_ALLELES,
+    min_alleles: int | None = None,
     min_sites: int | None = None,
     distance_limit: float | None = None,
     n_bootstrap: int = DEFAULT_BOOTSTRAP,
@@ -156,8 +157,9 @@ def ancient_mixture(
 ) -> AncientMixture:
     """The shares of a facet's genome over `sources`, groups of a counts panel (all of the panel's when None).
 
-    The facet is read through `site_dosages`, with `exclude_regions` as it takes it. `min_sites` and `distance_limit`
-    come from the caller, else from the panel's `fitted` numbers for `ancient_mixture`, else from the defaults here. The
+    The facet is read through `site_dosages`, with `exclude_regions` as it takes it. `min_sites`, `min_alleles`
+    (the fewest alleles read in every source for a site to be used) and `distance_limit` come from the caller, else from
+    the panel's `fitted` numbers for `ancient_mixture`, else from the defaults here. The
     same inputs and `seed` give the same answer, whatever the order of the panel's rows.
     """
     names = tuple(panel.groups if sources is None else sources)
@@ -167,7 +169,8 @@ def ancient_mixture(
         raise ValueError("a mixture needs at least two sources")
     if len(names) > MAX_SOURCES:
         raise ValueError(f"{len(names)} sources, at most {MAX_SOURCES}; name the ones to use with sources")
-    if min_alleles < 2:
+    least, _ = setting(panel, METHOD, "min_alleles", min_alleles, DEFAULT_MIN_ALLELES)
+    if least < 2:
         raise ValueError("min_alleles is at least 2: one allele has no sampling variance to take off")
     if n_bootstrap < 2:
         raise ValueError("n_bootstrap is at least 2")
@@ -175,7 +178,7 @@ def ancient_mixture(
     limit, limit_from = setting(panel, METHOD, "distance_limit", distance_limit, DEFAULT_DISTANCE_LIMIT)
 
     reading = read_counts_panel(
-        loaded, panel, dict.fromkeys(names, min_alleles), min_sites=floor, facet_id=facet_id, exclude_regions=exclude_regions
+        loaded, panel, dict.fromkeys(names, least), min_sites=floor, facet_id=facet_id, exclude_regions=exclude_regions
     )
     if reading.stopped:
         return AncientMixture(**reading.measured, sources=names)

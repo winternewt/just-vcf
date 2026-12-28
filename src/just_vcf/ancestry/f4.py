@@ -36,7 +36,7 @@ from just_vcf.jackknife import weighted_block_jackknife
 from just_vcf.loading import Loaded
 
 METHOD = "f4_ratio"
-"""The name its numbers go under in a panel's `fitted`: `min_sites`."""
+"""The name its numbers go under in a panel's `fitted`, each a single number: `min_sites` and `min_baseline_alleles`."""
 
 F4_RATIO_REASONS: frozenset[str] = READING_REASONS | {"source_not_separated"}
 """Why there is no share (`F4Ratio.reason`). Grows additively. All but the last mean what they do in
@@ -107,26 +107,28 @@ def f4_ratio(
     baseline: str,
     facet_id: str | None = None,
     exclude_regions: Path | None = None,
-    min_baseline_alleles: int = DEFAULT_MIN_BASELINE_ALLELES,
+    min_baseline_alleles: int | None = None,
     min_sites: int | None = None,
 ) -> F4Ratio:
     """The share of a facet's genome that is like `source`, against `baseline` (module docstring).
 
     The four are groups of a counts panel; `source`, `sister` and `outgroup` may be single genomes, one read a site
-    included. The facet is read through `site_dosages`, with `exclude_regions` as it takes it. `min_sites` comes from the
-    caller, else from the panel's `fitted` numbers for `f4_ratio`, else from the default here. The person must not be
+    included. The facet is read through `site_dosages`, with `exclude_regions` as it takes it. `min_sites` and
+    `min_baseline_alleles` come from the caller, else from the panel's `fitted` numbers for `f4_ratio`, else from the
+    defaults here. The person must not be
     among the panel's people.
     """
     roles = {"source": source, "sister": sister, "outgroup": outgroup, "baseline": baseline}
     if len(set(roles.values())) != len(roles):
         raise ValueError(f"the four groups must be four different ones, got {roles}")
-    if min_baseline_alleles < 1:
+    least_baseline, _ = setting(panel, METHOD, "min_baseline_alleles", min_baseline_alleles, DEFAULT_MIN_BASELINE_ALLELES)
+    if least_baseline < 1:
         raise ValueError("min_baseline_alleles is at least 1")
     floor, _ = setting(panel, METHOD, "min_sites", min_sites, DEFAULT_MIN_SITES)
 
     # Where sister and outgroup agree a site adds nothing to either sum, and would only be counted.
     differ = pl.col(f"ac_{sister}").cast(pl.Int64) * pl.col(f"an_{outgroup}") != pl.col(f"ac_{outgroup}").cast(pl.Int64) * pl.col(f"an_{sister}")
-    least = {source: 1, sister: 1, outgroup: 1, baseline: min_baseline_alleles}
+    least = {source: 1, sister: 1, outgroup: 1, baseline: least_baseline}
     reading = read_counts_panel(loaded, panel, least, min_sites=floor, keep=differ, facet_id=facet_id, exclude_regions=exclude_regions)
     if reading.stopped:
         return F4Ratio(**reading.measured, **roles)

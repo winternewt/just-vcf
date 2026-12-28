@@ -710,9 +710,11 @@ The panel and group names are the caller's. **No real panel of either kind is bu
 - A person who is among a source's people is pulled towards it. Leave them out of the counts.
 - An f4 share is as the ratio came out: chance puts it below 0 for a genome with none.
 
-**The numbers that belong to a panel.** `distance_limit` and `min_sites` are taken from the caller, else from the panel's `fitted` entry for
-`ancient_mixture` or `f4_ratio`, else from the defaults, which are just-dna-lite's: 0.06, just above the largest distance among 254
-present-day Europeans on its three sources; 50,000 sites of 166,087 and 90,000 of 185,779, chosen and not measured. They were
+**The numbers that belong to a panel.** `distance_limit`, `min_sites` and `min_alleles` of `ancient_mixture`, `min_sites` and
+`min_baseline_alleles` of `f4_ratio`: each one finite number, taken from the caller, else from the panel's `fitted` entry for the
+method, else from the defaults, which are just-dna-lite's. The limit is 0.06, just above the largest distance among 254
+present-day Europeans on its three sources; 50,000 sites of 166,087 and 90,000 of 185,779, chosen and not measured; 20 alleles in
+every source, 50 in the baseline. The 5 Mb stretch belongs to the methods and is not read from a panel. The numbers were
 found on its panels from AADR v62.0, so RM402's panels should state their own. `distance_limit_from` says which was used.
 
 ### Does AADR v66.p1 hold the genomes the ratio needs?

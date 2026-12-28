@@ -148,6 +148,9 @@ people, twin populations merged into one label, and a "not close" cut beside `wi
 before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
 Port and controls as RM394.
 
+From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
+populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
+
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
 **State:** after RM396 · **Owner:** lead
 

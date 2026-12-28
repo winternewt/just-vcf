@@ -99,8 +99,9 @@ people of the group named (`within_panel` False). Read off 50 real people held o
 docs/ANCESTRY_PANELS.md, "Held-out people"): 30 of populations it holds, 20 Middle Easterners, whose group it lacks.
 With every site read, 29 of the 30 sit at 1.04 or less and the 20 at 1.67 or more, so any cut between flags the same
 people; the 30th, an admixed ACB person, sits at 1.68 and is flagged by either. With sites removed, over five draws at
-the levels above the coverage floor, 1.3 misses 10 of 420 Middle Eastern placements where 1.5 (the default until then)
-missed 40, and flags 25 of 630 held-in ones where 1.5 flagged 15, 21 of them the ACB person's. A false flag withholds
+the levels above the coverage floor, 1.3 misses 5 of 420 Middle Eastern placements where 1.5 (the default until then)
+misses 41, and flags 21 of 630 held-in ones where 1.5 flags 14, all 21 the ACB person's (each person's sites removed
+drawn by their IID, RM390; RM348's draws, by roster place, gave 10, 40, 25 and 15). A false flag withholds
 and a miss answers wrongly, so the lower cut. On 60 people held out of an `aadr_ho` rebuild none reaches 0.85. A caller wanting another rule passes
 `distance_cut`."""
 

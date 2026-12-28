@@ -5899,7 +5899,9 @@ GenoPred, GPL-3.0, with none of its code).
   `not_requested`), the distance still given. `estimate` still names the group: a Sardinian on `1000g` is
   European, and far. A caller wanting no answer for a person the panel's groups do not hold withholds on
   `within_panel` being False. A person between two groups the panel holds, a recent mixture it has nobody like,
-  lies far from both and is flagged too; `proportions` say the mixture.
+  lies far from both and is flagged too; `proportions` say the mixture. Admixture alone does not
+  flag: of 13 held-out admixed people of populations `1000g` holds (ACB, ASW, CLM, MXL, PUR), one is (RM390,
+  docs/ANCESTRY_PANELS.md).
 - **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
   not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
   dimensions and sit at another distance than real ones. It is 1.3 since RM348 (50 people held out of `1000g`; 1.5
@@ -5970,6 +5972,15 @@ The lead's calls, open for the person's veto:
   neighbours are, against what fractions the genome is), as they were in the port's product; the
   consensus is relative support, not a calibrated probability, and `spread` shows where the two part.
 
+## Ancestry panel files: a layout beside the frames (RM393, draft)
+
+A panel is reference data the caller passes, never a facet, so no frame changes. Its files, columns, metadata and hashes are
+in docs/ANCESTRY_PANELS.md, "A panel's files, layout version 0"; the metadata model is
+`just_vcf.ancestry.PanelMetadata`. It follows the frames' conventions: canonical `chrom`, 1-based `pos`, `ref` the assembly's
+base, `alt` the counted allele, one of `ASSEMBLY_LENGTHS`' labels, and null for unknown (a group nothing was read of at a
+site is unknown there, never a frequency of 0). `AncestryPanel.sites` is the table `site_genotypes.read_site_genotypes`
+reads. Not frozen: version 0 until just-dna-compiler agrees to it.
+
 ## Open questions
 
 Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5 (`end_pos`) and Q6
@@ -5977,6 +5988,13 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 
 ## Changes since sign-off
+
+- **No version change** (2026-12-27, RM392: regions left out of a panel read): no column changes. `read_site_genotypes`
+  and `ancestry.sites.site_dosages` take `exclude_regions`, a BED file of regions, keyword-only and `None` by default; a
+  site inside one is `basis = excluded_region` (a new `SiteBasis` member in that computed frame, none stored), unknown
+  whatever the facet shows there, counted as `SiteDosages.n_excluded_region` (a new field, 0 by default) and outside
+  `n_used`. Without the file nothing changes. The rules, the file's layout and the comparison with just-dna-lite's are in
+  docs/ANCESTRY_PANELS.md ("Absent sites").
 
 - **No version change** (2026-12-27, RM348 item 1: `DEFAULT_DISTANCE_CUT` 1.3, was 1.5): no column changes. **Values
   change**: `within_panel` is False for an answered `pca_knn` estimate whose `neighbour_distance_ratio` lies above 1.3

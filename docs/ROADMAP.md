@@ -214,6 +214,19 @@ unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one pers
 (3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
 the figures with 60 % of sites removed.
 
+## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
+**State:** after RM393 · **Owner:** lead
+
+Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
+
+RM393 brought the layout, its writer and `build_counts_panel`, tried on synthetic people only; RM394 and RM395 need real
+panels to check themselves on. (1) HGDP+1kGP (on /cache, 13.2 GB `.pgen`): a reader that takes many people's genotypes at a
+panel's sites at once. One person at a time costs about 1,257 CPU-seconds, so 3,330 people would take some 48 CPU-days.
+(2) AADR (v66.p1 on Krypton, read by `aadr.py`): choose the source groups and mark the pseudo-haploid people, ported from
+just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so comparing with them needs that release.
+Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
+unreviewed.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

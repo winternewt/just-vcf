@@ -88,7 +88,7 @@ differ, charter invariants 11 and 9 decide, and the decision is written in docs/
 leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
 
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** building; a builder drafts the layout and its loader, frozen once just-dna-compiler agrees · **Owner:** lead
+**State:** building; built as layout version 0, merged with RM390 on merge-rm390-rm393, full suite next; frozen as version 1 once just-dna-compiler agrees · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 

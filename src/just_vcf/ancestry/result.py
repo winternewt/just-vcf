@@ -7,7 +7,7 @@ estimate with its uncertainty, never a statement of anyone's identity, and it ca
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus"})
+ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus", "frequency_likelihood", "group_mixture"})
 """How an estimate was made. Grows additively, so it is a validated vocabulary, not an enum.
 
 - `pca_knn`: projection onto a reference PCA (FRAPOSA's OADP), then a k-nearest-neighbour vote among
@@ -16,6 +16,11 @@ ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus"
   then group proportions by simplex-constrained least squares.
 - `consensus`: the answered estimates combined over five continental groups, one panel's methods as
   one witness (`consensus.consensus`, `CONSENSUS_COMBINATIONS`).
+- `frequency_likelihood`: the likelihood of the genotypes under each group's allele frequencies on a panel of
+  `ancestry.panels`' layout, a small group shrunk by a prior worth so many alleles, one temperature
+  (`ancestry.frequency.classify_frequency`, RM394).
+- `group_mixture`: maximum-likelihood shares over such a panel's fixed group frequencies, with a block bootstrap
+  (`ancestry.frequency.group_mixture`, RM394); `proportions` are that fit.
 """
 
 ANCESTRY_REASONS: frozenset[str] = frozenset(
@@ -26,6 +31,8 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
         "too_few_sites",
         "no_estimates",
         "no_continental_groups",
+        "panel_frequencies_only",
+        "panel_no_group_data",
     }
 )
 """Why an estimate is unknown. Grows additively.
@@ -38,6 +45,9 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
   reference-PCA panel, no more than its `dim_online` whatever the floor (`pca.spans_kept_sites`: the projection on
   so few sites has no residual for OADP to augment with); `detail` says which.
 - `no_estimates`: a consensus was asked of estimates none of which answered.
+- `panel_frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
+  that sample size (`AncestryPanel.carries_counts()`); no n is assumed for it.
+- `panel_no_group_data`: the panel holds loadings and nothing per group, so a frequency method has nothing to read.
 - `no_continental_groups`: the estimates answered, but every group they put weight on folds onto none of
   the five continental groups (an `aadr_ho` placement in Central Asia or Siberia), so a consensus over
   those groups has nothing to read.
@@ -77,9 +87,10 @@ Grows additively.
   `resolution="population"`, a panel's group of a handful of people). The distance is still reported.
 """
 
-PROPORTION_METHODS: frozenset[str] = frozenset({"pca_nnls", "prive_qp"})
-"""How `proportions` were computed. Either way they are a projection-space approximation, not
-haplotype-level admixture."""
+PROPORTION_METHODS: frozenset[str] = frozenset({"pca_nnls", "prive_qp", "group_mixture"})
+"""How `proportions` were computed. `pca_nnls` and `prive_qp` are a projection-space approximation, not
+haplotype-level admixture; `group_mixture` is a maximum-likelihood fit over a panel's group frequencies, and
+likewise says which reference groups explain the genome, never where anyone comes from."""
 
 CONSENSUS_COMBINATIONS: frozenset[str] = frozenset({"mean", "product_of_means"})
 """How a consensus combined its witnesses (a witness: the estimates whose panels are not known to have

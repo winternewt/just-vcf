@@ -210,7 +210,7 @@ unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one pers
 the figures with 60 % of sites removed.
 
 ## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
-**State:** after RM393 · **Owner:** lead
+**State:** building; a builder is on it, stacked on merge-rm390-rm393 · **Owner:** lead
 
 Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
 

@@ -75,23 +75,6 @@ sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut
 people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
-## RM391 — What just-dna-lite imports from us stays put through 0.3.0, and gets public names
-**State:** building; on branch worktree-agent-afb5e91b698fad298, built, merging (full suite on both majors) · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day.
-
-just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so 0.3.0 reaches it. Its shipped source imports
-`ancestry.pca` (`PcaPanel`, `load_pca_panel`, `panel_paths`, `project_restricted`), `ancestry.sites` (`facet_of`,
-`site_dosages`), four names of the private `ancestry._projection` (`DEFAULT_MISSING`, `ReferencePCA`, `project_samples`,
-`standardize`), and outside ancestry `formats.get_spec`, `formats.spec.Family`, `schema` (`CallsetType`, `ContentFilter`),
-`karyotype` (`DEPTH_REFERENCE_CHROM`, `XCopies`, `estimate`, `measure`) and `loaders.vcf.FORMATS`; its tests and scripts
-add `_projection`'s `oadp`, `svd_eigcov`, `ref_aug_procrustes`, `svd_online_from_projection`, `build_reference_pca`,
-plus `ancestry.pca.build_pca_panel`, `assembly.infer_assembly`, `assembly.ASSEMBLY_LENGTHS` and `bgzf.compress_block`
-(read from its imports at bdbfbfd2, never its method code). (1) A test that imports exactly that list, so a refactor
-that moves one fails here first. (2) Public names in `just_vcf.ancestry` (curated `__all__`) for the private ones lite
-uses, the private names kept as they are beside them. (3) The private names go only in a release after lite has moved
-off them, said in CHANGELOG and told to lite's pm.
-
 ## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
 **State:** building; on branch worktree-agent-a6c72f8ca3ddea0b9, built, merges after RM391 (full suite on both majors) · **Owner:** lead
 

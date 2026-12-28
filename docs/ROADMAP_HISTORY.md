@@ -2852,3 +2852,22 @@ Severity: low · Status: not started; RM346's residuals
    panel in the directory (`aadr_ho` unmeasured); it takes about 30 minutes under load. `restricted_sums`'s
    smaller-side branch has no direct test of its own.
 
+
+## RM391 — What just-dna-lite imports from us stays put through 0.3.0, and gets public names
+**Ended:** 2026-12-28 · done in 5437421, residuals: none
+**State:** building; on branch worktree-agent-afb5e91b698fad298, built, merging (full suite on both majors) · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day.
+
+just-dna-lite asks for `just-vcf>=0.2.2` with no upper bound, so 0.3.0 reaches it. Its shipped source imports
+`ancestry.pca` (`PcaPanel`, `load_pca_panel`, `panel_paths`, `project_restricted`), `ancestry.sites` (`facet_of`,
+`site_dosages`), four names of the private `ancestry._projection` (`DEFAULT_MISSING`, `ReferencePCA`, `project_samples`,
+`standardize`), and outside ancestry `formats.get_spec`, `formats.spec.Family`, `schema` (`CallsetType`, `ContentFilter`),
+`karyotype` (`DEPTH_REFERENCE_CHROM`, `XCopies`, `estimate`, `measure`) and `loaders.vcf.FORMATS`; its tests and scripts
+add `_projection`'s `oadp`, `svd_eigcov`, `ref_aug_procrustes`, `svd_online_from_projection`, `build_reference_pca`,
+plus `ancestry.pca.build_pca_panel`, `assembly.infer_assembly`, `assembly.ASSEMBLY_LENGTHS` and `bgzf.compress_block`
+(read from its imports at bdbfbfd2, never its method code). (1) A test that imports exactly that list, so a refactor
+that moves one fails here first. (2) Public names in `just_vcf.ancestry` (curated `__all__`) for the private ones lite
+uses, the private names kept as they are beside them. (3) The private names go only in a release after lite has moved
+off them, said in CHANGELOG and told to lite's pm.
+

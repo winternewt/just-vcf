@@ -77,6 +77,9 @@ class CountsPanelAnswer(BaseModel):
     n_sites_class_not_carried: int | None = None
     n_sites_excluded_region: int | None = None
     """These six as `ancestry.sites.SiteDosages` counts them, over the usable sites."""
+    filtered_absence_facets: tuple[str, ...] = ()
+    """`facet_id` where it is a genome cut to its SNVs whose silence was read as reference at a usable site
+    (`AncestryEstimate.filtered_absence_facets`, RM400); empty otherwise."""
     n_blocks: int | None = None
     """The 5 Mb stretches of the genome with a site used."""
 
@@ -198,10 +201,11 @@ def read_counts_panel(
         "n_sites_ref_unstated": read.n_ref_unstated,
         "n_sites_class_not_carried": read.n_class_not_carried,
         "n_sites_excluded_region": read.n_excluded_region,
+        "filtered_absence_facets": read.filtered_absence_facets,
     }
     logger.info("%s on %s: %d of %d usable sites read, %d of them absent rows", facet.facet_id, metadata.panel, read.n_used, sites.height, read.n_absent_as_reference)
     if read.n_used < max(min_sites, 1):
-        return stop("too_few_sites", f"{read.n_used} of {sites.height} usable sites read, under the floor of {min_sites}")
+        return stop("too_few_sites", f"{read.n_used} of {sites.height} usable sites read, under the floor of {min_sites}{read.left_out}")
 
     used = read.dosage != DEFAULT_MISSING
     kept, copies = sites.filter(pl.Series(used)), read.dosage[used]

@@ -42,7 +42,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   the new `AncestryEstimate.n_sites_excluded_region` (0 without a file) and in a new column of that name, last, on
   `RELATEDNESS_FRAME`, `Relatedness` and `PEDIGREE_CHECKS` (null where a pair was not compared). A file covering too much
   of a panel gives `too_few_sites`, unknown, and an ancestry estimate's `detail` says how many sites it took. Without a file no
-  existing value changes. `just_vcf.somalier` does not take one. Minor (added arguments, fields and columns).
+  existing value changes. `just_vcf.somalier` does not take one. RM394's and RM395's four estimators carry this count and
+  RM400's `filtered_absence_facets` too. Minor (added arguments, fields and columns).
 - **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
   `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
   (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's

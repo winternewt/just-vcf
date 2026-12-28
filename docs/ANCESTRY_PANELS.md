@@ -569,7 +569,8 @@ and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
 
 `infer_ancestry` and `prive_proportions` take the same `exclude_regions` (RM398) and carry the count as
 `AncestryEstimate.n_sites_excluded_region`. The coverage floor still counts the whole panel, so a file that leaves too
-little of it gives `too_few_sites`. `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take it too.
+little of it gives `too_few_sites`. `classify_frequency` and `group_mixture` do the same, and `ancient_mixture` and `f4_ratio` carry the count
+under the same name, over the panel's sites they can use. `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take it too.
 
 ## A panel's files, layout version 0 (RM393)
 
@@ -930,7 +931,7 @@ above what was measured and far below what would be a different answer.
   alternate allele more often.
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
-  passes the map as `exclude_regions`; the result does not yet count the sites it took out (RM398).
+  passes the map as `exclude_regions`; the result counts the sites it took out (`n_sites_excluded_region`).
 - **The column compared is the one read the way we read these files.** The shares above are just-dna-lite's with
   the markers its file lists inside hard-to-read regions kept, which is our default reading. Its shipped model
   (`gnomad_mixture` version 3, its docs/ANCESTRY.md "The two public genomes") leaves those 3,246 and 3,323

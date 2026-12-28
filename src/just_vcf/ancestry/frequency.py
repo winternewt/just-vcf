@@ -217,6 +217,8 @@ def _site_counts(dosages: SiteDosages, n_panel: int) -> dict[str, object]:
         "n_sites_unusable": dosages.n_unusable,
         "n_sites_ref_unstated": dosages.n_ref_unstated,
         "n_sites_class_not_carried": dosages.n_class_not_carried,
+        "n_sites_excluded_region": dosages.n_excluded_region,
+        "filtered_absence_facets": dosages.filtered_absence_facets,
         "coverage": dosages.n_used / n_panel if n_panel else 0.0,
     }
 
@@ -225,9 +227,9 @@ def _too_few(dosages: SiteDosages, n_panel: int, coverage_floor: float, min_site
     """Why there are too few sites to answer on, or None."""
     coverage = dosages.n_used / n_panel if n_panel else 0.0
     if dosages.n_used < min_sites:
-        return f"{dosages.n_used} of {n_panel} panel sites read, below the floor of {min_sites} sites"
+        return f"{dosages.n_used} of {n_panel} panel sites read, below the floor of {min_sites} sites{dosages.left_out}"
     if coverage < coverage_floor:
-        return f"{dosages.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}"
+        return f"{dosages.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}{dosages.left_out}"
     return None
 
 
@@ -579,7 +581,7 @@ def group_mixture(
             reason="too_few_sites",
             detail=(
                 f"{int(np.count_nonzero(usable))} of {n_panel} panel sites can be fitted "
-                f"({n_group_unknown} read sites have no frequency for a group asked for), below the floor of {min_sites}"
+                f"({n_group_unknown} read sites have no frequency for a group asked for), below the floor of {min_sites}{dosages.left_out}"
             ),
         )
 

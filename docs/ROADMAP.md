@@ -164,7 +164,7 @@ majors pass and `import just_vcf` still works without numpy. Then tell lite's pm
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
 
 ## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
-**State:** building; one builder does RM398 and RM400 · **Owner:** lead
+**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
 

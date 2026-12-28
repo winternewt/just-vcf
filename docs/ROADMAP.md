@@ -117,7 +117,7 @@ small group toward the average by a prior worth so many alleles and the ancient 
 f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
-**State:** after RM392 and RM393 · **Owner:** lead
+**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
 

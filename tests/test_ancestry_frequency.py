@@ -1,0 +1,490 @@
+"""The frequency classifier and the group mixture (RM394), on synthetic panels whose truth is known here.
+
+Three reference groups are drawn from frequencies made up with a fixed seed, their people genotyped, and a counts
+panel built from them (`build_counts_panel`). Test people are then drawn from the same frequencies and written as
+real VCFs, so what each estimator should say follows from the fixture and not from the code under test. The
+classifier's probabilities are recomputed here from the beta-binomial through `math.lgamma`, which is another road
+to the same numbers than the module's algebra.
+
+Two controls that must fail stand beside them (`test_control_*`): a panel whose group labels are shuffled among its
+reference people, and a person drawn from a population the panel does not hold. Both were watched failing with the
+positive assertion (the shuffled panel naming the true group, the outsider fitted as nearly one group) before they
+were written in the form below.
+"""
+
+import math
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("threadpoolctl")
+
+import numpy  # noqa: E402
+
+from just_vcf import load  # noqa: E402
+from just_vcf.ancestry import (  # noqa: E402
+    ANCESTRY_REASONS,
+    DEFAULT_PRIOR_ALLELES,
+    DEFAULT_TEMPERATURE,
+    FREQUENCY_METHOD,
+    MIXTURE_METHOD,
+    PANEL_ANSWER_REASONS,
+    UNASSIGNED_BROAD_GROUP,
+    AncestryPanel,
+    FittedNumbers,
+    GroupData,
+    PanelGroup,
+    PanelSource,
+    build_counts_panel,
+    classify_frequency,
+    group_mixture,
+    write_panel,
+)
+from just_vcf.assembly import ASSEMBLY_LENGTHS  # noqa: E402
+
+SEED = 394
+ASSEMBLY = "GRCh37"
+CONTIGS = ("1", "2", "3")
+SITES_PER_CONTIG = 400
+SPACING = 200_000
+PEOPLE_PER_GROUP = {"ireland": 60, "japan": 60, "sardinia": 12}
+"""Sardinia is small on purpose: the prior has something to pull."""
+BROAD = {"ireland": "EUR", "japan": "EAS", "sardinia": "EUR"}
+SOURCE = PanelSource(name="made up for this test", version=None, url=None, sha256=None, licence=None, licence_reviewed=False)
+ALLELES = (("A", "G"), ("C", "T"), ("G", "C"), ("T", "A"))
+GT_TEXT = {0: "0/0", 1: "0/1", 2: "1/1"}
+
+
+class Made:
+    """Sites, each group's true ALT frequencies, and a reference cohort drawn from them."""
+
+    def __init__(self, seed: int = SEED) -> None:
+        rng = numpy.random.default_rng(seed)
+        n = len(CONTIGS) * SITES_PER_CONTIG
+        pairs = [ALLELES[i] for i in rng.integers(0, len(ALLELES), n)]
+        self.sites = pl.DataFrame(
+            {
+                "chrom": [c for c in CONTIGS for _ in range(SITES_PER_CONTIG)],
+                "pos": [100_000 + SPACING * i for _ in CONTIGS for i in range(SITES_PER_CONTIG)],
+                "ref": [r for r, _ in pairs],
+                "alt": [a for _, a in pairs],
+            }
+        )
+        base = rng.uniform(0.05, 0.5, n)
+        self.freqs: dict[str, numpy.ndarray] = {}
+        for group in PEOPLE_PER_GROUP:
+            freq = base.copy()
+            redrawn = rng.choice(n, n // 3, replace=False)
+            freq[redrawn] = rng.uniform(0.05, 0.95, redrawn.size)
+            self.freqs[group] = freq
+        # A fourth population, never in a panel: the control's person comes from it.
+        outside = base.copy()
+        redrawn = rng.choice(n, n // 2, replace=False)
+        outside[redrawn] = rng.uniform(0.02, 0.98, redrawn.size)
+        self.freqs_outside = outside
+        self.people = pl.DataFrame(
+            {
+                "iid": [f"{g}{i:03d}" for g, count in PEOPLE_PER_GROUP.items() for i in range(count)],
+                "population": [g for g, count in PEOPLE_PER_GROUP.items() for _ in range(count)],
+                "pseudo_haploid": [False] * sum(PEOPLE_PER_GROUP.values()),
+            }
+        )
+        columns = {
+            f"{g}{i:03d}": rng.binomial(2, self.freqs[g])
+            for g, count in PEOPLE_PER_GROUP.items()
+            for i in range(count)
+        }
+        self.genotypes = self.sites.with_columns(pl.Series(name, values, dtype=pl.Int8) for name, values in columns.items())
+
+    def groups_frame(self, labels: dict[str, str] | None = None) -> pl.DataFrame:
+        order = sorted(PEOPLE_PER_GROUP)
+        return pl.DataFrame(
+            {
+                "population": order,
+                "source_label": [g.title() for g in order],
+                "ancestry": [(labels or BROAD)[g] for g in order],
+            }
+        )
+
+    def panel(self, panel_dir: Path, *, people: pl.DataFrame | None = None, fitted: tuple[FittedNumbers, ...] = ()) -> AncestryPanel:
+        return build_counts_panel(
+            self.genotypes,
+            self.people if people is None else people,
+            self.groups_frame(),
+            panel="synth",
+            version="1",
+            assembly=ASSEMBLY,
+            panel_dir=panel_dir,
+            sources=[SOURCE],
+            fitted=fitted,
+        )
+
+    def person(self, group: str, seed: int) -> numpy.ndarray:
+        """One person's copies of ALT, drawn from a group's own frequencies."""
+        return numpy.random.default_rng(seed).binomial(2, self.freqs[group]).astype(numpy.int8)
+
+    def child(self, first: str, second: str, seed: int) -> numpy.ndarray:
+        """A person with one allele from each group's frequencies at every site: half and half."""
+        rng = numpy.random.default_rng(seed)
+        return (rng.binomial(1, self.freqs[first]) + rng.binomial(1, self.freqs[second])).astype(numpy.int8)
+
+    def outsider(self, seed: int) -> numpy.ndarray:
+        return numpy.random.default_rng(seed).binomial(2, self.freqs_outside).astype(numpy.int8)
+
+    def vcf(self, path: Path, copies: numpy.ndarray, *, assembly: str = ASSEMBLY, keep: numpy.ndarray | None = None) -> Path:
+        lengths = {c: next(iter(ASSEMBLY_LENGTHS[assembly][c])) for c in CONTIGS}
+        lines = ["##fileformat=VCFv4.2"]
+        lines += [f"##contig=<ID={c},length={length}>" for c, length in lengths.items()]
+        lines.append('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">')
+        lines.append("\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"]))
+        for i, ((chrom, pos, ref, alt), copy) in enumerate(zip(self.sites.iter_rows(), copies.tolist(), strict=True)):
+            if keep is not None and not keep[i]:
+                continue
+            lines.append(f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t.\tGT\t{GT_TEXT[int(copy)]}")
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
+
+@pytest.fixture(scope="module")
+def made() -> Made:
+    return Made()
+
+
+@pytest.fixture(scope="module")
+def panel(made: Made, tmp_path_factory: pytest.TempPathFactory) -> AncestryPanel:
+    return made.panel(tmp_path_factory.mktemp("panel"))
+
+
+def loaded_person(made: Made, path: Path, copies: numpy.ndarray, **given: object):
+    return load(made.vcf(path, copies, **given))
+
+
+# --- the classifier ---------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("group", sorted(PEOPLE_PER_GROUP))
+def test_each_group_is_named_for_a_person_drawn_from_it(made: Made, panel: AncestryPanel, tmp_path: Path, group: str) -> None:
+    """A person drawn from one group's own frequencies is named that group, and the counts of what was read
+    match the fixture: every site observed, none absent, none unusable."""
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person(group, seed=1))
+    answer = classify_frequency(loaded, panel)
+    assert answer and answer.reason is None
+    assert answer.estimate == group
+    assert answer.method == FREQUENCY_METHOD
+    assert set(answer.probabilities) == set(PEOPLE_PER_GROUP)
+    assert answer.probabilities[group] > 0.99 and answer.margin > 0.98
+    assert sum(answer.probabilities.values()) == pytest.approx(1.0)
+    assert (answer.n_sites_panel, answer.n_sites_used, answer.n_sites_observed) == (made.sites.height,) * 3
+    assert answer.n_sites_absent_as_reference == 0 and answer.n_sites_unusable == 0
+    assert answer.coverage == 1.0
+    assert answer.panel == "synth" and answer.panel_version == "1" and answer.panel_assembly == ASSEMBLY
+    assert answer.panel_content_sha256 == panel.metadata.content_sha256
+    assert answer.group_to_continental == BROAD
+    assert classify_frequency(loaded, panel) == answer, "the same call twice gives the same answer"
+
+
+def _beta_binomial_log_likelihoods(panel: AncestryPanel, copies: numpy.ndarray, prior_alleles: float) -> dict[str, float]:
+    """The same quantity by another road: the beta-binomial through `math.lgamma`, site by site in Python."""
+    counts = panel.counts()
+    frequency = (counts.ac + 0.5) / (counts.an + 1.0)
+    prior_mean = frequency.mean(axis=1)
+    totals = {group: 0.0 for group in panel.groups}
+    for site, copy in enumerate(copies.tolist()):
+        if copy < 0:
+            continue
+        for k, group in enumerate(panel.groups):
+            a = counts.ac[site, k] + prior_alleles * prior_mean[site]
+            b = (counts.an[site, k] - counts.ac[site, k]) + prior_alleles * (1 - prior_mean[site])
+            log_beta = lambda x, y: math.lgamma(x) + math.lgamma(y) - math.lgamma(x + y)  # noqa: E731
+            totals[group] += (
+                math.log(math.comb(2, int(copy))) + log_beta(a + copy, b + 2 - copy) - log_beta(a, b)
+            )
+    return totals
+
+
+def test_the_log_likelihoods_are_the_beta_binomial_ones(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """Recomputed here from the panel's counts through lgamma, and the probabilities from them by hand."""
+    copies = made.person("sardinia", seed=7)
+    answer = classify_frequency(loaded_person(made, tmp_path / "p.vcf", copies), panel)
+    expected = _beta_binomial_log_likelihoods(panel, copies, DEFAULT_PRIOR_ALLELES)
+    for group, value in expected.items():
+        assert answer.log_likelihoods[group] == pytest.approx(value, rel=1e-9)
+    largest = max(expected.values())
+    weights = {g: math.exp((v - largest) / DEFAULT_TEMPERATURE) for g, v in expected.items()}
+    total = sum(weights.values())
+    for group, weight in weights.items():
+        assert answer.probabilities[group] == pytest.approx(weight / total, abs=1e-12)
+
+
+def test_the_prior_shrinks_the_small_group_furthest_and_a_huge_one_erases_the_groups(
+    made: Made, panel: AncestryPanel, tmp_path: Path
+) -> None:
+    """What the prior does, in two readings. In the panel's own counts, the frequency the classifier scores with
+    moves furthest for Sardinia, the group of 12 people, and least for the two of 60 (computed here from the
+    counts). Through the classifier, a heavier prior makes the groups harder to tell apart, and a prior so heavy
+    that every group is the mean leaves nothing between them to read."""
+    counts = panel.counts()
+    raw = counts.ac / counts.an
+    prior_mean = ((counts.ac + 0.5) / (counts.an + 1.0)).mean(axis=1)
+    moved = {}
+    for k, group in enumerate(panel.groups):
+        a = counts.ac[:, k] + 500.0 * prior_mean
+        b = (counts.an[:, k] - counts.ac[:, k]) + 500.0 * (1 - prior_mean)
+        moved[group] = float(numpy.abs(a / (a + b) - raw[:, k]).mean())
+    assert moved["sardinia"] > moved["ireland"] and moved["sardinia"] > moved["japan"]
+
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=11))
+    light = classify_frequency(loaded, panel, prior_alleles=5.0)
+    heavy = classify_frequency(loaded, panel, prior_alleles=500.0)
+    huge = classify_frequency(loaded, panel, prior_alleles=1e8)
+    spread = lambda answer: max(answer.log_likelihoods.values()) - min(answer.log_likelihoods.values())  # noqa: E731
+    assert spread(heavy) < spread(light), "shrinking toward one mean makes the groups harder to tell apart"
+    assert spread(huge) < 0.01 * spread(light), "every group at the mean: nothing left between them"
+    assert (light.prior_alleles, light.fitted_from) == (5.0, "argument")
+
+
+def test_a_higher_temperature_only_flattens_the_probabilities(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("japan", seed=3))
+    plain = classify_frequency(loaded, panel)
+    warm = classify_frequency(loaded, panel, temperature=5_000.0)
+    assert warm.estimate == plain.estimate == "japan"
+    assert warm.log_likelihoods == plain.log_likelihoods
+    assert warm.probabilities["japan"] < plain.probabilities["japan"]
+    assert warm.temperature == 5_000.0 and warm.temperature_fitted is False
+
+
+def test_the_fitted_numbers_come_from_the_panel_when_it_carries_them(made: Made, tmp_path: Path) -> None:
+    """A panel's own entry for the method supplies the prior and the temperature, and the result says where they
+    came from and what they were measured on; a caller's argument overrides it."""
+    fitted = FittedNumbers(
+        method=FREQUENCY_METHOD,
+        parameters={"prior_alleles": 40.0, "temperature": 12.5},
+        basis="chosen for this test, measured on nothing",
+    )
+    panel = made.panel(tmp_path / "panel", fitted=(fitted,))
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=5))
+    answer = classify_frequency(loaded, panel)
+    assert (answer.prior_alleles, answer.temperature) == (40.0, 12.5)
+    assert answer.fitted_from == "panel" and answer.temperature_fitted is True
+    assert answer.fitted_basis == fitted.basis
+    mixed = classify_frequency(loaded, panel, temperature=1.0)
+    assert (mixed.prior_alleles, mixed.temperature) == (40.0, 1.0)
+    assert mixed.fitted_from == "argument" and mixed.temperature_fitted is False
+
+    # Each fitted number is one finite number, as just-dna-compiler stores a fitted row; a panel that gives one as
+    # anything else is refused by name, never passed over for the default.
+    worded = FittedNumbers(method=FREQUENCY_METHOD, parameters={"temperature": "warm"}, basis="not a number")
+    with pytest.raises(ValueError, match="a fitted number is one number"):
+        classify_frequency(loaded, made.panel(tmp_path / "worded", fitted=(worded,)))
+
+
+def test_a_subset_of_the_groups_can_be_asked_for(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("japan", seed=9))
+    two = classify_frequency(loaded, panel, groups=["ireland", "sardinia"])
+    assert set(two.probabilities) == {"ireland", "sardinia"} and two.groups_read == ("ireland", "sardinia")
+    assert two.estimate in {"ireland", "sardinia"}, "the nearest of the groups asked for, never the one left out"
+    with pytest.raises(ValueError, match="no group"):
+        classify_frequency(loaded, panel, groups=["ireland", "atlantis"])
+    with pytest.raises(ValueError, match="at least two groups"):
+        classify_frequency(loaded, panel, groups=["ireland"])
+
+
+# --- the mixture ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("group", sorted(PEOPLE_PER_GROUP))
+def test_a_person_of_one_group_is_fitted_as_that_group(made: Made, panel: AncestryPanel, tmp_path: Path, group: str) -> None:
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person(group, seed=2))
+    answer = group_mixture(loaded, panel)
+    assert answer and answer.estimate == group
+    assert answer.method == MIXTURE_METHOD and answer.proportion_method == MIXTURE_METHOD
+    # Sardinia is 12 people, so its frequencies are the noisiest and some of its share leaks to Ireland.
+    assert answer.proportions[group] > (0.75 if group == "sardinia" else 0.9)
+    assert sum(answer.proportions.values()) == pytest.approx(1.0)
+    assert answer.converged and answer.n_sites_group_unknown == 0
+    assert answer.proportion_errors is None and answer.error_method is None, "no bootstrap was asked for"
+    assert group_mixture(loaded, panel) == answer
+
+
+def test_half_of_each_group_is_fitted_near_half(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """A person with one allele drawn from Ireland's frequencies and one from Japan's at every site: the truth is
+    0.5 and 0.5, which is the fixture's, not the estimator's."""
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.child("ireland", "japan", seed=4))
+    answer = group_mixture(loaded, panel)
+    assert answer.proportions["japan"] == pytest.approx(0.5, abs=0.07)
+    assert answer.proportions["ireland"] + answer.proportions["sardinia"] == pytest.approx(0.5, abs=0.07)
+
+
+def test_the_bootstrap_is_seeded_and_its_errors_are_positive(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.child("ireland", "japan", seed=6))
+    answer = group_mixture(loaded, panel, bootstrap=40, seed=394)
+    assert answer.error_method == "block_bootstrap" and answer.n_bootstrap == 40 and answer.bootstrap_seed == 394
+    assert set(answer.proportion_errors) == set(panel.groups)
+    assert all(error > 0 for error in answer.proportion_errors.values())
+    for group, share in answer.proportions.items():
+        assert answer.proportion_low[group] <= share + 1e-9 <= answer.proportion_high[group] + 2e-9
+    assert group_mixture(loaded, panel, bootstrap=40, seed=394) == answer, "one seed, one answer"
+    other = group_mixture(loaded, panel, bootstrap=40, seed=395)
+    assert other.proportions == answer.proportions and other.proportion_low != answer.proportion_low
+
+
+def test_the_blocks_are_the_stretches_of_the_genome_the_sites_fall_in(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """`n_blocks` is counted here from the fixture's own positions, and the bootstrap draws that many."""
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=8))
+    answer = group_mixture(loaded, panel, bootstrap=5, block_bp=5_000_000)
+    expected = made.sites.select((pl.col("chrom") + ":" + (pl.col("pos") // 5_000_000).cast(pl.String)).alias("b")).n_unique()
+    assert answer.n_blocks == expected and answer.block_bp == 5_000_000
+    assert group_mixture(loaded, panel, bootstrap=5, block_bp=50_000_000).n_blocks < expected
+
+
+def test_the_broad_shares_sum_the_groups_and_their_interval_comes_from_the_summed_draws(
+    made: Made, panel: AncestryPanel, tmp_path: Path
+) -> None:
+    """Ireland and Sardinia both fold onto EUR, so the European share is their sum, and its interval is narrower
+    than the two groups' interval ends added: a draw that gives one of them more gives the other less."""
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.child("ireland", "sardinia", seed=10))
+    answer = group_mixture(loaded, panel, bootstrap=60, seed=1)
+    assert set(answer.broad_shares) == {"EUR", "EAS"}
+    assert answer.broad_shares["EUR"] == pytest.approx(answer.proportions["ireland"] + answer.proportions["sardinia"])
+    assert sum(answer.broad_shares.values()) == pytest.approx(1.0)
+    assert answer.broad_of_group == BROAD
+    members = answer.broad_high["EUR"] - answer.broad_low["EUR"]
+    added = sum(answer.proportion_high[g] - answer.proportion_low[g] for g in ("ireland", "sardinia"))
+    assert members < added
+
+
+def test_a_group_that_folds_onto_no_broad_group_is_summed_apart(made: Made, tmp_path: Path) -> None:
+    labels = {"ireland": "EUR", "japan": "EAS", "sardinia": None}
+    sites = made.genotypes
+    panel = build_counts_panel(
+        sites, made.people,
+        made.groups_frame().with_columns(pl.Series("ancestry", [labels[g] for g in sorted(PEOPLE_PER_GROUP)])),
+        panel="synth", version="1", assembly=ASSEMBLY, panel_dir=tmp_path / "panel", sources=[SOURCE],
+    )
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("sardinia", seed=12))
+    answer = group_mixture(loaded, panel)
+    assert UNASSIGNED_BROAD_GROUP in answer.broad_shares
+    assert answer.broad_shares[UNASSIGNED_BROAD_GROUP] == pytest.approx(answer.proportions["sardinia"])
+    assert answer.group_to_continental["sardinia"] is None, "an empty fold is an answer, never guessed from the name"
+
+
+def test_the_mixture_runs_on_a_panel_of_bare_frequencies(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """Only the frequencies are read, so a frequency-only panel fits the mixture; it gives the same shares as the
+    counts panel it was made from, while the classifier refuses it."""
+    frequencies = panel.frequencies()
+    table = panel.table.select("chrom", "pos", "ref", "alt").with_columns(
+        pl.Series(f"af_{group}", frequencies[:, k]) for k, group in enumerate(panel.groups)
+    )
+    bare = write_panel(
+        tmp_path / "bare", table, panel="bare", version="1", assembly=ASSEMBLY, method="copied from the counts panel",
+        method_version="1", parameters={}, sources=[SOURCE], group_data=GroupData.FREQUENCIES,
+        groups=[
+            PanelGroup(population_index=i + 1, population=g, source_label=g.title(), ancestry=BROAD[g], n_people=None)
+            for i, g in enumerate(panel.groups)
+        ],
+    )
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("japan", seed=13))
+    from_counts = group_mixture(loaded, panel)
+    from_frequencies = group_mixture(loaded, bare)
+    for group in panel.groups:
+        assert from_frequencies.proportions[group] == pytest.approx(from_counts.proportions[group], abs=1e-6)
+    refused = classify_frequency(loaded, bare)
+    assert not refused and refused.reason == "panel_frequencies_only"
+    assert "frequencies_only" in PANEL_ANSWER_REASONS and refused.reason in ANCESTRY_REASONS
+    assert not bare.carries_counts() and bare.carries_counts().reason == "frequencies_only"
+
+
+# --- the unknown answers ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("estimator", [classify_frequency, group_mixture], ids=["classifier", "mixture"])
+def test_too_few_sites_read_is_unknown_with_its_numbers(made: Made, panel: AncestryPanel, tmp_path: Path, estimator) -> None:
+    """A file listing a tenth of the panel's sites: unknown by the site floor, and unknown again by the coverage
+    floor when the count floor is lowered. The counts of what was read are in the answer either way."""
+    keep = numpy.zeros(made.sites.height, dtype=bool)
+    keep[::10] = True
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=14), keep=keep)
+    answer = estimator(loaded, panel)
+    assert not answer and answer.reason == "too_few_sites" and answer.estimate is None
+    assert answer.n_sites_used == int(keep.sum()) and "below the floor" in answer.detail
+    assert answer.n_sites_panel == made.sites.height
+    by_share = estimator(loaded, panel, min_sites=1, coverage_floor=0.5)
+    assert by_share.reason == "too_few_sites" and f"{by_share.coverage:.3f}" in by_share.detail
+    assert estimator(loaded, panel, min_sites=1, coverage_floor=0.05).reason is None
+
+
+@pytest.mark.parametrize("estimator", [classify_frequency, group_mixture], ids=["classifier", "mixture"])
+def test_a_facet_on_another_assembly_is_never_matched(made: Made, panel: AncestryPanel, tmp_path: Path, estimator) -> None:
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=15), assembly="GRCh38")
+    answer = estimator(loaded, panel)
+    assert not answer and answer.reason in {"assembly_mismatch", "assembly_unknown"}
+    assert answer.panel_assembly == ASSEMBLY and answer.estimate is None
+
+
+@pytest.mark.parametrize("estimator", [classify_frequency, group_mixture], ids=["classifier", "mixture"])
+def test_a_panel_of_loadings_alone_is_refused_by_both(made: Made, panel: AncestryPanel, tmp_path: Path, estimator) -> None:
+    from just_vcf.ancestry import PanelAxis
+
+    table = panel.table.select("chrom", "pos", "ref", "alt").with_columns(
+        mean=pl.lit(1.0), std=pl.lit(0.5), load_1=pl.lit(0.1), load_2=pl.lit(-0.2)
+    )
+    loadings = write_panel(
+        tmp_path / "loadings", table, panel="loadings", version="1", assembly=ASSEMBLY, method="made up",
+        method_version="1", parameters={}, sources=[SOURCE],
+        axes=[PanelAxis(axis_index=i, singular_value=2.0, correction=None) for i in (1, 2)],
+    )
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=16))
+    answer = estimator(loaded, loadings)
+    assert not answer and answer.reason == "panel_no_group_data"
+    assert "no_group_data" in PANEL_ANSWER_REASONS and answer.reason in ANCESTRY_REASONS
+
+
+# --- the controls, which must fail -------------------------------------------------------------------------------
+
+
+def test_control_shuffled_group_labels_lose_the_answer(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """The control: the panel's reference people keep their genotypes and swap their group labels round, so its
+    groups no longer describe anyone. A person drawn from Japan's frequencies is then no longer named Japan by
+    either estimator, and the mixture no longer gives one group nearly everything. Watched failing with the
+    positive assertions against the shuffled panel."""
+    rng = numpy.random.default_rng(SEED)
+    shuffled = made.people.with_columns(pl.Series("population", rng.permutation(made.people["population"].to_numpy())))
+    broken = made.panel(tmp_path / "shuffled", people=shuffled)
+    people = {group: loaded_person(made, tmp_path / f"{group}.vcf", made.person(group, seed=17)) for group in panel.groups}
+
+    named = [classify_frequency(loaded, panel).estimate == group for group, loaded in people.items()]
+    assert all(named), "the control's comparison: on the true panel each person is named their own group"
+    assert all(group_mixture(loaded, panel).estimate == group for group, loaded in people.items())
+
+    broken_named = [classify_frequency(loaded, broken).estimate == group for group, loaded in people.items()]
+    assert sum(broken_named) < len(people), "a shuffled panel cannot name people it no longer describes"
+    for group, loaded in people.items():
+        true_answer, broken_answer = classify_frequency(loaded, panel), classify_frequency(loaded, broken)
+        spread = lambda answer: max(answer.log_likelihoods.values()) - min(answer.log_likelihoods.values())  # noqa: E731
+        # Under a fifth of the true panel's spread; what is left is the sampling noise of the shuffled group of
+        # 12 people, not a group that describes anyone.
+        assert spread(broken_answer) < 0.2 * spread(true_answer), "the shuffled groups are nearly one group"
+
+    # The mixture on a shuffled panel still answers — a corner of the simplex fits a set of near-identical
+    # frequency vectors as well as any point does — but it no longer reproduces the shares: for at least one
+    # person their own group all but vanishes. Each shuffled group holds about half the people of the group it is
+    # named after, so a share there is not a milder version of the true one.
+    drops = {
+        group: group_mixture(loaded, panel).proportions[group] - group_mixture(loaded, broken).proportions[group]
+        for group, loaded in people.items()
+    }
+    assert max(drops.values()) > 0.5, drops
+
+
+def test_control_a_person_from_outside_the_panel(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """The control: a person drawn from a fourth population the panel does not hold. The estimators still answer —
+    they are told to place a genome among these groups — but the mixture spreads the person over them instead of
+    giving one group nearly everything, which is what "like this reference group" means. Watched failing with the
+    assertion that the outsider is fitted as one group, as a person of a panel group is."""
+    inside = group_mixture(loaded_person(made, tmp_path / "in.vcf", made.person("japan", seed=18)), panel)
+    outside = group_mixture(loaded_person(made, tmp_path / "out.vcf", made.outsider(seed=19)), panel)
+    assert inside.proportions["japan"] > 0.95
+    assert max(outside.proportions.values()) < 0.9
+    assert outside.estimate is not None, "the nearest groups are named; no membership is claimed"

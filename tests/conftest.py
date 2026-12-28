@@ -18,6 +18,7 @@ OPT_IN = (
     "JUST_VCF_PUBLIC_GENOMES_DIR",
     "JUST_VCF_GIAB_DIR",
     "JUST_VCF_NONHUMAN_DIR",
+    "JUST_VCF_LITE_PANELS_DIR",
 )
 """The variables that point tests at private genomes and real reference data. Each is empty unless the
 shell running pytest sets it: a repo `.env` never opts a run in (the CLI's `load_dotenv` keeps a value
@@ -199,6 +200,14 @@ def public_genomes_dir() -> Path:
     """`JUST_VCF_PUBLIC_GENOMES_DIR`, the consented-public whole genomes the sibling suites use (Zenodo
     18370498 and 19487816, as just-prs caches them), read like `samples_dir`."""
     return _opt_in_dir("JUST_VCF_PUBLIC_GENOMES_DIR")
+
+
+@pytest.fixture(scope="session")
+def lite_panels_dir() -> Path:
+    """`JUST_VCF_LITE_PANELS_DIR`, a directory holding just-dna-lite's own derived ancestry panel files
+    (`gnomad_aims.parquet`), for the opt-in comparison of our estimators with its published results (RM394). Their
+    licences are unreviewed, so nothing from there is ever copied into this repository. Read like `samples_dir`."""
+    return _opt_in_dir("JUST_VCF_LITE_PANELS_DIR")
 
 
 @pytest.fixture(scope="session")

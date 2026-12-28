@@ -76,7 +76,7 @@ people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, a
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
 ## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** building; on branch worktree-agent-a6c72f8ca3ddea0b9, built, merges after RM391 (full suite on both majors) · **Owner:** lead
+**State:** building; on branch merge-rm392, full suite running on both majors · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
 

@@ -200,6 +200,20 @@ read passes the gate itself with no word to the caller. Check whether an ancestr
 not, add one (an added field or warning reason naming the filtered facet), the reading itself unchanged. Test on a
 synthetic `snv_only` facet.
 
+## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
+**State:** after RM390 · **Owner:** lead
+
+Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
+
+(1) RM390 read 12 more admixed people and none passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
+samples puts 13 of 95 ACB and 14 of 55 ASW past it, so HG01881 may stand for a minority rather than alone. Find out how far
+the leave-one-out ratio agrees with a true held-out read (the 13 people read both ways), then read a few of the ACB and ASW
+people it flags; write the expected share of false flags per population in docs/ANCESTRY_PANELS.md. (2) Four queued people are
+unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one person):
+/cache/just-dna-cache/rm390/scripts/runner.sh skips the finished ones, and its worktree path and its 03:00 stop need editing.
+(3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
+the figures with 60 % of sites removed.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

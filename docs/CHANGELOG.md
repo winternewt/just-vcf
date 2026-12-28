@@ -4,6 +4,30 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
+  `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
+  (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's
+  eigenvectors in a file of their own. The metadata has the assembly, method, parameters, sources with their licences, the
+  numbers fitted per method, and per group the source's spelling, a token and the broad group (just-dna-compiler's column
+  names; an empty broad group means none and is never guessed). Hashes cover the content, equal on both polars majors.
+  `load_panel` refuses what does not hold with a reason (`PanelRefused`), and with a reference store finds swapped
+  alleles. `AncestryPanel.carries_counts()` says, with a reason, whether a method that needs sample sizes can run.
+  The layout is not frozen until just-dna-compiler agrees (docs/ANCESTRY_PANELS.md, "A panel's files"). `load_pca_panel`,
+  `panel_paths`, `PcaPanel` and Privé's reference are untouched, and no panel needs rebuilding. Minor.
+- **An admixed person of a population `1000g` holds is not flagged as a rule** (RM390 item 2). Eleven more held-out ACB,
+  ASW, CLM, MXL and PUR people were read and placed: with every site read they sit at 0.63 to 1.14, and none passes 1.3
+  at any level above the coverage floor. HG01881, the ACB person at 1.68, is the outlier: a mixture with a South Asian
+  share the panel holds almost nobody like. `DEFAULT_DISTANCE_CUT` stays 1.3 (errors 34 at 1.2, 26 at 1.3, 36 at 1.4, 55
+  at 1.5). Table and limits in docs/ANCESTRY_PANELS.md, "Held-out people". Documentation only.
+- **`scripts/ancestry_held_out.py` draws each person's removed sites from the seed and their IID** (RM390 item 1).
+  `range` and `curve` handed the draws out in the roster's IID order, so reading one more person redrew everyone whose
+  IID sorted after theirs and docs/ANCESTRY_PANELS.md's tables moved with no change to the code. Each person's draw is
+  now seeded by the seed and the SHA-256 of their IID. RM348's 50 people re-run with the new draws (docs/ANCESTRY_PANELS.md,
+  "Held-out people"): the every-site column is unchanged; with sites removed, over five draws above the floor, 1.3
+  flags 21 of 630 held-in placements (25 under the old draws), every one HG01881's, and misses 5 of 420 Middle Eastern
+  ones (10); 1.5 flags 14 (15) and misses 41 (40). The cut's order is the same, and `DEFAULT_DISTANCE_CUT` stays 1.3.
+  Test: `tests/test_ancestry_held_out_draws.py` (a person's ratio stays put when others join the roster; fails under
+  the position-keyed draw and, for its control, under a draw keyed on the seed alone). No library change.
 - **The reference PCA has public names in `just_vcf.ancestry`: `DEFAULT_MISSING`, `ReferencePCA`, `build_reference_pca`,
   `project_samples` and `standardize`** (RM391). just-dna-lite's shipped code imports the four besides the constructor
   from the private `just_vcf.ancestry._projection`; the public names are the same objects, re-exported. The private
@@ -83,14 +107,16 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 - **`DEFAULT_DISTANCE_CUT` is 1.3, was 1.5** (RM348 item 1, on 50 people held out of `1000g`). The rest of the
   HGDP+1kGP read is done, one person at a time: 25 HGDP people of five populations `1000g` holds, 5 1000 Genomes people
   outside both panels (ACB, PUR, PJL, CHS, IBS) and 20 Middle Easterners, whose group it lacks (docs/ANCESTRY_PANELS.md,
-  "Held-out people", replacing the 35-person tables: `range` draws each person's removed sites by their place in IID
+  "Held-out people", replacing the 35-person tables: `range` then drew each person's removed sites by their place in IID
   order, so every earlier person drew anew). With every site read 29 of the 30 held in sit at 1.04 or less and the
   Middle Easterners at 1.67 or more, so either cut flags the same people, among them an ACB person at 1.68 whom no cut
   below that spares. With sites removed, over five draws at the levels above the coverage floor (40 to 75 % removed;
   these people read about 90 % of the panel, so 80 % removed is under it), 1.3 misses 10 of 420 Middle Eastern
   placements against 40 at 1.5 and flags 25 of 630 held-in ones against 15, 21 of them the ACB person's: a false flag
   withholds, a miss answers wrongly. The fine population holds at 0.77 to 0.90 to the floor and past it (0.87 with
-  every site), the broad group at 1.00, so the coverage floor stays. `within_panel` turns False for an estimate between 1.3 and 1.5 when no `distance_cut`
+  every site), the broad group at 1.00, so the coverage floor stays. The figures here with sites removed are from
+  RM348's own draws; RM390 (above) keyed the draws by IID and re-ran them (1.3 misses 5 and flags 21, 1.5 misses 41 and
+  flags 14), and docs/ANCESTRY_PANELS.md holds the new ones. `within_panel` turns False for an estimate between 1.3 and 1.5 when no `distance_cut`
   is passed. Test: `tests/test_ancestry_range.py::test_the_default_cut_flags_people_the_old_one_let_through` (fails
   under 1.5). Minor (a default's value).
 - **A facet reading no more panel sites than the panel's online loadings is withheld** (RM348 item 2).

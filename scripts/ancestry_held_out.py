@@ -11,7 +11,8 @@ Three steps, each re-runnable from the one before:
   OUT/read.*.tsv names are skipped, whichever shard read them. The PGS Catalog's `.pvar.zst` header gives the facet GRCh38 by its `##contig` lengths (RM380;
   before, its header was not read and the label was null); the dosages are read the way `infer_ancestry` reads them,
   and the steps below project them with the functions it calls (`project_dosage`, `knn_vote`, `pca.panel_fit`).
-- `curve`: RM346's missing-sites curve on them: at each share of the sites removed at random, the projection on the
+- `curve`: RM346's missing-sites curve on them: at each share of the sites removed at random (each person's own draw,
+  from the seed and their IID, so reading more people redraws no one; RM390), the projection on the
   sites read (`project_dosage`) and the one with an unread site at the panel's mean (FRAPOSA's), voted at the fine
   population and the broad group. Printed: the share placed in their own label where the panel has it, and the
   share placed as with every site.
@@ -32,6 +33,7 @@ Each process caps its polars, rayon, tokio and BLAS pools at the physical cores 
     uv run python scripts/ancestry_held_out.py range PANEL_DIR 1000g OUT
 """
 
+import hashlib
 import logging
 import os
 import sys
@@ -148,11 +150,16 @@ def _people(out: Path, panel: str) -> tuple[pl.DataFrame, list[np.ndarray]]:
     return table, [np.load(out / panel / f"{iid}.npy").astype(np.float64) for iid in table["iid"]]
 
 
-def _masks(n_sites: int, n_people: int, seed: int) -> list[np.ndarray]:
+def _iid_key(iid: str) -> int:
+    """A stable integer for an IID: its SHA-256, never Python's `hash()`, which is salted per process."""
+    return int.from_bytes(hashlib.sha256(iid.encode("utf-8")).digest(), "big")
+
+
+def _masks(n_sites: int, iids: list[str], seed: int) -> list[np.ndarray]:
     """One uniform number per site and person: a site is gone at share `level` where its number is below it, so a
-    person loses the same sites and more as the share grows."""
-    rng = np.random.default_rng(seed)
-    return [rng.random(n_sites) for _ in range(n_people)]
+    person loses the same sites and more as the share grows. Each person's numbers come from the seed and their IID
+    alone (RM390), so reading someone else does not redraw them; until RM390 they were handed out in roster order."""
+    return [np.random.default_rng([seed, _iid_key(iid)]).random(n_sites) for iid in iids]
 
 
 @app.command()
@@ -183,7 +190,7 @@ def curve(
     # A person's own label counts as well as the mapped ones: `hgdp_1kg` holds both HGDP's `Yoruba` and 1000 Genomes' `YRI`.
     own = [mapping.get(population, set()) | {population} for population in table["population"]]
     table = table.with_columns(pl.Series("has_population", [bool(names & set(pops.tolist())) for names in own]))
-    draws = _masks(pca.U.shape[0], len(dosages), seed)
+    draws = _masks(pca.U.shape[0], table["iid"].to_list(), seed)
     has_pop = table["has_population"].to_numpy()
     has_sup = table["superpop"].is_in(sorted(set(sups.tolist()))).to_numpy()
     print(
@@ -235,7 +242,7 @@ def range_(
     pca = model.pca
     labels = (model.populations if resolution == "population" else model.superpops).astype(str)
     table, dosages = _people(out, panel)
-    draws = _masks(pca.U.shape[0], len(dosages), seed)
+    draws = _masks(pca.U.shape[0], table["iid"].to_list(), seed)
     rows = []
     for level in (float(x) for x in levels.split(",")):
         for n, (dosage, draw) in enumerate(zip(dosages, draws, strict=True)):

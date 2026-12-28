@@ -205,7 +205,7 @@ synthetic `snv_only` facet.
 
 Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
 
-(1) RM390 read 12 more admixed people and none passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
+(1) Of the 13 admixed people RM390 tables (eleven newly read), only HG01881 passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
 samples puts 13 of 95 ACB and 14 of 55 ASW past it, so HG01881 may stand for a minority rather than alone. Find out how far
 the leave-one-out ratio agrees with a true held-out read (the 13 people read both ways), then read a few of the ACB and ASW
 people it flags; write the expected share of false flags per population in docs/ANCESTRY_PANELS.md. (2) Four queued people are

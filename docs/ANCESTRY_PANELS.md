@@ -794,3 +794,52 @@ whose group labels are shuffled among its reference people (watched failing 2026
 three people is named their own group, on the shuffled one the Sardinian is named Irish, and the likelihood spread
 between groups falls to under a fifth), and a person drawn from a fourth population no panel group holds (watched
 failing: fitted as 0.36/0.38/0.26 where a panel person is fitted as 0.96 to 0.98 of one group).
+
+### Against just-dna-lite's published shares (RM394, measured 2026-12-28)
+
+The mixture was run on the two consented-public genomes against just-dna-lite's own gnomAD v4.1 marker table
+(`gnomad_aims.parquet`, 250,292 markers on GRCh38, frequencies without counts), converted into a frequency-only
+panel of our layout for the run and never copied into this repository: its licence is unreviewed. just-dna-lite's
+figures are its `restore` column in `docs/ancestry/gnomad_admixture.md` (measured 2026-12-23).
+
+| Genome | Group | just-dna-lite | ours | difference |
+|---|---|---|---|---|
+| Zenodo 18370498 (`antonkulaga.vcf`, DeepVariant) | nfe | 0.783 | 0.795 | +0.012 |
+| | fin | 0.168 | 0.164 | −0.004 |
+| | sas | 0.020 | 0.016 | −0.004 |
+| | asj | 0.019 | 0.019 | 0.000 |
+| | mid | 0.010 | 0.007 | −0.003 |
+| | afr, amr, eas | 0.000 | 0.000 | 0.000 |
+| Zenodo 19487816 (`SIMHIFQTILQ.hard-filtered.vcf.gz`, DRAGEN) | nfe | 0.620 | 0.637 | +0.017 |
+| | asj | 0.242 | 0.241 | −0.001 |
+| | mid | 0.087 | 0.079 | −0.008 |
+| | fin | 0.050 | 0.043 | −0.007 |
+| | afr, amr, eas, sas | 0.000 | 0.000 | 0.000 |
+
+So the port gives just-dna-lite's answer: the largest difference over both genomes and all eight groups is 0.017,
+against its own two readings of one genome (`restore` and `truncated`) differing by up to 0.10, and against
+bootstrap intervals about ±0.10 wide for a large share. `tests/test_ancestry_lite_mixture.py` pins it at 0.03,
+above what was measured and far below what would be a different answer.
+
+**Where the two differ, and why ours stands** (D24: matching just-dna-lite checks the port, it is not the goal):
+
+- **More sites are read.** On the DRAGEN genome we read 250,289 of 250,292 markers (124,650 from rows, 125,639
+  from the facet's silence, 3 unusable), where just-dna-lite read 245,127 (124,572 called, 120,555 restored, 5,163
+  absent and not restorable, 2 unreadable). On the DeepVariant genome, 250,236 against 243,728. The difference is
+  its restoration gates: a passing call within 10 kb, nothing dropped by the quality filter, and the hard-region
+  mask. Here the facet's `absence_means` decides (charter invariant 11) and a region file is the caller's to pass
+  (`exclude_regions`); what the two rules do case by case is "Absent sites" above. The shares move by at most
+  0.017 for it on these two genomes.
+- **Both shares lean the same way**: ours gives `nfe` a little more and the small groups a little less on both
+  genomes, which is what reading some 6,000 more sites as reference does to a fit whose other groups carry the
+  alternate allele more often.
+- **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
+  measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
+  passes the map as `exclude_regions`, and the counts in the result say how many sites it took out.
+
+**The classifier could not be compared.** just-dna-lite's European model file (`european_population.npz`, 11
+European groups, 185,292 sites) is not on this machine — only its gnomAD marker table is — and nothing was
+downloaded for this. The classifier is checked against made-up panels with known truth
+(`tests/test_ancestry_frequency.py`) and against the beta-binomial recomputed there; comparing it with
+just-dna-lite's published European probabilities waits for that file, or for a panel of our own over those groups
+(RM402).

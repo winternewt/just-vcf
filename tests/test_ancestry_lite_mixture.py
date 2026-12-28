@@ -48,11 +48,12 @@ PUBLISHED = {
 }
 """just-dna-lite's `restore` shares for the two genomes, from its docs/ancestry/gnomad_admixture.md."""
 
-TOLERANCE = 0.1
-"""How far a share may differ from just-dna-lite's. Its own two readings of one genome (`restore` and `truncated`)
-differ by up to 0.10 for one group, and the readings of absent sites differ between the two libraries
-(docs/ANCESTRY_PANELS.md, "Absent sites"), so anything inside this is the same answer by two roads. A larger
-difference is a finding for docs/ANCESTRY_PANELS.md, not a failure of the fixture."""
+TOLERANCE = 0.03
+"""How far a share may differ from just-dna-lite's. Measured 2026-12-28 (docs/ANCESTRY_PANELS.md, "Against
+just-dna-lite's published shares"): the largest difference over both genomes and all eight groups is 0.017, from
+the two libraries reading absent sites differently. For scale, just-dna-lite's own two readings of one genome
+(`restore` and `truncated`) differ by up to 0.10 for a group. A difference above this floor is a finding for
+docs/ANCESTRY_PANELS.md, not a failure of the fixture."""
 
 
 @pytest.fixture(scope="module")

@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-27, 18:55 CET)
+## Now (2026-12-28, 01:05 CET)
 
 - **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM348 built and merging, RM390 after it; RM383 item 3 on desk #1336; RM371, RM380, RM381 and RM385 to RM388 are done; RM384's PLINK leftovers wait until 2027-01-27), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
@@ -37,7 +37,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Desk #1010 answered, D20:** RM373's freeze fix ships with 0.3.0; no 0.2.3. D16's token grant covered 0.2.2 only: 0.3.0's upload is the person's unless they say so again.
 - **How 0.2.2 went up**, for the next upload: the lead's folder and sha256; the wheel and sdist compared with the tag byte for byte;
   `uv run --no-sync --env-file .env sh -c 'UV_PUBLISH_TOKEN="$PYPI_TOKEN" exec uv publish FILES'`, `--dry-run` first; then PyPI's own hashes and a clean install on polars 1.44.2 and 2.x.
-- **0.3.0 gains ancestry, D21:** the superset of just-dna-lite's models, `docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md`, filed as RM391 to RM397 (1c74fb0, about 7 builder-days; RM391 and RM392 building). The code is ported under MIT (D22: the person has Anton's approval). Panels go to just-dna-compiler's modules (its D42), the layout is being agreed with its pm (655597383: counts, not bare frequencies; per-person PCA coordinates are asked of the person there); lite's pm told, its retirement is theirs.
+- **0.3.0 gains every ancestry method just-dna-lite has** (D21), ported under MIT (D22: the person is a co-author and has Anton Kulaga's approval; its `annotation/restoration.py` is no longer all the person's, so D22 is what licenses it). Scope: `docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md`, filed by the lead as RM391 to RM397 (1c74fb0); RM391 and RM392 built and merging 2026-12-27 night. D24: the vote names the group, a distance cut says "fits none", the frequency likelihood tells close groups apart, even where that differs from lite, whose published answers only check a port. D23: no fallback to a broader group until after phasing (`docs/RESEARCH.md`).
+- **The panel layout (RM393), settled with just-dna-compiler's pm** (655597383, 655600917, 655601658, 655603656; their probe `docs/probes/ANCESTRY_PANEL_LAYOUTS.md`): a panel keeps AC and AN wherever the source publishes them, since the frequency classifier's shrinkage and the ancient mixture's noise term read n itself and cannot run without it; each group carries its source spelling, a token and the broad group it folds onto (my call, so `ancestry.consensus.continental_of`'s keyword rule is not guessed again in every repository; their 0.16 will carry the three fields); a module is another grain, not a copy of our bytes, so a converter sits between, owner open; Privé's reference is 122M rows in their shape, so a local file stays the way in for large panels. Open there, with the person: may a module carry rows about reference people (their PCA coordinates)? Our layout keeps those in a file of their own either way.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).

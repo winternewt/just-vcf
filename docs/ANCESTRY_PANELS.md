@@ -670,6 +670,97 @@ peak of 0.76 GB (0.37 GB of it before the build began, with the genotypes loaded
 `ancestry_groups.csv` without `n_people`. Nothing here writes a module. No panel derived from a source is published before
 that source's terms are read.
 
+## Shares over ancient sources, and an f4 ratio (RM395)
+
+Two methods read a counts panel of the layout above. Both are ported from just-dna-lite (D22), and both say how much of a genome is
+**like a reference group**, never where anyone comes from.
+
+```python
+from pathlib import Path
+from just_vcf.ancestry import ancient_mixture, f4_ratio, load_panel
+
+panel = load_panel(Path("panels"), "ancient_europe", "GRCh38")
+mixture = ancient_mixture(loaded, panel, sources=("whg", "farmer", "steppe"))
+archaic = load_panel(Path("panels"), "archaic", "GRCh38")
+share = f4_ratio(loaded, archaic, source="vindija", sister="altai", outgroup="chimp", baseline="africa")
+```
+
+The panel and group names are the caller's. **No real panel of either kind is built yet** (RM402).
+
+- **`ancient_mixture`** gives least-squares shares over two to eight groups, with each group's sampling noise `f(1-f)/(n-1)` taken
+  off, the interval and standard error of each share (a bootstrap over 5 Mb stretches), and `distance`, the squared frequency
+  difference between the person's own population and the nearest mixture, over heterozygosity. Above `distance_limit` there are no
+  shares: `no_fit`.
+- **`f4_ratio`** gives one share with its error, a jackknife over the same stretches. Four groups take part; three may be single genomes.
+- **Every other unknown** is a reason too: `frequencies_only`, `no_group_data`, `group_missing`, `assembly_unknown`,
+  `assembly_mismatch`, `too_few_sites`, `too_few_blocks` (under 20 stretches), `carriers_only`, and for the ratio `source_not_separated`
+  (its denominator is within three standard errors of 0).
+- **`frequencies_only` holds for the ratio too.** Its formula needs no n, but the floor on baseline alleles (50) cannot be checked
+  without it.
+- **`carriers_only`** is not a second rule for absent sites. A file that lists variants alone, and whose silence is unknown (an exome,
+  a lifted or imputed file), is read only where the person carries `alt`, which biases any comparison of frequencies, and the mixture's
+  distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 75 % of
+  what the panel's frequencies predict, there is no answer. An array, or a file that writes its `0/0` rows, passes.
+
+**One person's limits.**
+
+- The mixture's distance does not see a child of parents from two populations; it can fall below 0 for one. `heterozygosity_excess` does:
+  about 0 for a person of one population, well above it for such a child. Whether to answer is a gate, and gates are RM396's.
+- A sample called from one read a site has no heterozygous sites and gets `no_fit`, whoever it is.
+- A person who is among a source's people is pulled towards it. Leave them out of the counts.
+- An f4 share is as the ratio came out: chance puts it below 0 for a genome with none.
+
+**The numbers that belong to a panel.** `distance_limit`, `min_sites` and `min_alleles` of `ancient_mixture`, `min_sites` and
+`min_baseline_alleles` of `f4_ratio`: each one finite number, taken from the caller, else from the panel's `fitted` entry for the
+method, else from the defaults, which are just-dna-lite's. The limit is 0.06, just above the largest distance among 254
+present-day Europeans on its three sources; 50,000 sites of 166,087 and 90,000 of 185,779, chosen and not measured; 20 alleles in
+every source, 50 in the baseline. The 5 Mb stretch belongs to the methods and is not read from a panel. The numbers were
+found on its panels from AADR v62.0, so RM402's panels should state their own. `distance_limit_from` says which was used.
+
+### Does AADR v66.p1 hold the genomes the ratio needs?
+
+Yes, all four groups, by its individual list and annotation table (`v66.p1_1240K.aadr.patch.PUB.ind` and `.anno`, read 2026-12-28; no
+genotype was read):
+
+| Role | Individuals (group) | Autosomal 1240K sites read, as the table states |
+|---|---|---|
+| source | `Vindija.DG` (`VindijaCave_Neanderthal`): Vindija 33.19, Prüfer et al. 2017 | 1,061,414 |
+| sister | `AltaiNeanderthal_snpAD.DG` (`Altai_Neanderthal`); `AltaiNeanderthal.DG` is the same genome called another way | 1,061,534 |
+| outgroup | `Chimp.REF` (`Chimp`); also `Gorilla.REF`, `Ancestor.REF` | 1,102,442 |
+| baseline | 24 `Yoruba` and 102 `YRI`, all `.DG`. Not the `-o`, `-oRelative` and `-Discovery` groups | not summed |
+
+- **Use the 1240K files, not Human Origins.** Vindija is read at 263,138 sites of `compatibility_HO`, a quarter as many. just-dna-lite kept 185,779
+  of the 1240K's; a quarter of that is under the ratio's floor.
+- just-dna-lite's panel, from v62.0, used `Vindija_snpAD.DG`. v66.p1 has no individual of that name. `Vindija.DG` is the same
+  genome; whether its calls are the same was not checked.
+- `VindijaG1_final.SG` is another, low-coverage Vindija genome, and `Vindija_light.HO` (Human Origins only) a thinned one: neither is
+  the source.
+- `Chagyrskaya8.DG` and `Denisova3_snpAD.DG` are there to try the ratio on: just-dna-lite's scored 100.0 % and 24 %.
+
+### Against just-dna-lite
+
+**Its published results on the two public genomes were not reproduced: its panel files are not on this machine** (looked for by name on every
+mounted disk, 2026-12-28). `tests/test_ancestry_lite_panels.py` makes the comparison when they are put under `JUST_VCF_ANCESTRY_DIR`:
+`ancient_panel.parquet` (sha256 `fd1c98bb…`; not published, built by its `pipelines ancestry build-ancient-panel` from AADR v62.0's Poseidon
+packages) and `neanderthal_panel.parquet` (`e82418c7…`, in its public Hugging Face dataset). The packages are from the Poseidon community archive.
+
+**What was checked instead** (2026-12-28): its own `ancient.py` and `neanderthal.py` at 2eb7ab90 and ours, run on the same made-up counts and
+people. Shares, distance and heterozygosity excess differ by less than 1e-14, and the f4 share likewise.
+
+What differs, and stays (D24):
+
+| | just-dna-lite | Here | Why |
+|---|---|---|---|
+| A site read | its restoration rules | `site_dosages` | "Absent sites" above. It says its shares moved by 0.0003 at most when hard-to-read regions were left out |
+| The f4 error | a jackknife with every stretch weighted alike | weighted by its sites (Busing et al. 1999) | the stretches hold unequal numbers of sites; it is ADMIXTOOLS' rule and the one our PCA uses. 1 to 3 % smaller in the check above |
+| The mixture's interval | draws over stretches in the order of their names as text (`10:…` before `2:…`) | in genome order | the same bootstrap with other draws: ends moved by up to 0.005 |
+| A file whose silence is unknown | refused | refused only if what was read is mostly variants | an array writes its homozygous-reference sites, so nothing is biased |
+| A gVCF | refused | answered | its reference blocks are the caller's own calls |
+| A denominator near 0, few stretches | not checked | `source_not_separated`, `too_few_blocks` | either would be a number that means nothing |
+| The share's range | cut to 0 to 1 for the page | as it came out | what a page shows is the page's |
+| "Read as European" before the mixture answers | built in | not here | a gate, RM396 |
+| How many sources | three | two to eight, any groups of the panel | the method is not tied to Europe |
+
 ## How the panels are checked
 
 `tests/test_ancestry_panels.py`, opt-in through `JUST_VCF_ANCESTRY_DIR`, draws 12 people a group from the panel's own factors and

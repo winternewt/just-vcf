@@ -20,6 +20,15 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   restoration gates, hard-region mask, model files and the Fisher errors stayed behind. A share is always "like this
   reference group", never a statement of descent. Minor.
 
+- **A genome's shares over ancient source groups, and an f4 ratio: `just_vcf.ancestry.ancient_mixture` and `f4_ratio`** (RM395). Both
+  read a facet against a counts panel (`load_panel`) through `site_dosages`, `exclude_regions` included, and are ported from
+  just-dna-lite (D22, docs/PROVENANCE.md). `ancient_mixture` gives least-squares shares with each source's sampling noise taken off,
+  their intervals, and a distance above which there are no shares (`no_fit`). `f4_ratio` gives one share with a block jackknife's
+  error, for a Neanderthal share or any other four groups. Each answers in a type of its own (`AncientMixture`, `F4Ratio`), unknown with
+  a reason: a panel of bare frequencies, a missing group, too few sites or stretches, a file that lists only variants and does not
+  say what its silence means. A share means "like this reference group". No panel ships, and none is built from real data yet (RM402).
+  just-dna-lite's published numbers are not reproduced yet, since its panel files are not on this machine; its code and ours agree on
+  made-up data (docs/ANCESTRY_PANELS.md, "Shares over ancient sources, and an f4 ratio"). Minor.
 - **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
   `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
   (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's

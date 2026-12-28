@@ -6008,6 +6008,10 @@ base, `alt` the counted allele, one of `ASSEMBLY_LENGTHS`' labels, and null for 
 site is unknown there, never a frequency of 0). `AncestryPanel.sites` is the table `site_genotypes.read_site_genotypes`
 reads. Not frozen: version 0 until just-dna-compiler agrees to it.
 
+The ancient mixture and the f4 ratio (RM395) read such a panel and answer with a value, not a frame: `just_vcf.ancestry.AncientMixture` and
+`F4Ratio`, whose fields and reasons (`ANCIENT_MIXTURE_REASONS`, `F4_RATIO_REASONS`, both growing additively) are documented on the
+models. No frame, column or `schema_version` changes.
+
 ## Open questions
 
 Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5 (`end_pos`) and Q6

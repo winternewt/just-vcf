@@ -183,7 +183,7 @@ other non-PASS rows unknown. If no estimate moves past its own error, keep ours 
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
 ## RM400 — An SNV-only facet's silence read at a panel's sites: the estimate says so
-**State:** after RM392 · **Owner:** lead
+**State:** building; one builder does RM398 and RM400 · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
 

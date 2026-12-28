@@ -53,18 +53,33 @@ Per panel site, in this order:
    SNV at its base, and a panel's sites are SNVs, so it is read here as any block (RM303 withholds it
    only from other classes, in `concordance` and `consensus`).
 
+3. **Regions left out** (`exclude_regions`, RM392). A caller may pass a file of regions to leave out,
+   in BED's layout (`atlas.read_bed`: tab-separated `chrom`, 0-based `start`, exclusive `end`, more
+   columns ignored, `#`, `track` and `browser` lines skipped, gzip read through), converted to 1-based
+   closed intervals as it is read; its contig names are mapped as every reader maps them (`chr1` is `1`,
+   `chrM`, `M` and `MT` are `MT`), never by stripping `chr`. A site inside one is **excluded_region**:
+   unknown whatever steps 1 and 2 gave, a row the facet wrote there included. Leaving out only the absent
+   sites inside such a region would keep the carriers the facet lists there and drop those it does not,
+   which biases a reading towards the ALT allele (just-dna-lite's reason for the same rule, its
+   docs/ANCESTRY.md). just-vcf ships no region file; with none, no site is left out.
+
 The panel's first allele is taken as the reference allele; a panel whose first allele is not the
 assembly's REF would turn every absence into the wrong genotype. Panel loaders state where their
-first allele comes from.
+first allele comes from. docs/ANCESTRY_PANELS.md ("Absent sites") compares these rules with
+just-dna-lite's case by case.
 """
 
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
 
 import polars as pl
 
+from just_vcf.atlas import read_bed
 from just_vcf.callset import CLASS_UNSAID, absence_is_reference, class_gate, reads_per_probe, row_class_expr
+from just_vcf.concordance import _covered, _merged_intervals
 from just_vcf.loading import Loaded
+from just_vcf.loaders.text import scan_text_lines
 from just_vcf.schema import AbsenceMeans, BlockKind, VariantClass, canonical_chrom_expr, unstated_sequence_alt
 
 AUTOSOMES: frozenset[str] = frozenset(str(n) for n in range(1, 23))
@@ -94,6 +109,9 @@ class SiteBasis(str, Enum):
     a panel SNV than its silence would (RM302), so unknown. Still rows at the position, so the facet's
     silence is not read there either. Of an array (`Facet.per_probe`), none of its rows there probes an
     SNV (RM303)."""
+    EXCLUDED_REGION = "excluded_region"
+    """The site lies inside a region the caller asked to leave out (`exclude_regions`, RM392): unknown,
+    whatever the facet wrote there or its silence would say."""
 
 
 @dataclass(frozen=True)
@@ -163,11 +181,14 @@ def panel_sites(frame: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> pl.DataFrame:
+def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, exclude_regions: Path | None = None) -> pl.DataFrame:
     """The facet's effect-allele count at each panel site (module docstring has the rules).
 
     One row per site of `sites`, in its order: `site` (the row index in `sites`), `count` (`UInt8`,
-    null when unknown) and `basis` (a `SiteBasis` value).
+    null when unknown) and `basis` (a `SiteBasis` value). `exclude_regions` is a BED file of regions
+    whose sites are left out (`excluded_region`, step 3); a missing file, or a line that is not three
+    tab-separated fields (a contig, a start and an end, whole numbers with 0 <= start <= end), is
+    refused, never read as no region.
     """
     sites = sites.with_row_index("_site")
     keys = sites.lazy().select("_site", "chrom", "pos", "ref_allele", "effect_allele")
@@ -210,7 +231,7 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> pl
     # A facet that carries no SNV: its rows at a panel site say nothing of the panel's SNV (RM302). Nor
     # do an array's rows that probe another class (RM303).
     carried = pl.lit(not facet.snv_not_carried) & (pl.col("_n_own") > 0)
-    return (
+    read = (
         sites.lazy()
         .select("_site")
         .join(per_site, on="_site", how="left")
@@ -238,6 +259,44 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> pl
         .sort("site")
         .collect()
     )
+    if exclude_regions is None:
+        return read
+    inside = _inside_regions(sites, Path(exclude_regions))
+    return read.with_columns(
+        pl.when(inside).then(pl.lit(None, dtype=pl.UInt8)).otherwise(pl.col("count")).alias("count"),
+        pl.when(inside).then(pl.lit(SiteBasis.EXCLUDED_REGION.value)).otherwise(pl.col("basis")).alias("basis"),
+    )
+
+
+def _inside_regions(sites: pl.DataFrame, path: Path) -> pl.Series:
+    """Per site of `sites` (with `_site`, its row index), in that order, whether an interval of the BED
+    file at `path` holds it. The BED's 0-based half-open `[start, end)` is read as 1-based closed
+    `[start + 1, end]` (`atlas.read_bed`), so a site at `pos` is inside where `start < pos <= end`."""
+    intervals = read_bed(path).collect()
+    # Every line that is not a comment, a header or blank must be an interval: `read_bed` reads three
+    # tab-separated fields by name, so a space-separated line, a short one or one with no contig would
+    # otherwise come out as nulls or not at all, and leave out nothing without a word.
+    data_lines = (
+        scan_text_lines(path, "line")
+        .filter(~pl.col("line").str.contains(r"^(?:#|track(?:\s|$)|browser(?:\s|$))") & (pl.col("line").str.strip_chars() != ""))
+        .select(pl.len())
+        .collect()
+        .item()
+    )
+    unread = intervals.filter(
+        pl.any_horizontal(pl.all().is_null())
+        | (pl.col("chrom").str.strip_chars() == "")
+        | (pl.col("pos") < 1)
+        | (pl.col("end_pos") < pl.col("pos") - 1)
+    ).height
+    if unread or data_lines != intervals.height:
+        raise ValueError(
+            f"{path}: {unread + data_lines - intervals.height} region line(s) that are not a tab-separated chrom, start "
+            "and end with 0 <= start <= end"
+        )
+    merged = _merged_intervals(intervals)
+    probe = sites.select("_site", "chrom", pl.col("pos").cast(pl.Int64).alias("_at")).sort("chrom", "_at")
+    return probe.with_columns(_covered(probe, merged)).sort("_site")["_covered"]
 
 
 def _absent_as_reference(loaded: Loaded, facet: Facet, sites: pl.DataFrame) -> pl.LazyFrame:

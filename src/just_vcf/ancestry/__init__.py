@@ -16,6 +16,10 @@ per site against it, `project_samples` places people on it with FRAPOSA's shrink
 Ported from just-prs `ancestry/` (docs/PROVENANCE.md), without its `PRSCatalog` wrappers and without
 its Hugging Face download: a panel is a local path the caller passes. `build_aadr_panel` builds one
 from AADR's Human Origins release (`just_vcf.ancestry.aadr`).
+
+`load_panel` reads a panel of the layout the frequency methods share (RM393, `just_vcf.ancestry.panels`,
+docs/ANCESTRY_PANELS.md; a draft, layout version 0), `build_counts_panel` makes one from people's
+genotypes and `write_panel` from numbers already counted. `load_pca_panel` reads just-prs's layout.
 """
 
 try:
@@ -52,6 +56,31 @@ from just_vcf.ancestry.aadr import (
     region_of,
 )
 from just_vcf.ancestry.consensus import CANONICAL_SUPERPOPS, consensus, continental_of, to_continental
+from just_vcf.ancestry.panels import (
+    COUNTS_METHOD,
+    PANEL_ANSWER_REASONS,
+    PANEL_LAYOUT_VERSION,
+    PANEL_REFUSALS,
+    AncestryPanel,
+    FittedNumbers,
+    GroupCounts,
+    GroupData,
+    PanelAnswer,
+    PanelAxis,
+    PanelGroup,
+    PanelMetadata,
+    PanelRefused,
+    PanelSource,
+    PanelTable,
+    broad_groups,
+    build_counts_panel,
+    load_panel,
+    metadata_sha256,
+    panel_files,
+    population_token,
+    table_sha256,
+    write_panel,
+)
 from just_vcf.ancestry.pca import (
     DEFAULT_COVERAGE_FLOOR,
     DEFAULT_DIM_REF,
@@ -89,6 +118,7 @@ __all__ = [
     "CANONICAL_SUPERPOPS",
     "CONSENSUS_COMBINATIONS",
     "CONSENSUS_READINGS",
+    "COUNTS_METHOD",
     "DEFAULT_COVERAGE_FLOOR",
     "DEFAULT_DIM_REF",
     "DEFAULT_DISTANCE_CUT",
@@ -99,6 +129,9 @@ __all__ = [
     "JACKKNIFE_REASONS",
     "MIN_DISTANCE_REFERENCES",
     "MIN_JACKKNIFE_BLOCKS",
+    "PANEL_ANSWER_REASONS",
+    "PANEL_LAYOUT_VERSION",
+    "PANEL_REFUSALS",
     "PRIVE_ASSEMBLY",
     "PROPORTION_METHODS",
     "QC_QUALIFIERS",
@@ -108,13 +141,26 @@ __all__ = [
     "WITHIN_PANEL_REASONS",
     "AadrBuild",
     "AncestryEstimate",
+    "AncestryPanel",
     "ConsensusWitness",
+    "FittedNumbers",
+    "GroupCounts",
+    "GroupData",
+    "PanelAnswer",
+    "PanelAxis",
     "PanelBuild",
+    "PanelGroup",
+    "PanelMetadata",
+    "PanelRefused",
+    "PanelSource",
+    "PanelTable",
     "PcaPanel",
     "PriveBuild",
     "ReferencePCA",
     "WitnessReading",
+    "broad_groups",
     "build_aadr_panel",
+    "build_counts_panel",
     "build_pca_panel",
     "build_prive_reference",
     "build_reference_pca",
@@ -122,11 +168,17 @@ __all__ = [
     "continental_of",
     "group_label_flag",
     "infer_ancestry",
+    "load_panel",
     "load_pca_panel",
+    "metadata_sha256",
     "panel_assemblies",
+    "panel_files",
+    "population_token",
     "prive_proportions",
     "project_samples",
     "region_of",
     "standardize",
+    "table_sha256",
     "to_continental",
+    "write_panel",
 ]

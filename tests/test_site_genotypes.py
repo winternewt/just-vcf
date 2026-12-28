@@ -1,17 +1,20 @@
 """`site_genotypes.read_site_genotypes`, the panel-site reading ancestry and relatedness share, against a
-facet that carries no allele of a panel site's class (RM302).
+facet that carries no allele of a panel site's class (RM302), and with a file of regions to leave out (RM392).
 
 The facets are small VCFs written here and read through `load`, which counts their `variant_classes`
 from their ALT alleles; the panel is two SNV sites on contig 1. The finer rules (no-calls, split rows,
 absence on the autosomes) are pinned in `tests/test_ancestry.py` through `site_dosages`.
 """
 
+import gzip
 from pathlib import Path
 
 import polars as pl
+import pytest
 
 from just_vcf import FACETS, Loaded, ReferenceStore, load, resolve_ref
 from just_vcf.assembly import ASSEMBLY_LENGTHS
+from just_vcf.schema import BLOCKS, conform
 from just_vcf.site_genotypes import SiteBasis, facet_of, panel_sites, read_site_genotypes
 from test_reference import SEQ, base, homref_table, other, write_fasta
 
@@ -103,3 +106,168 @@ def test_a_facet_that_wrote_no_variant_allele_has_its_rows_read(tmp_path: Path) 
     panel = panel_sites(pl.DataFrame({"chrom": ["1", "1"], "pos": [10, 30], "ref_allele": [ref[10], ref[30]], "effect_allele": [other(ref[10]), other(ref[30])]}))
     got = read_site_genotypes(table, facet_of(table), panel)
     assert list(zip(got["count"].to_list(), got["basis"].to_list(), strict=True)) == [(0, SiteBasis.OBSERVED.value), (None, SiteBasis.ABSENT.value)]
+
+
+# Regions left out (RM392): a BED file the caller passes, 0-based half-open, read as 1-based closed.
+
+REGION_RECORDS = [
+    "1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t0/1",
+    "1\t301\t.\tA\tG\t.\tPASS\t.\tGT\t1/1",
+    "1\t310\t.\tA\tG\t.\tPASS\t.\tGT\t0/1",
+    "MT\t50\t.\tA\tG\t.\tPASS\t.\tGT\t1/1",
+    "MT\t60\t.\tA\tG\t.\tPASS\t.\tGT\t1/1",
+]
+"""Rows at 1:100, 1:301, 1:310, MT:50 and MT:60; nothing at 1:200, 1:300, 1:311 or 1:400."""
+
+REGION_PANEL = panel_sites(
+    pl.DataFrame(
+        {
+            "chrom": ["MT", "1", "1", "1", "1", "1", "1", "1", "chrM"],
+            "pos": [50, 100, 200, 300, 301, 310, 311, 400, 60],
+            "ref_allele": ["A"] * 9,
+            "effect_allele": ["G"] * 9,
+        }
+    )
+)
+"""Out of order on purpose (MT first, `chrM` last), so the answer's order is the panel's, not the BED's."""
+
+REGION_BED = [
+    "# regions to leave out",
+    "track name=hard description=\"two words\"",
+    "chr1\t150\t250\tsegdup",
+    "1\t120\t160",
+    "chr1\t300\t310",
+    "chrM\t49\t50",
+]
+"""Overlapping and unsorted on 1 (121-250 once merged), `chr1` beside `1`, then 1:301-310, `[300, 310)`
+read as 1-based 301 to 310: 1:300 is outside, 1:301 and 1:310 inside, 1:311 outside. `chrM`'s `[49, 50)`
+is MT:50 alone, so MT:60 (the panel's `chrM`) is outside."""
+
+
+def region_genome(path: Path) -> Loaded:
+    lengths = ASSEMBLY_LENGTHS["GRCh37"]
+    lines = [
+        "##fileformat=VCFv4.2",
+        f"##contig=<ID=1,length={next(iter(lengths['1']))}>",
+        f"##contig=<ID=MT,length={next(iter(lengths['MT']))}>",
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        "\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"]),
+        *REGION_RECORDS,
+    ]
+    path.write_text("\n".join(lines) + "\n")
+    return with_columns(load(path), callset_type="wgs", absence_means="weak_reference")
+
+
+def read_regions(loaded: Loaded, regions: Path | None) -> list[tuple[int | None, str]]:
+    got = read_site_genotypes(loaded, facet_of(loaded), REGION_PANEL, exclude_regions=regions)
+    return list(zip(got["count"].to_list(), got["basis"].to_list(), strict=True))
+
+
+OBSERVED, ABSENT_REF, EXCLUDED = SiteBasis.OBSERVED.value, SiteBasis.ABSENT_AS_REFERENCE.value, SiteBasis.EXCLUDED_REGION.value
+WITHOUT_REGIONS = [(2, OBSERVED), (1, OBSERVED), (0, ABSENT_REF), (0, ABSENT_REF), (2, OBSERVED), (1, OBSERVED), (0, ABSENT_REF), (0, ABSENT_REF), (2, OBSERVED)]
+"""The panel read with no region file. MT's rows are read (a row is read on any contig); only an absence
+is limited to the autosomes, and every absent site here is on 1."""
+
+
+def test_sites_inside_a_region_are_left_out_whatever_the_facet_shows(tmp_path: Path) -> None:
+    """RM392. A site inside a region is `excluded_region`, unknown: the observed rows at 1:301, 1:310 and
+    MT:50 as much as the silence at 1:200. Each edge of `[300, 310)` falls on its 1-based side: 1:300
+    (the BED start itself) and 1:311 are outside. `chr1` and `1` are one contig, and so are `chrM` and
+    `MT`. Without a region file the reading is as before (the control)."""
+    loaded = region_genome(tmp_path / "genome.vcf")
+    bed = tmp_path / "regions.bed"
+    bed.write_text("\n".join(REGION_BED) + "\n")
+    assert read_regions(loaded, None) == WITHOUT_REGIONS
+    expected = list(WITHOUT_REGIONS)
+    for at in (0, 2, 4, 5):  # MT:50, 1:200, 1:301, 1:310
+        expected[at] = (None, EXCLUDED)
+    assert read_regions(loaded, bed) == expected
+
+
+def test_a_bed_start_is_the_base_before_the_region(tmp_path: Path) -> None:
+    """The conversion at the edge, both ways: `[300, 310)` leaves 1:300 outside, and `[299, 310)`, one
+    base earlier, takes it. A reader that took BED's start as the first base (no `+ 1`) would read the
+    first as the second and leave 1:300 out."""
+    loaded = region_genome(tmp_path / "genome.vcf")
+    exact, earlier = tmp_path / "exact.bed", tmp_path / "earlier.bed"
+    exact.write_text("1\t300\t310\n")
+    earlier.write_text("1\t299\t310\n")
+    assert read_regions(loaded, exact)[3] == WITHOUT_REGIONS[3]
+    assert read_regions(loaded, earlier)[3] == (None, EXCLUDED)
+
+
+def test_a_region_file_is_read_through_gzip_whatever_its_name(tmp_path: Path) -> None:
+    """GIAB ships its regions gzipped; the file is read by its bytes, so a gzipped file named `.bed`
+    gives the plain file's answer."""
+    loaded = region_genome(tmp_path / "genome.vcf")
+    plain, packed = tmp_path / "regions.bed", tmp_path / "packed.bed"
+    plain.write_text("\n".join(REGION_BED) + "\n")
+    packed.write_bytes(gzip.compress(plain.read_bytes()))
+    assert read_regions(loaded, packed) == read_regions(loaded, plain)
+
+
+def test_a_region_file_of_comments_alone_leaves_out_nothing(tmp_path: Path) -> None:
+    loaded = region_genome(tmp_path / "genome.vcf")
+    empty = tmp_path / "empty.bed"
+    empty.write_text("# nothing\ntrack name=none\n")
+    assert read_regions(loaded, empty) == WITHOUT_REGIONS
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("1\t310\t300\n", ValueError),
+        ("1\t-5\t10\n", ValueError),
+        ("1\tten\t20\n", pl.exceptions.PolarsError),
+        ("1 99 100\n", ValueError),
+        ("1\t99\t100\n1\t100\n", ValueError),
+        ("\t99\t100\n", ValueError),
+    ],
+    ids=["end_before_start", "negative_start", "not_a_number", "space_separated", "two_fields", "no_contig"],
+)
+def test_a_malformed_region_file_is_refused(tmp_path: Path, text: str, error: type[Exception]) -> None:
+    """A line that cannot be an interval is refused, never read as no region; so is a missing file."""
+    loaded = region_genome(tmp_path / "genome.vcf")
+    bad = tmp_path / "bad.bed"
+    bad.write_text(text)
+    with pytest.raises(error):
+        read_regions(loaded, bad)
+    with pytest.raises(FileNotFoundError):
+        read_regions(loaded, tmp_path / "missing.bed")
+
+
+def test_regions_leave_out_an_array_s_probes_and_a_gvcf_s_blocks_too(tmp_path: Path) -> None:
+    """The region file is the caller's: it leaves sites out on every kind of facet. An array's probe row
+    at 1:100 and a gVCF's `ref` block over 1:400 read as before without it, and are left out with it."""
+    loaded = region_genome(tmp_path / "genome.vcf")
+    bed = tmp_path / "regions.bed"
+    bed.write_text("1\t99\t100\n1\t399\t400\n")
+    array = with_columns(loaded, callset_type="array", absence_means="unknown")
+    facet_id = facet_of(loaded).facet_id
+    blocks = pl.LazyFrame(
+        {"facet_id": [facet_id], "chrom": ["1"], "pos": [390], "end_pos": [410], "kind": ["ref"]},
+        schema_overrides={"pos": pl.UInt32, "end_pos": pl.UInt32},
+    )
+    gvcf = with_columns(Loaded(facets=loaded.facets, calls=loaded.calls, blocks=conform(blocks, BLOCKS)), absence_means="blocks")
+    assert read_regions(array, None)[1] == (1, OBSERVED) and read_regions(array, bed)[1] == (None, EXCLUDED)
+    assert read_regions(gvcf, None)[7] == (0, ABSENT_REF) and read_regions(gvcf, bed)[7] == (None, EXCLUDED)
+
+
+def test_a_row_that_failed_its_filters_is_read_as_written(tmp_path: Path) -> None:
+    """RM392 pins the reading docs/ANCESTRY_PANELS.md ("Absent sites") tables against just-dna-lite's, which
+    drops such rows: a `LowQual` `0/1` reads one copy, a `RefCall` `0/0` zero, a `RefCall` `./.` is unusable.
+    None of them is an absence, so a whole genome's silence is read only at the site with no row."""
+    records = [
+        "1\t100\t.\tA\tG\t.\tLowQual\t.\tGT\t0/1",
+        "1\t200\t.\tA\tG\t.\tRefCall\t.\tGT\t0/0",
+        "1\t300\t.\tA\tG\t.\tRefCall\t.\tGT\t./.",
+    ]
+    panel = panel_sites(pl.DataFrame({"chrom": ["1"] * 4, "pos": [100, 200, 300, 400], "ref_allele": ["A"] * 4, "effect_allele": ["G"] * 4}))
+    genome = with_columns(vcf(tmp_path / "filtered.vcf", records), callset_type="wgs", absence_means="weak_reference")
+    got = read_site_genotypes(genome, facet_of(genome), panel)
+    assert list(zip(got["count"].to_list(), got["basis"].to_list(), strict=True)) == [
+        (1, SiteBasis.OBSERVED.value),
+        (0, SiteBasis.OBSERVED.value),
+        (None, SiteBasis.UNUSABLE.value),
+        (0, SiteBasis.ABSENT_AS_REFERENCE.value),
+    ]

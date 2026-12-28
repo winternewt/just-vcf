@@ -927,6 +927,11 @@ above what was measured and far below what would be a different answer.
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
   passes the map as `exclude_regions`, and the counts in the result say how many sites it took out.
+- **The column compared is the one read the way we read these files.** The shares above are just-dna-lite's with
+  the markers its file lists inside hard-to-read regions kept, which is our default reading. Its shipped model
+  (`gnomad_mixture` version 3, its docs/ANCESTRY.md "The two public genomes") leaves those 3,246 and 3,323
+  markers out and reads non-Finnish European 0.792 and 0.628 against our 0.795 and 0.637, Finnish 0.163 and
+  0.046 against 0.164 and 0.043: nearer still, and moved the way reading more sites as reference moves a fit.
 
 **The classifier could not be compared.** just-dna-lite's European model file (`european_population.npz`, 11
 European groups, 185,292 sites) is not on this machine — only its gnomAD marker table is — and nothing was

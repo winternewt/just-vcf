@@ -341,8 +341,8 @@ def test_no_calls_and_left_out_regions_leave_the_fit(world: World, tmp_path: Pat
 
 
 def test_a_site_whose_bases_pair_with_each_other_is_never_used(world: World, mixed: Loaded, tmp_path: Path) -> None:
-    pairs = pl.DataFrame({"ref": list("ATCGACGT"), "alt": list("TAGCCATG")})
-    sites = pl.concat([world.sites.select("chrom", "pos"), pl.concat([pairs] * (N_SITES // 8))], how="horizontal")
+    ref, alt = (pl.Series(name, list(bases) * (N_SITES // 8)) for name, bases in (("ref", "ATCGACGT"), ("alt", "TAGCCATG")))
+    sites = world.sites.with_columns(ref, alt)
     answer = ancient_mixture(mixed, counts_panel(tmp_path, sites, world.counts), min_sites=1, n_bootstrap=2)
     assert answer.n_sites_panel == N_SITES and answer.n_sites_usable == N_SITES // 2
 

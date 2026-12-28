@@ -50,9 +50,9 @@ PUBLISHED = {
 
 TOLERANCE = 0.03
 """How far a share may differ from just-dna-lite's. Measured 2026-12-28 (docs/ANCESTRY_PANELS.md, "Against
-just-dna-lite's published shares"): the largest difference over both genomes and all eight groups is 0.017, from
-the two libraries reading absent sites differently. For scale, just-dna-lite's own two readings of one genome
-(`restore` and `truncated`) differ by up to 0.10 for a group. A difference above this floor is a finding for
+just-dna-lite's published shares"): the largest difference over both genomes and all eight groups is 0.017;
+0.03 was chosen after seeing it. For scale, just-dna-lite's own two readings of one genome
+(`restore` and `truncated`) differ by up to 0.10 for a group. A difference above this limit is a finding for
 docs/ANCESTRY_PANELS.md, not a failure of the fixture."""
 
 

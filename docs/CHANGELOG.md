@@ -4,6 +4,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **An admixed person of a population `1000g` holds is not flagged as a rule** (RM390 item 2). Eleven more held-out ACB,
+  ASW, CLM, MXL and PUR people were read and placed: with every site read they sit at 0.63 to 1.14, and none passes 1.3
+  at any level above the coverage floor. HG01881, the ACB person at 1.68, is the outlier: a mixture with a South Asian
+  share the panel holds almost nobody like. `DEFAULT_DISTANCE_CUT` stays 1.3 (errors 34 at 1.2, 26 at 1.3, 36 at 1.4, 55
+  at 1.5). Table and limits in docs/ANCESTRY_PANELS.md, "Held-out people". Documentation only.
 - **`scripts/ancestry_held_out.py` draws each person's removed sites from the seed and their IID** (RM390 item 1).
   `range` and `curve` handed the draws out in the roster's IID order, so reading one more person redrew everyone whose
   IID sorted after theirs and docs/ANCESTRY_PANELS.md's tables moved with no change to the code. Each person's draw is

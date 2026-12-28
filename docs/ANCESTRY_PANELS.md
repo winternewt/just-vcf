@@ -265,11 +265,46 @@ False, and a caller who withholds on it says nothing about a person the panel do
 the library prefers. On the AADR fold no held-out person reaches 0.85 (0 of 60 flagged at either cut), and 1.3 flags
 0.42 of the people from outside its box against 0.40 at 1.5.
 
-What the cut does not cover: with every site read, HG01881 is flagged at any cut below 1.68, so an admixed person
-whose population the panel holds can still be named beyond its range, and the reason is not settled (ACB's own
-reference samples may sit nearer each other than this person sits to them). The one PUR person sits at 0.82 to 0.99
-to the floor in the first draw (0.70 to 0.99 over all five), under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
-the near side of the cut: these numbers support 1.3 over 1.5 and do not calibrate it further.
+**Admixed people of populations the panel holds** (RM390 item 2, 2026-12-28). HG01881 left the question whether an
+admixed person is flagged as a rule. Eleven more were read from the release's KING-cut list, picked evenly through
+each population's IID order before any was placed, and placed on `1000g` as above. With HG01881 and HG00552 from the 50:
+
+| Person | Population | Broad group, vote | Ratio, every site | Above 1.3 | Range, 40 to 75 % removed (20 draws) | Fine population, ratio | Ratio on `hgdp_1kg` |
+|---|---|---|---|---|---|---|---|
+| HG01881 | ACB | AFR, 1.00 | 1.68 | yes | 1.33 to 1.85 | ACB, 1.75 | 1.73 |
+| HG01887 | ACB | AFR, 1.00 | 0.80 | no | 0.59 to 1.27 | ACB, 0.74 | 0.68 |
+| HG02011 | ACB | AFR, 1.00 | 1.05 | no | 0.85 to 1.21 | ACB, 1.05 | 0.71 |
+| HG02479 | ACB | AFR, 1.00 | 0.63 | no | 0.68 to 1.07 | ACB, 0.63 | 0.81 |
+| NA19702 | ASW | AFR, 1.00 | 0.75 | no | 0.64 to 0.98 | ACB, 0.68 | 0.85 |
+| NA19924 | ASW | AFR, 0.95 | 0.85 | no | 0.79 to 1.09 | ASW, 0.87 | 0.95 |
+| NA20362 | ASW | AFR, 1.00 | 0.70 | no | 0.66 to 0.96 | ASW, 0.69 | 0.92 |
+| HG01114 | CLM | AMR, 1.00 | 0.91 | no | 0.73 to 1.20 | CLM, 0.93 | 1.10 |
+| HG01355 | CLM | AMR, 1.00 | 0.98 | no | 0.65 to 1.12 | CLM, 0.95 | 0.90 |
+| NA19650 | MXL | AMR, 1.00 | 0.76 | no | 0.75 to 1.10 | PUR, 0.75 | 0.94 |
+| HG00552 | PUR | AMR, 1.00 | 0.87 | no | 0.70 to 0.99 | PUR, 0.88 | 1.15 |
+| HG00555 | PUR | AMR, 1.00 | 1.14 | no | 0.75 to 1.15 | PUR, 1.14 | 0.67 |
+| HG01096 | PUR | AMR, 1.00 | 0.93 | no | 0.82 to 1.16 | PUR, 0.93 | 0.86 |
+
+An admixed person of a held population is not flagged as a rule: none of the other 12 is, at any level above the
+floor (0 of 240 placements with sites removed), and HG01881 is the outlier, on both panels. Its offset from its 20
+neighbours says why. As a rough least-squares mix of group centroids in PC space it reads about 0.70 African, 0.15
+South Asian and 0.10 European, where its neighbours' mean reads 0.80 and 0.20 with nothing South Asian, and the other
+six ACB and ASW people read as African and European with at most 0.05 of anything else. The panel holds almost nobody
+of that mixture, so the flag says what it is meant to say (docs/SCHEMA.md: a mixture the panel has nobody like is
+flagged too).
+
+Such people are a minority, not a single case. By a leave-one-out analogue of the ratio on the panel's own stored
+coordinates, a different quantity from the cut's that runs higher (median 1.07), 13 of `1000g`'s 95 ACB samples and
+14 of its 55 ASW ones lie past 1.3. None flagged of 12 bounds the share on held-out people below about 22 % (95 %,
+one-sided), no tighter, and MXL is one person.
+
+The cut stays at 1.3. The 11 new people add 231 held-in placements and no flag at 1.3, 1.4 or 1.5, and two at 1.2: over
+all 861 and the 420 Middle Eastern ones, errors are 34 at 1.2 (31 flags, 3 misses), 26 at 1.3 (21, 5), 36 at 1.4
+(17, 19) and 55 at 1.5 (14, 41). Four Middle Eastern populations are a small sample for the far side: these numbers
+support 1.3 and do not calibrate it further.
+
+The queue held 15 new people. HG01249 (PUR), HG01552 (CLM), NA19727 and NA19796 (MXL) were not read: the reads were
+stopped after 11, with none past 1.14, when each was taking hours on a busy machine.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut

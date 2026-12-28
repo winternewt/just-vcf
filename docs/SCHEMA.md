@@ -5899,7 +5899,9 @@ GenoPred, GPL-3.0, with none of its code).
   `not_requested`), the distance still given. `estimate` still names the group: a Sardinian on `1000g` is
   European, and far. A caller wanting no answer for a person the panel's groups do not hold withholds on
   `within_panel` being False. A person between two groups the panel holds, a recent mixture it has nobody like,
-  lies far from both and is flagged too; `proportions` say the mixture.
+  lies far from both and is flagged too; `proportions` say the mixture. Admixture alone does not
+  flag: of 13 held-out admixed people of populations `1000g` holds (ACB, ASW, CLM, MXL, PUR), one is (RM390,
+  docs/ANCESTRY_PANELS.md).
 - **The default cut** is read off people held out of the panel, real genotypes read through the PLINK 2 loader,
   not drawn people (docs/ANCESTRY_PANELS.md, "Held-out people"): drawn people carry only the panel's stored
   dimensions and sit at another distance than real ones. It is 1.3 since RM348 (50 people held out of `1000g`; 1.5

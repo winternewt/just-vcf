@@ -64,6 +64,29 @@ travel with a panel. The reference people's own PCA coordinates are per-person d
 person. So our layout keeps AC and AN wherever the source has them, says when a panel has frequencies only, and keeps the coordinates in a file
 of their own.
 
+## The module shape, read 2026-12-28
+
+just-dna-compiler's `docs/proposals/PROPOSAL_0_16.md` (sections 1 to 4) replaces what this proposal says above about their shape: a panel is now
+one row per site, as in our files, with each group's counts in a list, and a second table says what each list position means. It is their
+proposal, not released. For the layout of RM393:
+
+- **Our groups table takes their column names**: `population_index`, `population` (the token), `source_label`, `ancestry` (the broad group). Then
+  the converter only splits lists into columns.
+- **An empty `ancestry` means the group folds onto none.** The keyword rule in `continental_of` is for a panel with no groups table at all, never for
+  an empty cell in one that has it.
+- **Sort the sites** by chromosome, position, `ref`, `alt` before drawing blocks: a module's signature ignores row order, so the file's order
+  carries no meaning.
+- **A fitted number belongs to a panel and a method together**, so it is stored with the method's name. In just-dna-lite (fab13cb3): the classifier's
+  prior (60 alleles, chosen by five folds) and its temperature; the vote's temperature (0.447) and its "not close" distance (7.68, whitened units
+  on 30 axes); the ancient mixture's fit cut. Our `DEFAULT_DISTANCE_CUT` (1.3, measured on `1000g`) is of the same kind. The floors on sites read are
+  also tied to a panel's size, some of them chosen and not measured. Neighbours counted, block length and bootstrap draws belong to the method.
+
+**Reading and writing a module is proposed for 0.4.0**, the minor after 0.3.0 (the pm, 2026-12-28); 0.3.0 reads local files and waits for none of it.
+just-dna-compiler agreed to our layout version 0 unchanged (2026-12-28), on one condition: if 0.4.0's scope has not taken the module
+reader by the time they cut their 0.16 (no date yet), their two panel tables leave 0.16.
+Our panel builders write the two tables, from the same run as the local file. Publishing a module is not part of that, and a panel derived from
+gnomAD or the PGS Catalog is published by nobody before its source's terms are read.
+
 ## How the code comes over
 
 As a port, with its tests, under MIT (D22): the person is a co-author of just-dna-lite and has Anton Kulaga's approval. Each port gets its row in

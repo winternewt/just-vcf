@@ -5915,6 +5915,33 @@ GenoPred, GPL-3.0, with none of its code).
   flag) and enter neither mean nor spread. An estimate that cannot say (`prive_qp`'s) does not displace a far one:
   unknown is not within. Where no estimate is within, the far ones answer, and the consensus is far. Rejected: down-weighting a far reading by some factor, which would need a weight nobody measured.
 
+## The frequency path's results: computed, not stored (RM394)
+
+`classify_frequency` and `group_mixture` (`just_vcf.ancestry.frequency`) read a panel of the RM393 layout and
+return `FrequencyClassification` and `GroupMixture`, both `AncestryEstimate`s with fields of their own. Nothing is
+written to a frame, as nowhere on the ancestry path is.
+
+- **Shared with every estimate**: `method` (`frequency_likelihood`, `group_mixture`), `panel`, `panel_assembly`,
+  `facet_ids`, `facet_assembly`, the site counts by origin (`n_sites_panel`, `n_sites_used`, `n_sites_observed`,
+  `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_class_not_carried`,
+  `coverage`), and `estimate` with `reason` exactly one of the two (`too_few_sites`, `panel_frequencies_only`,
+  `panel_no_group_data`, `assembly_unknown`, `assembly_mismatch`).
+- **Both add** `panel_version`, `panel_content_sha256` and `panel_method`, so a stored answer names the panel that
+  produced it, and `groups_read`, the panel groups it answered over.
+- **`FrequencyClassification`**: `probabilities` and `log_likelihoods` per group, `margin`, and the fitted numbers
+  it ran with — `prior_alleles`, `temperature`, `temperature_fitted`, `fitted_from` (`panel`, `argument` or
+  `default`, `FITTED_SOURCES`) and `fitted_basis`. Each fitted number in a panel is one finite number, as
+  just-dna-compiler stores a fitted row; a panel giving one as anything else is refused with a `ValueError`.
+- **`GroupMixture`**: `proportions` with `proportion_method = group_mixture`, and, where a bootstrap ran,
+  `proportion_errors` (the draws' standard deviation), `proportion_low`, `proportion_high` and
+  `error_method = block_bootstrap`; `broad_shares` with `broad_low`, `broad_high` and `broad_of_group`, summed over
+  the broad groups the panel folds its groups onto, `UNASSIGNED_BROAD_GROUP` for those that fold onto none; and
+  what the fit was (`log_likelihood`, `iterations`, `converged`, `n_bootstrap`, `bootstrap_seed`, `block_bp`,
+  `n_blocks`, `af_floor`, `n_sites_group_unknown`).
+
+A broad interval is taken from the draws summed within each draw, never from its members' ends added: within one
+broad group a draw that gives one member more gives another less, so the sum moves far less than its parts.
+
 ## Combining ancestry estimates: computed, not stored (RM5)
 
 `just_vcf.ancestry.consensus(estimates, prior=None, smoothing=1e-3, *, disjoint_panels=())` combines

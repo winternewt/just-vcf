@@ -82,6 +82,8 @@ proposal, not released. For the layout of RM393:
   also tied to a panel's size, some of them chosen and not measured. Neighbours counted, block length and bootstrap draws belong to the method.
 
 **Reading and writing a module is proposed for 0.4.0**, the minor after 0.3.0 (the pm, 2026-12-28); 0.3.0 reads local files and waits for none of it.
+just-dna-compiler agreed to our layout version 0 unchanged (2026-12-28), on one condition: if 0.4.0's scope has not taken the module
+reader by the time they cut their 0.16 (no date yet), their two panel tables leave 0.16.
 Our panel builders write the two tables, from the same run as the local file. Publishing a module is not part of that, and a panel derived from
 gnomAD or the PGS Catalog is published by nobody before its source's terms are read.
 

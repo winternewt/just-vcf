@@ -76,7 +76,7 @@ people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, a
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
 ## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** building; on branch worktree-agent-a6c72f8ca3ddea0b9, built, merges after RM391 (full suite on both majors) · **Owner:** lead
+**State:** building; on branch merge-rm392, full suite running on both majors · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
 
@@ -88,7 +88,7 @@ differ, charter invariants 11 and 9 decide, and the decision is written in docs/
 leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
 
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** building; a builder drafts the layout and its loader, frozen once just-dna-compiler agrees · **Owner:** lead
+**State:** building; built as layout version 0, merged with RM390 on merge-rm390-rm393, full suite next; frozen as version 1 once just-dna-compiler agrees · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 
@@ -116,8 +116,15 @@ A frequency-only panel cannot run two estimators at all (pm, 2026-12-28, ba7217c
 small group toward the average by a prior worth so many alleles and the ancient mixture takes off each source's noise
 f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
 
+just-dna-compiler agreed to layout version 0 as it stands on 2026-12-28 (zulip 655813352; their docs/proposals/PROPOSAL_0_16.md,
+sections 2, 3 and 7): one `alt` per position, `alt` the counted allele, an empty broad group never guessed. They added people
+per group and a table of fitted numbers, one finite number a row; `ref_collection` stays ours. A panel made from a module
+records the module's version and `content_signature` in `sources`. Left before version 1 is frozen: RM394 and RM395 say
+whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
+file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
+
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
-**State:** after RM392 and RM393 · **Owner:** lead
+**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
 
@@ -132,7 +139,7 @@ results on the same panel as a check of the port (D24: matching lite is not the 
 ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
 
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
-**State:** after RM393 · **Owner:** lead
+**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
 

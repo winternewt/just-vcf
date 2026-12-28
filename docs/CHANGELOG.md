@@ -29,6 +29,20 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   say what its silence means. A share means "like this reference group". No panel ships, and none is built from real data yet (RM402).
   just-dna-lite's published numbers are not reproduced yet, since its panel files are not on this machine; its code and ours agree on
   made-up data (docs/ANCESTRY_PANELS.md, "Shares over ancient sources, and an f4 ratio"). Minor.
+- **An estimate that read a filtered genome's silence as reference names the facet** (RM400). A panel read takes the
+  silence of a whole genome cut to its SNVs (`content_filter = snv_only`) as reference by passing `force=True` itself, and
+  nothing told the caller. The reading stays; `AncestryEstimate`, `Relatedness`, `RELATEDNESS_FRAME`, `PEDIGREE_CHECKS`
+  and `SiteDosages` gain `filtered_absence_facets`, the ids of such facets with at least one absent site read so. An uncut
+  genome, a gVCF's reference blocks, and a cut genome that wrote every site read get none. An ancestry `consensus` names those
+  of every estimate it was given. `same_person` answers a bare True, False or None and cannot say it (`relatedness` does),
+  and somalier's rows leave it null. No value changes. Minor (added fields and columns).
+- **A region file reaches every estimate read at a panel's sites** (RM398). `infer_ancestry`, `prive_proportions`,
+  `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take `exclude_regions=`, the BED file
+  `site_dosages` has taken since RM392, keyword-only and `None` by default. The panel sites it took away are counted in
+  the new `AncestryEstimate.n_sites_excluded_region` (0 without a file) and in a new column of that name, last, on
+  `RELATEDNESS_FRAME`, `Relatedness` and `PEDIGREE_CHECKS` (null where a pair was not compared). A file covering too much
+  of a panel gives `too_few_sites`, unknown, and an ancestry estimate's `detail` says how many sites it took. Without a file no
+  existing value changes. `just_vcf.somalier` does not take one. Minor (added arguments, fields and columns).
 - **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
   `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
   (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's

@@ -490,7 +490,7 @@ indel starting at the position, two records) makes the marker unreadable.
 | Whole genome: no row, inside a no-call block (a masked reference's `N` span, RM332) | unknown | no blocks are read; restored by its gates | **differs**; ours stands (the caller saw `N` there) |
 | Whole genome: no row, inside a hard-to-read region | reference until RM392; with `exclude_regions`, `excluded_region` | left out; reference where the map could not be loaded (the mixtures say so in `note`; the European model then refuses) | **differed**; fixed by `exclude_regions` (below) |
 | Any facet: a row inside a hard-to-read region | read until RM392; with `exclude_regions`, `excluded_region` | left out where restoration ran; the `truncated` reading does not read the map | **differed**; fixed by `exclude_regions`, on every facet (below) |
-| Whole genome cut to SNVs (`content_filter = snv_only`) | rows read; no row is reference (the filter's hold is lifted for SNVs, `force=True`) | no content filter is read; such a genome passes its whole-genome count | same in effect |
+| Whole genome cut to SNVs (`content_filter = snv_only`) | rows read; no row is reference (the filter's hold is lifted for SNVs, `force=True`), and the estimate names the facet in `filtered_absence_facets` (RM400) | no content filter is read; such a genome passes its whole-genome count | same in effect |
 | Whole genome cut to indels (`indel_only`) | rows `class_not_carried`, unknown (RM302); no row unknown | no content filter is read; such a genome falls under its site count, so nothing is restored | ours stands (stricter on the rows) |
 | Exome or panel (`wes`, `panel`) | rows read; no row unknown | restoration refused; the placement reads a site with no record as unknown under its 40 % share | same |
 | Whole genome listing under 40 % of a panel's sites | absence read by the type, as above | the placement reads the silence as unknown | **differs**; ours stands (the type, not a count of one panel's sites, says what silence means) |
@@ -566,6 +566,10 @@ space-separated or two-field line, one with no contig), whose start or end is no
 negative or whose end lies before its start: a broken file is never read as no region. A file of comments
 alone leaves out nothing. A site left out is `basis = excluded_region` in `read_site_genotypes`' frame, unknown,
 and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
+
+`infer_ancestry` and `prive_proportions` take the same `exclude_regions` (RM398) and carry the count as
+`AncestryEstimate.n_sites_excluded_region`. The coverage floor still counts the whole panel, so a file that leaves too
+little of it gives `too_few_sites`. `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take it too.
 
 ## A panel's files, layout version 0 (RM393)
 

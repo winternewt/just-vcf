@@ -191,7 +191,7 @@ same. The other 19 were read by the restricted load (RM372, RM380) from `/cache`
 draw, seeded by the seed and the person's IID (`_masks` in the script). Until then `range` and `curve` handed the draws
 out in the roster's IID order, so reading one more person redrew everyone whose IID sorted after theirs, and these
 tables moved with no change to the code: the 35-person tables of 2026-12-25 (5b05733) and RM348's own 50-person ones
-(8982327) each came from a roster's draws that no longer exist. The same 50 dosage files were re-run with the new
+(8982327) each came from draws the script no longer makes. The same 50 dosage files were re-run with the new
 draws; now a person added to the roster changes no one else's row (`tests/test_ancestry_held_out_draws.py`). The
 draw-free column, every site read, is unchanged.
 
@@ -268,7 +268,7 @@ the library prefers. On the AADR fold no held-out person reaches 0.85 (0 of 60 f
 What the cut does not cover: with every site read, HG01881 is flagged at any cut below 1.68, so an admixed person
 whose population the panel holds can still be named beyond its range, and the reason is not settled (ACB's own
 reference samples may sit nearer each other than this person sits to them). The one PUR person sits at 0.82 to 0.99
-to the floor in the first draw (0.70 to 0.95 over all five), under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
+to the floor in the first draw (0.70 to 0.99 over all five), under the cut. Five 1000 Genomes people and four Middle Eastern populations are a small sample for
 the near side of the cut: these numbers support 1.3 over 1.5 and do not calibrate it further.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three

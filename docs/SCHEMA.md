@@ -5940,7 +5940,8 @@ written to a frame, as nowhere on the ancestry path is.
   `error_method = block_bootstrap`; `broad_shares` with `broad_low`, `broad_high` and `broad_of_group`, summed over
   the broad groups the panel folds its groups onto, `UNASSIGNED_BROAD_GROUP` for those that fold onto none; and
   what the fit was (`log_likelihood`, `iterations`, `converged`, `n_bootstrap`, `bootstrap_seed`, `block_bp`,
-  `n_blocks`, `af_floor`, `n_sites_group_unknown`).
+  `n_blocks`, `af_floor`, `n_sites_group_unknown`). `error_reason` (`MIXTURE_ERROR_REASONS`: `not_requested`,
+  `too_few_blocks`) says why an answered mixture carries no errors; null where it carries them.
 
 A broad interval is taken from the draws summed within each draw, never from its members' ends added: within one
 broad group a draw that gives one member more gives another less, so the sum moves far less than its parts.

@@ -30,6 +30,7 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
         "panel_missing",
         "too_few_sites",
         "carriers_only",
+        "group_missing",
         "no_estimates",
         "no_continental_groups",
         "frequencies_only",
@@ -47,6 +48,8 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
   so few sites has no residual for OADP to augment with); `detail` says which.
 - `carriers_only`: the file lists variants and does not say what its silence means, so it was read almost only where
   the person carries `alt` and every frequency read off it leans that way (`_counts_reading.carriers_only`, RM395).
+- `group_missing`: a group the caller asked for is not in the panel (`ancestry.frequency`, as `ancient_mixture` and
+  `f4_ratio` answer it).
 - `no_estimates`: a consensus was asked of estimates none of which answered.
 - `frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
   that sample size (`AncestryPanel.carries_counts()`); no n is assumed for it.

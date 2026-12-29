@@ -31,6 +31,7 @@ from just_vcf.ancestry import (  # noqa: E402
     DEFAULT_TEMPERATURE,
     F4_RATIO_REASONS,
     FREQUENCY_METHOD,
+    MIXTURE_ERROR_REASONS,
     MIXTURE_METHOD,
     PANEL_ANSWER_REASONS,
     UNASSIGNED_BROAD_GROUP,
@@ -48,6 +49,7 @@ from just_vcf.ancestry import (  # noqa: E402
     group_mixture,
     write_panel,
 )
+from just_vcf.ancestry._counts_reading import MIN_BLOCKS  # noqa: E402
 from just_vcf.assembly import ASSEMBLY_LENGTHS  # noqa: E402
 
 SEED = 394
@@ -114,9 +116,12 @@ class Made:
             }
         )
 
-    def panel(self, panel_dir: Path, *, people: pl.DataFrame | None = None, fitted: tuple[FittedNumbers, ...] = ()) -> AncestryPanel:
+    def panel(
+        self, panel_dir: Path, *, people: pl.DataFrame | None = None, fitted: tuple[FittedNumbers, ...] = (), sites: pl.DataFrame | None = None
+    ) -> AncestryPanel:
+        genotypes = self.genotypes if sites is None else self.genotypes.join(sites, on=["chrom", "pos", "ref", "alt"], how="semi")
         return build_counts_panel(
-            self.genotypes,
+            genotypes,
             self.people if people is None else people,
             self.groups_frame(),
             panel="synth",
@@ -168,7 +173,10 @@ def panel(made: Made, tmp_path_factory: pytest.TempPathFactory) -> AncestryPanel
     return made.panel(tmp_path_factory.mktemp("panel"))
 
 
-def loaded_person(made: Made, path: Path, copies: numpy.ndarray, **given: object):
+def loaded_person(made: Made, path: Path, copies: numpy.ndarray, *, sites: pl.DataFrame | None = None, **given: object):
+    if sites is not None:
+        keep = made.sites.join(sites.with_columns(wanted=True), on=["chrom", "pos", "ref", "alt"], how="left")["wanted"].fill_null(False)
+        given = {**given, "keep": keep.to_numpy()}
     return load(made.vcf(path, copies, **given))
 
 
@@ -336,8 +344,12 @@ def test_a_subset_of_the_groups_can_be_asked_for(made: Made, panel: AncestryPane
     two = classify_frequency(loaded, panel, groups=["ireland", "sardinia"])
     assert set(two.probabilities) == {"ireland", "sardinia"} and two.groups_read == ("ireland", "sardinia")
     assert two.estimate in {"ireland", "sardinia"}, "the nearest of the groups asked for, never the one left out"
-    with pytest.raises(ValueError, match="no group"):
-        classify_frequency(loaded, panel, groups=["ireland", "atlantis"])
+    # A group the panel lacks is an answer with its reason, as `ancient_mixture` and `f4_ratio` answer it: which
+    # groups a panel holds is read from the panel, never known by the caller beforehand.
+    for estimator in (classify_frequency, group_mixture):
+        missing = estimator(loaded, panel, groups=["ireland", "atlantis"])
+        assert not missing and missing.reason == "group_missing" and missing.estimate is None
+        assert "has no group atlantis" in missing.detail and missing.groups_read == ("ireland", "atlantis")
     with pytest.raises(ValueError, match="at least two groups"):
         classify_frequency(loaded, panel, groups=["ireland"])
 
@@ -490,6 +502,26 @@ def test_a_panel_of_loadings_alone_is_refused_by_both(made: Made, panel: Ancestr
     answer = estimator(loaded, loadings)
     assert not answer and answer.reason == "no_group_data"
     assert "no_group_data" in PANEL_ANSWER_REASONS and answer.reason in ANCESTRY_REASONS
+
+
+def test_the_errors_are_withheld_where_the_sites_lie_in_too_few_stretches(made: Made, tmp_path: Path) -> None:
+    """A bootstrap over fewer than `MIN_BLOCKS` stretches of the genome draws from the same few stretches every time,
+    so its spread says nothing: the shares answer and the errors are unknown with their reason, never 0 (invariant 9).
+    The fixture's panel, whose sites sit 200 kb apart, is cut here to one 5 Mb stretch of each contig."""
+    one_each = made.sites.with_columns(pl.int_range(pl.len()).over("chrom").alias("rank")).filter(pl.col("rank") < 24).drop("rank")
+    narrow = made.panel(tmp_path / "narrow", sites=one_each)
+    assert narrow.table.height == 72
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=21), sites=one_each)
+    answer = group_mixture(loaded, narrow, n_bootstrap=50, min_sites=50)
+    assert answer and answer.n_blocks < MIN_BLOCKS and answer.n_bootstrap == 50
+    assert answer.error_reason == "too_few_blocks" and answer.error_reason in MIXTURE_ERROR_REASONS
+    assert answer.proportion_errors is None and answer.proportion_low is None and answer.proportion_high is None
+    assert answer.broad_low is None and answer.broad_high is None and answer.error_method is None
+    assert sum(answer.proportions.values()) == pytest.approx(1.0), "the shares themselves still answer"
+
+    wide = group_mixture(loaded_person(made, tmp_path / "w.vcf", made.person("ireland", seed=21)), made.panel(tmp_path / "wide"), n_bootstrap=50)
+    assert wide.n_blocks >= MIN_BLOCKS and wide.error_reason is None and wide.proportion_errors is not None
+    assert group_mixture(loaded, narrow, min_sites=50).error_reason == "not_requested"
 
 
 # --- a file read only where the person carries ALT -----------------------------------------------------------------

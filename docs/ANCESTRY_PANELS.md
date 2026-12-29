@@ -873,8 +873,12 @@ one member more gives another less. It reads frequencies alone, so a frequency-o
 this reference group", which reference groups' allele frequencies explain the genome best. Neither says where anyone
 comes from, neither is clinical, and a person from a population the panel lacks still gets the nearest groups — as a
 mixture of them, or as the nearest one. Both answer unknown with a reason (charter invariant 9): `too_few_sites`
-(`min_sites`, `coverage_floor`), `frequencies_only`, `no_group_data`, `assembly_unknown`,
-`assembly_mismatch`, `carriers_only`.
+(`min_sites`, `coverage_floor`), `frequencies_only`, `no_group_data`, `group_missing`, `assembly_unknown`,
+`assembly_mismatch`, `carriers_only` — the same words the ancient mixture and the f4 ratio answer with. `min_sites`
+comes from the caller, else from the panel's `fitted` entry for the method, else from `FREQUENCY_MIN_SITES`, as those
+two read theirs; a group the panel lacks is `group_missing`, not an exception. Where the sites fitted lie in fewer than
+20 stretches of 5 Mb, the mixture answers its shares with no errors and says why (`error_reason = too_few_blocks`):
+every draw would come from the same few stretches.
 
 **A file read only where the person carries ALT is refused** (`carriers_only`, the check described above for the ancient
 mixture, shared by all four estimators and no second rule for absent sites). Both weigh the genotypes read against the
@@ -890,7 +894,7 @@ coverage floor, so no other gate caught it.
 from the panel's own `fitted` entry for `frequency_likelihood` where it has one, else from the module's
 defaults (60 alleles, temperature 1); every answer says which (`fitted_from`, `fitted_basis`). 60 is just-dna-lite's,
 chosen on its own European panel by the log loss of five folds; on another panel it is a starting point, not a
-measured value. The floors (`DEFAULT_MIN_SITES` 1,000 sites, `DEFAULT_COVERAGE_FLOOR` 0.2) are chosen, not measured
+measured value. The floors (`FREQUENCY_MIN_SITES` 1,000 sites, `DEFAULT_COVERAGE_FLOOR` 0.2) are chosen, not measured
 here.
 
 Tests: `tests/test_ancestry_frequency.py`, on counts panels built from made-up people whose frequencies are known

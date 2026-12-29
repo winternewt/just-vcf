@@ -24,7 +24,7 @@ with SQUAREM and the block bootstrap). Its three ways of reading an absent marke
 hard-region mask and its model files stay behind: the facet's own `absence_means` decides here, and
 `exclude_regions` leaves regions out (`docs/ANCESTRY_PANELS.md`, "Absent sites").
 
-Below `pca.DEFAULT_COVERAGE_FLOOR` of a panel's sites read, or below `DEFAULT_MIN_SITES` of them, both answer
+Below `pca.DEFAULT_COVERAGE_FLOOR` of a panel's sites read, or below `FREQUENCY_MIN_SITES` of them, both answer
 `too_few_sites`: that floor is shared with the PCA placement and is chosen, not measured for these two.
 
 The fitted numbers (the prior's alleles, the temperature) belong to a panel and a method together, so they are
@@ -43,24 +43,26 @@ import polars as pl
 from pydantic import ConfigDict
 from threadpoolctl import threadpool_limits
 
-from just_vcf.ancestry._counts_reading import carriers_only, setting
+from just_vcf.ancestry._counts_reading import BLOCK_BP, MIN_BLOCKS, carriers_only, genome_blocks, setting
 from just_vcf.ancestry.panels import AncestryPanel, broad_groups
 from just_vcf.ancestry.pca import DEFAULT_COVERAGE_FLOOR
 from just_vcf.ancestry.result import AncestryEstimate
 from just_vcf.ancestry.sites import SiteDosages, facet_of, site_dosages
 from just_vcf.loading import Loaded
+from just_vcf.schema import CONTIG_RANK
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "AF_FLOOR",
-    "DEFAULT_BLOCK_BP",
-    "DEFAULT_BOOTSTRAP",
-    "DEFAULT_MIN_SITES",
+    "FREQUENCY_MIN_SITES",
     "DEFAULT_PRIOR_ALLELES",
     "DEFAULT_TEMPERATURE",
     "FITTED_SOURCES",
     "FREQUENCY_METHOD",
+    "MIXTURE_BLOCK_BP",
+    "MIXTURE_BOOTSTRAP",
+    "MIXTURE_ERROR_REASONS",
     "MIXTURE_METHOD",
     "UNASSIGNED_BROAD_GROUP",
     "FrequencyClassification",
@@ -86,19 +88,31 @@ group are not independent draws from one frequency vector, so an unscaled poster
 is (just-dna-lite fitted 158.5 on its European panel). A panel that carries no calibrated temperature therefore gives
 probabilities that only order the groups; `temperature_fitted` is False in that result."""
 
-DEFAULT_MIN_SITES = 1_000
-"""And below this many sites read, whatever the share. Chosen, not measured: just-dna-lite's mixture refused under
-5,000 of its 250,292 markers, itself a chosen floor, and its classifier used a share alone."""
+FREQUENCY_MIN_SITES = 1_000
+"""The fewest sites either estimator answers on, whatever the share, where neither the caller nor the panel states one
+(`setting`, as the two RM395 methods read theirs). Chosen, not measured: just-dna-lite's mixture refused under 5,000 of
+its 250,292 markers, itself a chosen floor, and its classifier used a share alone."""
 
 AF_FLOOR = 1e-3
 """Frequencies are kept this far from 0 and 1 in the mixture: a group's sample showing no copy of an allele does not
 prove the group has none, and a 0 would make one genotype impossible."""
 
-DEFAULT_BLOCK_BP = 5_000_000
-"""The bootstrap's block, in base pairs: whole stretches of a chromosome are drawn, so linked sites travel together."""
+MIXTURE_BLOCK_BP = BLOCK_BP
+"""The bootstrap's block, in base pairs, `_counts_reading`'s own: whole stretches of a chromosome are drawn, so linked
+sites travel together."""
 
-DEFAULT_BOOTSTRAP = 0
+MIXTURE_BOOTSTRAP = 0
 """Bootstrap replicates by default: none. Each replicate is a fresh fit, so the errors are asked for explicitly."""
+
+MIXTURE_ERROR_REASONS: frozenset[str] = frozenset({"not_requested", "too_few_blocks"})
+"""Why an answered mixture carries no errors (`GroupMixture.error_reason`). Grows additively.
+
+- `not_requested`: `n_bootstrap` was 0.
+- `too_few_blocks`: the sites fitted lie in fewer than `MIN_BLOCKS` stretches of the genome (`_counts_reading`'s floor,
+  shared with the two RM395 methods). Every draw then takes from the same few stretches, and the spread of the draws
+  says nothing about how far the shares would move on another reading: unknown, never a 0 (charter invariant 9). The
+  shares themselves still answer.
+"""
 
 UNASSIGNED_BROAD_GROUP = "unassigned"
 """The key `broad_shares` sums under for the panel's groups that fold onto no broad group (a `null` `ancestry` in the
@@ -165,6 +179,8 @@ class GroupMixture(AncestryEstimate):
     broad_of_group: dict[str, str] = {}
     """Which broad group each group was summed under."""
     n_bootstrap: int | None = None
+    error_reason: str | None = None
+    """Why an answered mixture carries no errors (`MIXTURE_ERROR_REASONS`): null where they are there."""
     bootstrap_seed: int | None = None
     block_bp: int | None = None
     n_blocks: int | None = None
@@ -180,22 +196,26 @@ class GroupMixture(AncestryEstimate):
 # --- the shared reading ----------------------------------------------------------------------------------------
 
 
-def _chosen_groups(panel: AncestryPanel, groups: Sequence[str] | None) -> tuple[str, ...]:
-    """The panel groups to answer over, in the panel's own order, or `ValueError` naming what it does not have."""
+def _chosen_groups(panel: AncestryPanel, groups: Sequence[str] | None) -> tuple[tuple[str, ...], str | None]:
+    """The panel groups to answer over, in the panel's own order, and the detail of a group it does not have.
+
+    A group the panel lacks is an answer with `group_missing`, as the two RM395 methods answer it, never an exception:
+    which groups a panel holds is read from the panel, not known by the caller beforehand.
+    """
     known = panel.groups
     if groups is None:
         if len(known) == 1:
             raise ValueError(f"a classification or a mixture needs at least two groups; panel {panel.metadata.panel} has one")
-        return known
+        return known, None
     asked = tuple(groups)
     if len(set(asked)) != len(asked):
         raise ValueError(f"a group is asked for twice: {asked}")
-    unknown = [group for group in asked if group not in known]
-    if unknown:
-        raise ValueError(f"panel {panel.metadata.panel} has no group {', '.join(unknown)}; it has {', '.join(known)}")
     if len(asked) < 2:
         raise ValueError("a classification or a mixture needs at least two groups")
-    return tuple(group for group in known if group in set(asked))
+    unknown = [group for group in asked if group not in known]
+    if unknown:
+        return asked, f"panel {panel.metadata.panel} has no group {', '.join(unknown)}; it has {', '.join(known)}"
+    return tuple(group for group in known if group in set(asked)), None
 
 
 def _panel_fields(panel: AncestryPanel) -> dict[str, object]:
@@ -227,7 +247,7 @@ def _too_few(dosages: SiteDosages, n_panel: int, coverage_floor: float, min_site
     """Why there are too few sites to answer on, or None."""
     coverage = dosages.n_used / n_panel if n_panel else 0.0
     if dosages.n_used < min_sites:
-        return f"{dosages.n_used} of {n_panel} panel sites read, below the floor of {min_sites} sites{dosages.left_out}"
+        return f"{dosages.n_used} of {n_panel} panel sites read, below the floor of {min_sites:.0f} sites{dosages.left_out}"
     if coverage < coverage_floor:
         return f"{dosages.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}{dosages.left_out}"
     return None
@@ -343,7 +363,7 @@ def classify_frequency(
     prior_alleles: float | None = None,
     temperature: float | None = None,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
-    min_sites: int = DEFAULT_MIN_SITES,
+    min_sites: int | None = None,
     exclude_regions: Path | None = None,
 ) -> FrequencyClassification:
     """Which of the panel's groups the facet's genotypes are likeliest under, with a probability for each.
@@ -365,9 +385,12 @@ def classify_frequency(
     The answer is a probability among this panel's groups. It is not a statement of where anyone comes from, and a
     person whose own group the panel lacks still gets the nearest one.
     """
-    chosen = _chosen_groups(panel, groups)
+    chosen, missing = _chosen_groups(panel, groups)
+    floor, _ = setting(panel, FREQUENCY_METHOD, "min_sites", min_sites, FREQUENCY_MIN_SITES)
     facet, dosages, common, refusal = _read(loaded, panel, facet_id, exclude_regions)
     common = {**common, "method": FREQUENCY_METHOD, "groups_read": chosen}
+    if missing is not None:
+        return FrequencyClassification(**common, reason="group_missing", detail=missing)
     if refusal is not None:
         return FrequencyClassification(**common, reason=refusal, detail=_assembly_detail(facet, panel, refusal))
     carried = panel.carries_counts()
@@ -376,7 +399,7 @@ def classify_frequency(
 
     n_panel = panel.table.height
     measured = {**common, **_site_counts(dosages, n_panel)}
-    too_few = _too_few(dosages, n_panel, coverage_floor, min_sites)
+    too_few = _too_few(dosages, n_panel, coverage_floor, floor)
     if too_few is not None:
         return FrequencyClassification(**measured, reason="too_few_sites", detail=too_few)
     carriers = _carriers_only(dosages, panel, n_panel, chosen)
@@ -499,16 +522,6 @@ def _fit(
     return q, current, max_iterations, False
 
 
-def _blocks(chrom: np.ndarray, pos: np.ndarray, block_bp: int) -> np.ndarray:
-    """A block index per site, the sites sorted first: a block is one stretch of `block_bp` of one chromosome.
-
-    The panel's file order carries no meaning (`docs/ANCESTRY_PANELS.md`), so the order is made here and the draws
-    do not move with how a panel happened to be written.
-    """
-    labels = np.char.add(np.char.add(chrom.astype(str), ":"), (pos // block_bp).astype(str))
-    return np.unique(labels, return_inverse=True)[1]
-
-
 def _bootstrap(
     copies: np.ndarray, freqs: np.ndarray, blocks: np.ndarray, start: np.ndarray, replicates: int, seed: int
 ) -> np.ndarray:
@@ -535,12 +548,12 @@ def group_mixture(
     *,
     facet_id: str | None = None,
     groups: Sequence[str] | None = None,
-    n_bootstrap: int = DEFAULT_BOOTSTRAP,
-    block_bp: int = DEFAULT_BLOCK_BP,
+    n_bootstrap: int = MIXTURE_BOOTSTRAP,
+    block_bp: int = MIXTURE_BLOCK_BP,
     seed: int = 0,
     af_floor: float = AF_FLOOR,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
-    min_sites: int = DEFAULT_MIN_SITES,
+    min_sites: int | None = None,
     exclude_regions: Path | None = None,
 ) -> GroupMixture:
     """Fit the facet as a mixture of the panel's groups, holding their frequencies: the shares and their errors.
@@ -553,6 +566,9 @@ def group_mixture(
     With `n_bootstrap` replicates (none by default, else at least 2), blocks of `block_bp` base pairs are drawn with replacement for each: the standard
     deviation of the draws per group is `proportion_errors`, and `proportion_low` and `proportion_high` are their
     2.5th and 97.5th percentiles. `seed` fixes them, so two runs of one call give one answer.
+
+    Where the sites fitted lie in fewer than `MIN_BLOCKS` stretches of the genome, no bootstrap runs and there are no
+    errors: `error_reason` is `too_few_blocks` and the shares still answer (`MIXTURE_ERROR_REASONS`).
 
     `broad_shares` is the same fit summed over the broad groups the panel folds its groups onto; its interval comes
     from the draws summed within each draw, never from its members' ends added.
@@ -567,9 +583,12 @@ def group_mixture(
     """
     if n_bootstrap < 0 or n_bootstrap == 1:
         raise ValueError("n_bootstrap is 0 for no errors, or at least 2: one draw has no spread")
-    chosen = _chosen_groups(panel, groups)
+    chosen, missing = _chosen_groups(panel, groups)
+    floor, _ = setting(panel, MIXTURE_METHOD, "min_sites", min_sites, FREQUENCY_MIN_SITES)
     facet, dosages, common, refusal = _read(loaded, panel, facet_id, exclude_regions)
     common = {**common, "method": MIXTURE_METHOD, "groups_read": chosen}
+    if missing is not None:
+        return GroupMixture(**common, reason="group_missing", detail=missing)
     if refusal is not None:
         return GroupMixture(**common, reason=refusal, detail=_assembly_detail(facet, panel, refusal))
     if panel.metadata.group_data is None:
@@ -577,7 +596,7 @@ def group_mixture(
 
     n_panel = panel.table.height
     measured = {**common, **_site_counts(dosages, n_panel)}
-    too_few = _too_few(dosages, n_panel, coverage_floor, min_sites)
+    too_few = _too_few(dosages, n_panel, coverage_floor, floor)
     if too_few is not None:
         return GroupMixture(**measured, reason="too_few_sites", detail=too_few)
     carriers = _carriers_only(dosages, panel, n_panel, chosen)
@@ -591,27 +610,30 @@ def group_mixture(
     usable = read & known
     n_group_unknown = int(np.count_nonzero(read & ~known))
     measured = {**measured, "n_sites_group_unknown": n_group_unknown}
-    if int(np.count_nonzero(usable)) < min_sites:
+    if int(np.count_nonzero(usable)) < floor:
         return GroupMixture(
             **measured,
             reason="too_few_sites",
             detail=(
                 f"{int(np.count_nonzero(usable))} of {n_panel} panel sites can be fitted "
-                f"({n_group_unknown} read sites have no frequency for a group asked for), below the floor of {min_sites}{dosages.left_out}"
+                f"({n_group_unknown} read sites have no frequency for a group asked for), below the floor of {floor:.0f}{dosages.left_out}"
             ),
         )
 
     freqs = np.clip(frequencies[usable], af_floor, 1.0 - af_floor)
     fitted = dosages.dosage[usable].astype(np.float64)
     q, likelihood, iterations, converged = _fit(fitted, freqs)
-    # The sites are sorted before the blocks are drawn: a panel's file order carries no meaning, so a block, and
-    # with it every draw, must not move with how the panel happened to be written. `sorted_index` carries the
-    # copies and frequencies into the same order.
-    sorted_sites = panel.table.filter(pl.Series(usable)).with_row_index("row").sort("chrom", "pos")
+    # The sites are sorted into genome order before the blocks are drawn, by `_counts_reading.genome_blocks` as the
+    # two RM395 methods draw theirs: a panel's file order carries no meaning, so a block, and with it every draw, must
+    # not move with how the panel happened to be written. `sorted_index` carries the copies and frequencies along.
+    sorted_sites = panel.table.filter(pl.Series(usable)).with_row_index("row").sort(pl.col("chrom").replace_strict(CONTIG_RANK, return_dtype=pl.UInt16), "pos")
     sorted_index = sorted_sites["row"].to_numpy()
-    blocks = _blocks(sorted_sites["chrom"].to_numpy(), sorted_sites["pos"].to_numpy(), block_bp)
-    draws = None
-    if n_bootstrap > 0:
+    blocks = genome_blocks(sorted_sites, block_bp)
+    n_blocks = int(blocks.max()) + 1 if blocks.size else 0
+    draws, error_reason = None, "not_requested" if n_bootstrap == 0 else None
+    if n_bootstrap > 0 and n_blocks < MIN_BLOCKS:
+        error_reason = "too_few_blocks"
+    elif n_bootstrap > 0:
         start = 0.9 * q + 0.1 / len(chosen)  # EM cannot leave an exact zero
         draws = _bootstrap(fitted[sorted_index], freqs[sorted_index], blocks, start, n_bootstrap, seed)
     folds = broad_groups(panel)
@@ -643,7 +665,8 @@ def group_mixture(
         n_bootstrap=n_bootstrap,
         bootstrap_seed=seed,
         block_bp=block_bp,
-        n_blocks=int(blocks.max()) + 1 if blocks.size else 0,
+        n_blocks=n_blocks,
+        error_reason=error_reason,
         af_floor=af_floor,
         log_likelihood=likelihood,
         iterations=iterations,

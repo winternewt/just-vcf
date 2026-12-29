@@ -1,7 +1,7 @@
 """Counts panels of ancient sources and of the archaic genomes, from AADR's 1240K files (RM402).
 
 `just_vcf.ancestry.aadr` builds the PCA panel `aadr_ho` from AADR's Human Origins files. This module builds
-the two **counts** panels (docs/ANCESTRY_PANELS.md, layout version 0) that RM395's methods read, from the
+the two **counts** panels (docs/ANCESTRY_PANELS.md, layout version 1) that RM395's methods read, from the
 1240K files of the same release, because Vindija is read at 1,061,414 of the 1240K sites and only 263,138 of
 the Human Origins ones:
 

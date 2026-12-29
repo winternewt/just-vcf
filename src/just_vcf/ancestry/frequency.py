@@ -1,6 +1,6 @@
 """Two estimators that read a facet against a panel's allele frequencies (RM394, D21 step 2).
 
-Both work on a panel of the layout `ancestry.panels` describes (`load_panel`, layout version 0), read the facet at
+Both work on a panel of the layout `ancestry.panels` describes (`load_panel`, layout version 1), read the facet at
 that panel's sites through `ancestry.sites.site_dosages` — the one absent-site rule of this library, never a second
 one of their own — and answer with an estimate that carries its reason when it is unknown (charter invariant 9):
 

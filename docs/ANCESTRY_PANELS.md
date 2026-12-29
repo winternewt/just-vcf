@@ -676,10 +676,10 @@ lowest complete reading.
 
 `scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`); it prints shares and counts alone.
 
-## A panel's files, layout version 0 (RM393)
+## A panel's files, layout version 1 (RM393)
 
-**A draft, not frozen.** Version 0 may change without notice until it is agreed with just-dna-compiler; it becomes 1 then,
-and a version 0 file is refused from that day. This is the layout the methods of `docs/DECISIONS.md` D21 read: the
+**Agreed with just-dna-compiler on 2026-12-29 and frozen.** A key, a column or a rule added to it is a new version. The draft
+before it, version 0, was in no release, and a file of it is refused. This is the layout the methods of `docs/DECISIONS.md` D21 read: the
 frequency classifier, the group mixture, the ancient mixture, the f4 ratio. The two layouts above are unchanged and are
 still read by their own functions; no panel has to be rebuilt.
 
@@ -692,7 +692,8 @@ genotypes, `write_panel` from numbers already counted. The contract is the files
 | `ancestry_panel_<panel>_<assembly>_sites.parquet` | one row per site |
 | `ancestry_panel_<panel>_<assembly>_people.parquet` | the reference people's PCA eigenvectors, only for a PCA panel |
 
-The people are a file of their own because whether a published module may carry them is with the person. Their file may be
+The people are a file of their own so that a panel can travel without them. The person allowed published reference people in a
+module on 2026-12-29 (just-dna-compiler's D43). Their file may be
 left behind: the panel still loads, and `carries_people()` says `people_file_absent`.
 
 **The sites.** Columns in this order, and no others:
@@ -722,16 +723,23 @@ it with that reason. Counts are never computed back from a frequency.
 genotypes are `load · diag(singular_value) · vᵀ`. Eigenvectors and not coordinates, because the projection on the sites a
 genome was read at (RM346) starts from them.
 
+**With people, both factors are of unit length**: on each axis the squares of `load_j` sum to 1 over the sites, and those of
+`v_j` to 1 over the people. A panel off by more than 1e-6 on any axis is refused (`not_unit_length`): one that lost rows
+after its decomposition, or was scaled otherwise, would place people wrongly with nothing said. The two real panels in
+just-prs's layout, `1000g` and `hgdp_1kg`, hold it within 4e-15 on all 40 axes; the tolerance is chosen, not measured, and is
+just-dna-compiler's too. A lost row whose numbers are all near 0 goes unseen. The loadings are checked also where the people's file
+was left behind; loadings of a panel without people are held to no scale.
+
 **The metadata.** A key not listed here is refused.
 
 | Key | Meaning |
 |---|---|
-| `layout_version` | 0 |
+| `layout_version` | 1 |
 | `panel`, `version`, `assembly` | its name (lower case, digits, `_`), its maker's own version, one of `GRCh36`, `GRCh37`, `GRCh38`, `T2T-CHM13` |
 | `ref_collection` | the refget collection every `ref` was checked against, null where nobody checked |
 | `method`, `method_version`, `parameters` | how it was made, and with what settings |
 | `group_data` | `counts`, `frequencies`, or null for loadings alone |
-| `groups` | a list of `population_index` (1 to N), `population` (the token its columns are named by), `source_label` (the source's spelling), `ancestry`, `n_people` (null where not stated) |
+| `groups` | a list of `population_index` (1 to N), `population` (the token its columns are named by), `source_label` (the source's spelling), `ancestry`, `n_people` (null where not stated), `source_group` (the source's own broader label, verbatim; null where it has none) |
 | `axes` | a list of `axis_index` (1 to N), `singular_value`, `correction` (Privé's shrinkage a PC, null where there is none) |
 | `fitted` | a list of `method`, `parameters`, `basis`: numbers fitted for that method on this panel, and what they were measured on or that they were chosen |
 | `sources` | a list, at least one, of `name`, `version`, `url`, `sha256`, `licence` (as the source states it, null where not known), `licence_reviewed` |
@@ -743,6 +751,8 @@ genome was read at (RM346) starts from them.
 - `ancestry` is AFR, AMR, EAS, EUR, SAS or null. **Null means the group folds onto none**, and is never guessed at from the
   name. `ancestry.consensus.continental_of`'s rule on the name is only for a panel of the older layouts, which has no such
   table (`broad_groups` answers for both).
+- `source_group` is stated for every group or for none, since a vote over a half-filled label has no meaning. It keeps a label
+  `ancestry` has no name for: `hgdp_1kg`'s `MID` is 157 people in 4 populations who fold onto none of the five.
 - A fitted number belongs to a panel and a method together: a classifier's prior and temperature, a vote's temperature and
   its "not close" distance, a mixture's fit cut, a floor on sites read. Neighbours counted, block length and bootstrap
   draws belong to the method and are not stored here.
@@ -759,8 +769,8 @@ wrote, never that it is right.
 file that disagrees with its name, an assembly not in the list, a key or a value out of shape, columns or types that are
 not those the metadata implies, a hash that does not hold; and, in a table wrong when it was hashed, a site twice, a
 chromosome or position not on the assembly, an allele that is not a base, `ac` above `an`, a negative or half-known count,
-more alleles than the group's people carry, a frequency outside 0 to 1, a loading that is no number, a `std` of 0, a
-person twice or of no listed group, rows out of order.
+more alleles than the group's people carry, a frequency outside 0 to 1, a loading that is no number, a `std` of 0, an axis not of unit length beside
+people, a person twice or of no listed group, rows out of order.
 
 **Swapped alleles.** Swapped after writing, they fail the hash. Swapped before it, nothing in the files shows it, and every
 absent site would be read as the wrong genotype: `load_panel(..., reference=store)` compares each `ref` with the assembly's

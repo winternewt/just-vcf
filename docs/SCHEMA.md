@@ -6051,14 +6051,14 @@ The lead's calls, open for the person's veto:
   neighbours are, against what fractions the genome is), as they were in the port's product; the
   consensus is relative support, not a calibrated probability, and `spread` shows where the two part.
 
-## Ancestry panel files: a layout beside the frames (RM393, draft)
+## Ancestry panel files: a layout beside the frames (RM393)
 
 A panel is reference data the caller passes, never a facet, so no frame changes. Its files, columns, metadata and hashes are
-in docs/ANCESTRY_PANELS.md, "A panel's files, layout version 0"; the metadata model is
+in docs/ANCESTRY_PANELS.md, "A panel's files, layout version 1"; the metadata model is
 `just_vcf.ancestry.PanelMetadata`. It follows the frames' conventions: canonical `chrom`, 1-based `pos`, `ref` the assembly's
 base, `alt` the counted allele, one of `ASSEMBLY_LENGTHS`' labels, and null for unknown (a group nothing was read of at a
 site is unknown there, never a frequency of 0). `AncestryPanel.sites` is the table `site_genotypes.read_site_genotypes`
-reads. Not frozen: version 0 until just-dna-compiler agrees to it.
+reads. Frozen as version 1 on 2026-12-29, agreed with just-dna-compiler.
 
 The ancient mixture and the f4 ratio (RM395) read such a panel and answer with a value, not a frame: `just_vcf.ancestry.AncientMixture` and
 `F4Ratio`, whose fields and reasons (`ANCIENT_MIXTURE_REASONS`, `F4_RATIO_REASONS`, both growing additively) are documented on the

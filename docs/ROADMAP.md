@@ -187,7 +187,7 @@ not, add one (an added field or warning reason naming the filtered facet), the r
 synthetic `snv_only` facet.
 
 ## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
-**State:** after RM390 · **Owner:** lead
+**State:** unattended · **Owner:** lead
 
 Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
 

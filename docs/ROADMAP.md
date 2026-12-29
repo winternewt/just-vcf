@@ -235,6 +235,10 @@ on a machine running other agents' suites. just-dna-lite is to drop its own copy
 the parts apart (the load, `site_dosages`, the fit, the bootstrap) and against just-dna-lite's own run on the same genome and
 panel, then cut the largest, with results identical before and after. Before RM397 closes.
 
+Two runs of the same check belong here, since each costs a whole genome: with just-dna-lite's own region map as
+`exclude_regions`, to learn whether its mask explains the 0.017 between its shares and ours (a cause supposed, not measured),
+and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

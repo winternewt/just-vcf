@@ -1031,7 +1031,11 @@ among them, so a temperature fitted on it would be fitted on people who shaped i
 builds `hgdp_1kgp_pca` on GRCh38 from the 3,001 counted people alone, at every fifth of the 243,554 sites the
 `hgdp_1kgp_world` counts panel kept (48,711, near the 51,802 the installed panel carries), 71
 populations after the two merges lite makes (CEU with GBR, the HGDP Tuscans with TSI; the HGDP `Italian`
-sample is renamed `Bergamo`). **224 s and a peak of 2.66 GB**, 16 MB of parquet. Its leave-one-out
+sample is renamed `Bergamo`). The merge is in the panel's own `population` column, as the European counts
+panel does it, and its `label_merges` is therefore empty: merging the label adds the two populations' **votes**
+before the log, where `label_merges` adds their **probabilities** after the softmax, and the first is what
+lite does and what a temperature is then fitted against. **224 s and a peak of 2.66 GB**, 16 MB of parquet.
+It lives on `/cache` beside RM402's, and like them is neither committed nor shipped. Its leave-one-out
 superpopulation accuracy is **0.9933**, against **0.9940** for the installed `hgdp_1kg`: the two panels
 separate the broad groups alike.
 

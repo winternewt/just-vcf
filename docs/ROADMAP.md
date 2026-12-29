@@ -99,21 +99,6 @@ records the module's version and `content_signature` in `sources`. Left before v
 whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
-## RM394 — A frequency classifier and a group mixture with a block bootstrap
-**State:** building; built on worktree-agent-aa4376716bc8412f5, merging with RM395 (one full suite on both majors) · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
-
-Behind `[ancestry]`, on a panel file the caller passes (RM393): (1) the likelihood of a facet's genotypes under each
-group's allele frequencies, small groups shrunk, one temperature, for any set of groups (just-dna-lite's
-`european_population`); (2) maximum-likelihood shares over fixed group frequencies with a block bootstrap and shares
-summed over groups (its `gnomad_mixture`). Ported from lite's ancestry package with its tests (D22), onto our panel layout
-(RM393) and our site reading (RM392), with a docs/PROVENANCE.md row each (path, commit, what was cut or changed). Each answers
-unknown with a reason (too few sites, a panel that does not fit). Controls that must fail: the groups' labels shuffled, a
-person from outside the panel. Done when the two public genomes (Zenodo 18370498, 19487816) give lite's published
-results on the same panel as a check of the port (D24: matching lite is not the goal); where our rule answers otherwise,
-ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
-
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
 **State:** building; built on worktree-agent-a837c240427adb851, merges with RM394 (one full suite on both majors) · **Owner:** lead
 

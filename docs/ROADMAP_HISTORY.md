@@ -2899,3 +2899,20 @@ sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut
 people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
+
+## RM394 — A frequency classifier and a group mixture with a block bootstrap
+**Ended:** 2026-12-29 · done in 933ed10, residuals: RM403, RM404
+**State:** building; built on worktree-agent-aa4376716bc8412f5, merging with RM395 (one full suite on both majors) · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
+
+Behind `[ancestry]`, on a panel file the caller passes (RM393): (1) the likelihood of a facet's genotypes under each
+group's allele frequencies, small groups shrunk, one temperature, for any set of groups (just-dna-lite's
+`european_population`); (2) maximum-likelihood shares over fixed group frequencies with a block bootstrap and shares
+summed over groups (its `gnomad_mixture`). Ported from lite's ancestry package with its tests (D22), onto our panel layout
+(RM393) and our site reading (RM392), with a docs/PROVENANCE.md row each (path, commit, what was cut or changed). Each answers
+unknown with a reason (too few sites, a panel that does not fit). Controls that must fail: the groups' labels shuffled, a
+person from outside the panel. Done when the two public genomes (Zenodo 18370498, 19487816) give lite's published
+results on the same panel as a check of the port (D24: matching lite is not the goal); where our rule answers otherwise,
+ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
+

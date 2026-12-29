@@ -5,6 +5,29 @@ each reset.
 
 Diary: LEAD_DIARY.md (one line a day, written by the retro).
 
+## Now (2026-12-29, 06:10 CET, before the 07:50 shutdown for the power cut)
+
+This section is the present; everything below it is older and is read only when an item sends you there.
+
+- **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). On main: RM390 to RM395, RM398
+  and RM400 (933ed10, full suite green on both majors at 6cdad21).
+- **Running in worktrees under .claude/worktrees/, each told to commit as it goes and stop by 07:00.** After a restart resume
+  each with SendMessage by its id, or read its branch:
+  - RM404, urgent, the fault released in 0.2.2: agent a5a2f5115941e04c4; its own branch for main, and `rm404-023` from v0.2.2.
+    When to ship is desk #1494 (default: with 0.3.0; the lead recommends 0.2.3).
+  - RM396, the weighted vote, the calibration and the gates: agent a760a6b791ab48d68, stacked on RM402.
+  - RM399, non-PASS rows measured: agent ae5cc5282c72c4966.
+- **Built, not merged:** RM402, the real counts panels, `worktree-agent-ae0cb06427c6e4d68`. Its panels are in
+  /cache/just-dna-cache/rm402/panels and are never committed.
+- **Next merge:** RM404's branch for main, RM402 and RM396 on one branch from main, one full suite on both majors side by
+  side (1 h 26 min when the machine was quiet, 2 h 35 min when busy), an agent reading them together first: that reading
+  found RM404's fault. Compare the tested commit with the branch's head before pushing: on 2026-12-29 a commit of two
+  tests had come in after the suite (run afterwards, green).
+- **Free to build:** RM401 (reads of hours each), RM403 (a mixture takes 38 minutes). Then RM397 closes the chain. The panel
+  layout (RM393) is frozen as version 1 once the person answers on the people file, due 2026-12-30.
+- **Kit:** pin v0.8.27; v0.8.28 and v0.8.29 wait for the batch on 2026-12-29 at 16:40 CET.
+- **/data loses writes silently:** nothing is written there. /cache has under 5 GB free.
+
 ## Open
 
 0. **Two polars majors (2026-11-17, CLAUDE.md §4):** every merge runs the full suite on the lock (polars 2.x) and on

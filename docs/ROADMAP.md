@@ -64,7 +64,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** waits until 2026-12-30: version 0 is on main (4b0e578), agreed by just-dna-compiler; frozen as version 1 after the person answers on the people file · **Owner:** lead
+**State:** building; layout version 1 built on rm393-layout-v1, merges after rm396-calibration with one full suite; then the panels on /cache are rewritten as version 1 · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 

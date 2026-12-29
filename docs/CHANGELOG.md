@@ -23,6 +23,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   restoration gates, hard-region mask, model files and the Fisher errors stayed behind. A share is always "like this
   reference group", never a statement of descent. Minor.
 
+- **Counts panels built from the real sources, and a reader that can make them: `just_vcf.loaders.pgen_records`,
+  `just_vcf.ancestry.hgdp`, `just_vcf.ancestry.aadr_sources`** (RM402). polars-bio reads a PLINK 2 fileset one sample
+  at a time and parses the whole `.pvar` at every registration (472 s and 5.1 GB for one sample of HGDP+1kGP; a
+  registration naming all 3,942 did not finish in 35 minutes), so `pgen_records` reads the `.pgen`'s own record index
+  and seeks to the records a panel asks for, decoding each for everybody: 265,272 sites for 3,001 people in 368 s.
+  It decodes only records that carry their genotypes on their own and refuses an LD-compressed one with that reason,
+  never a guess; every representation is checked against what polars-bio reads from the same bytes. On top of it,
+  four panels of layout version 0: `hgdp_1kgp_world` and `hgdp_1kgp_europe` (GRCh38) and, from AADR v66.p1's 1240K
+  files, `aadr_ancient_sources` and `aadr_archaic` (GRCh37, nothing lifted). The group and site rules are ported from
+  just-dna-lite (D22, docs/PROVENANCE.md). `ancestry.aadr._sites` became `aadr_sites`, shared between the builders.
+  **No panel is committed or shipped**: the sources' terms are unreviewed, and each panel says so with
+  `licence_reviewed` false. `ancestry.panel_lift.lift_counts_panel` carries a counts panel to another assembly with
+  this repository's own `lift_positions`, dropping a site that does not lift, crosses a chromosome, lands on the
+  minus strand or collides, and turning a group's `ac` into `an - ac` where the target's base is the old `alt`; the
+  new panel's `parameters` say what the lift lost. On the lifted GRCh38 panels the public genome of Zenodo 19487816
+  gives a Neanderthal share of 0.0209 ± 0.0033 and six held-out Yoruba give 0.000 ± 0.002. Counts, timings and the
+  first results are in docs/ANCESTRY_PANELS.md. Minor.
 - **A genome's shares over ancient source groups, and an f4 ratio: `just_vcf.ancestry.ancient_mixture` and `f4_ratio`** (RM395). Both
   read a facet against a counts panel (`load_panel`) through `site_dosages`, `exclude_regions` included, and are ported from
   just-dna-lite (D22, docs/PROVENANCE.md). `ancient_mixture` gives least-squares shares with each source's sampling noise taken off,

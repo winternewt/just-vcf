@@ -59,6 +59,9 @@ class Variant:
     pairs: list[tuple[int, int] | None] = field(default_factory=list)
     """Mode 0x10, a site of two ALTs: one allele-index pair per sample (lower index first, None missing), written as
     a multi-allelic record; `codes` is then derived from it and not read."""
+    written: tuple[int, bytes] | None = None
+    """Mode 0x10: the record's type and bytes as `difflist_record`, `one_bit_record` or `ld_record` made them,
+    in place of the dense hardcalls `codes` would be written as. `codes` still says what the record means."""
 
 
 def _hardcalls(codes: list[int]) -> bytes:
@@ -93,8 +96,68 @@ def _multiallelic(pairs: list[tuple[int, int] | None]) -> tuple[list[int], bytes
     return codes, track
 
 
+def _varint(value: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def _packed(values: list[int], width: int) -> bytes:
+    data = bytearray((len(values) * width + 7) // 8)
+    for index, value in enumerate(values):
+        data[index * width // 8] |= value << (index * width % 8)
+    return bytes(data)
+
+
+def _difflist(entries: list[tuple[int, int]], samples: int) -> bytes:
+    """A PGEN difflist over `entries`, sample index and category, rising: its length, one starting index per
+    group of 64, each group's delta-byte count but the last's, the categories two bits each, then the deltas."""
+    if entries != sorted(entries) or len({index for index, _ in entries}) != len(entries):
+        raise ValueError("a difflist's sample indices rise, each once")
+    if not entries:
+        return _varint(0)
+    width = 1 if samples <= 1 << 8 else 2 if samples <= 1 << 16 else 3 if samples <= 1 << 24 else 4
+    groups = [entries[start : start + 64] for start in range(0, len(entries), 64)]
+    starts = b"".join(group[0][0].to_bytes(width, "little") for group in groups)
+    deltas = [b"".join(_varint(group[i][0] - group[i - 1][0]) for i in range(1, len(group))) for group in groups]
+    sizes = bytes(len(part) - 63 for part in deltas[:-1])
+    values = _packed([category for _, category in entries], 2)
+    return _varint(len(entries)) + starts + sizes + values + b"".join(deltas)
+
+
+def difflist_record(codes: list[int], common: int) -> tuple[int, bytes]:
+    """A mode 0x10 record holding one common category and a difflist of the samples that depart from it.
+
+    `common` is 0, 2 or 3, which PGEN writes as record types 4, 6 and 7 (`common + 4`); 1 is reserved.
+    """
+    if common not in (0, 2, 3):
+        raise ValueError("a common-category record holds category 0, 2 or 3")
+    return common + 4, _difflist([(i, code) for i, code in enumerate(codes) if code != common], len(codes))
+
+
+def one_bit_record(codes: list[int], lower: int, higher: int) -> tuple[int, bytes]:
+    """A mode 0x10 one-bit record: a byte naming two categories, a bit per sample choosing between them, then a
+    difflist of whoever is neither."""
+    if not 0 <= lower < higher <= 3:
+        raise ValueError("the two categories rise and lie in 0 to 3")
+    bits = [code == higher for code in codes]
+    body = bytes([lower * 4 + (higher - lower)]) + _bitarray(bits)
+    return 1, body + _difflist([(i, code) for i, code in enumerate(codes) if code not in (lower, higher)], len(codes))
+
+
+def ld_record(codes: list[int], previous: list[int]) -> tuple[int, bytes]:
+    """A mode 0x10 record holding a difflist against the variant before it (type 2)."""
+    return 2, _difflist([(i, code) for i, (code, was) in enumerate(zip(codes, previous)) if code != was], len(codes))
+
+
 def _record(variant: Variant) -> tuple[int, bytes]:
     """A mode 0x10 record and its type."""
+    if variant.written is not None:
+        return variant.written
     if variant.pairs:
         codes, track = _multiallelic(variant.pairs)
         return 0x08, _hardcalls(codes) + track

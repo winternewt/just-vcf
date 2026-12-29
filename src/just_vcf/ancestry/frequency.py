@@ -68,6 +68,8 @@ __all__ = [
     "FrequencyClassification",
     "GroupMixture",
     "classify_frequency",
+    "genotype_log_tables",
+    "group_log_likelihoods",
     "group_mixture",
 ]
 
@@ -330,6 +332,40 @@ def _scores(copies: np.ndarray, tables: np.ndarray) -> np.ndarray:
     return total
 
 
+def genotype_log_tables(
+    panel: AncestryPanel, groups: Sequence[str], prior_alleles: float, *, keep: np.ndarray | None = None
+) -> np.ndarray:
+    """`log P(genotype | group)` for 0, 1 and 2 copies of `alt`: (3, sites, groups), `groups` in the order given.
+
+    The prior each group is shrunk toward is the mean over *these* groups of their own frequencies, taken over
+    the panel's whole site table before `keep` cuts it: a site a person did not read still says what the groups
+    look like at the sites they did. `keep` is a boolean over the panel's sites, the sites a reading kept.
+
+    `classify_frequency` calls this for one person; a calibration run (`scripts/ancestry_calibrate.py`) calls it
+    once per candidate `prior_alleles` and cuts the tables per person, so the numbers it fits on are the
+    library's own.
+    """
+    counts = panel.counts()
+    index = [panel.groups.index(group) for group in groups]
+    ac = counts.ac[:, index].astype(np.float64)
+    an = counts.an[:, index].astype(np.float64)
+    prior_mean = _prior_mean(ac, an)
+    if keep is None:
+        return _log_tables(ac, an, prior_mean, prior_alleles)
+    return _log_tables(ac[keep], an[keep], prior_mean[keep], prior_alleles)
+
+
+def group_log_likelihoods(tables: np.ndarray, copies: np.ndarray) -> np.ndarray:
+    """One person's summed log-likelihood under each group, `tables` already cut to the sites `copies` covers.
+
+    `copies` is that person's copies of `alt` at those sites, 0, 1 or 2. Their differences order the groups;
+    the probabilities a reader reports come of dividing them by a temperature (`_posterior`).
+    """
+    if copies.shape[0] != tables.shape[1]:
+        raise ValueError(f"{copies.shape[0]} genotypes against {tables.shape[1]} sites of the tables")
+    return _scores(copies, tables)
+
+
 def _posterior(scores: np.ndarray, temperature: float) -> np.ndarray:
     """Probabilities over the groups from log-likelihoods divided by the temperature."""
     scaled = (scores - scores.max()) / temperature
@@ -414,13 +450,9 @@ def classify_frequency(
     )
     stored = panel.fitted_for(FREQUENCY_METHOD)
     temperature_fitted = stored is not None and temperature is None and "temperature" in stored.parameters
-    counts = panel.counts()
-    index = [panel.groups.index(group) for group in chosen]
-    ac = counts.ac[:, index].astype(np.float64)
-    an = counts.an[:, index].astype(np.float64)
     read, copies = _read_genotypes(dosages)
-    tables = _log_tables(ac[read], an[read], _prior_mean(ac, an)[read], numbers["prior_alleles"])
-    scores = _scores(copies, tables)
+    tables = genotype_log_tables(panel, chosen, numbers["prior_alleles"], keep=read)
+    scores = group_log_likelihoods(tables, copies)
     probabilities = _posterior(scores, numbers["temperature"])
     order = sorted(range(len(chosen)), key=lambda k: (-probabilities[k], chosen[k]))
     leader, runner_up = order[0], order[1]

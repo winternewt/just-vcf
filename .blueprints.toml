@@ -101,6 +101,11 @@ cmd = "sh kit:bin/py.sh kit:drivers/pypi/watch-pypi.py"
 [seat.lead.watch.trunk-ahead]
 cmd = "sh kit:drivers/git/watch-remote.sh --ahead --every 120"
 
+# The plan's mirror on the person's private forge board, kept in step after each landing (the kit's L258; its lead asked
+# for it 2026-12-29, from kit v0.8.27 on).
+[seat.lead.watch.mirror]
+cmd = "sh kit:bin/py.sh kit:bin/plan-mirror.py watch"
+
 [seat.lead.zulip]
 pool = "~/.config/agent-seat-blueprints/zulip/pool"
 

@@ -187,8 +187,9 @@ Severity: high · Status: not started; found by the review of RM394 and RM395 (2
 means (an exome, a lifted or imputed file, one of unknown type), only where the person carries `alt`. Reproduced on the
 v0.2.2 source with 20 made-up people of one of two close groups (Fst 0.01), the other carrying `alt` 8 % more often: the
 nearest neighbours named the wrong group for 18 of 20 and Privé's method for all 20; read whole, none. With the groups far
-apart the name stays right and a share drops from 0.99 to 0.90. `within_panel` was False for all 20, which warns of it;
-Privé's method says nothing. The fix is the shared check of RM394 and RM395: such a file gets no answer, reason
+apart the name stays right and a share drops from 0.99 to 0.90. 0.2.2 gives no sign of it: `within_panel` and the
+distance ratio, which caught all 20, are only on main. The 8 % is a made-up worst case: without it 59 and 60 of 60 were named
+right, and at Fst 0.03 with it every name was right but the shares fell to 0.86 and 0.76. Not yet measured on a real file. The fix is the shared check of RM394 and RM395: such a file gets no answer, reason
 `carriers_only` (charter invariant 9: a reading that cannot be made is unknown). A file that writes its `0/0` rows, or whose
 silence reads as reference, answers as before. Its 75 % cut was chosen, not measured: measure it here on real exome, lifted
 and imputed files where public ones are at hand. A changed answer in a released function, so CHANGELOG says so first.

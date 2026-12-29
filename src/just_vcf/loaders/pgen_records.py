@@ -13,15 +13,16 @@ Only the hardcall main track is decoded, and only where a record carries it on i
 |---|---|---|
 | 0 | every sample's two bits | yes |
 | 1 | a one-bit array over two categories, plus a difflist of the rest | yes |
-| 2, 3 | a difflist against the *previous* variant's genotypes (3 inverts it) | no: `LD_COMPRESSED` |
+| 2, 3 | a difflist against the nearest earlier record of its block that is not one itself (3 inverts the result) | with `follow_ld=True`; else `LD_COMPRESSED` |
 | 4, 6, 7 | one common category and a difflist of the rest | yes |
 | 5 | reserved | no |
 
-An LD-compressed record cannot be decoded without the variant before it, which may itself be LD-compressed, so
-a seeking reader would have to walk back an unbounded chain. `self_contained()` marks the records that do not
-need one, and a panel chooses its sites among them; `read_alt_copies` refuses an LD-compressed variant rather
-than guess. On the HGDP+1kGP fileset 6.9 % of records are LD-compressed (5,776,977 of 84,325,213), so nothing
-a panel wants is out of reach.
+An LD-compressed record needs one other record, its base: never another LD-compressed one, so the walk back is over
+the index's types alone and costs one more decode (RM401; until then this module said the chain was unbounded and
+refused them all). `self_contained()` marks the records that need none, and a panel free to choose its sites
+chooses among those: on the HGDP+1kGP fileset 6.9 % of records are LD-compressed (5,776,977 of 84,325,213). Reading
+the sites of a panel somebody else chose needs the rest too: `read_alt_copies(..., follow_ld=True)`. Without it an
+LD-compressed variant is refused rather than guessed.
 
 A record whose type has bit 3 set carries a multiallelic patch track and is refused too (`MULTIALLELIC`): this
 reader counts copies of the one ALT the `.pvar` names.
@@ -133,12 +134,13 @@ def self_contained(index: PgenIndex) -> np.ndarray:
     return np.isin(low, sorted(SELF_CONTAINED_TYPES)) & ((index.types & 8) == 0)
 
 
-def read_alt_copies(index: PgenIndex, variants: np.ndarray, samples: np.ndarray | None = None) -> np.ndarray:
+def read_alt_copies(index: PgenIndex, variants: np.ndarray, samples: np.ndarray | None = None, *, follow_ld: bool = False) -> np.ndarray:
     """Copies of each variant's ALT for every sample: variants by samples, int8, `MISSING` where nobody read it.
 
     `variants` are indices into the `.pvar`, in the order the rows come back; `samples` picks columns by index
     in the `.psam`'s order (all of them by default). Every variant must be `self_contained`; one that is not is
-    refused with `PgenRecordError`, never guessed at.
+    refused with `PgenRecordError`, never guessed at. With `follow_ld` an LD-compressed one is read too, through its
+    base record (module docstring).
     """
     order = np.asarray(variants, dtype=np.int64)
     chosen = None if samples is None else np.asarray(samples, dtype=np.int64)
@@ -148,13 +150,23 @@ def read_alt_copies(index: PgenIndex, variants: np.ndarray, samples: np.ndarray 
     with index.path.open("rb") as handle:
         for row in reading:
             variant = int(order[row])
-            categories = _decode(handle, index, variant)
+            categories = _decode(handle, index, variant, follow_ld)
             copies = np.where(categories == 3, np.int8(MISSING), categories.astype(np.int8))
             out[row] = copies if chosen is None else copies[chosen]
     return out
 
 
-def _decode(handle, index: PgenIndex, variant: int) -> np.ndarray:
+def _ld_base(index: PgenIndex, variant: int) -> int:
+    """The record an LD-compressed one is written against: the nearest earlier one of its block that is not
+    LD-compressed. A block's first record never is, so one that finds none is a broken file."""
+    first = variant - variant % VBLOCK
+    for candidate in range(variant - 1, first - 1, -1):
+        if int(index.types[candidate]) & 7 not in (2, 3):
+            return candidate
+    raise PgenRecordError("ld_base", variant, "an LD-compressed record has no base in its block")
+
+
+def _decode(handle, index: PgenIndex, variant: int, follow_ld: bool = False) -> np.ndarray:
     """One record's categories, one per sample: 0, 1, 2 copies of ALT or 3 for a genotype nobody read."""
     if not (0 <= variant < index.variants):
         raise PgenRecordError("variant_unknown", variant, f"the fileset has {index.variants} variants")
@@ -162,20 +174,26 @@ def _decode(handle, index: PgenIndex, variant: int) -> np.ndarray:
     if kind & 8:
         raise PgenRecordError(MULTIALLELIC, variant, "the record carries a multiallelic patch track")
     low = kind & 7
-    if low in (2, 3):
-        raise PgenRecordError(LD_COMPRESSED, variant, "the record is a difflist against the variant before it")
+    if low in (2, 3) and not follow_ld:
+        raise PgenRecordError(LD_COMPRESSED, variant, "the record is a difflist against an earlier variant")
     if low == 5:
         raise PgenRecordError(RESERVED, variant, "main-track representation 5 is reserved")
+    base = _decode(handle, index, _ld_base(index, variant)) if low in (2, 3) else None
     handle.seek(int(index.offsets[variant]))
     record = handle.read(int(index.lengths[variant]))
     cursor = _Cursor(record, variant)
     if low == 0:
         # A dense record is the whole main track; the others name a base and a difflist of what departs from it.
         return _unpack(np.frombuffer(cursor.take(-(-index.samples // 4)), dtype=np.uint8), 2, index.samples)
-    categories = _one_bit(cursor, index.samples) if low == 1 else np.full(index.samples, low & 3, dtype=np.uint8)
+    if base is not None:
+        categories = base
+    else:
+        categories = _one_bit(cursor, index.samples) if low == 1 else np.full(index.samples, low & 3, dtype=np.uint8)
     where, values = _difflist(cursor, index.samples)
     if where.size:
         categories[where] = values
+    if low == 3:  # inverted after the difflist is applied: its values are stored before the inversion
+        categories = np.array([2, 1, 0, 3], dtype=np.uint8)[categories]
     return categories
 
 

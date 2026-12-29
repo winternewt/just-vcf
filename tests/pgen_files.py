@@ -149,8 +149,13 @@ def one_bit_record(codes: list[int], lower: int, higher: int) -> tuple[int, byte
     return 1, body + _difflist([(i, code) for i, code in enumerate(codes) if code not in (lower, higher)], len(codes))
 
 
-def ld_record(codes: list[int], previous: list[int]) -> tuple[int, bytes]:
-    """A mode 0x10 record holding a difflist against the variant before it (type 2)."""
+def ld_record(codes: list[int], previous: list[int], *, inverted: bool = False) -> tuple[int, bytes]:
+    """A mode 0x10 record holding a difflist against `previous`, the codes of the nearest earlier record that is not
+    LD-compressed (type 2). `inverted` is type 3: hom-ref and hom-alt change places after the difflist is applied, so
+    the values stored are the ones before it."""
+    if inverted:
+        swapped = [{0: 2, 2: 0}.get(code, code) for code in codes]
+        return 3, _difflist([(i, code) for i, (code, was) in enumerate(zip(swapped, previous)) if code != was], len(codes))
     return 2, _difflist([(i, code) for i, (code, was) in enumerate(zip(codes, previous)) if code != was], len(codes))
 
 

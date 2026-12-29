@@ -893,9 +893,11 @@ road does not exist.
 So `just_vcf.loaders.pgen_records` reads the `.pgen`'s own record index and seeks to the records a panel asks for,
 decoding each one for everybody at once. On the same machine it read **265,272 chosen sites for 3,001 people in
 368 s** (about 0.9 ms a variant, every person included), after 95 s to build the index of 84,325,213 records
-(930 MB of arrays). Only records that carry their genotypes on their own are decoded; 5,776,977 of the fileset's
-records (6.9 %) are difflists against the variant before them, which a seeking reader cannot follow without an
-unbounded walk back, and those are left out of the choice. `tests/test_pgen_records.py` checks every representation
+(930 MB of arrays). A panel chooses its sites among the records that carry their genotypes on their own; 5,776,977 of
+the fileset's records (6.9 %) are difflists against an earlier one and are left out of the choice. They can be read:
+their base is always the nearest earlier record of the block that is not such a difflist itself, so each costs one more
+decode (`read_alt_copies(..., follow_ld=True)`, RM401; the reader was first written, wrongly, as if the walk back were
+unbounded). Reading a panel somebody else chose the sites of needs it. `tests/test_pgen_records.py` checks every representation
 against what polars-bio reads from the same bytes, over 40 people of a synthetic fileset.
 
 ### HGDP + 1000 Genomes (`hgdp_1kgp_world` and `hgdp_1kgp_europe`, GRCh38)

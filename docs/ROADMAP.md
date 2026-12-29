@@ -126,7 +126,7 @@ and an outgroup the ratio needs; if not, say which file is needed and from where
 RM394.
 
 ## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
-**State:** after RM394 and RM395 · **Owner:** lead
+**State:** building; a builder ports the vote, the calibration and the gates onto the real panels · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
 

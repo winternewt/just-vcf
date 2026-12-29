@@ -15,6 +15,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   now takes 118 s, at two threads. No row, warning, count or spill byte changes. A gVCF still reads its file three
   times. The VCF Zarr loader gets the first of the two only. Patch.
 
+- **`group_mixture`'s fit runs at one BLAS thread** (RM403). A round of the fit is a dozen matrix-vector products of a
+  few hundred microseconds, and between them each further OpenBLAS thread spun for the next: on that genome and
+  250,292 sites the fit took 61 s of CPU at two threads and now takes 22 s. The bootstrap's replicates already ran at
+  one thread (RM307); the fit before them now does too, and it works each point's site probabilities and the other
+  allele's frequencies out once instead of two or three times. The shares, the likelihood and the number of rounds
+  are, to the last bit, what the old fit gave at one thread. At more threads the old fit's last digits moved with the
+  number of threads (by 7e-6 of a share at most in the cases tried), and now they do not. Patch.
+
 - **A row of another REF at a panel site is unknown, where it was read as the panel's allele** (RM405). A released
   reading changes. `site_genotypes.read_site_genotypes` met a panel's site by contig and position and never read the
   row's own REF, so at an indel site a row spelled against another reference was read as the panel's pair of alleles.

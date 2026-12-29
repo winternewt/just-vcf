@@ -479,24 +479,42 @@ def classify_frequency(
 # --- the mixture -----------------------------------------------------------------------------------------------
 
 
-def _site_probability(freqs: np.ndarray, q: np.ndarray) -> np.ndarray:
-    """Each site's probability that one allele of a person with shares `q` carries `alt`."""
-    return freqs @ q
+class _Mixture:
+    """One person's copies of `alt` and the groups' frequencies at the sites read, with what every round of the fit needs
+    of them worked out once (RM403): the frequencies of the other allele, each site's weighted alleles, and the arrays a
+    round writes into. The arithmetic and its order are those of the formulas, so the shares keep every bit.
 
+    `p` is always `probability(q)`, each site's probability that one allele of a person with shares `q` carries `alt`;
+    the likelihood and the update both start from it, so a round works it out once per `q`.
+    """
 
-def _log_likelihood(q: np.ndarray, copies: np.ndarray, freqs: np.ndarray, weights: np.ndarray) -> float:
-    """Weighted log-likelihood of `q`, the binomial coefficient left out (it does not depend on `q`)."""
-    p = _site_probability(freqs, q)
-    return float(np.sum(weights * (copies * np.log(p) + (2.0 - copies) * np.log1p(-p))))
+    def __init__(self, copies: np.ndarray, freqs: np.ndarray, weights: np.ndarray) -> None:
+        self.freqs = freqs
+        self.others = 1.0 - freqs
+        self.weights = weights
+        self.copies = copies
+        self.ref_copies = 2.0 - copies
+        self.weighted_alt = weights * copies
+        self.weighted_ref = weights * self.ref_copies
+        self._one, self._other = np.empty_like(copies), np.empty_like(copies)
 
+    def probability(self, q: np.ndarray) -> np.ndarray:
+        return self.freqs @ q
 
-def _em_step(q: np.ndarray, copies: np.ndarray, freqs: np.ndarray, weights: np.ndarray) -> np.ndarray:
-    """One EM update of `q`: each allele's source group is the hidden variable."""
-    p = _site_probability(freqs, q)
-    alt_share = weights * copies / p
-    ref_share = weights * (2.0 - copies) / (1.0 - p)
-    counts = q * (freqs.T @ alt_share + (1.0 - freqs).T @ ref_share)
-    return counts / counts.sum()
+    def log_likelihood(self, p: np.ndarray) -> float:
+        """Weighted log-likelihood, the binomial coefficient left out (it does not depend on the shares)."""
+        alt = np.multiply(self.copies, np.log(p, out=self._one), out=self._one)
+        ref = np.log1p(np.negative(p, out=self._other), out=self._other)
+        np.add(alt, np.multiply(self.ref_copies, ref, out=ref), out=alt)
+        return float(np.sum(np.multiply(self.weights, alt, out=alt)))
+
+    def em_step(self, q: np.ndarray, p: np.ndarray) -> np.ndarray:
+        """One EM update of `q`: each allele's source group is the hidden variable."""
+        alt_share = np.divide(self.weighted_alt, p, out=self._one)
+        ref_share = np.subtract(1.0, p, out=self._other)
+        np.divide(self.weighted_ref, ref_share, out=ref_share)
+        counts = q * (self.freqs.T @ alt_share + self.others.T @ ref_share)
+        return counts / counts.sum()
 
 
 def _fit(
@@ -515,19 +533,34 @@ def _fit(
     the likelihood. It stops when no share moves by `tolerance` or a round gains less than `likelihood_tolerance`,
     and only once no group near zero is still being held back: EM moves such a group slowly, so it is lifted and
     the search goes on.
+
+    It runs at one BLAS thread (RM403), as the bootstrap's replicates do (RM307): a round is a dozen products of a few
+    hundred microseconds each, and between them a second thread only spins until the next, which on a machine with other
+    work stretched one fit over a genome to eight minutes. Several threads also split a product's sums, so the last digits
+    moved with the machine's thread count; at one they do not.
     """
+    with threadpool_limits(limits=1, user_api="blas"):
+        return _fit_at_this_thread_count(copies, freqs, weights, start, tolerance, max_iterations, likelihood_tolerance)
+
+
+def _fit_at_this_thread_count(
+    copies: np.ndarray, freqs: np.ndarray, weights: np.ndarray | None, start: np.ndarray | None,
+    tolerance: float, max_iterations: int, likelihood_tolerance: float,
+) -> tuple[np.ndarray, float, int, bool]:
     n_groups = freqs.shape[1]
     copies = copies.astype(np.float64)
     weights = np.ones(len(copies)) if weights is None else weights
     q = np.full(n_groups, 1.0 / n_groups) if start is None else start / start.sum()
-    args = (copies, freqs, weights)
-    current = _log_likelihood(q, *args)
+    model = _Mixture(copies, freqs, weights)
+    p = model.probability(q)
+    current = model.log_likelihood(p)
     for iteration in range(1, max_iterations + 1):
-        q1 = _em_step(q, *args)
-        q2 = _em_step(q1, *args)
+        q1 = model.em_step(q, p)
+        q2 = model.em_step(q1, model.probability(q1))
         r = q1 - q
         v = (q2 - q1) - r
-        candidate, value = q2, _log_likelihood(q2, *args)
+        candidate, candidate_p = q2, model.probability(q2)
+        value = model.log_likelihood(candidate_p)
         if np.any(v != 0):
             alpha = min(-1.0, -np.sqrt(r @ r) / np.sqrt(v @ v))
             extrapolated = q - 2 * alpha * r + alpha * alpha * v
@@ -537,20 +570,23 @@ def _fit(
                 alpha = (alpha - 1.0) / 2.0
                 extrapolated = q - 2 * alpha * r + alpha * alpha * v
             if np.all(extrapolated > 0):
-                extrapolated = _em_step(extrapolated / extrapolated.sum(), *args)
-                extrapolated_value = _log_likelihood(extrapolated, *args)
+                extrapolated = extrapolated / extrapolated.sum()
+                extrapolated = model.em_step(extrapolated, model.probability(extrapolated))
+                extrapolated_p = model.probability(extrapolated)
+                extrapolated_value = model.log_likelihood(extrapolated_p)
                 if extrapolated_value >= value:
-                    candidate, value = extrapolated, extrapolated_value
+                    candidate, candidate_p, value = extrapolated, extrapolated_p, extrapolated_value
         moved = float(np.max(np.abs(candidate - q)))
         gained = value - current
-        q, current = candidate, value
+        q, p, current = candidate, candidate_p, value
         if moved < tolerance or gained < likelihood_tolerance:
-            held_back = (_em_step(q, *args) / q) > 1 + 1e-3
+            held_back = (model.em_step(q, p) / q) > 1 + 1e-3
             if not held_back.any():
                 return q, current, iteration, True
             q = np.where(held_back, np.maximum(q, 1e-2), q)
             q = q / q.sum()
-            current = _log_likelihood(q, *args)
+            p = model.probability(q)
+            current = model.log_likelihood(p)
     return q, current, max_iterations, False
 
 

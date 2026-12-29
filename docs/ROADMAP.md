@@ -194,6 +194,17 @@ right, and at Fst 0.03 with it every name was right but the shares fell to 0.86 
 silence reads as reference, answers as before. Its 75 % cut was chosen, not measured: measure it here on real exome, lifted
 and imputed files where public ones are at hand. A changed answer in a released function, so CHANGELOG says so first.
 
+Measured on real files 2026-12-29 (branches `rm404-main-v2` for 0.3.0 and `rm404-023-fix` from v0.2.2, neither merged):
+of 56 real people cut to their variants, 11 changed broad group on `1000g` and 7 on `hgdp_1kg`; a real HG002 lifted to
+GRCh38 changed broad group; three real arrays answer exactly as before. Real exomes read under 3 % of `aadr_ho`, so
+`infer_ancestry` already declines them, but they pass Privé's floor of 1,000 sites. The 75 % cut separates every real
+file measured (0.000 to 0.037 against 0.962 and up) and no real file fell between, but made-up shapes do: one person
+taken from a VCF of three called together scores 0.80 to 0.94 and passes, changing population for 9 and 14 of 56. A
+0.90 cut would refuse most of those with a 0.06 margin; not changed. just-dna-lite reports one more shape that passes
+every floor (2026-12-29, their issue 72): a gVCF with `<*>` on some records only, so gaps stay unknown while the
+carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Check our cut against that
+shape before the fix is released. just-prs pins `just-vcf<0.3`, so only a 0.2.3 reaches it.
+
 ## RM405 — A reference row of another REF is read as the panel's allele at an indel site
 **State:** urgent · **Owner:** lead
 

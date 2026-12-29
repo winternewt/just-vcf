@@ -15,7 +15,9 @@ per site against it, `project_samples` places people on it with FRAPOSA's shrink
 
 Ported from just-prs `ancestry/` (docs/PROVENANCE.md), without its `PRSCatalog` wrappers and without
 its Hugging Face download: a panel is a local path the caller passes. `build_aadr_panel` builds one
-from AADR's Human Origins release (`just_vcf.ancestry.aadr`).
+from AADR's Human Origins release (`just_vcf.ancestry.aadr`), `build_ancient_panel` and `build_archaic_panel`
+the counts panels of its 1240K release (`aadr_sources`), and `lift_counts_panel` carries a counts panel to
+another assembly (`panel_lift`). The rules for a panel of the HGDP+1kGP fileset are in `just_vcf.ancestry.hgdp`.
 
 `load_panel` reads a panel of the layout the frequency methods share (RM393, `just_vcf.ancestry.panels`,
 docs/ANCESTRY_PANELS.md; a draft, layout version 0), `build_counts_panel` makes one from people's
@@ -71,6 +73,13 @@ from just_vcf.ancestry.ancient import (
     AncientMixture,
     ancient_mixture,
 )
+from just_vcf.ancestry.aadr_sources import (
+    ANCIENT_PANEL,
+    ARCHAIC_PANEL,
+    AadrCountsBuild,
+    build_ancient_panel,
+    build_archaic_panel,
+)
 from just_vcf.ancestry.consensus import CANONICAL_SUPERPOPS, consensus, continental_of, to_continental
 from just_vcf.ancestry.f4 import F4_RATIO_REASONS, F4Ratio, f4_ratio
 from just_vcf.ancestry.frequency import (
@@ -90,6 +99,7 @@ from just_vcf.ancestry.frequency import (
     classify_frequency,
     group_mixture,
 )
+from just_vcf.ancestry.panel_lift import LiftReport, lift_counts_panel
 from just_vcf.ancestry.panels import (
     COUNTS_METHOD,
     PANEL_ANSWER_REASONS,
@@ -213,7 +223,14 @@ __all__ = [
     "WitnessReading",
     "ancient_mixture",
     "broad_groups",
+    "ANCIENT_PANEL",
+    "ARCHAIC_PANEL",
+    "AadrCountsBuild",
+    "LiftReport",
     "build_aadr_panel",
+    "build_ancient_panel",
+    "build_archaic_panel",
+    "lift_counts_panel",
     "build_counts_panel",
     "build_pca_panel",
     "build_prive_reference",

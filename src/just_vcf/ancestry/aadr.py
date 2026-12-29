@@ -267,7 +267,7 @@ def build_aadr_panel(
         raise ValueError(f"{chosen.height} individuals chosen; {dim_ref} components need at least {8 * dim_ref}")
 
     snp = read_snp(snp_path).with_row_index("row")
-    sites, dropped = _sites(snp, store, digest)
+    sites, dropped = aadr_sites(snp, store, digest)
     counts = read_genotypes(geno, ind.height, snp.height, chosen["row"].to_numpy())[sites["row"].to_numpy()]
     swapped = sites["swapped"].to_numpy()[:, None]
     dosage = np.where(counts == MISSING, MISSING, np.where(swapped, counts, 2 - counts)).astype(np.int8)
@@ -391,7 +391,7 @@ def _choose(ind: pl.DataFrame, anno: pl.DataFrame, box: tuple[float, float, floa
     return chosen, excluded, regions
 
 
-def _sites(snp: pl.DataFrame, store: ReferenceStore, digest: str) -> tuple[pl.DataFrame, dict[str, int]]:
+def aadr_sites(snp: pl.DataFrame, store: ReferenceStore, digest: str) -> tuple[pl.DataFrame, dict[str, int]]:
     """The sites that pass every rule but the frequency floor (`row, chrom, pos, ref, alt, swapped`,
     in canonical contig order then position) and the count per drop reason, the floor's still 0."""
     dropped = dict.fromkeys(SITE_DROPS, 0)

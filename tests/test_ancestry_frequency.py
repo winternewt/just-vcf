@@ -50,6 +50,7 @@ from just_vcf.ancestry import (  # noqa: E402
     group_mixture,
     write_panel,
 )
+from just_vcf.ancestry import frequency  # noqa: E402
 from just_vcf.ancestry._counts_reading import MIN_BLOCKS  # noqa: E402
 from just_vcf.assembly import ASSEMBLY_LENGTHS  # noqa: E402
 
@@ -531,6 +532,27 @@ def test_a_panel_of_loadings_alone_is_refused_by_both(made: Made, panel: Ancestr
     answer = estimator(loaded, loadings)
     assert not answer and answer.reason == "no_group_data"
     assert "no_group_data" in PANEL_ANSWER_REASONS and answer.reason in ANCESTRY_REASONS
+
+
+@pytest.mark.parametrize(("estimator", "method"), [(classify_frequency, FREQUENCY_METHOD), (group_mixture, MIXTURE_METHOD)], ids=["classifier", "mixture"])
+def test_the_site_floor_comes_from_the_caller_then_the_panel(made: Made, tmp_path: Path, estimator, method: str) -> None:
+    """The panel states a floor one above its own sites, so only a caller's lower one lets it answer."""
+    floor = FittedNumbers(method=method, parameters={"min_sites": made.sites.height + 1}, basis="chosen for this test")
+    panel = made.panel(tmp_path / "panel", fitted=(floor,))
+    loaded = loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=22))
+    assert estimator(loaded, panel).reason == "too_few_sites"
+    assert estimator(loaded, panel, min_sites=made.sites.height).estimate == "ireland"
+
+
+def test_the_bootstrap_draws_blocks_in_genome_order(made: Made, panel: AncestryPanel, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The blocks the bootstrap is given are numbered along the genome: as text, `1:10` would come before `1:2`."""
+    seen = []
+    real = frequency._bootstrap
+    monkeypatch.setattr(frequency, "_bootstrap", lambda copies, freqs, blocks, *rest: seen.append(blocks) or real(copies, freqs, blocks, *rest))
+    group_mixture(loaded_person(made, tmp_path / "p.vcf", made.person("ireland", seed=23)), panel, n_bootstrap=2)
+    stretches = [(c, (pos - 1) // 5_000_000) for c, pos in made.sites.select("chrom", "pos").iter_rows()]
+    number = {stretch: i for i, stretch in enumerate(dict.fromkeys(stretches))}
+    assert seen[0].tolist() == [number[stretch] for stretch in stretches]
 
 
 def test_the_errors_are_withheld_where_the_sites_lie_in_too_few_stretches(made: Made, tmp_path: Path) -> None:

@@ -112,6 +112,7 @@ def consensus(
 
     panels = "+".join(sorted(known)) or "none"
     facet_ids = tuple(sorted({facet for estimate in estimates for facet in estimate.facet_ids}))
+    filtered = tuple(sorted({facet for estimate in estimates for facet in estimate.filtered_absence_facets}))
     answered = [estimate for estimate in estimates if estimate]
     if not answered:
         reasons = sorted({estimate.reason for estimate in estimates if estimate.reason})
@@ -121,6 +122,7 @@ def consensus(
             facet_ids=facet_ids,
             reason="no_estimates",
             detail=f"none of {len(estimates)} estimates answered ({', '.join(reasons) or 'none given'})",
+            filtered_absence_facets=filtered,
         )
 
     # RM363: a placement beyond its panel's range is no full evidence. Where another answered estimate that
@@ -141,6 +143,7 @@ def consensus(
             reason="no_continental_groups",
             detail=f"none of the groups of {len(answered)} answered estimates folds onto {list(CANONICAL_SUPERPOPS)}",
             witnesses=witnesses,
+            filtered_absence_facets=filtered,
         )
     if len(speaking) == 1 and prior is None:
         combination = "mean"
@@ -169,6 +172,7 @@ def consensus(
         combination=combination,
         witnesses=witnesses,
         within_panel=within,
+        filtered_absence_facets=filtered,
     )
 
 

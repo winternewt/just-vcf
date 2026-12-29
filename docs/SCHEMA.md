@@ -3327,7 +3327,9 @@ supplies, read into frames of its own. docs/RELATEDNESS.md has the method.
   `no_heterozygous_sites`, `between_bands`, `variant_sites_only`; an open vocabulary), `assembly_label`, `panel`, `kinship`
   and `kinship_se` (KING's scale, one person 0.5), `ibs0` and `ibs2` (shares of the shared sites), the
   counts `n_sites`, `n_het_a`, `n_het_b`, `n_het_both`, `n_ibs0`, `n_ibs2`, `n_vrs_compared`,
-  `n_vrs_differ`, and `somalier_relatedness` (somalier's own value, verbatim). A pair not compared at
+  `n_vrs_differ`, `somalier_relatedness` (somalier's own value, verbatim), and `n_sites_excluded_region` (the panel
+  sites the caller's `exclude_regions` left out, RM398; null for somalier) and `filtered_absence_facets` (which of the two is a genome cut to its SNVs whose
+  silence at a shared site was read as reference, RM400; null for somalier). A pair not compared at
   all (no shared assembly, no panel) has null counts: not measured is not zero. The bands are
   just-vcf's own terms (KING's inference criteria); GA4GH's KIN ontology names stated relationships,
   not degrees measured from genotypes.
@@ -3362,6 +3364,7 @@ supplies, read into frames of its own. docs/RELATEDNESS.md has the method.
   of those facets, one row with null facets when an individual has none. The pedigree is never changed
   and nothing is relabelled (charter invariant 8). `people(..., pedigree=...)` runs it and warns each
   person in a disagreeing pair, naming facet ids and bands, never a subject.
+  Last, `n_sites_excluded_region` and `filtered_absence_facets`, as in `RELATEDNESS_FRAME`.
 
 ## Sex-chromosome evidence: computed per facet, not stored (RM269)
 
@@ -5915,6 +5918,34 @@ GenoPred, GPL-3.0, with none of its code).
   flag) and enter neither mean nor spread. An estimate that cannot say (`prive_qp`'s) does not displace a far one:
   unknown is not within. Where no estimate is within, the far ones answer, and the consensus is far. Rejected: down-weighting a far reading by some factor, which would need a weight nobody measured.
 
+## The frequency path's results: computed, not stored (RM394)
+
+`classify_frequency` and `group_mixture` (`just_vcf.ancestry.frequency`) read a panel of the RM393 layout and
+return `FrequencyClassification` and `GroupMixture`, both `AncestryEstimate`s with fields of their own. Nothing is
+written to a frame, as nowhere on the ancestry path is.
+
+- **Shared with every estimate**: `method` (`frequency_likelihood`, `group_mixture`), `panel`, `panel_assembly`,
+  `facet_ids`, `facet_assembly`, the site counts by origin (`n_sites_panel`, `n_sites_used`, `n_sites_observed`,
+  `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_class_not_carried`,
+  `n_sites_excluded_region`, `coverage`), `filtered_absence_facets`, and `estimate` with `reason` exactly one of the two (`too_few_sites`, `frequencies_only`,
+  `no_group_data`, `assembly_unknown`, `assembly_mismatch`).
+- **Both add** `panel_version`, `panel_content_sha256` and `panel_method`, so a stored answer names the panel that
+  produced it, and `groups_read`, the panel groups it answered over.
+- **`FrequencyClassification`**: `probabilities` and `log_likelihoods` per group, `margin`, and the fitted numbers
+  it ran with — `prior_alleles`, `temperature`, `temperature_fitted`, `fitted_from` (`panel`, `caller` or
+  `default`, `FITTED_SOURCES`) and `fitted_basis`. Each fitted number in a panel is one finite number, as
+  just-dna-compiler stores a fitted row; a panel giving one as anything else is refused with a `ValueError`.
+- **`GroupMixture`**: `proportions` with `proportion_method = group_mixture`, and, where a bootstrap ran,
+  `proportion_errors` (the draws' standard deviation), `proportion_low`, `proportion_high` and
+  `error_method = block_bootstrap`; `broad_shares` with `broad_low`, `broad_high` and `broad_of_group`, summed over
+  the broad groups the panel folds its groups onto, `UNASSIGNED_BROAD_GROUP` for those that fold onto none; and
+  what the fit was (`log_likelihood`, `iterations`, `converged`, `n_bootstrap`, `bootstrap_seed`, `block_bp`,
+  `n_blocks`, `af_floor`, `n_sites_group_unknown`). `error_reason` (`MIXTURE_ERROR_REASONS`: `not_requested`,
+  `too_few_blocks`) says why an answered mixture carries no errors; null where it carries them.
+
+A broad interval is taken from the draws summed within each draw, never from its members' ends added: within one
+broad group a draw that gives one member more gives another less, so the sum moves far less than its parts.
+
 ## Combining ancestry estimates: computed, not stored (RM5)
 
 `just_vcf.ancestry.consensus(estimates, prior=None, smoothing=1e-3, *, disjoint_panels=())` combines
@@ -5981,6 +6012,10 @@ base, `alt` the counted allele, one of `ASSEMBLY_LENGTHS`' labels, and null for 
 site is unknown there, never a frequency of 0). `AncestryPanel.sites` is the table `site_genotypes.read_site_genotypes`
 reads. Not frozen: version 0 until just-dna-compiler agrees to it.
 
+The ancient mixture and the f4 ratio (RM395) read such a panel and answer with a value, not a frame: `just_vcf.ancestry.AncientMixture` and
+`F4Ratio`, whose fields and reasons (`ANCIENT_MIXTURE_REASONS`, `F4_RATIO_REASONS`, both growing additively) are documented on the
+models. No frame, column or `schema_version` changes.
+
 ## Open questions
 
 Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5 (`end_pos`) and Q6
@@ -5989,6 +6024,16 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-28, RM400: a caveat for a filtered genome's silence): no column of the stored frames and no
+  value changes. `AncestryEstimate` and `SiteDosages` gain `filtered_absence_facets` (empty by default); `RELATEDNESS_FRAME`,
+  `Relatedness` and `PEDIGREE_CHECKS` gain it as their last column (`List(String)`, null where the pair was not compared
+  and for somalier): the facets with `content_filter = snv_only` whose silence at a panel's sites was read as reference
+  under `force=True` (`AbsenceReason.CONTENT_FILTER_FORCED`; Decision 4).
+- **No version change** (2026-12-28, RM398: a region file on every estimate at a panel's sites): no column of the stored
+  frames changes. `AncestryEstimate` gains `n_sites_excluded_region` (0 by default); `RELATEDNESS_FRAME`, `Relatedness`
+  and `PEDIGREE_CHECKS` gain it as their last column (`UInt32`, null where the pair was not compared and for somalier).
+  `infer_ancestry`, `prive_proportions`, `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take
+  `exclude_regions` as `site_dosages` does (RM392, below). Without a file no existing value changes.
 - **No version change** (2026-12-27, RM392: regions left out of a panel read): no column changes. `read_site_genotypes`
   and `ancestry.sites.site_dosages` take `exclude_regions`, a BED file of regions, keyword-only and `None` by default; a
   site inside one is `basis = excluded_region` (a new `SiteBasis` member in that computed frame, none stored), unknown

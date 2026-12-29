@@ -27,7 +27,9 @@ not about who their people are.
   probe row (`DD`) at a panel site is `class_not_carried` too, whatever classes the chip carries, RM303;
   an absent site is homozygous reference only where the facet's `absence_means` says so
   (`weak_reference`, inside a `ref` block for `blocks`, outside every block for `reference`). An
-  array's silence stays unknown.
+  array's silence stays unknown. A caller may leave out the sites inside a BED file's regions
+  (`exclude_regions`, docs/ANCESTRY_PANELS.md has the layout); `n_sites_excluded_region` counts them.
+  Where the silence read as reference is that of a genome cut to its SNVs, `filtered_absence_facets` names the facet.
 - **Kinship.** KING-robust (Manichaikul et al. 2010), the between-family form PLINK 2's `--make-king`
   uses, over the sites both facets have a genotype at. No allele frequencies, so it holds across
   ancestries better than an estimator that needs them. One person is 0.5, first degree 0.25, second

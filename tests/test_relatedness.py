@@ -43,6 +43,7 @@ from just_vcf.relatedness import (
     relatedness,
     same_person,
 )
+from just_vcf.site_genotypes import facet_of
 
 SEED = 20261023
 CONTIGS = ("1", "2", "3")
@@ -301,7 +302,18 @@ def test_a_genome_cut_to_its_indels_says_nothing_at_an_snv_site(family, tmp_path
         )
         return Loaded(facets=facets, calls=vcf.calls, blocks=vcf.blocks)
 
-    assert relatedness(cut("snv_only"), vcf, panel).n_sites == N_SITES
+    snv_only = relatedness(cut("snv_only"), vcf, panel)
+    assert snv_only.n_sites == N_SITES
+    # RM400: the reading is the uncut genome's, and says whose silence it forced; the uncut one gets no caveat.
+    cut_id = facet_of(vcf).facet_id
+    array = load(write_23andme(tmp_path / "a.txt", panel, people["a"]))
+    cut_and_array, plain = relatedness(cut("snv_only"), array, panel), relatedness(vcf, array, panel)
+    assert (cut_and_array.filtered_absence_facets, plain.filtered_absence_facets) == ((cut_id,), ())
+    assert cut_and_array.model_copy(update={"filtered_absence_facets": ()}) == plain
+    assert relatedness(array, cut("snv_only"), panel).filtered_absence_facets == (cut_id,)
+    # Nothing of its silence among the shared sites: an array listing only the sites it wrote rows at.
+    listed = load(write_23andme(tmp_path / "n.txt", panel, people["a"], skip={i for i, pair in enumerate(people["a"]) if pair == (0, 0)}))
+    assert relatedness(cut("snv_only"), listed, panel).filtered_absence_facets == ()
     indel_only = relatedness(cut("indel_only"), vcf, panel)
     assert (indel_only.n_sites, indel_only.reason) == (0, TOO_FEW_SITES)
 
@@ -388,6 +400,38 @@ def test_pairwise_matches_each_pair(family, tmp_path: Path) -> None:
     assert frame.select("facet_a", "facet_b").rows() == [(ids[i], ids[j]) for i in range(4) for j in range(i + 1, 4)]
     for row, (i, j) in zip(frame.iter_rows(named=True), [(i, j) for i in range(4) for j in range(i + 1, 4)]):
         assert Relatedness(**row) == relatedness(loaded[i], loaded[j], panel)
+
+
+def test_relatedness_leaves_out_and_counts_the_sites_of_a_region_file(family, tmp_path: Path) -> None:
+    """RM398: a region file reaches every relatedness entry. A pair is measured as on a panel without those sites,
+    whose count the answer carries; over every site it is unknown, too few sites; naming no region changes nothing."""
+    panel, _, people = family
+    inside = (panel.sites["chrom"] == CONTIGS[0]) & (panel.sites["pos"] <= 200_000)
+    assert 0 < inside.sum() < N_SITES // 2
+    bed, comments, everything = (tmp_path / name for name in ("some.bed", "none.bed", "all.bed"))
+    bed.write_text(f"chr{CONTIGS[0]}\t0\t200000\n")
+    comments.write_text("# no region\n")
+    everything.write_text("".join(f"{contig}\t0\t{_length(contig)}\n" for contig in CONTIGS))
+    a, c = (wgs(write_vcf(tmp_path / f"{x}.vcf", panel, people[x]), subject=f"subject-{x}") for x in "ac")
+
+    before, got = relatedness(a, c, panel), relatedness(a, c, panel, exclude_regions=bed)
+    assert before.n_sites_excluded_region == 0 and relatedness(a, c, panel, exclude_regions=comments) == before
+    assert (got.n_sites_excluded_region, got.n_sites) == (inside.sum(), N_SITES - inside.sum())
+    smaller = relatedness(a, c, SitePanel(assembly_label="GRCh37", sites=panel.sites.filter(~inside), source="smaller"))
+    assert (got.kinship, got.ibs0, got.n_het_a, got.n_het_b) == (smaller.kinship, smaller.ibs0, smaller.n_het_a, smaller.n_het_b)
+    assert Relatedness(**pairwise_relatedness([a, c], panel, exclude_regions=bed).row(0, named=True)) == got
+
+    nothing = relatedness(a, c, panel, exclude_regions=everything)
+    assert (nothing.band, nothing.reason) == (RelationBand.UNKNOWN, TOO_FEW_SITES)
+    assert (nothing.n_sites_excluded_region, nothing.n_sites) == (N_SITES, 0)
+    assert same_person(a, a, panel) is True and same_person(a, a, panel, exclude_regions=everything) is None
+    unlabelled = c.model_copy(update={"facets": c.facets.with_columns(assembly_label=pl.lit(None, dtype=FACETS["assembly_label"]))})
+    assert relatedness(a, unlabelled, panel, exclude_regions=bed).n_sites_excluded_region is None, "not compared"
+
+    pedigree = _family_pedigree([("a", KIN_MOTHER, "c")], "ac")
+    checked = check_pedigree(pedigree, a, c, panel=panel, exclude_regions=bed).row(0, named=True)
+    assert checked["filtered_absence_facets"] == [], "neither genome is cut"
+    assert (checked["n_sites_excluded_region"], checked["n_sites"], checked["kinship"]) == (inside.sum(), got.n_sites, got.kinship)
 
 
 def test_a_person_is_checked_by_same_person_by_default(family, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

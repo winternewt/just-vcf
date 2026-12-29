@@ -517,7 +517,7 @@ value):
   position as an absence, so neither turns a rejected `0/1` into a `0/0` by restoration. The difference is only
   whether the rejected row's own genotype counts: dropping it throws away a caller's `RefCall` `0/0`, the reference
   evidence it wrote there; reading it takes a weak `0/1` at face value. Each side has a cost, so it stays as it is and
-  goes to the person as a choice.
+  goes to the person as a choice; what each reading moves is measured below ("Rows whose FILTER is not PASS").
 - **A second record at the position, or another REF.** Ours reads a row by its haplotype alleles against the
   panel's two, so an indel starting at the panel's SNV does not hide the SNV row beside it, and a row whose
   alleles are the panel's is read whatever REF it states (an array export writes none). just-dna-lite's stricter
@@ -539,6 +539,115 @@ Not site reading, and so not decided here: how few sites an estimator still answ
 placement, 75 % for the European model, 5,000 and 50,000 markers for the mixtures; here `DEFAULT_COVERAGE_FLOOR`),
 and whether a mixture answers on the listed sites alone where absence is unknown (its `truncated` reading). Those are
 RM394 to RM396's.
+
+### Rows whose FILTER is not PASS (RM399)
+
+Measured 2026-12-29 with `scripts/ancestry_filter_rows.py`, which changes nothing in `src/`: it hands the library's own
+`infer_ancestry` and `prive_proportions` the same genome with its non-PASS rows (a) kept as written, today's reading;
+(b) dropped, so the site is unknown and never falls to silence; (c) a `RefCall` row, no-call ones included, read as homozygous
+reference and every other non-PASS row dropped. Four callsets: the two public genomes on Zenodo (18370498, DeepVariant 1.1;
+19487816, DRAGEN 4.4) and HG002 twice (Google's DeepVariant 1.0 run on GRCh38, and Illumina's 2014 GATK 1.6 run on GRCh37,
+which filters by VQSR tranche; docs/PROVENANCE.md). A panel on the other assembly was read at its sites lifted to the genome's
+(1.3 % of `1000g`'s sites, 1.6 % of `hgdp_1kg`'s, 0.03 % of `aadr_ho`'s and 0.4 % of Privé's have no such place and stay unread in
+every reading). On a panel of the genome's own assembly, (a) gave exactly what the library gives.
+
+What counts as a move that matters was written down first: the vote's leader changes (broad group or fine population), a PC
+coordinate moves past its own jackknife standard error, a proportion moves past its own standard error (jackknife or
+bootstrap) and by at least 0.001, or the distance ratio crosses the cut of 1.3. The ratio states no error of its own.
+
+Panel sites with a non-PASS row (one row a site, but on the GATK run, which has 950 more rows than sites on Privé), by FILTER and by what the row reads
+as today:
+
+| Callset | FILTER | `1000g` (53,526) | `hgdp_1kg` (51,802) | `aadr_ho` (184,882) | Privé (5,816,590) |
+|---|---|---|---|---|---|
+| 18370498, DeepVariant | `RefCall`, all of them | 531: 160 read 0, 347 no-call | 975: 364, 576 | 25: 2, 21 | 75,053: 23,647 read 0, 15,093 read 2, 31,716 no-call |
+| HG002, DeepVariant | `RefCall`, all of them | 478: 223, 250 | 912: 486, 413 | 14: 9, 5 | 28,278: 11,959 read 0, 5,077 read 2, 10,645 no-call |
+| 19487816, DRAGEN | `MosaicLowAF`, `LowDepth` and five rarer | 4, all read 1 | 10: 6 read 1, 2 read 2, 1 read 0 | 0 | 571: 353 `MosaicLowAF`, 185 `LowDepth`; 343 read 1, 149 read 2 |
+| HG002, GATK | VQSR tranches, `LowGQX`, `LowQD`, `LowMQ` and their combinations | 2,991: 2,388 read 1, 504 read 2 | 4,386: 3,548, 742 | 532: 498, 34 | 246,968: 183,372, 46,278 |
+
+(The remainder of each count reads as nothing: another allele, an indel.) No `LowQual` row fell on a panel site in either
+DeepVariant file.
+
+How far each estimate moves from (a). PC: the largest move of any coordinate, in its own standard errors. Ratio: at the broad
+group. A PCA proportion is given where it moved past its error; for Privé, the largest move of any of the 21 groups "of" that
+group's standard error:
+
+| Callset | Panel | (b) drop | (c) `RefCall` as reference | Past its error |
+|---|---|---|---|---|
+| 18370498 | `1000g` | PC 0.07, ratio 0.98 to 0.98 | PC 0.32, 0.99 | no |
+| | `hgdp_1kg` | PC 0.31, ratio 1.19 to 1.19 | PC 0.84, 1.16 | (c): one fine proportion, Mandenka 0 to 0.0057 (error 0.0031) |
+| | `aadr_ho` | PC under 0.01 | PC 0.01 | no |
+| | Privé | 0.0044 of 0.0133 | 0.0039 of 0.0023 | both: Africa (South) 0.0029 to 0 and to 0.0068. Neither on Privé's SNV sites alone (below) |
+| HG002, DeepVariant | `1000g` | PC 0.04, ratio 0.94 to 0.95 | PC 0.14, 0.96 | no |
+| | `hgdp_1kg` | PC 0.33, ratio 1.51 to 1.47 | PC 0.42, 1.46 | no |
+| | `aadr_ho` | PC 0.01 | PC 0.01 | no |
+| | Privé | 0.0031 of 0.0182 | 0.0019 of 0.0182 | no |
+| 19487816 | `1000g` | PC 0.04, ratio 1.25 to 1.25 | the same as (b), no `RefCall` | no |
+| | `hgdp_1kg` | PC 0.07, ratio 1.48 to 1.55 | the same | no |
+| | `aadr_ho` | nothing to drop | the same | no |
+| | Privé | 0.0001 of 0.0120 | the same | no |
+| HG002, GATK | `1000g` | PC 2.70, ratio 1.11 to 0.91; AFR 0.034 to 0.009 (error 0.011) | the same as (b), no `RefCall` | **yes**: 2 of 10 PCs (1 past 1.96), AFR, two fine proportions |
+| | `hgdp_1kg` | PC 6.62, ratio 1.44 to 1.10; MID 0.53 to 0.37 (error 0.024) | the same | **yes**: 6 of 10 PCs, all past 1.96; `within_panel` False to True; fine vote Italian to TSI; 17 fine proportions |
+| | `aadr_ho` | PC 0.18, ratio 0.78 to 0.77 | the same | no |
+| | Privé | 0.0117 of 0.0180 | the same | no |
+
+The broad group never changes, nor Privé's leader. Two controls show the check can see a move. Every non-PASS row read as
+homozygous for its ALT takes 18370498 on `hgdp_1kg` 8.8 standard errors, and its fine vote from CEU to Russian; every non-PASS
+row removed, so that the site falls to silence and reads as reference, moves six of Privé's groups past their errors on the
+GATK run. On `aadr_ho`, and for 19487816 anywhere, neither control moves anything past its error: there these rows carry too
+little weight to show, whatever they read, so "no" in those rows says nothing about which reading is right.
+
+**Which reading is right.** HG002's rows against GIAB's v4.2.1 benchmark, at Privé's SNV sites inside its confident regions (a
+site there without a benchmark row is reference; a site under a benchmark deletion would count so too), and the same at
+`hgdp_1kg`'s sites:
+
+| Run | FILTER | Row reads | Privé: agree of those inside | `hgdp_1kg` |
+|---|---|---|---|---|
+| DeepVariant | `PASS` | 1 or 2 | 99.97 % of 2,229,774 | 99.91 % of 23,283 |
+| DeepVariant | `RefCall` | 0 | 98.2 % of 1,903 | 112 of 112 |
+| DeepVariant | `RefCall` | no-call | truly reference: 39 % of 813 (467 are truly 0/1, 9 are 1/1) | 43 of 53 |
+| GATK | `PASS` | 1 or 2 | 99.99 % of 2,115,145 | 99.96 % of 21,685 |
+| GATK | tranche 99.00 to 99.90 alone | 1 | 98.7 % of 83,226 | 92.7 % of 944 |
+| GATK | tranche 99.00 to 99.90 alone | 2 | 99.8 % of 10,107 | 130 of 131 |
+| GATK | tranche 99.90 to 100.00 alone | 1 | 94.7 % of 14,590 | 78.5 % of 172 |
+| GATK | tranche 99.90 to 100.00 alone | 2 | 99.6 % of 10,276 | 102 of 102 |
+| GATK | any other non-PASS | 1 | 73.1 % of 3,331 | 28 of 80 |
+| GATK | any other non-PASS | 2 | 97.2 % of 2,499 | 49 of 49 |
+
+So a row's genotype is mostly right where GIAB can judge it, a `RefCall` no-call is no reference call, and the weak class is
+the heterozygous row under `LowQD`, `LowGQX` or `LowMQ`. GIAB judges the minority: 1,478 of the GATK run's 4,301 non-PASS
+genotypes at `hgdp_1kg`'s sites lie inside its confident regions, and nothing here measures the rest.
+
+As a second yardstick, the GATK run's placement against the DeepVariant run's of the same person, each on the sites it read:
+the distance between the two in the panel's PC space is 1.78 kept and 2.06 dropped on `1000g`, 10.02 and 3.62 on `hgdp_1kg`,
+0.25 and 0.63 on `aadr_ho`. So dropping brings the GATK run nearer on `hgdp_1kg`, where its fine vote becomes the DeepVariant
+run's (TSI), and takes it farther on the other two. And on `hgdp_1kg` the DeepVariant run lies beyond the panel's range
+(ratio 1.51), as the GATK run does kept (1.44) and no longer does dropped (1.10). One person, two runs: neither reading wins.
+
+**What the person chooses between.** Something moves past its error, so the measurement does not settle it: plainly on
+the GATK callset, on two panels of four, and by one small proportion each on two panels for 18370498. Until they choose, the
+reading stays (a):
+
+- **(a) Keep, as today.** Drawback: a filtered heterozygote counts at face value, and at `hgdp_1kg`'s sites a good part of them
+  is wrong (7 % to 65 % by class, inside the confident regions); on such a callset the placement leans on them by up to 6.6
+  standard errors, and the fine vote with it, without a word to the caller. No estimate says how many non-PASS rows it read.
+- **(b) Drop, the site unknown.** Drawback: it throws away rows that are mostly right (229,650 genotypes on Privé for the GATK
+  run), and what it loses is one-sided on a caller that filters only its variants: sites where the person carries the ALT go
+  unknown while the absent sites stay reference. It drops `RefCall` 0/0 as well, reference evidence right 98 % of the time. It
+  would move every reading made so far on a filtered callset, relatedness included if the rule is `site_genotypes`' own.
+- **(c) `RefCall` as reference, other non-PASS rows unknown.** Drawback: it has (b)'s on every caller but DeepVariant, and on
+  DeepVariant it writes a reference genotype over a no-call that is a true variant more often than not at Privé's sites (467 + 9 of
+  813). It is also a rule for one caller's vocabulary. Reading only the `RefCall` rows that say 0/0 avoids the second fault; on
+  DeepVariant that is (a) itself, as no other non-PASS genotype fell on a panel site here.
+
+**A fault met on the way, in today's reading.** Privé's panel holds indels (`a0`, `a1` of more than one base). A row is read by
+its haplotype alleles and not its REF, so a hom-ref row of a deletion (`AT` to `A`, 0/0) at an insertion site (`A` to `AT`) has
+the haplotypes `AT`, `AT`, the panel's effect allele, and reads as two copies of an insertion nobody called; a hom-ref SNV row at
+a deletion site does the same. Every `RefCall` row above that reads 2 is one of these (15,093 and 5,077), and PASS rows are hit
+too: at Privé's indel sites 13,460 PASS rows of 18370498 are read on another REF than the panel's (how many of them wrongly was not
+counted). It is the supposed cause of Africa (South)'s move: with Privé's indel sites left out, neither (b) nor (c) moves any
+proportion of 18370498 by more than 0.0016. The PCA panels hold SNVs only and are not touched. Not fixed here (RM399 changes
+no reading).
 
 ### The region file (`exclude_regions`)
 

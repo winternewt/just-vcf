@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **What a row whose FILTER is not PASS does to an ancestry estimate is measured** (RM399). `scripts/ancestry_filter_rows.py`
+  reads two public genomes and two HG002 callsets at the four panels' sites with such rows kept (today's reading), dropped, or
+  with only DeepVariant's `RefCall` believed. On DeepVariant and DRAGEN files no vote and no PC coordinate moves past its error.
+  On a GATK callset filtered by VQSR the placement on `hgdp_1kg` moves up to 6.6 standard errors and its fine vote changes.
+  The three readings, each with its drawback, are in docs/ANCESTRY_PANELS.md, "Rows whose FILTER is not PASS", for the person to
+  choose; the reading itself is unchanged. Found on the way and not fixed: at Privé's indel sites a hom-ref row of another
+  variant can read as two copies of the panel's allele. No library change.
 - **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
   `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
   (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's

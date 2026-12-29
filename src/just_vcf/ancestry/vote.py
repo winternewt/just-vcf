@@ -28,7 +28,6 @@ from typing import Mapping
 
 import numpy as np
 
-from just_vcf.ancestry._counts_reading import carriers_only
 from just_vcf.ancestry._projection import DEFAULT_MISSING, ReferencePCA, standardize
 from just_vcf.ancestry.consensus import continental_of
 from just_vcf.ancestry.pca import (
@@ -41,7 +40,7 @@ from just_vcf.ancestry.pca import (
     spans_kept_sites,
 )
 from just_vcf.ancestry.result import AncestryEstimate
-from just_vcf.ancestry.sites import facet_of, site_dosages
+from just_vcf.ancestry.sites import carriers_only, facet_of, site_dosages
 from just_vcf.loading import Loaded
 
 logger = logging.getLogger(__name__)
@@ -247,6 +246,7 @@ def vote_ancestry(
         "n_sites_absent_as_reference": counts.n_absent_as_reference,
         "n_sites_unusable": counts.n_unusable,
         "n_sites_ref_unstated": counts.n_ref_unstated,
+        "n_sites_panel_ref_mismatch": counts.n_panel_ref_mismatch,
         "n_sites_class_not_carried": counts.n_class_not_carried,
         "n_sites_excluded_region": counts.n_excluded_region,
         "filtered_absence_facets": counts.filtered_absence_facets,
@@ -269,15 +269,7 @@ def vote_ancestry(
             ),
         )
     read = counts.dosage != DEFAULT_MISSING
-    silent = (
-        n_panel
-        - counts.n_used
-        - counts.n_unusable
-        - counts.n_ref_unstated
-        - counts.n_class_not_carried
-        - counts.n_excluded_region
-    )
-    leaning = carriers_only(silent, counts.dosage[read], (model.pca.mean.reshape(-1) / 2.0)[read], counts.n_used)
+    leaning = carriers_only(counts.n_silent, counts.dosage[read], (model.pca.mean.reshape(-1) / 2.0)[read], counts.n_used)
     if leaning is not None:
         return AncestryEstimate(**measured, reason="carriers_only", detail=leaning)
 

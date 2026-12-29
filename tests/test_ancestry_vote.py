@@ -13,6 +13,8 @@ import polars as pl
 import pytest
 
 from just_vcf.ancestry.pca import infer_ancestry, load_pca_panel, panel_paths
+from just_vcf.ancestry.sites import site_dosages
+from just_vcf.site_genotypes import facet_of
 from just_vcf.ancestry.vote import (
     DEFAULT_VOTE_DIM,
     VOTE_METHOD,
@@ -178,3 +180,31 @@ def test_a_facet_without_an_assembly_is_unknown(vote_panel, tmp_path: Path) -> N
     loaded = _loaded(tmp_path, sites, person(freqs, "AFR", seed=20), "nobuild.vcf", contigs=False)
     assert vote_ancestry(loaded, panel_dir, "synth").reason == "assembly_unknown"
     assert vote_ancestry(loaded, tmp_path / "nowhere", "synth").reason == "panel_missing"
+
+
+def test_the_vote_counts_silence_by_the_one_shared_rule(vote_panel, tmp_path: Path) -> None:
+    """A row that states another REF is not silence (RM405 beside RM404).
+
+    The facet below has a row at every panel site, so nothing about it is unexplained: three sites in
+    four are spelled against another reference and are `panel_ref_mismatch`, and at the rest the person
+    carries `alt`, which is what a list of variants looks like. `SiteDosages.n_silent` is therefore 0 and
+    the `carriers_only` check does not apply — the same reading `infer_ancestry` makes on the same file.
+    """
+    panel_dir, sites, freqs = vote_panel
+    dosage = person(freqs, "EUR", seed=21)
+    other = {"A": "C", "C": "A", "G": "T", "T": "G"}
+    mismatch = np.random.default_rng(7).random(sites.height) < 0.75
+    written = sites.with_columns(
+        pl.Series("ref", [other[r] if m else r for r, m in zip(sites["ref"].to_list(), mismatch.tolist(), strict=True)])
+    )
+    loaded = with_absence(
+        _loaded(tmp_path, written, np.where(mismatch, dosage, np.maximum(dosage, 1)), "another_ref.vcf"), "reference"
+    )
+    model = load_pca_panel(panel_dir, "synth", "GRCh37")
+    counts = site_dosages(loaded, facet_of(loaded, None), model.sites)
+    assert counts.n_panel_ref_mismatch > 0, "the file must reach the RM405 rule for this to say anything"
+    assert counts.n_silent == 0, "every panel site has a row, so none of them is silent"
+
+    answer = vote_ancestry(loaded, panel_dir, "synth")
+    assert answer.reason != "carriers_only", answer.detail
+    assert infer_ancestry(loaded, panel_dir, "synth").reason != "carriers_only"

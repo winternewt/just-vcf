@@ -5972,8 +5972,7 @@ written to a frame, as nowhere on the ancestry path is.
 - **Shared with every estimate**: `method` (`frequency_likelihood`, `group_mixture`), `panel`, `panel_assembly`,
   `facet_ids`, `facet_assembly`, the site counts by origin (`n_sites_panel`, `n_sites_used`, `n_sites_observed`,
   `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_panel_ref_mismatch`,
-  `n_sites_class_not_carried`,
-  `n_sites_excluded_region`, `coverage`), `filtered_absence_facets`, and `estimate` with `reason` exactly one of the two (`too_few_sites`, `frequencies_only`,
+  `n_sites_class_not_carried`, `n_sites_excluded_region`, `coverage`), `filtered_absence_facets`, and `estimate` with `reason` exactly one of the two (`too_few_sites`, `frequencies_only`,
   `no_group_data`, `carriers_only`, `assembly_unknown`, `assembly_mismatch`).
 - **Both add** `panel_version`, `panel_content_sha256` and `panel_method`, so a stored answer names the panel that
   produced it, and `groups_read`, the panel groups it answered over.

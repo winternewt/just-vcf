@@ -194,6 +194,21 @@ right, and at Fst 0.03 with it every name was right but the shares fell to 0.86 
 silence reads as reference, answers as before. Its 75 % cut was chosen, not measured: measure it here on real exome, lifted
 and imputed files where public ones are at hand. A changed answer in a released function, so CHANGELOG says so first.
 
+## RM405 — A reference row of another REF is read as the panel's allele at an indel site
+**State:** urgent · **Owner:** lead
+
+Severity: high · Status: not started; found while measuring RM399 (2026-12-29). Size: half a day.
+
+`read_site_genotypes` meets a panel's site by contig and position and never reads the row's REF, so at an indel site a row
+of another REF is read as the panel's allele: a hom-ref deletion (`AT`>`A`, 0/0) at an `A`>`AT` site reads as two copies of
+the panel's ALT, the opposite of what the row says. A synthetic VCF reproduces it. Privé's reference holds indels: 15,093
+`RefCall` rows of the public genome 18370498 and 5,077 of HG002's DeepVariant file are read this way, and another 13,460
+PASS rows of 18370498 sit on another REF, of which the wrong ones were not counted. It is the supposed cause of the Africa
+(South) proportion moving in RM399's measurement, which disappears when the indel sites are left out. A site whose REF does
+not match is unknown, never a copy count (charter invariant 9); whether an equivalent spelling of the same allele still
+matches is part of the fix. Released in 0.2.2 and therefore in every ancestry estimate over a panel holding indels. The
+counts above are to be re-measured once it is fixed, and RM399's two small proportion moves read again.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

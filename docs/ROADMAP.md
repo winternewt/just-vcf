@@ -138,7 +138,7 @@ other non-PASS rows unknown. If no estimate moves past its own error, keep ours 
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
 ## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
-**State:** unattended · **Owner:** lead
+**State:** building · **Owner:** lead
 
 Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
 
@@ -165,7 +165,7 @@ Outputs go to /cache or the root disk, never to /data, and no panel is committed
 unreviewed.
 
 ## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
-**State:** unattended · **Owner:** lead
+**State:** building · **Owner:** lead
 
 Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
 

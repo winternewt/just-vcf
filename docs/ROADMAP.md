@@ -162,7 +162,7 @@ and carry the count onto `AncestryEstimate` (an added field, default 0), so a ca
 away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
 
 ## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
-**State:** unattended · **Owner:** lead
+**State:** building; a builder measures it on the public genomes · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: half a day.
 

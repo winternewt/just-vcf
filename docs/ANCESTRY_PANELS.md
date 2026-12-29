@@ -582,8 +582,8 @@ the person carries `alt`, so it leans towards whichever group carries `alt` more
 `carriers_only`. A `consensus` whose every estimate is unknown for that reason gives it too.
 
 **What to do instead.** Give the file with its `0/0` rows (a gVCF, or the caller's output with every site written), or,
-where you know that a site the file leaves out was looked at and found reference, say so: `load_rows(...,
-absence_means="weak_reference")`. For a lifted genome, estimate from the file before the lift.
+where you know that a site the file leaves out was looked at and found reference, say so: `load_rows` with
+`absence_means="weak_reference"` and the `variant_classes` that silence speaks for. For a lifted genome, estimate from the file before the lift.
 
 **The rule** (`ancestry.sites.carriers_only`). Where some panel sites have no row and no meaning, the homozygous-reference
 sites read are counted against the number the panel's own frequencies predict at the sites read, the sum of `(1 - f)^2`.
@@ -605,6 +605,29 @@ So the files that must be refused end at 0.037 and those that must answer start 
 people on both panels (0.962 to 0.990). From the published frequencies of Privé's 21 groups a complete reading should
 give 0.998 to 1.036 on his sites and 0.980 to 1.025 on `aadr_ho`'s. One Privé estimate needs only 1,000 sites, and each
 GATK exome has 12,172 to 19,753 of a fifth of them, so 0.2.2 answered them all.
+
+**What 0.2.2 answered on real files** (2026-12-29; its own source run on public files, each against the same person's whole
+genome or array). `infer_ancestry` never answers an exome: it reads 2 % of `aadr_ho`'s sites or less, and two lifted ones
+1.3 % of `1000g`'s, under the floor of 20 %. `prive_proportions` answers every one. A lifted genome, or a genome cut to its
+variants, reads about half of any panel and is answered by both. "Moved" is half the summed change of the shares:
+
+| Person and file | Estimate | Group named | Shares moved |
+|---|---|---|---|
+| GIAB HG002, lifted to GRCh38 | `infer_ancestry`, `hgdp_1kg` | **changed**, the broad group too | 0.51 |
+| the same | `infer_ancestry`, `1000g` | same | 0.15 |
+| GIAB HG002, its GRCh37 file taken as of unknown silence | `infer_ancestry`, `aadr_ho` | **changed** | 0.53 |
+| the same | `prive_proportions` | same | 0.12 |
+| Zenodo 19487816, lifted to GRCh37 | `infer_ancestry`, `aadr_ho` | same | 0.36 |
+| the same | `prive_proportions` | **changed**, on the same continent | 0.08 |
+| Zenodo 19487816, its GRCh38 file taken as of unknown silence | `infer_ancestry`, `1000g`, `hgdp_1kg` | same, same | 0.16, 0.44 |
+| exome of hu2FEC01, against the person's array | `prive_proportions` | same | 0.11 |
+| exome of huD7960A, against the person's CGI genome | `prive_proportions` | same | 0.08 |
+| **array** of hu4DB380, against the person's genome | `infer_ancestry`, `aadr_ho`; `prive_proportions` | same, same | 0.00, 0.04 |
+
+The Zenodo genome lifted to GRCh37 is compared with the same lift, its silence read as reference. Arrays are not
+touched: three real ones (23andMe, AncestryDNA, Genes for Good) get from the fixed functions the answer 0.2.2 gave, field by field. No public
+imputed file at hand lists variants alone, so that kind was tested on made-up files only. Privé's reference was cut to a
+fifth of its sites (positions divisible by 5) in all of this.
 
 **What a file in between would do.** No file met lies there, so it was made: the same 56 people with a share of their
 `0/0` sites left out, and people taken out of a VCF called on a few people together, which lists a site where any of

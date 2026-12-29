@@ -7,11 +7,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 - **`infer_ancestry` and `prive_proportions` now decline where they answered before: a file that lists only a person's
   variants and does not say what its silence means (an exome, a lifted genome, an imputed file without its `0/0` rows, a
   callset of unknown type) gets `carriers_only`, no group and no shares** (RM404). Instead, give the file with its `0/0`
-  rows or a gVCF, or state what its silence means (`load_rows(..., absence_means="weak_reference")`) where you know the
+  rows or a gVCF, or state what its silence means (`load_rows` with `absence_means="weak_reference"` and `variant_classes`) where you know the
   sites left out were looked at; estimate a lifted genome before its lift. Released versions through 0.2.2 read such a
-  file only where the person carries `alt` and leaned towards the group that carries it more often: of 20 made-up people
-  of one of two close groups, `infer_ancestry` named the other for 18 and `prive_proportions` for all 20, and of 56 real
-  people cut to their variants 11 changed broad group on `1000g`. Files that write their `0/0` rows, gVCFs, arrays and
+  file only where the person carries `alt`, leaned towards the group that carries it more often, and 0.2.2 gave no sign of
+  it. On real public files: GIAB's HG002 lifted to GRCh38 changed broad group on `hgdp_1kg` and kept it on `1000g`;
+  exomes read too few sites for `infer_ancestry`, and the two compared kept their group in `prive_proportions`, shares moved by about
+  0.1. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, they named the wrong one for
+  18 and 20 of 20 people. Files that write their `0/0` rows, gVCFs, arrays and
   whole genomes whose silence reads as reference answer exactly as before. A `consensus` whose every estimate is unknown
   for this reason says `carriers_only` too, not `no_estimates`. The check is RM395's, now read by all six estimators,
   and its 75 % cut is measured (docs/ANCESTRY_PANELS.md, "Files that list only variants"): files to refuse gave 0.000 to

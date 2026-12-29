@@ -4,6 +4,36 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A distance-weighted vote on a reference-PCA panel, and gates over estimates: `just_vcf.ancestry.vote_ancestry`,
+  `reads_as`, `parents_one_population`, `every`** (RM396, D21 step 4, D24). `vote_ancestry` reads a panel of the
+  just-prs layout on up to 30 axes instead of the 10 `infer_ancestry` reads, whitens them by the pooled
+  within-population covariance of the panel's own people, lets the nearest of them vote each weighing one over one
+  plus its squared distance, divides the log shares by one temperature and reports probabilities; populations a
+  panel says it cannot tell apart are added into one label (its `label_merges`), and the whitened distance to the
+  nearest population centre says when a genome is close to no group of the panel at all (`fits_a_group`, beside
+  `within_panel`, Kleene: None where no cut holds for that panel). The temperature and the cut belong to a panel and
+  this method together and ride in the panel's `fitted`, read by the same rule a counts panel's are
+  (`ancestry.fitted.fitted_setting`, now shared by both kinds of panel); with none stated the temperature is 1.0 and
+  there is no cut, because just-dna-lite's 0.4467 and 7.68 hold for its own panel alone. **`infer_ancestry` is
+  unchanged**: this is an added reading, method `pca_weighted_vote`, and the two give different numbers by
+  construction. The gates answer yes, no or unknown over estimates another method has already made, with a reason
+  token: `reads_as` sums the shares of the groups outside the part of the world a method describes (and, apart, of
+  the ones next door, because a southern European carries a quarter of a Middle Eastern group),
+  `parents_one_population` reads an `AncientMixture`'s `heterozygosity_excess`, which is what sees a child of
+  parents from two populations where the mixture's own fit distance does not, and `every` combines them the Kleene
+  way. **A gate over an estimate that did not answer is unknown, never no**, and a group the shares do not name is
+  unknown, never a share of 0; nothing runs a gate by itself, which gate a page applies staying the application's.
+  Both read a facet through `ancestry.sites.site_dosages` and refuse a file that lists the person's variants and
+  does not say what its silence means through the shared `carriers_only` check (`carriers_only`, RM395/RM404).
+  Ported from just-dna-lite's `ancestry/fine.py` and `ancestry/compute.py` under MIT (D22, docs/PROVENANCE.md);
+  their model file, panel download, record store and hardcoded group names stayed behind.
+  `just_vcf.ancestry.calibration` fits such a temperature and measures how well it holds —
+  `fit_temperature` (a golden-section search on the log of the temperature, no random start),
+  `mean_log_loss`, `accuracy` and `calibration_error`, the expected error of the leading probability — over
+  score matrices a caller has already computed, so the same four serve the vote and `classify_frequency`
+  alike. **No number has yet been fitted on held-out people and written into a panel**: the panels this
+  repository builds state none, so the vote's temperature is 1.0 and it has no distance cut. Minor.
+
 - **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
   and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each
   group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many
@@ -23,6 +53,23 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   restoration gates, hard-region mask, model files and the Fisher errors stayed behind. A share is always "like this
   reference group", never a statement of descent. Minor.
 
+- **Counts panels built from the real sources, and a reader that can make them: `just_vcf.loaders.pgen_records`,
+  `just_vcf.ancestry.hgdp`, `just_vcf.ancestry.aadr_sources`** (RM402). polars-bio reads a PLINK 2 fileset one sample
+  at a time and parses the whole `.pvar` at every registration (472 s and 5.1 GB for one sample of HGDP+1kGP; a
+  registration naming all 3,942 did not finish in 35 minutes), so `pgen_records` reads the `.pgen`'s own record index
+  and seeks to the records a panel asks for, decoding each for everybody: 265,272 sites for 3,001 people in 368 s.
+  It decodes only records that carry their genotypes on their own and refuses an LD-compressed one with that reason,
+  never a guess; every representation is checked against what polars-bio reads from the same bytes. On top of it,
+  four panels of layout version 0: `hgdp_1kgp_world` and `hgdp_1kgp_europe` (GRCh38) and, from AADR v66.p1's 1240K
+  files, `aadr_ancient_sources` and `aadr_archaic` (GRCh37, nothing lifted). The group and site rules are ported from
+  just-dna-lite (D22, docs/PROVENANCE.md). `ancestry.aadr._sites` became `aadr_sites`, shared between the builders.
+  **No panel is committed or shipped**: the sources' terms are unreviewed, and each panel says so with
+  `licence_reviewed` false. `ancestry.panel_lift.lift_counts_panel` carries a counts panel to another assembly with
+  this repository's own `lift_positions`, dropping a site that does not lift, crosses a chromosome, lands on the
+  minus strand or collides, and turning a group's `ac` into `an - ac` where the target's base is the old `alt`; the
+  new panel's `parameters` say what the lift lost. On the lifted GRCh38 panels the public genome of Zenodo 19487816
+  gives a Neanderthal share of 0.0209 ± 0.0033 and six held-out Yoruba give 0.000 ± 0.002. Counts, timings and the
+  first results are in docs/ANCESTRY_PANELS.md. Minor.
 - **A genome's shares over ancient source groups, and an f4 ratio: `just_vcf.ancestry.ancient_mixture` and `f4_ratio`** (RM395). Both
   read a facet against a counts panel (`load_panel`) through `site_dosages`, `exclude_regions` included, and are ported from
   just-dna-lite (D22, docs/PROVENANCE.md). `ancient_mixture` gives least-squares shares with each source's sampling noise taken off,

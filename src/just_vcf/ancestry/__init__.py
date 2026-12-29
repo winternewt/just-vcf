@@ -15,7 +15,9 @@ per site against it, `project_samples` places people on it with FRAPOSA's shrink
 
 Ported from just-prs `ancestry/` (docs/PROVENANCE.md), without its `PRSCatalog` wrappers and without
 its Hugging Face download: a panel is a local path the caller passes. `build_aadr_panel` builds one
-from AADR's Human Origins release (`just_vcf.ancestry.aadr`).
+from AADR's Human Origins release (`just_vcf.ancestry.aadr`), `build_ancient_panel` and `build_archaic_panel`
+the counts panels of its 1240K release (`aadr_sources`), and `lift_counts_panel` carries a counts panel to
+another assembly (`panel_lift`). The rules for a panel of the HGDP+1kGP fileset are in `just_vcf.ancestry.hgdp`.
 
 `load_panel` reads a panel of the layout the frequency methods share (RM393, `just_vcf.ancestry.panels`,
 docs/ANCESTRY_PANELS.md; a draft, layout version 0), `build_counts_panel` makes one from people's
@@ -71,6 +73,20 @@ from just_vcf.ancestry.ancient import (
     AncientMixture,
     ancient_mixture,
 )
+from just_vcf.ancestry.aadr_sources import (
+    ANCIENT_PANEL,
+    ARCHAIC_PANEL,
+    AadrCountsBuild,
+    build_ancient_panel,
+    build_archaic_panel,
+)
+from just_vcf.ancestry.calibration import (
+    accuracy,
+    calibration_error,
+    fit_temperature,
+    mean_log_loss,
+    probabilities_at,
+)
 from just_vcf.ancestry.consensus import CANONICAL_SUPERPOPS, consensus, continental_of, to_continental
 from just_vcf.ancestry.f4 import F4_RATIO_REASONS, F4Ratio, f4_ratio
 from just_vcf.ancestry.frequency import (
@@ -90,8 +106,20 @@ from just_vcf.ancestry.frequency import (
     classify_frequency,
     group_mixture,
 )
+from just_vcf.ancestry.gates import (
+    DEFAULT_HETEROZYGOSITY_EXCESS,
+    GATE_REASONS,
+    GateAnswer,
+    every,
+    parents_one_population,
+    reads_as,
+    shares_of,
+)
+from just_vcf.ancestry.panel_lift import LiftReport, lift_counts_panel
 from just_vcf.ancestry.panels import (
     COUNTS_METHOD,
+    fitted_setting,
+    settings_together,
     PANEL_ANSWER_REASONS,
     PANEL_LAYOUT_VERSION,
     PANEL_REFUSALS,
@@ -131,6 +159,19 @@ from just_vcf.ancestry.pca import (
     panel_assemblies,
 )
 from just_vcf.ancestry.prive import PRIVE_ASSEMBLY, PriveBuild, build_prive_reference, prive_proportions
+from just_vcf.ancestry.vote import (
+    DEFAULT_CLOSE_DISTANCE,
+    DEFAULT_VOTE_DIM,
+    DEFAULT_VOTE_TEMPERATURE,
+    VOTE_METHOD,
+    VOTE_SMOOTHING,
+    WITHIN_SHRINKAGE,
+    Whitening,
+    fit_whitening,
+    panel_coordinates,
+    vote_ancestry,
+    weighted_votes,
+)
 from just_vcf.ancestry.result import (
     ANCESTRY_METHODS,
     ANCESTRY_REASONS,
@@ -195,6 +236,8 @@ __all__ = [
     "ConsensusWitness",
     "F4Ratio",
     "FittedNumbers",
+    "fitted_setting",
+    "settings_together",
     "FrequencyClassification",
     "GroupCounts",
     "GroupData",
@@ -213,7 +256,14 @@ __all__ = [
     "WitnessReading",
     "ancient_mixture",
     "broad_groups",
+    "ANCIENT_PANEL",
+    "ARCHAIC_PANEL",
+    "AadrCountsBuild",
+    "LiftReport",
     "build_aadr_panel",
+    "build_ancient_panel",
+    "build_archaic_panel",
+    "lift_counts_panel",
     "build_counts_panel",
     "build_pca_panel",
     "build_prive_reference",
@@ -222,8 +272,31 @@ __all__ = [
     "consensus",
     "continental_of",
     "f4_ratio",
+    "DEFAULT_HETEROZYGOSITY_EXCESS",
+    "GATE_REASONS",
+    "accuracy",
+    "calibration_error",
+    "fit_temperature",
+    "mean_log_loss",
+    "probabilities_at",
+    "GateAnswer",
+    "every",
+    "parents_one_population",
+    "reads_as",
+    "shares_of",
     "group_label_flag",
     "group_mixture",
+    "DEFAULT_CLOSE_DISTANCE",
+    "DEFAULT_VOTE_DIM",
+    "DEFAULT_VOTE_TEMPERATURE",
+    "VOTE_METHOD",
+    "VOTE_SMOOTHING",
+    "WITHIN_SHRINKAGE",
+    "Whitening",
+    "fit_whitening",
+    "panel_coordinates",
+    "vote_ancestry",
+    "weighted_votes",
     "infer_ancestry",
     "load_panel",
     "load_pca_panel",

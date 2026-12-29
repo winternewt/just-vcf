@@ -5918,6 +5918,33 @@ GenoPred, GPL-3.0, with none of its code).
   flag) and enter neither mean nor spread. An estimate that cannot say (`prive_qp`'s) does not displace a far one:
   unknown is not within. Where no estimate is within, the far ones answer, and the consensus is far. Rejected: down-weighting a far reading by some factor, which would need a weight nobody measured.
 
+## The weighted vote's result, and a gate's (RM396)
+
+`vote_ancestry` (`just_vcf.ancestry.vote`, `method = pca_weighted_vote`) returns an `AncestryEstimate` like
+every other reading of a panel. Nothing is written to a frame. `infer_ancestry`'s own result is untouched: the
+fields below are null on a `pca_knn` estimate, and a test pins that.
+
+- **Fields** on `AncestryEstimate`, all optional and null by default: `n_axes_read` (how many of the panel's
+  axes the vote read), `centroid_distance` (the whitened distance to the nearest population centre, stated
+  whether or not a cut exists to read it against), `centroid_distance_limit` (the cut, from the caller or the
+  panel, null where neither states one), `fits_a_group` (Kleene: True inside the cut, False beyond it with the
+  group still named, None where no cut holds — `fits_reason`, from `FITS_REASONS`), `temperature`,
+  `fitted_from` (`panel`, `caller` or `default`) and `fitted_basis`. `probabilities` are over the panel's
+  labels after its `label_merges` are applied, summing to 1; `estimate` is the leading label and `margin` its
+  lead over the runner-up. Added, so minor: a reader of an older estimate sees nulls.
+- **`ANCESTRY_METHODS` gains `pca_weighted_vote`** and `FITS_REASONS` is a new validated vocabulary
+  (`no_distance_limit`), both additive.
+- **`FittedNumbers` moved** from `just_vcf.ancestry.panels` to `just_vcf.ancestry.fitted`, re-exported from
+  both and from `just_vcf.ancestry`, so a reference-PCA panel and a counts panel read their fitted numbers by
+  one rule (`fitted_setting`, `settings_together`). The shape is unchanged: `{method, parameters, basis}`,
+  every parameter one finite number. A PCA panel states them in its meta's `fitted` key, beside
+  `label_merges`; both are absent from every panel built before RM396 and read as empty.
+
+`GateAnswer` (`just_vcf.ancestry.gates`) is not an estimate and carries no site counts: `gate`, `answer`
+(`True`, `False` or `None`), `reason` (`GATE_REASONS`), `detail` and `measured`, a mapping of the numbers the
+gate read to the limits it read them against. `bool(answer)` is True only where `answer` is True, so an unknown
+gate does not open.
+
 ## The frequency path's results: computed, not stored (RM394)
 
 `classify_frequency` and `group_mixture` (`just_vcf.ancestry.frequency`) read a panel of the RM393 layout and

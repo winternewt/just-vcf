@@ -29,6 +29,7 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
         "assembly_mismatch",
         "panel_missing",
         "too_few_sites",
+        "carriers_only",
         "no_estimates",
         "no_continental_groups",
         "frequencies_only",
@@ -44,6 +45,8 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
 - `too_few_sites`: too few panel sites could be read from the facet (`coverage_floor`, `min_sites`), or, on a
   reference-PCA panel, no more than its `dim_online` whatever the floor (`pca.spans_kept_sites`: the projection on
   so few sites has no residual for OADP to augment with); `detail` says which.
+- `carriers_only`: the file lists variants and does not say what its silence means, so it was read almost only where
+  the person carries `alt` and every frequency read off it leans that way (`_counts_reading.carriers_only`, RM395).
 - `no_estimates`: a consensus was asked of estimates none of which answered.
 - `frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
   that sample size (`AncestryPanel.carries_counts()`); no n is assumed for it.

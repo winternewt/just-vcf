@@ -120,6 +120,26 @@ def setting(panel: AncestryPanel, method: str, name: str, given: float | None, d
     return value, "panel"
 
 
+def carriers_only(n_silent: int, copies: np.ndarray, frequency: np.ndarray, n_used: int) -> str | None:
+    """Why a file read almost only where the person carries `alt` cannot be compared with a panel's frequencies, or
+    None where it can. Shared by every estimator that reads a panel; it is no second rule for absent sites.
+
+    `n_silent` is the usable sites with no row whose silence the facet does not explain, `copies` the person's copies of
+    `alt` at the sites read, and `frequency` the panel's mean frequency of `alt` at those same sites. The panel predicts
+    about `sum (1 - f)^2` homozygous-reference sites among them; a file listing variants alone has next to none, and
+    every frequency read off it leans towards `alt`. A complete reading gives about 1 of what is predicted and a list of
+    variants 0, so the floor sits at `MIN_REFERENCE_SHARE` of it.
+    """
+    expected = float(((1 - frequency) ** 2).sum())
+    reference = int((copies == 0).sum())
+    if not n_silent or reference >= MIN_REFERENCE_SHARE * expected:
+        return None
+    return (
+        f"{n_silent} usable sites have no row and the file does not say what that means; of the {n_used} read {reference} are "
+        f"homozygous reference where about {expected:.0f} are expected, so the file lists mostly variants"
+    )
+
+
 def genome_blocks(sites: pl.DataFrame, block_bp: int = BLOCK_BP) -> np.ndarray:
     """Each site's stretch of `block_bp` bases, numbered from 0 without a gap. `sites` is in genome order; a stretch
     never spans two chromosomes."""
@@ -216,12 +236,7 @@ def read_counts_panel(
     if n_blocks < MIN_BLOCKS:
         return stop("too_few_blocks", f"the sites read lie in {n_blocks} stretches of 5 Mb, under the {MIN_BLOCKS} an error needs")
     silent = sites.height - read.n_used - read.n_unusable - read.n_ref_unstated - read.n_class_not_carried - read.n_excluded_region
-    expected = float(((1 - (ac / an).mean(axis=1)) ** 2).sum())
-    reference = int((copies == 0).sum())
-    if silent and reference < MIN_REFERENCE_SHARE * expected:
-        return stop(
-            "carriers_only",
-            f"{silent} usable sites have no row and the file does not say what that means; of the {read.n_used} read {reference} are "
-            f"homozygous reference where about {expected:.0f} are expected, so the file lists mostly variants",
-        )
+    carriers = carriers_only(silent, copies, (ac / an).mean(axis=1), read.n_used)
+    if carriers is not None:
+        return stop("carriers_only", carriers)
     return CountsReading(measured, ac, an, copies, block)

@@ -9,7 +9,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many
   alleles (`prior_alleles`), the summed log-likelihoods divided by one `temperature` and turned into probabilities over
   any subset of the panel's groups. It reads the groups' sample sizes, so a panel of bare frequencies is refused with
-  `frequencies_only` and no n is ever assumed. The mixture fits maximum-likelihood shares over the panel's fixed
+  `frequencies_only` and no n is ever assumed. A file read almost only where the person carries ALT (an exome, a lifted
+  or an imputed file, whose silence is unknown) is refused by both with `carriers_only`, RM395's check, now shared by all
+  four estimators: such a reading leans towards ALT, and named the wrong one of two close groups for 16 of 20 people
+  before it (docs/ANCESTRY_PANELS.md). The mixture fits maximum-likelihood shares over the panel's fixed
   frequencies (supervised ADMIXTURE's model, EM with SQUAREM), with a block bootstrap over stretches of the genome for
   the errors and the percentiles, and the same shares summed over the broad groups the panel folds its groups onto,
   each interval from the draws summed within each draw. Both read the facet through `ancestry.sites.site_dosages`, with

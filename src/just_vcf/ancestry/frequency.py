@@ -43,7 +43,7 @@ import polars as pl
 from pydantic import ConfigDict
 from threadpoolctl import threadpool_limits
 
-from just_vcf.ancestry._counts_reading import setting
+from just_vcf.ancestry._counts_reading import carriers_only, setting
 from just_vcf.ancestry.panels import AncestryPanel, broad_groups
 from just_vcf.ancestry.pca import DEFAULT_COVERAGE_FLOOR
 from just_vcf.ancestry.result import AncestryEstimate
@@ -233,6 +233,16 @@ def _too_few(dosages: SiteDosages, n_panel: int, coverage_floor: float, min_site
     return None
 
 
+def _carriers_only(dosages: SiteDosages, panel: AncestryPanel, n_panel: int, chosen: Sequence[str]) -> str | None:
+    """`_counts_reading.carriers_only` over the panel's sites: the person's copies where a genotype was read, against
+    the mean frequency of `alt` there over the groups asked for (a group that states none at a site is passed over)."""
+    silent = n_panel - dosages.n_used - dosages.n_unusable - dosages.n_ref_unstated - dosages.n_class_not_carried - dosages.n_excluded_region
+    read, copies = _read_genotypes(dosages)
+    frequencies = panel.frequencies()[:, [panel.groups.index(group) for group in chosen]][read]
+    known = ~np.isnan(frequencies).all(axis=1)
+    return carriers_only(silent, copies[known], np.nanmean(frequencies[known], axis=1), dosages.n_used)
+
+
 def _read(
     loaded: Loaded, panel: AncestryPanel, facet_id: str | None, exclude_regions: Path | None
 ) -> tuple[object, SiteDosages | None, dict[str, object], str | None]:
@@ -369,6 +379,9 @@ def classify_frequency(
     too_few = _too_few(dosages, n_panel, coverage_floor, min_sites)
     if too_few is not None:
         return FrequencyClassification(**measured, reason="too_few_sites", detail=too_few)
+    carriers = _carriers_only(dosages, panel, n_panel, chosen)
+    if carriers is not None:
+        return FrequencyClassification(**measured, reason="carriers_only", detail=carriers)
 
     numbers, fitted_from, basis = _fitted_numbers(
         panel,
@@ -567,6 +580,9 @@ def group_mixture(
     too_few = _too_few(dosages, n_panel, coverage_floor, min_sites)
     if too_few is not None:
         return GroupMixture(**measured, reason="too_few_sites", detail=too_few)
+    carriers = _carriers_only(dosages, panel, n_panel, chosen)
+    if carriers is not None:
+        return GroupMixture(**measured, reason="carriers_only", detail=carriers)
 
     index = [panel.groups.index(group) for group in chosen]
     frequencies = panel.frequencies()[:, index]

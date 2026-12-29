@@ -23,7 +23,7 @@ pytest.importorskip("threadpoolctl")
 
 import numpy  # noqa: E402
 
-from just_vcf import load  # noqa: E402
+from just_vcf import FACETS, Loaded, load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     ANCESTRY_REASONS,
     ANCIENT_MIXTURE_REASONS,
@@ -138,6 +138,11 @@ class Made:
 
     def outsider(self, seed: int) -> numpy.ndarray:
         return numpy.random.default_rng(seed).binomial(2, self.freqs_outside).astype(numpy.int8)
+
+    def carriers(self, path: Path, copies: numpy.ndarray, *, assembly: str = ASSEMBLY) -> Path:
+        """The same person as a file listing the sites they carry ALT at and no other, as an exome, a lifted or an
+        imputed file does. Its silence is unknown (the loader's reading of such a file), never reference."""
+        return self.vcf(path, copies, assembly=assembly, keep=copies > 0)
 
     def vcf(self, path: Path, copies: numpy.ndarray, *, assembly: str = ASSEMBLY, keep: numpy.ndarray | None = None) -> Path:
         lengths = {c: next(iter(ASSEMBLY_LENGTHS[assembly][c])) for c in CONTIGS}
@@ -485,6 +490,44 @@ def test_a_panel_of_loadings_alone_is_refused_by_both(made: Made, panel: Ancestr
     answer = estimator(loaded, loadings)
     assert not answer and answer.reason == "no_group_data"
     assert "no_group_data" in PANEL_ANSWER_REASONS and answer.reason in ANCESTRY_REASONS
+
+
+# --- a file read only where the person carries ALT -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("estimator", [classify_frequency, group_mixture], ids=["classifier", "mixture"])
+def test_a_file_read_only_where_the_person_carries_alt_is_refused(made: Made, panel: AncestryPanel, tmp_path: Path, estimator) -> None:
+    """Both estimators weigh the genotypes read against the groups' frequencies, so a file read at carrier sites alone
+    leans towards ALT at every site and the comparison means nothing: `carriers_only`, the check RM395 brought, shared
+    by both families and no second rule for absent sites. The panel predicts about `sum (1 - f)^2` homozygous-reference
+    sites among those read, and such a file holds none.
+
+    What it must not refuse: the same person listed whole, and the same short list where the facet's `absence_means`
+    says the silence is reference (an array), where nothing leans.
+
+    Measured on this fixture before the check was shared (docs/ANCESTRY_PANELS.md): the classifier named the wrong one
+    of two close groups for 16 of 20 people, and the mixture's share of the wrong group rose from 0.14 to 0.55.
+    """
+    copies = made.person("ireland", seed=20)
+    # Under half the panel's sites are carried, so the site floor is lowered to let the real refusal be seen.
+    floor = {"min_sites": 500, "coverage_floor": 0.1}
+    refused = estimator(load(made.carriers(tmp_path / "c.vcf", copies)), panel, **floor)
+    assert not refused and refused.reason == "carriers_only" and refused.estimate is None
+    assert "lists mostly variants" in refused.detail and f"of the {refused.n_sites_used} read 0 are" in refused.detail
+    assert refused.n_sites_used == int((copies > 0).sum()) > floor["min_sites"], "not a refusal for want of sites"
+    assert refused.n_sites_absent_as_reference == 0 and refused.coverage < 1.0
+
+    whole = estimator(loaded_person(made, tmp_path / "w.vcf", copies), panel)
+    assert whole.reason is None and whole.estimate == "ireland"
+    silence_read = load(made.vcf(tmp_path / "s.vcf", copies, keep=copies > 0))
+    silence_read = Loaded(
+        facets=silence_read.facets.with_columns(absence_means=pl.lit("weak_reference").cast(FACETS["absence_means"])),
+        calls=silence_read.calls,
+        blocks=silence_read.blocks,
+    )
+    answered = estimator(silence_read, panel, **floor)
+    assert answered.reason is None and answered.estimate == "ireland", "its silence is reference, so nothing leans"
+    assert answered.n_sites_absent_as_reference == int((copies == 0).sum())
 
 
 # --- the controls, which must fail -------------------------------------------------------------------------------

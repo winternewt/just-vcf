@@ -874,7 +874,17 @@ this reference group", which reference groups' allele frequencies explain the ge
 comes from, neither is clinical, and a person from a population the panel lacks still gets the nearest groups — as a
 mixture of them, or as the nearest one. Both answer unknown with a reason (charter invariant 9): `too_few_sites`
 (`min_sites`, `coverage_floor`), `frequencies_only`, `no_group_data`, `assembly_unknown`,
-`assembly_mismatch`.
+`assembly_mismatch`, `carriers_only`.
+
+**A file read only where the person carries ALT is refused** (`carriers_only`, the check described above for the ancient
+mixture, shared by all four estimators and no second rule for absent sites). Both weigh the genotypes read against the
+groups' frequencies, so a file that lists variants alone and does not say what its silence means (an exome, a lifted or
+an imputed file) leans towards ALT at every site it was read at. Measured on made-up populations drifted from one
+ancestor, 24,000 sites, before the check was shared (2026-12-29): of 20 people of one of two close groups, the
+classifier named the *other* group for 16, against 0 of 20 when the same files' silence read as reference; the mixture's
+share of the wrong group rose from 0.14 to 0.55. On three well-separated groups the name stayed right and the mixture
+moved from 0.98 to 0.72 of the true group. About 36 to 40 % of the panel's sites are read that way, over the 0.2
+coverage floor, so no other gate caught it.
 
 **Fitted numbers belong to a panel and a method.** `prior_alleles` and `temperature` come from the caller, else
 from the panel's own `fitted` entry for `frequency_likelihood` where it has one, else from the module's

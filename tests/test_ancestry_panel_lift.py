@@ -170,3 +170,22 @@ def test_a_panel_without_counts_is_refused(world: dict, tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="no_group_data"):
         lift_counts_panel(panel, world["chain"], "GRCh38", tmp_path, reference=world["store"])
+
+
+def test_a_panel_with_axes_beside_its_counts_is_refused_by_name(world: dict, tmp_path: Path) -> None:
+    panel = write_panel(
+        tmp_path,
+        world["panel"].table.with_columns(mean=pl.lit(1.0), std=pl.lit(0.5), load_1=pl.lit(0.1)),
+        panel="both",
+        version="0.0.1",
+        assembly="GRCh37",
+        method="pca",
+        method_version="1",
+        parameters={},
+        sources=[SOURCE],
+        group_data=GroupData.COUNTS,
+        groups=world["panel"].metadata.groups,
+        axes=[PanelAxis(axis_index=1, singular_value=2.0, correction=None)],
+    )
+    with pytest.raises(ValueError, match="1 PCA axes"):
+        lift_counts_panel(panel, world["chain"], "GRCh38", tmp_path, reference=world["store"])

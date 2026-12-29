@@ -85,19 +85,8 @@ FREQUENCY_RANGE = (0.02, 1_000_000.0)
 million sites and differ between groups by thousands, so the number that reads them as probabilities is of
 that order too — just-dna-lite fitted 158.5 on its own European panel. Measured here first with the vote's
 bracket, where every panel's answer came back at its ceiling of 20: a fit at the edge of a search is not a
-fit, which is what `_fitted_temperature` now refuses."""
+fit, which is what `fit_temperature` now refuses."""
 
-
-def _fitted_temperature(scores: np.ndarray, truth: np.ndarray, bracket: tuple[float, float]) -> float:
-    """`fit_temperature` over `bracket`, refusing an answer that sits on either end of it.
-
-    A golden-section search always returns a number; at an endpoint that number is the bracket talking, not
-    the loss. Rather than write a ceiling into a panel as if it had been measured, this stops."""
-    low, high = bracket
-    temperature = fit_temperature(scores, truth, low=low, high=high)
-    if temperature <= low * 1.01 or temperature >= high * 0.99:
-        raise ValueError(f"the temperature came back at {temperature:.4g}, an end of the bracket {bracket}: widen it")
-    return temperature
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("rm396")
@@ -289,7 +278,7 @@ def _fit_reading(
     broad: np.ndarray | None,
 ) -> dict:
     """Fit a temperature on one half and report both halves, before the fit and after it."""
-    temperature = _fitted_temperature(scores[fitting], truth[fitting], VOTE_RANGE)
+    temperature = fit_temperature(scores[fitting], truth[fitting], low=VOTE_RANGE[0], high=VOTE_RANGE[1])
     report = {
         "reading": name,
         "temperature_before": before,
@@ -390,7 +379,7 @@ def stage_fit(work: Path, out: Path, panel_dir: Path, counts_dir: Path) -> None:
         tried = []
         for prior in PRIOR_GRID:
             scored = _frequency_scores(panel, copies[:, wanted], panel_rows, prior)
-            temperature = _fitted_temperature(scored[here_fit], truth[here_fit], FREQUENCY_RANGE)
+            temperature = fit_temperature(scored[here_fit], truth[here_fit], low=FREQUENCY_RANGE[0], high=FREQUENCY_RANGE[1])
             tried.append((mean_log_loss(scored[here_fit], truth[here_fit], temperature), prior, temperature, scored))
             logger.info("%s: prior %.0f, temperature %.4f, fit-half loss %.4f", panel_name, prior, temperature, tried[-1][0])
         loss, prior, temperature, scored = min(tried, key=lambda row: (row[0], row[1]))

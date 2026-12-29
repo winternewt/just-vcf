@@ -28,7 +28,9 @@ from just_vcf.ancestry import (  # noqa: E402
     VOTE_METHOD,
     AncestryPanel,
     FittedNumbers,
+    PanelRefused,
     classify_frequency,
+    consensus,
     load_panel,
     load_pca_panel,
     panel_files,
@@ -202,3 +204,65 @@ def test_restating_a_counts_panel_keeps_its_hashes_its_tables_and_its_parameters
     assert again.metadata.content_sha256 != counts_panel.metadata.content_sha256, "the fitted numbers are hashed too"
     assert again.table.equals(counts_panel.table)
     assert numpy.array_equal(again.counts().ac, counts_panel.counts().ac)
+
+
+def test_restating_a_panel_changed_after_it_was_written_is_refused_and_writes_nothing(
+    counts_panel: AncestryPanel, tmp_path: Path
+) -> None:
+    name = counts_panel.metadata.panel
+    paths = panel_files(tmp_path / "counts", name, ASSEMBLY)
+    good = {key: paths[key].read_bytes() for key in ("metadata", "sites")}
+    numbers = [FittedNumbers(method=FREQUENCY_METHOD, parameters={"temperature": 2.0}, basis=BASIS)]
+
+    edited = json.loads(good["metadata"])
+    edited["version"] = edited["version"] + ".edited"
+    paths["metadata"].write_text(json.dumps(edited))
+    before = paths["metadata"].read_bytes()
+    with pytest.raises(PanelRefused, match="metadata_hash_mismatch"):
+        restate_fitted(tmp_path / "counts", name, ASSEMBLY, numbers)
+    assert paths["metadata"].read_bytes() == before
+
+    paths["metadata"].write_bytes(good["metadata"])
+    table = pl.read_parquet(paths["sites"])
+    count = next(column for column in table.columns if column.startswith("ac_"))
+    table.with_columns(pl.lit(0).cast(table.schema[count]).alias(count)).write_parquet(paths["sites"])
+    with pytest.raises(PanelRefused, match="table_hash_mismatch"):
+        restate_fitted(tmp_path / "counts", name, ASSEMBLY, numbers)
+    assert paths["metadata"].read_bytes() == good["metadata"]
+
+
+def test_one_method_stated_twice_is_refused_by_a_pca_panel_too(stated_pca: Path) -> None:
+    meta = panel_paths(stated_pca, "synth", "GRCh37")["meta"]
+    before = meta.read_bytes()
+    twice = [FittedNumbers(method=VOTE_METHOD, parameters={"temperature": t}, basis=BASIS) for t in (0.5, 3.0)]
+    with pytest.raises(ValueError, match="two entries share one fitted method"):
+        restate_pca_fitted(stated_pca, "synth", "GRCh37", twice)
+    assert meta.read_bytes() == before
+
+
+def test_the_panel_s_vote_numbers_are_read_only_at_the_settings_they_were_fitted_at(stated_pca: Path, voter) -> None:
+    fitted = FittedNumbers(method=VOTE_METHOD, parameters={"temperature": 0.5, "distance_limit": 1000.0}, basis=BASIS)
+    panel = restate_pca_fitted(stated_pca, "synth", "GRCh37", [fitted])
+    assert vote_ancestry(voter, stated_pca, "synth").fits_a_group is True
+    same = vote_ancestry(voter, stated_pca, "synth", knn_k=panel.knn_k)
+    assert same.fitted_from == "panel", "naming the panel's own setting is no other setting"
+    for other in ({"dim": 2}, {"resolution": "superpop"}, {"knn_k": panel.knn_k - 1}):
+        answer = vote_ancestry(voter, stated_pca, "synth", **other)
+        assert (answer.fitted_from, answer.temperature, answer.fitted_basis) == ("default", 1.0, None), other
+        assert answer.fits_a_group is None and answer.fits_reason == "no_distance_limit"
+    stated = vote_ancestry(voter, stated_pca, "synth", dim=2, distance_limit=1000.0)
+    assert stated.fits_a_group is True and stated.fitted_from == "caller"
+
+
+def test_a_consensus_reads_the_vote_s_own_far_test(pca_panel, voter) -> None:
+    """The vote's `fits_a_group` stands where the counted vote's `within_panel` does (RM363)."""
+    panel_dir, _, _ = pca_panel
+    near = vote_ancestry(voter, panel_dir, "synth", distance_limit=1000.0)
+    far = vote_ancestry(voter, panel_dir, "synth", distance_limit=1e-9)
+    assert (near.fits_a_group, far.fits_a_group) == (True, False)
+    assert consensus([near]).within_panel is True
+    assert consensus([far]).within_panel is False
+    assert consensus([vote_ancestry(voter, panel_dir, "synth")]).within_panel is None
+    both = consensus([near, far])
+    assert both.within_panel is True
+    assert [len(w.set_aside) for w in both.witnesses] == [1]

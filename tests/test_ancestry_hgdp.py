@@ -214,3 +214,15 @@ def test_a_counts_panel_of_the_fileset_holds_what_was_written(fileset, tmp_path:
             assert row[f"an_{region.lower()}"] == 2 * len(read)
             assert row[f"ac_{region.lower()}"] == sum(read)
     assert panel.metadata.ref_collection is None  # no store was given, so nobody checked the bases
+
+
+def test_candidates_cut_at_another_frequency_are_refused(fileset, tmp_path: Path) -> None:
+    path, _variants, _cutoff = fileset
+    index = read_index(path)
+    cache = tmp_path / "candidates.parquet"
+    choose_sites(path.with_suffix(".pvar"), index, candidates=cache)
+    with pytest.raises(ValueError, match="min_af"):
+        choose_sites(path.with_suffix(".pvar"), index, min_af=0.3, candidates=cache)
+    pl.read_parquet(cache).write_parquet(cache)
+    with pytest.raises(ValueError, match="not recorded"):
+        choose_sites(path.with_suffix(".pvar"), index, candidates=cache)

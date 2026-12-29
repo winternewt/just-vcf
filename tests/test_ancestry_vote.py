@@ -186,7 +186,7 @@ def test_the_vote_counts_silence_by_the_one_shared_rule(vote_panel, tmp_path: Pa
     """A row that states another REF is not silence (RM405 beside RM404).
 
     The facet below has a row at every panel site, so nothing about it is unexplained: three sites in
-    four are spelled against another reference and are `panel_ref_mismatch`, and at the rest the person
+    four are spelled against a two-base reference and are `panel_ref_mismatch`, and at the rest the person
     carries `alt`, which is what a list of variants looks like. `SiteDosages.n_silent` is therefore 0 and
     the `carriers_only` check does not apply — the same reading `infer_ancestry` makes on the same file.
     """
@@ -195,7 +195,7 @@ def test_the_vote_counts_silence_by_the_one_shared_rule(vote_panel, tmp_path: Pa
     other = {"A": "C", "C": "A", "G": "T", "T": "G"}
     mismatch = np.random.default_rng(7).random(sites.height) < 0.75
     written = sites.with_columns(
-        pl.Series("ref", [other[r] if m else r for r, m in zip(sites["ref"].to_list(), mismatch.tolist(), strict=True)])
+        pl.Series("ref", [r + other[r] if m else r for r, m in zip(sites["ref"].to_list(), mismatch.tolist(), strict=True)])
     )
     loaded = with_absence(
         _loaded(tmp_path, written, np.where(mismatch, dosage, np.maximum(dosage, 1)), "another_ref.vcf"), "reference"

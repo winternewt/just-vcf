@@ -21,8 +21,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `resolve_ref`) is read from its haplotype letters as it always was, and a row whose REF states no base keeps
   `ref_unstated`. What a caller sees instead: on a panel holding indels — Privé's does — some sites that carried a
   count now carry none, so `n_sites_observed` falls, `n_sites_panel_ref_mismatch` rises, `n_sites_used` and
-  `coverage` fall, and a proportion computed from those sites moves. An SNV-only panel reading is unchanged: at an SNV
-  site every row that was usable already spelled the site's one-base REF. Touches `just_vcf.site_genotypes`,
+  `coverage` fall, and a proportion computed from those sites moves. Where the panel's two alleles and the row's REF are each one
+  base the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
+  SNV-only panel's reading is unchanged, a site whose reference allele is not the assembly's included (Privé's
+  reference has 252). Touches `just_vcf.site_genotypes`,
   `just_vcf.ancestry.sites`, `ancestry.prive`, `ancestry.pca`, `ancestry.frequency`, `ancestry._counts_reading`,
   `ancestry.result`, and through `read_site_genotypes` also `just_vcf.relatedness`, which reads only sites with a
   count and so loses those sites. Released in 0.2.2 and therefore in every ancestry estimate made over a panel
@@ -74,7 +76,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   with `group_log_likelihoods` the classifier's, both public, so a calibration run fits on the numbers the
   library itself makes; `panels.restate_fitted` and `pca.restate_fitted` put a measured number back into a
   panel already on disk, changing nothing else about it (a counts panel's `content_sha256` is recomputed, so
-  it still checks out). Minor.
+  it still checks out; a panel `load_panel` refuses is refused before anything is written, and a method stated
+  twice is refused in either kind of panel). `fit_temperature` refuses an answer at an end of its bracket. A
+  panel's fitted temperature and cut are read only at the axes, neighbours and resolution they were measured at;
+  at others the temperature is 1.0 and there is no cut. `parents_one_population` has no default limit and answers
+  unknown (`no_limit`) without one. A `consensus` reads the vote's `fits_a_group` as it reads `within_panel`, so a
+  vote close to no group is set aside beside one within its panel's range. Minor.
 
 - **The HGDP+1kGP panels state the numbers they are fitted with, measured on 329 people they have never
   seen** (RM396 item 2, `scripts/ancestry_calibrate.py`). RM402 holds a tenth of each region out of every

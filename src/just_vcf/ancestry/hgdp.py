@@ -140,9 +140,13 @@ def choose_sites(
     `af`, sorted by chromosome and position. The `.pvar` is read once, its header lines counted first so that
     every row's index is the one the `.pgen` uses. With `candidates`, the rows left before the spacing is
     applied are written there and read back on a later call, so a spacing can be tried without reading the
-    `.pvar` again (84M rows, ten minutes).
+    `.pvar` again (84M rows, ten minutes). The file records its `min_af`; one made at another, or that records
+    none, is refused rather than read as if it had been cut at this one.
     """
     if candidates is not None and candidates.is_file():
+        made_at = pl.read_parquet_metadata(candidates).get("min_af")
+        if made_at != repr(min_af):
+            raise ValueError(f"{candidates.name} holds candidates cut at min_af {made_at or 'not recorded'}, not {min_af!r}: remove it or name another file")
         table = pl.read_parquet(candidates)
         logger.info("%d candidates read back from %s", table.height, candidates.name)
         return _one_a_stretch(table, spacing), {"variants": index.variants, "candidates_read_back": table.height}
@@ -180,7 +184,7 @@ def choose_sites(
     table = table.filter(pl.len().over("chrom", "pos") == 1)
     counts["one_record_a_position"] = table.height
     if candidates is not None:
-        table.write_parquet(candidates)
+        table.write_parquet(candidates, metadata={"min_af": repr(min_af)})
     chosen = _one_a_stretch(table, spacing)
     counts["one_a_stretch"] = chosen.height
     return chosen, counts

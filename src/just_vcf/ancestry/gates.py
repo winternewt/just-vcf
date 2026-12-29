@@ -37,7 +37,6 @@ from just_vcf.ancestry.frequency import GroupMixture
 from just_vcf.ancestry.result import AncestryEstimate
 
 __all__ = [
-    "DEFAULT_HETEROZYGOSITY_EXCESS",
     "GATE_REASONS",
     "GateAnswer",
     "every",
@@ -54,6 +53,7 @@ GATE_REASONS: frozenset[str] = frozenset(
         "no_estimate",
         "no_shares",
         "group_missing",
+        "no_limit",
         "no_measurement",
         "excess_heterozygosity",
         "one_population",
@@ -72,17 +72,12 @@ GATE_REASONS: frozenset[str] = frozenset(
 - `group_missing` (None): a group the gate names is in neither the shares nor the estimate's groups, so the
   sum the gate needs cannot be formed. Never read as zero: an absent group is not a group of share 0.
 - `no_measurement` (None): the field a gate reads was not measured (`heterozygosity_excess` is null).
+- `no_limit` (None): the gate needs a limit measured for the panel, and the caller gave none.
 - `one_population` (True): the heterozygosity is no higher than a person of one population shows.
 - `excess_heterozygosity` (False): higher, so the parents are likely of two populations and a mixture's own
   fit distance would not notice.
 - `unknown_beside_true` (None): `every` over gates of which none is False and at least one is None.
 """
-
-DEFAULT_HETEROZYGOSITY_EXCESS = 0.0
-"""The excess above which `parents_one_population` refuses, when the caller names none: none at all, because
-the excess a person of one population shows depends on the panel's sources and is measured against them. A
-caller who has not measured it for their panel passes their own number and says where it came from."""
-
 
 class GateAnswer(BaseModel):
     """Whether a method may be used: yes, no, or not known yet, with the reason and what was measured."""
@@ -209,7 +204,7 @@ def parents_one_population(
     mixture: AncientMixture | None,
     *,
     gate: str = "parents_one_population",
-    limit: float = DEFAULT_HETEROZYGOSITY_EXCESS,
+    limit: float | None = None,
 ) -> GateAnswer:
     """Whether a genome's heterozygosity is no higher than one population's, by an `AncientMixture`'s
     `heterozygosity_excess` (RM395).
@@ -217,6 +212,10 @@ def parents_one_population(
     The mixture's fit distance does not see a child of parents from two populations: the shares describe them
     well and nothing in the fit says otherwise. The excess does, so this is the gate that catches what the
     distance cannot. A mixture that did not answer, or that measured no excess, is unknown.
+
+    `limit` is the largest excess a person of one population shows on this panel's sources. It has no default:
+    the excess scatters around 0 for such people, so a cut at 0 would refuse about half of them. Without a limit
+    the answer is unknown (`no_limit`), with the excess in `measured`, as a vote without a distance cut says.
     """
     if mixture is None or not mixture:
         said = "no mixture was given" if mixture is None else "the mixture did not answer"
@@ -228,6 +227,17 @@ def parents_one_population(
             answer=None,
             reason="no_measurement",
             detail="the mixture states no heterozygosity excess, so nothing is known here",
+        )
+    if limit is None:
+        return GateAnswer(
+            gate=gate,
+            answer=None,
+            reason="no_limit",
+            detail=(
+                f"the heterozygosity excess is {excess:.4f}, and no limit measured for this panel was given to compare "
+                f"it with, so nothing is known here"
+            ),
+            measured={"heterozygosity_excess": excess},
         )
     measured = {"heterozygosity_excess": excess, "limit": limit}
     if excess > limit:

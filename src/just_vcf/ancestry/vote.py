@@ -177,6 +177,14 @@ def _merged(
     return {label: folded[label] for label in sorted(folded)}
 
 
+def _continental(groups: list[str], merges: Mapping[str, str], rollup: Mapping[str, str]) -> dict[str, str | None]:
+    """The continental group of each label, None where `merges` joins populations of different ones."""
+    found: dict[str, set[str | None]] = {}
+    for group in groups:
+        found.setdefault(merges.get(group, group), set()).add(continental_of(rollup.get(group, group)))
+    return {label: next(iter(of)) if len(of) == 1 else None for label, of in found.items()}
+
+
 class VoteReading(NamedTuple):
     """What one genome's vote on a panel comes to, before any temperature is applied.
 
@@ -276,7 +284,10 @@ def vote_ancestry(
     is None and `fits_reason` says `no_distance_limit` (charter invariant 9).
 
     `temperature` and `distance_limit` come from the caller, else from the panel's `fitted` numbers for
-    `pca_weighted_vote`, else from this module (`fitted_from` says which). Both belong to one panel.
+    `pca_weighted_vote`, else from this module (`fitted_from` says which). Both belong to one panel, and to
+    the reading they were measured on: the default axes, the panel's own `knn_k`, its populations. Asked for
+    another `dim`, `knn_k` or `resolution`, the vote does not read the panel's numbers, since a distance on 10
+    axes means nothing against a cut taken on 30: the temperature is then 1.0 and there is no cut.
 
     Unknown with a reason, never a guess: `panel_missing`, `assembly_unknown`, `assembly_mismatch`,
     `too_few_sites`, and `carriers_only` for a file that lists the person's variants and does not say what its
@@ -342,6 +353,8 @@ def vote_ancestry(
         VOTE_METHOD,
         {"temperature": temperature, "distance_limit": distance_limit},
         {"temperature": DEFAULT_VOTE_TEMPERATURE, "distance_limit": DEFAULT_CLOSE_DISTANCE},
+        as_fitted=(axes, resolution, model.knn_k if knn_k is None else knn_k)
+        == (_axes(model, None), "population", model.knn_k),
     )
     if used["temperature"] <= 0:
         raise ValueError(f"temperature is {used['temperature']}, not a number above 0")
@@ -370,11 +383,7 @@ def vote_ancestry(
         estimate=leader,
         probabilities={label: round(value, 6) for label, value in distribution.items()},
         margin=margin(distribution),
-        group_to_continental={
-            label: continental_of(rollup.get(group, group))
-            for group in groups
-            for label in [folds.get(group, group)]
-        },
+        group_to_continental=_continental(groups, folds, rollup),
         pc_coords=tuple(float(x) for x in cast.coords),
         n_axes_read=axes,
         centroid_distance=distance,

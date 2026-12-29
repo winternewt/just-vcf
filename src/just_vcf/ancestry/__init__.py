@@ -109,7 +109,6 @@ from just_vcf.ancestry.frequency import (
     group_mixture,
 )
 from just_vcf.ancestry.gates import (
-    DEFAULT_HETEROZYGOSITY_EXCESS,
     GATE_REASONS,
     GateAnswer,
     every,
@@ -181,6 +180,7 @@ from just_vcf.ancestry.vote import (
 from just_vcf.ancestry.result import (
     ANCESTRY_METHODS,
     ANCESTRY_REASONS,
+    FITS_REASONS,
     CONSENSUS_COMBINATIONS,
     CONSENSUS_READINGS,
     ERROR_METHODS,
@@ -212,6 +212,7 @@ __all__ = [
     "DEFAULT_TEMPERATURE",
     "ERROR_METHODS",
     "F4_RATIO_REASONS",
+    "FITS_REASONS",
     "FITTED_SOURCES",
     "FREQUENCY_METHOD",
     "FREQUENCY_MIN_SITES",
@@ -280,7 +281,6 @@ __all__ = [
     "consensus",
     "continental_of",
     "f4_ratio",
-    "DEFAULT_HETEROZYGOSITY_EXCESS",
     "GATE_REASONS",
     "accuracy",
     "calibration_error",

@@ -65,6 +65,11 @@ def lift_counts_panel(
     """Write `panel` on `assembly`, carried there by `chain`, and say what the lift lost (module docstring)."""
     if not panel.carries_counts():
         raise ValueError(f"{panel.carries_counts().reason}: only a counts panel is lifted here")
+    if panel.metadata.axes:
+        raise ValueError(
+            f"panel {panel.metadata.panel} has {len(panel.metadata.axes)} PCA axes beside its counts; only the counts "
+            f"are lifted here, and dropping the axes unsaid would leave another panel under its name"
+        )
     store = reference if isinstance(reference, ReferenceStore) else ReferenceStore.open(reference)
     digest = store.collection_for(assembly)
     dropped = dict.fromkeys(LIFT_DROPS, 0)

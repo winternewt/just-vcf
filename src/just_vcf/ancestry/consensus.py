@@ -129,8 +129,8 @@ def consensus(
     # RM363: a placement beyond its panel's range is no full evidence. Where another answered estimate that
     # folds onto a continental group is within its own panel's range, the far ones are set aside, kept in view.
     # One that cannot say (Privé's, a group too small) does not displace them: unknown is not within.
-    far = [estimate for estimate in answered if estimate.within_panel is False]
-    near = [estimate for estimate in answered if estimate.within_panel is True and _folds(estimate)]
+    far = [estimate for estimate in answered if _within(estimate) is False]
+    near = [estimate for estimate in answered if _within(estimate) is True and _folds(estimate)]
     aside = {id(estimate) for estimate in far} if far and near else set()
     witnesses = tuple(
         _witness(group, answered, aside) for group in _witness_panels(sorted({e.panel for e in answered}), declared)
@@ -211,6 +211,12 @@ def _witness_panels(panels: list[str], declared: set[frozenset[str]]) -> list[tu
     return sorted(tuple(sorted(group)) for group in groups.values())
 
 
+def _within(estimate: AncestryEstimate) -> bool | None:
+    """Whether the estimate says the person is within its panel's range: `within_panel`, or for the weighted
+    vote its own test of the same question, `fits_a_group` (RM396)."""
+    return estimate.fits_a_group if estimate.method == "pca_weighted_vote" else estimate.within_panel
+
+
 def _folds(estimate: AncestryEstimate) -> bool:
     """Whether any distribution of `estimate` folds onto a continental group, so that it gives a reading."""
     return any(
@@ -240,7 +246,7 @@ def _witness(panels: tuple[str, ...], answered: Sequence[AncestryEstimate], asid
                 reading=reading,
                 facet_ids=estimate.facet_ids,
                 distribution={group: round(value, 4) for group, value in folded.items()} if spoke else {},
-                within_panel=estimate.within_panel,
+                within_panel=_within(estimate),
             )
             if not spoke:
                 left_out.append((entry, folded))

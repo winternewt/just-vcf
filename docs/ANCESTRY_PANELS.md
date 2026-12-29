@@ -536,8 +536,10 @@ value):
   allele, a symbolic ALT, a `*` — already named no panel allele and was already unknown. Normalizing two spellings
   together (`just_vcf.normalize`, the VRS ids) needs the reference sequence, which a panel site does not carry, so it
   would make the reading depend on a reference store the ancestry path does not take; nothing is lost by leaving it
-  out, since no such row was readable before. This brings us to just-dna-lite's rule on REF. An SNV-only panel
-  reading is unchanged: at an SNV site every row that was usable already spelled the site's one-base REF.
+  out, since no such row was readable before. This brings us to just-dna-lite's rule on REF. Where the panel's two alleles and the row's REF are each one
+  base the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
+  SNV-only panel's reading is unchanged, a site whose reference allele is not the assembly's included (Privé's
+  reference has 252).
 - **A gVCF's reference block.** A `ref` block is the caller's own reference call over the span, the case invariant 11
   names; just-dna-lite's restoration reads silence, and a block is not silence. Ours stands.
 - **A callset of unknown type, or imputed.** A genome-wide file without read evidence may be imputed or derived from an array,
@@ -989,7 +991,7 @@ That limit is looser than lite's 0.06, measured the same way on 254 Europeans of
 from v66.p1's finer labels and hold other people, which is exactly why a fitted number belongs to a panel and a
 method together and is never carried from one panel to another. On lite's 0.06 two of the 268 would be refused.
 
-**The HGDP panels carry no `fitted` entry.** Their methods are the frequency classifier's and the vote's (RM394,
+**The HGDP panels' numbers are fitted after the build** ("The fitted numbers", below). Their methods are the frequency classifier's and the vote's (RM394,
 RM396), whose prior, temperature and "not close" distance are fitted by those items on held-out people; this build
 leaves 329 people out for them and names each one in `parameters.held_out`.
 
@@ -1066,7 +1068,9 @@ What the vote does, in order:
    `fits_a_group`: True inside, False beyond — the group is still named, as `within_panel` leaves it named —
    and None with `fits_reason = no_distance_limit` where neither the caller nor the panel states a cut.
 
-**Where the numbers live.** `temperature` and `distance_limit` belong to a panel and this method together. A
+**Where the numbers live.** `temperature` and `distance_limit` belong to a panel and this method together, read
+on the default axes, the panel's `knn_k` and its populations: asked for another `dim`, `knn_k` or `resolution`,
+the vote leaves the panel's numbers unread (temperature 1.0, no cut, `fitted_from = default`). A
 panel states them in its meta's `fitted`, a list of `{method, parameters, basis}` read by
 `ancestry.fitted.fitted_setting` — the same rule a counts panel's `fitted` goes through, so the two kinds of
 panel cannot drift apart. `fitted_from` on the result says `panel`, `caller` or `default`, and `fitted_basis`
@@ -1091,7 +1095,7 @@ already made. A method whose groups are all of one part of the world would name 
 | Function | Reads | True | False |
 |---|---|---|---|
 | `reads_as` | shares or probabilities over groups (`group_mixture`, `classify_frequency`, a vote) | the groups outside the part of the world a method describes sum to no more than `max_outside_share`, and the ones next door to no more than `max_near_share` | either sum is above its limit (`outside_share`, `near_share`) |
-| `parents_one_population` | an `AncientMixture`'s `heterozygosity_excess` | no more than `limit` | above it (`excess_heterozygosity`) |
+| `parents_one_population` | an `AncientMixture`'s `heterozygosity_excess` | no more than `limit` | above it (`excess_heterozygosity`); without a `limit` it is None (`no_limit`) |
 | `every` | several gates | all True | any False, whatever stands unknown beside it |
 
 Three answers, never two (charter invariant 9). **A gate over an estimate that did not answer is None with
@@ -1104,9 +1108,9 @@ The near-group limit is counted apart from the outside one because southern Euro
 gnomAD's Middle Eastern group while a child of a European and a Druze parent carries 0.33 or more
 (just-dna-lite measured both; its limits were 0.13 outside and 0.30 near). **The group names and both limits are
 the caller's to pass**: which groups a panel has is the panel's business, and a limit measured against one
-panel's groups means nothing against another's. Likewise `parents_one_population`'s limit, whose default is 0.0
-— the excess a person of one population shows depends on the panel's sources, and a caller who has not measured
-it for their panel passes their own number and says where it came from.
+panel's groups means nothing against another's. Likewise `parents_one_population`'s limit, which has no
+default: the excess a person of one population shows depends on the panel's sources and scatters around 0, so a cut
+at 0 refused 9 of 16 made-up people of one population. Without a measured limit the gate is unknown (`no_limit`).
 
 `heterozygosity_excess` is in the table because the ancient mixture's own fit distance does not notice a child
 of parents from two populations: the shares describe such a person well and the distance stays small (RM395).

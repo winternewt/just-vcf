@@ -443,3 +443,14 @@ def test_every_snv_only_panel_reading_is_unchanged_by_rm405(tmp_path: Path) -> N
         got[name] = list(zip(read["count"].to_list(), read["basis"].to_list(), strict=True))
     assert got == {name: [CODES[code] for code in codes.split()] for name, codes in SNV_READINGS.items()}
     assert not any(basis == SiteBasis.PANEL_REF_MISMATCH.value for sites in got.values() for _, basis in sites)
+
+
+def test_a_snv_row_that_calls_the_panel_s_effect_allele_its_ref_is_read_by_its_bases(tmp_path: Path) -> None:
+    """A panel whose reference allele is not the assembly's (Privé's, at 252 sites): the row `G` > `A` at an
+    `A`/`G` site names the panel's two bases, so each genotype reads the copies of `G` it holds. An indel row
+    whose REF is that same base twice over is still another reference."""
+    for genotype, count in (("0/0", 2), ("0/1", 1), ("1/1", 0)):
+        loaded = indel_genome(tmp_path / f"swapped{count}.vcf", f"1\t100\t.\tG\tA\t.\tPASS\t.\tGT\t{genotype}")
+        assert read(loaded)[0] == (count, SiteBasis.OBSERVED.value)
+    longer = indel_genome(tmp_path / "longer.vcf", "1\t100\t.\tGG\tG\t.\tPASS\t.\tGT\t1/1")
+    assert read(longer)[0] == (None, SiteBasis.PANEL_REF_MISMATCH.value)

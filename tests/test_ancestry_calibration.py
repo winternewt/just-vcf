@@ -78,3 +78,13 @@ def test_a_model_that_claims_what_it_delivers_is_calibrated_and_one_that_does_no
 def test_an_empty_fit_is_refused_rather_than_answered() -> None:
     with pytest.raises(ValueError):
         fit_temperature(np.empty((0, 3)), np.empty(0, dtype=np.int64))
+
+
+def test_a_fit_that_ends_at_its_bracket_is_refused() -> None:
+    """Scores 100 times too large need a temperature near 100: past the default ceiling, inside a wider one."""
+    rng = np.random.default_rng(11)
+    logits = rng.normal(0.0, 2.0, (2000, 5))
+    truth = np.array([rng.choice(5, p=p) for p in probabilities_at(logits, 1.0)])
+    with pytest.raises(ValueError, match="widen it"):
+        fit_temperature(logits * 100.0, truth)
+    assert fit_temperature(logits * 100.0, truth, high=5000.0) == pytest.approx(100.0, rel=0.15)

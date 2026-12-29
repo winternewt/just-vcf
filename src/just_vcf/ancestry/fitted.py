@@ -9,12 +9,12 @@ This module imports nothing of the package, so both panel modules can read it.
 """
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
-__all__ = ["FittedNumbers", "fitted_setting", "settings_together"]
+__all__ = ["FittedNumbers", "fitted_setting", "one_entry_a_method", "settings_together"]
 
 _Text = Annotated[str, StringConstraints(min_length=1)]
 
@@ -28,6 +28,15 @@ class FittedNumbers(BaseModel):
     parameters: dict[str, JsonValue] = Field(min_length=1)
     basis: _Text
     """What they were measured on, or that they were chosen."""
+
+
+def one_entry_a_method(fitted: Sequence[FittedNumbers]) -> tuple[FittedNumbers, ...]:
+    """`fitted` as given, or `ValueError` where two entries name one method: a reader takes one of them, and
+    nothing says which it should be."""
+    methods = [numbers.method for numbers in fitted]
+    if len(set(methods)) != len(methods):
+        raise ValueError("two entries share one fitted method")
+    return tuple(fitted)
 
 
 def fitted_setting(

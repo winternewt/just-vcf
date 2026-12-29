@@ -13,7 +13,7 @@ Per panel site, in this order:
 
 1. **Rows at the site.** Every `calls` row of the facet at the site's `(chrom, pos)` is read against
    the panel's two alleles. A row is usable when it states the panel's reference allele as its own REF
-   (`ref`, else `source_ref`; RM405), has no `split_signal` (in a pre-split file a `0`
+   (`ref`, else `source_ref`; RM405) or the site and the row's REF are single bases (below), has no `split_signal` (in a pre-split file a `0`
    can mean another ALT; `rejoin_split` re-joins such rows first), exactly two haplotypes, and both
    of them one of the panel's two alleles (a null haplotype is neither), unless its source REF states
    no base and an ALT of it is a sequence allele (`ref_check = unstated`, `schema.unstated_sequence_alt`,
@@ -29,7 +29,10 @@ Per panel site, in this order:
    answer. At an indel site a hom-ref deletion row, `AT` > `A` `0/0`, spells both its haplotypes `AT`,
    which is the string of an `A` > `AT` panel site's effect allele, and read by position alone gave two
    copies of the panel's insertion, the opposite of what the row says; it is unknown now (charter
-   invariant 9). Only the spelling is compared, not an equivalence: at one position the haplotype
+   invariant 9). **Where the panel's two alleles and the row's REF are each one base, the REFs need not agree**:
+   a one-base haplotype there is the base the person carries at that position, whichever allele either side calls
+   the reference, so `C` > `A` at an `A`/`C` site reads as it did before RM405 (Privé's reference states the
+   assembly's base as its second allele at 252 sites). Only the spelling is compared, not an equivalence: at one position the haplotype
    strings a row carries come from its own REF and ALT, so a row spelled another way — the same
    insertion against one more reference base, a left-aligned or differently trimmed allele, a symbolic
    ALT, a `*` — already names no panel allele and was already unknown. Normalizing the two spellings
@@ -124,7 +127,8 @@ class SiteBasis(str, Enum):
     silence is not read there either. Of an array (`Facet.per_probe`), none of its rows there probes an
     SNV (RM303)."""
     PANEL_REF_MISMATCH = "panel_ref_mismatch"
-    """Rows at the site, every one stating a REF that is not the panel's reference allele (RM405): the row
+    """Rows at the site, every one stating a REF that is not the panel's reference allele, where that REF or a
+    panel allele is longer than one base (RM405): the row
     and the panel's site disagree about the reference, so the row's alleles are not the panel's however
     they are spelled. Unknown, never a copy count (charter invariant 9). Still rows at the position, so the
     facet's silence is not read there."""
@@ -233,8 +237,12 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, ex
         _split=pl.col("split_signal").is_not_null(),
         # The row's REF against the panel's reference allele (RM405). A row that states no REF — an array
         # export before `resolve_ref` — is read as written, as its haplotype letters always were; a row
-        # whose REF states no base is `_unstated` and carries its own reason.
-        _ref_ok=pl.col("_unstated") | pl.col("_ref").is_null() | (pl.col("_ref") == pl.col("ref_allele")),
+        # whose REF states no base is `_unstated` and carries its own reason. Between single bases the REFs
+        # need not agree: a one-base haplotype is the base carried there, whichever allele is called REF.
+        _ref_ok=pl.col("_unstated")
+        | pl.col("_ref").is_null()
+        | (pl.col("_ref") == pl.col("ref_allele"))
+        | pl.all_horizontal(pl.col("_ref", "ref_allele", "effect_allele").str.len_chars() == 1),
     )
     allele = pl.col("_allele")
     per_row = (

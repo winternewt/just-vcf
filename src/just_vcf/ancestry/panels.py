@@ -518,9 +518,10 @@ def restate_fitted(panel_dir: Path, panel: str, assembly: str, fitted: Sequence[
     The file is written under a temporary name and moved over the old one. Refuses, writing nothing, whatever
     `load_panel` would refuse.
     """
+    # Checked whole before anything is written: the new hash must never be put over a file that was changed
+    # after it was written, nor over tables the metadata does not describe.
+    load_panel(panel_dir, panel, assembly)
     paths = panel_files(panel_dir, panel, assembly)
-    if not paths["metadata"].exists():
-        raise PanelRefused("file_missing", f"no {paths['metadata'].name} in the panel directory")
     raw = json.loads(paths["metadata"].read_text(encoding="utf-8"), parse_constant=_refuse_constant)
     raw["fitted"] = [numbers.model_dump(mode="json") for numbers in sorted(fitted, key=lambda f: f.method)]
     raw["content_sha256"] = metadata_sha256(raw)

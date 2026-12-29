@@ -40,7 +40,7 @@ from just_vcf.ancestry._projection import (
     svd_online_from_projection,
 )
 from just_vcf.ancestry.consensus import continental_of
-from just_vcf.ancestry.fitted import FittedNumbers, settings_together
+from just_vcf.ancestry.fitted import FittedNumbers, one_entry_a_method, settings_together
 from just_vcf.ancestry.result import AncestryEstimate
 from just_vcf.ancestry.sites import AUTOSOMES, Facet, facet_of, panel_carriers_only, panel_sites, site_dosages
 from just_vcf.jackknife import weighted_block_jackknife
@@ -152,12 +152,18 @@ class PcaPanel(BaseModel):
         return None
 
     def vote_settings(
-        self, method: str, asked: dict[str, float | None], defaults: dict[str, float | None]
+        self,
+        method: str,
+        asked: dict[str, float | None],
+        defaults: dict[str, float | None],
+        *,
+        as_fitted: bool = True,
     ) -> tuple[dict[str, float | None], str, str | None]:
         """Each number for `method`, where they came from together, and the panel's basis where it gave one
         — the rule `ancestry.panels.settings_together` applies to a counts panel, over this panel's own
-        `fitted`."""
-        return settings_together(self.fitted_for(method), self.name, asked, defaults)
+        `fitted`. With `as_fitted` False the panel's numbers are left out: the reading is made at other settings
+        than they were measured at."""
+        return settings_together(self.fitted_for(method) if as_fitted else None, self.name, asked, defaults)
 
 
 def facet_panel(
@@ -333,7 +339,7 @@ def restate_fitted(panel_dir: Path, panel: str, assembly: str, fitted: Sequence[
     meta = json.loads(paths["meta"].read_text())
     if meta["build"] != assembly:
         raise ValueError(f"{paths['meta']} says build {meta['build']!r}, its name says {assembly!r}")
-    meta["fitted"] = [numbers.model_dump(mode="json") for numbers in sorted(fitted, key=lambda f: f.method)]
+    meta["fitted"] = [numbers.model_dump(mode="json") for numbers in sorted(one_entry_a_method(fitted), key=lambda f: f.method)]
     temporary = paths["meta"].with_name(f".{paths['meta'].name}.tmp-{os.getpid()}")
     try:
         temporary.write_text(json.dumps(meta, indent=2))
@@ -375,7 +381,7 @@ def load_pca_panel(panel_dir: Path, panel: str, assembly: str) -> PcaPanel:
         populations=refpcs["population"].to_numpy(),
         knn_k=int(meta.get("knn_k", DEFAULT_KNN_K)),
         merges={str(k): str(v) for k, v in dict(meta.get("label_merges") or {}).items()},
-        fitted=tuple(FittedNumbers.model_validate(entry) for entry in (meta.get("fitted") or ())),
+        fitted=one_entry_a_method([FittedNumbers.model_validate(entry) for entry in (meta.get("fitted") or ())]),
     )
 
 

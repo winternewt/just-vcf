@@ -11,8 +11,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   sites left out were looked at; estimate a lifted genome before its lift. Released versions through 0.2.2 read such a
   file only where the person carries `alt`, leaned towards the group that carries it more often, and 0.2.2 gave no sign of
   it. On real public files: GIAB's HG002 lifted to GRCh38 changed broad group on `hgdp_1kg` and kept it on `1000g`;
-  exomes read too few sites for `infer_ancestry`, and the two compared kept their group in `prive_proportions`, shares moved by about
-  0.1. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, they named the wrong one for
+  exomes read too few sites for `infer_ancestry`, and the three compared kept their
+  group in `prive_proportions`, shares moved by 0.08 to 0.20. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, they named the wrong one for
   18 and 20 of 20 people. Files that write their `0/0` rows, gVCFs whose reference
   blocks reach the panel's sites (Genos' exomes do not, and are declined), arrays and
   whole genomes whose silence reads as reference answer exactly as before. A `consensus` whose every estimate is unknown

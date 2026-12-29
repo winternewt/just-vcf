@@ -4,6 +4,30 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A distance-weighted vote on a reference-PCA panel, and gates over estimates: `just_vcf.ancestry.vote_ancestry`,
+  `reads_as`, `parents_one_population`, `every`** (RM396, D21 step 4, D24). `vote_ancestry` reads a panel of the
+  just-prs layout on up to 30 axes instead of the 10 `infer_ancestry` reads, whitens them by the pooled
+  within-population covariance of the panel's own people, lets the nearest of them vote each weighing one over one
+  plus its squared distance, divides the log shares by one temperature and reports probabilities; populations a
+  panel says it cannot tell apart are added into one label (its `label_merges`), and the whitened distance to the
+  nearest population centre says when a genome is close to no group of the panel at all (`fits_a_group`, beside
+  `within_panel`, Kleene: None where no cut holds for that panel). The temperature and the cut belong to a panel and
+  this method together and ride in the panel's `fitted`, read by the same rule a counts panel's are
+  (`ancestry.fitted.fitted_setting`, now shared by both kinds of panel); with none stated the temperature is 1.0 and
+  there is no cut, because just-dna-lite's 0.4467 and 7.68 hold for its own panel alone. **`infer_ancestry` is
+  unchanged**: this is an added reading, method `pca_weighted_vote`, and the two give different numbers by
+  construction. The gates answer yes, no or unknown over estimates another method has already made, with a reason
+  token: `reads_as` sums the shares of the groups outside the part of the world a method describes (and, apart, of
+  the ones next door, because a southern European carries a quarter of a Middle Eastern group),
+  `parents_one_population` reads an `AncientMixture`'s `heterozygosity_excess`, which is what sees a child of
+  parents from two populations where the mixture's own fit distance does not, and `every` combines them the Kleene
+  way. **A gate over an estimate that did not answer is unknown, never no**, and a group the shares do not name is
+  unknown, never a share of 0; nothing runs a gate by itself, which gate a page applies staying the application's.
+  Both read a facet through `ancestry.sites.site_dosages` and refuse a file that lists the person's variants and
+  does not say what its silence means through the shared `carriers_only` check (`carriers_only`, RM395/RM404).
+  Ported from just-dna-lite's `ancestry/fine.py` and `ancestry/compute.py` under MIT (D22, docs/PROVENANCE.md);
+  their model file, panel download, record store and hardcoded group names stayed behind. Minor.
+
 - **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
   and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each
   group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many

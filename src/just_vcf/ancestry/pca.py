@@ -39,8 +39,9 @@ from just_vcf.ancestry._projection import (
     svd_online_from_projection,
 )
 from just_vcf.ancestry.consensus import continental_of
+from just_vcf.ancestry.fitted import FittedNumbers, settings_together
 from just_vcf.ancestry.result import AncestryEstimate
-from just_vcf.ancestry.sites import AUTOSOMES, facet_of, panel_sites, site_dosages
+from just_vcf.ancestry.sites import AUTOSOMES, Facet, facet_of, panel_sites, site_dosages
 from just_vcf.jackknife import weighted_block_jackknife
 from just_vcf.loading import Loaded
 from just_vcf.schema import CONTIG_RANK
@@ -135,6 +136,52 @@ class PcaPanel(BaseModel):
     superpops: np.ndarray
     populations: np.ndarray
     knn_k: int
+    merges: dict[str, str] = {}
+    """The panel's own `label_merges`: populations it cannot tell apart, each mapped to the one label they
+    are reported under (RM396). Empty where the panel states none; a reader never invents a merge."""
+    fitted: tuple[FittedNumbers, ...] = ()
+    """Numbers fitted for a method on this panel and no other, in the shape `ancestry.panels` gives them
+    (`meta["fitted"]`, a list of `{method, parameters, basis}`). Empty where the panel states none."""
+
+    def fitted_for(self, method: str) -> FittedNumbers | None:
+        """The panel's fitted numbers for `method`, or None."""
+        for numbers in self.fitted:
+            if numbers.method == method:
+                return numbers
+        return None
+
+    def vote_settings(
+        self, method: str, asked: dict[str, float | None], defaults: dict[str, float | None]
+    ) -> tuple[dict[str, float | None], str, str | None]:
+        """Each number for `method`, where they came from together, and the panel's basis where it gave one
+        — the rule `ancestry.panels.settings_together` applies to a counts panel, over this panel's own
+        `fitted`."""
+        return settings_together(self.fitted_for(method), self.name, asked, defaults)
+
+
+def facet_panel(
+    panel_dir: Path, panel: str, facet: Facet, unknown: dict
+) -> "PcaPanel | AncestryEstimate":
+    """The panel named `panel` on the facet's own assembly, or the unknown estimate that says why there is
+    none: `panel_missing`, `assembly_unknown` or `assembly_mismatch`.
+
+    Nothing is lifted and no build is assumed (charter invariants 3 and 9). `unknown` is the estimate's
+    method, panel and facet fields, which every reading of a PCA panel fills the same way.
+    """
+    available = panel_assemblies(panel_dir, panel)
+    if not available:
+        return AncestryEstimate(**unknown, reason="panel_missing", detail=f"no panel {panel!r} under {panel_dir}")
+    if facet.assembly_label is None:
+        return AncestryEstimate(
+            **unknown, reason="assembly_unknown", detail=f"the facet states no assembly; panel {panel!r} has {available}"
+        )
+    if facet.assembly_label not in available:
+        return AncestryEstimate(
+            **unknown,
+            reason="assembly_mismatch",
+            detail=f"the facet is on {facet.assembly_label}; panel {panel!r} has {available}",
+        )
+    return load_pca_panel(panel_dir, panel, facet.assembly_label)
 
 
 def panel_paths(panel_dir: Path, panel: str, assembly: str) -> dict[str, Path]:
@@ -300,6 +347,8 @@ def load_pca_panel(panel_dir: Path, panel: str, assembly: str) -> PcaPanel:
         superpops=refpcs["superpop"].to_numpy(),
         populations=refpcs["population"].to_numpy(),
         knn_k=int(meta.get("knn_k", DEFAULT_KNN_K)),
+        merges={str(k): str(v) for k, v in dict(meta.get("label_merges") or {}).items()},
+        fitted=tuple(FittedNumbers.model_validate(entry) for entry in (meta.get("fitted") or ())),
     )
 
 
@@ -351,21 +400,10 @@ def infer_ancestry(
         raise ValueError(f"resolution {resolution!r}; known: {sorted(RESOLUTIONS)}")
     facet = facet_of(loaded, facet_id)
     unknown = {"method": "pca_knn", "panel": panel, "facet_ids": (facet.facet_id,), "facet_assembly": facet.assembly_label}
-    available = panel_assemblies(panel_dir, panel)
-    if not available:
-        return AncestryEstimate(**unknown, reason="panel_missing", detail=f"no panel {panel!r} under {panel_dir}")
-    if facet.assembly_label is None:
-        return AncestryEstimate(
-            **unknown, reason="assembly_unknown", detail=f"the facet states no assembly; panel {panel!r} has {available}"
-        )
-    if facet.assembly_label not in available:
-        return AncestryEstimate(
-            **unknown,
-            reason="assembly_mismatch",
-            detail=f"the facet is on {facet.assembly_label}; panel {panel!r} has {available}",
-        )
-
-    model = load_pca_panel(panel_dir, panel, facet.assembly_label)
+    matched = facet_panel(panel_dir, panel, facet, unknown)
+    if isinstance(matched, AncestryEstimate):
+        return matched
+    model = matched
     counts = site_dosages(loaded, facet, model.sites, exclude_regions=exclude_regions)
     n_panel = model.sites.height
     coverage = counts.n_used / n_panel if n_panel else 0.0

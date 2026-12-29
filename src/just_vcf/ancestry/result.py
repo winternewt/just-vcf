@@ -7,11 +7,16 @@ estimate with its uncertainty, never a statement of anyone's identity, and it ca
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus", "frequency_likelihood", "group_mixture"})
+ANCESTRY_METHODS: frozenset[str] = frozenset(
+    {"pca_knn", "pca_weighted_vote", "prive_qp", "consensus", "frequency_likelihood", "group_mixture"}
+)
 """How an estimate was made. Grows additively, so it is a validated vocabulary, not an enum.
 
 - `pca_knn`: projection onto a reference PCA (FRAPOSA's OADP), then a k-nearest-neighbour vote among
   the panel's reference samples; `proportions` are the PCA-centroid mixture (`pca_nnls`).
+- `pca_weighted_vote`: the same projection read on more axes, whitened by the pooled within-population
+  covariance, the nearest reference samples weighted by distance and the log shares divided by one
+  temperature (`ancestry.vote.vote_ancestry`, RM396, D24). An added reading, not a change to `pca_knn`.
 - `prive_qp`: Privé's worldwide reference (UK Biobank, 21 groups): projection onto its published PCs,
   then group proportions by simplex-constrained least squares.
 - `consensus`: the answered estimates combined over five continental groups, one panel's methods as
@@ -81,6 +86,14 @@ JACKKNIFE_REASONS: frozenset[str] = frozenset({"not_requested", "too_few_blocks"
   to augment them with (a panel, or a facet's reading of it, of a few dozen sites). Decided from the
   sites read per autosome, before any replicate is projected; `n_jackknife_blocks` still counts the
   blocks. Panel sites were counted, read or not, until RM346.
+"""
+
+FITS_REASONS: frozenset[str] = frozenset({"no_distance_limit"})
+"""Why an answered `pca_weighted_vote` estimate says neither that it fits a group of the panel nor that it
+fits none (`fits_reason`). Grows additively.
+
+- `no_distance_limit`: neither the caller nor the panel states a cut for this panel and this method. A cut is
+  a quantile of that panel's own people's distances and means nothing on another, so none is assumed.
 """
 
 WITHIN_PANEL_REASONS: frozenset[str] = frozenset({"not_requested", "too_few_group_samples"})
@@ -258,6 +271,31 @@ class AncestryEstimate(BaseModel):
     """`pca_knn` only: why an answered estimate's `within_panel` is None (`WITHIN_PANEL_REASONS`). Null
     when it is True or False, and on an estimate that did not answer."""
 
+    n_axes_read: int | None = None
+    """`pca_weighted_vote` only: how many of the panel's axes the vote read (RM396). Null for every other
+    method, and on an estimate that did not answer."""
+    centroid_distance: float | None = None
+    """`pca_weighted_vote` only: the whitened distance from the genome to the nearest of the panel's own
+    population centres (RM396). Stated whether or not a cut exists to read it against."""
+    centroid_distance_limit: float | None = None
+    """The cut `centroid_distance` was read against, from the caller or the panel's `fitted`. Null where
+    neither stated one; the distance is still given."""
+    fits_a_group: bool | None = None
+    """`pca_weighted_vote` only: whether the genome is close to any group of the panel (Kleene, charter
+    invariant 9). True at or below `centroid_distance_limit`, False beyond it — `estimate` still names the
+    nearest group, as `within_panel` leaves it named. None where no limit holds for this panel
+    (`fits_reason`), and on an estimate that did not answer. It is the vote's counterpart of `within_panel`,
+    measured against the panel's group centres rather than its neighbours, and the two are not the same test."""
+    fits_reason: str | None = None
+    """Why an answered `pca_weighted_vote` estimate's `fits_a_group` is None (`FITS_REASONS`)."""
+    temperature: float | None = None
+    """`pca_weighted_vote` only: the temperature the vote's log shares were divided by."""
+    fitted_from: str | None = None
+    """Where `temperature` and `centroid_distance_limit` came from together (`FITTED_SOURCES` of
+    `ancestry.frequency`): `panel`, `caller` or `default`."""
+    fitted_basis: str | None = None
+    """What the panel says its fitted numbers were measured on, where one of them came from the panel."""
+
     n_sites_panel: int | None = None
     n_sites_used: int | None = None
     """Panel sites that entered the estimate: observed plus absent-as-reference."""
@@ -338,6 +376,13 @@ class AncestryEstimate(BaseModel):
     def _known_within_panel_reason(cls, value: str | None) -> str | None:
         if value is not None and value not in WITHIN_PANEL_REASONS:
             raise ValueError(f"unknown within-panel reason {value!r}; known: {sorted(WITHIN_PANEL_REASONS)}")
+        return value
+
+    @field_validator("fits_reason")
+    @classmethod
+    def _known_fits_reason(cls, value: str | None) -> str | None:
+        if value is not None and value not in FITS_REASONS:
+            raise ValueError(f"unknown fits reason {value!r}; known: {sorted(FITS_REASONS)}")
         return value
 
     @model_validator(mode="after")

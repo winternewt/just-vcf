@@ -936,6 +936,107 @@ What that says, and what it does not:
   distance of 0.013, fit `inside`; and a Neanderthal share of **0.0209 ± 0.0033**. That is the 2 % the check looks
   for, on a whole genome read through the shipped surface, with a panel this repository built and lifted.
 
+## The distance-weighted vote, and the gates (RM396)
+
+`just_vcf.ancestry.vote_ancestry` is a second reading of a reference-PCA panel, beside `infer_ancestry`, which
+is unchanged. D24 settles what each part does: **the vote names the group, a distance cut says "fits none", and
+the frequency likelihood (`classify_frequency`) tells close groups apart.** There is no fallback to a broader
+group; D23 puts that after phasing.
+
+What the vote does, in order:
+
+1. The facet is read at the panel's sites through `sites.site_dosages`, so the facet's own `absence_means` and
+   `exclude_regions` decide what an absent site means, and projected on the sites it read and no others
+   (`project_restricted`). A file that lists the person's variants and does not say what its silence means is
+   refused with `carriers_only` — the shared check of `_counts_reading`, not a copy.
+2. Up to 30 axes (`DEFAULT_VOTE_DIM`, or all a smaller panel stores) are whitened by the pooled
+   within-population covariance of the panel's own people, shrunk toward its diagonal by 0.1.
+3. The `knn_k` nearest reference people vote, each weighing `1 / (1 + squared distance)`, with 0.01 votes given
+   to every group first so none reads as impossible.
+4. The log shares are divided by one `temperature` and read as probabilities. Populations the panel's
+   `label_merges` names are reported under one label, their probabilities added.
+5. The whitened distance to the nearest population centre is `centroid_distance`. Against a cut it gives
+   `fits_a_group`: True inside, False beyond — the group is still named, as `within_panel` leaves it named —
+   and None with `fits_reason = no_distance_limit` where neither the caller nor the panel states a cut.
+
+**Where the numbers live.** `temperature` and `distance_limit` belong to a panel and this method together. A
+panel states them in its meta's `fitted`, a list of `{method, parameters, basis}` read by
+`ancestry.fitted.fitted_setting` — the same rule a counts panel's `fitted` goes through, so the two kinds of
+panel cannot drift apart. `fitted_from` on the result says `panel`, `caller` or `default`, and `fitted_basis`
+what the panel says they were measured on. With none stated the temperature is 1.0 (the vote's log shares
+unchanged) and there is no cut. just-dna-lite fitted 0.4467 and 7.68 for its `hgdp_1kg` panel; those hold for
+that panel alone and are not defaults here.
+
+**What just-dna-lite measured**, for comparison, on 3,329 held-out people of the `pgsc_HGDP+1kGP_v1` fileset,
+five folds, each person projected from their own genotypes (its `docs/ancestry/panel_classifier.md`, round 2):
+the weighted vote on 30 axes named the right one of 73 populations for 0.868 of them, the right broad group for
+0.994, with an expected calibration error of 0.024; the counted vote on 10 axes, which is `infer_ancestry`'s
+rule, 0.803 and 0.994 with an ECE of 0.028; a Gaussian on group centres at 30 axes 0.866 with an ECE of 0.095.
+D24 keeps the vote for the calibration, not the accuracy. **Matching those numbers is not the goal**, and
+nothing here has yet been measured on people held out of a panel built in this repository:
+`scripts/ancestry_calibrate.py` is the run that would, and it has not been run (see RM396's leftovers).
+
+### The gates
+
+`just_vcf.ancestry.gates` answers whether a method may be used at all, over estimates another method has
+already made. A method whose groups are all of one part of the world would name one of them for anybody.
+
+| Function | Reads | True | False |
+|---|---|---|---|
+| `reads_as` | shares or probabilities over groups (`group_mixture`, `classify_frequency`, a vote) | the groups outside the part of the world a method describes sum to no more than `max_outside_share`, and the ones next door to no more than `max_near_share` | either sum is above its limit (`outside_share`, `near_share`) |
+| `parents_one_population` | an `AncientMixture`'s `heterozygosity_excess` | no more than `limit` | above it (`excess_heterozygosity`) |
+| `every` | several gates | all True | any False, whatever stands unknown beside it |
+
+Three answers, never two (charter invariant 9). **A gate over an estimate that did not answer is None with
+reason `no_estimate`, never False**: "we could not look" is not "we looked and it fails". A group the shares do
+not name is `group_missing`, unknown — an absent group is not a group of share 0. `every` is the Kleene AND, so
+one False settles it and one unknown beside only Trues withholds (`unknown_beside_true`); over no gates at all
+it is None, because a gate that was never applied has not passed.
+
+The near-group limit is counted apart from the outside one because southern Europeans carry up to 0.27 of
+gnomAD's Middle Eastern group while a child of a European and a Druze parent carries 0.33 or more
+(just-dna-lite measured both; its limits were 0.13 outside and 0.30 near). **The group names and both limits are
+the caller's to pass**: which groups a panel has is the panel's business, and a limit measured against one
+panel's groups means nothing against another's. Likewise `parents_one_population`'s limit, whose default is 0.0
+— the excess a person of one population shows depends on the panel's sources, and a caller who has not measured
+it for their panel passes their own number and says where it came from.
+
+`heterozygosity_excess` is in the table because the ancient mixture's own fit distance does not notice a child
+of parents from two populations: the shares describe such a person well and the distance stays small (RM395).
+The excess is what sees it. **Which gate a page applies stays the application's**; nothing in the library runs
+one by itself.
+
+### A/T and C/G sites, measured (RM396 item 4)
+
+The two readings of a counts panel disagree today: `ancient_mixture` and `f4_ratio` drop a site whose two bases
+are each other's complement (`_counts_reading._usable`), because read from the other strand it looks like the
+opposite genotype and nothing in the file shows it; `classify_frequency` and `group_mixture` read them.
+
+**Measured on the RM402 panels (2026-12-29): every one of them holds no such site at all.**
+
+| Panel | Sites | A/T or C/G |
+|---|---|---|
+| `hgdp_1kgp_world` GRCh38 | 243,554 | 0 |
+| `hgdp_1kgp_europe` GRCh38 | 243,070 | 0 |
+| `aadr_ancient_sources` GRCh37 | 212,648 | 0 |
+| `aadr_ancient_sources` GRCh38 | 212,431 | 0 |
+| `aadr_archaic` GRCh37 | 185,950 | 0 |
+| `aadr_archaic` GRCh38 | 185,856 | 0 |
+
+Both builders drop them before a panel is written (`ancestry.hgdp`'s site rule, `ancestry.aadr`'s rule 3), so
+on these panels the difference between the two readings is exactly zero sites and exactly zero change to any
+held-out person's answer; there is nothing to measure beyond the counts above, and a run on held-out people
+could only reproduce them.
+
+**The recommendation is to change nothing now**, and to keep the asymmetry written down here rather than
+hidden: the drop is right for a panel that carries such sites, and the panels this repository builds carry
+none, so making `classify_frequency` drop them too would be a change with no effect that someone would later
+have to explain. It becomes a real question the day a panel from elsewhere is read — a panel built by another
+project, or one of ours that stops filtering — and then the answer should be the same drop, applied in one
+place for all four estimators, with its own item. Until then a panel that holds such sites is read two ways by
+two methods, which this table says out loud.
+
+
 ## How the panels are checked
 
 `tests/test_ancestry_panels.py`, opt-in through `JUST_VCF_ANCESTRY_DIR`, draws 12 people a group from the panel's own factors and

@@ -14,6 +14,7 @@ from ancestry_drift import counts_panel, drift, facet, made_sites  # noqa: E402
 
 from just_vcf import FACETS, Loaded  # noqa: E402
 from just_vcf.ancestry import AncestryPanel, ancient_mixture, classify_frequency, f4_ratio, group_mixture  # noqa: E402
+from just_vcf.ancestry import frequency  # noqa: E402
 from just_vcf.site_genotypes import facet_of  # noqa: E402
 
 N_SITES = 16_000
@@ -94,3 +95,49 @@ def test_a_genome_cut_to_its_snvs_is_named_where_its_silence_was_read(panel: Anc
     assert few.reason == "too_few_sites" and few.filtered_absence_facets == of_cut.filtered_absence_facets
     # Every site written: no silence was read, so there is nothing to say.
     assert estimate(stated(facet(sites, copies, write_reference=True), "snv_only"), panel, min_sites=1_000).filtered_absence_facets == ()
+
+
+# --- a list of variants whose silence is unknown: the two reproductions of 2026-12-29 ---------------------------------------
+
+
+def _alt_rare(rng: np.random.Generator) -> np.ndarray:
+    return rng.beta(0.5, 1.5, N_SITES)
+
+
+def _panel(rng: np.random.Generator, truth: dict[str, np.ndarray], panel_dir: Path) -> AncestryPanel:
+    return counts_panel(panel_dir, made_sites(N_SITES, 40_000), {k: (rng.binomial(200, f), np.full(N_SITES, 200)) for k, f in truth.items()})
+
+
+def test_a_list_of_variants_named_the_wrong_one_of_two_close_groups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two close groups, `b` with a little more `alt` everywhere, and 20 people of `a`. With their silence read as reference
+    each is named `a`. As lists of variants with an unknown silence most were named `b`; now both estimators refuse them.
+    The gate alone is taken away for the middle claim, so the reading and the estimators are the shipped ones."""
+    rng = np.random.default_rng(7)
+    ancestor = _alt_rare(rng)
+    truth = {"a": drift(rng, ancestor, 0.01), "b": np.clip(drift(rng, ancestor, 0.01) * 1.08, 0, 1)}
+    panel = _panel(rng, truth, tmp_path)
+    people = [rng.binomial(2, truth["a"]) for _ in range(20)]
+    silent = [facet(made_sites(N_SITES, 40_000), copies, absence="unknown") for copies in people]
+    whole = [facet(made_sites(N_SITES, 40_000), copies) for copies in people]
+    for estimator in (classify_frequency, group_mixture):
+        assert {estimator(loaded, panel).reason for loaded in silent} == {"carriers_only"}
+        assert {estimator(loaded, panel).estimate for loaded in whole} == {"a"}
+    monkeypatch.setattr(frequency, "carriers_only", lambda *_: None)
+    assert sum(classify_frequency(loaded, panel).estimate == "b" for loaded in silent) > len(silent) / 2
+    share = [np.mean([group_mixture(loaded, panel).proportions["b"] for loaded in read]) for read in (whole, silent)]
+    assert share[1] > 0.5 > share[0]
+
+
+def test_a_list_of_variants_moved_the_mixture_of_three_groups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three groups far apart: the name stays right, and a European's share goes to the group with the most `alt`."""
+    rng = np.random.default_rng(7)
+    ancestor = _alt_rare(rng)
+    truth = {"eur": drift(rng, ancestor, 0.12), "afr": np.clip(drift(rng, ancestor, 0.03) * 1.15, 0, 1), "eas": drift(rng, ancestor, 0.12)}
+    panel = _panel(rng, truth, tmp_path)
+    copies = rng.binomial(2, truth["eur"])
+    whole, silent = (facet(made_sites(N_SITES, 40_000), copies, absence=absence) for absence in ("weak_reference", "unknown"))
+    assert group_mixture(silent, panel).reason == classify_frequency(silent, panel).reason == "carriers_only"
+    monkeypatch.setattr(frequency, "carriers_only", lambda *_: None)
+    right, moved = group_mixture(whole, panel, n_bootstrap=20), group_mixture(silent, panel, n_bootstrap=20)
+    assert moved.estimate == "eur"
+    assert moved.proportion_low["afr"] > right.proportion_high["afr"], "past what either fit's own interval allows"

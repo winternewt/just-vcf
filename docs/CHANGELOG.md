@@ -13,7 +13,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   it. On real public files: GIAB's HG002 lifted to GRCh38 changed broad group on `hgdp_1kg` and kept it on `1000g`;
   exomes read too few sites for `infer_ancestry`, and the two compared kept their group in `prive_proportions`, shares moved by about
   0.1. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, they named the wrong one for
-  18 and 20 of 20 people. Files that write their `0/0` rows, gVCFs, arrays and
+  18 and 20 of 20 people. Files that write their `0/0` rows, gVCFs whose reference
+  blocks reach the panel's sites (Genos' exomes do not, and are declined), arrays and
   whole genomes whose silence reads as reference answer exactly as before. A `consensus` whose every estimate is unknown
   for this reason says `carriers_only` too, not `no_estimates`. The check is RM395's, now read by all six estimators,
   and its 75 % cut is measured (docs/ANCESTRY_PANELS.md, "Files that list only variants"): files to refuse gave 0.000 to

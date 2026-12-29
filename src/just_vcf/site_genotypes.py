@@ -12,7 +12,8 @@ so an array export, which writes no REF, is read the same way as a VCF.
 Per panel site, in this order:
 
 1. **Rows at the site.** Every `calls` row of the facet at the site's `(chrom, pos)` is read against
-   the panel's two alleles. A row is usable when it has no `split_signal` (in a pre-split file a `0`
+   the panel's two alleles. A row is usable when it states the panel's reference allele as its own REF
+   (`ref`, else `source_ref`; RM405), has no `split_signal` (in a pre-split file a `0`
    can mean another ALT; `rejoin_split` re-joins such rows first), exactly two haplotypes, and both
    of them one of the panel's two alleles (a null haplotype is neither), unless its source REF states
    no base and an ALT of it is a sequence allele (`ref_check = unstated`, `schema.unstated_sequence_alt`,
@@ -22,7 +23,19 @@ Per panel site, in this order:
    the site **unusable**: unknown, never 0. A no-call is the source saying it looked and could not
    tell. Where every row at the site is one spelled against an unstated REF, the site is
    **ref_unstated** instead: unknown too, and still rows at the position, so step 2 does not apply.
-   Before `resolve_ref` a row's `ref_check` is `not_run` and it is read as written. Where the facet
+   Where every row at the site states a REF of its own that is not the panel's reference allele, the
+   site is **panel_ref_mismatch** (RM405): the row and the site disagree about what the reference is
+   there, so the row's alleles are not the panel's, and a copy count read from them is not the row's
+   answer. At an indel site a hom-ref deletion row, `AT` > `A` `0/0`, spells both its haplotypes `AT`,
+   which is the string of an `A` > `AT` panel site's effect allele, and read by position alone gave two
+   copies of the panel's insertion, the opposite of what the row says; it is unknown now (charter
+   invariant 9). Only the spelling is compared, not an equivalence: at one position the haplotype
+   strings a row carries come from its own REF and ALT, so a row spelled another way — the same
+   insertion against one more reference base, a left-aligned or differently trimmed allele, a symbolic
+   ALT, a `*` — already names no panel allele and was already unknown. Normalizing the two spellings
+   together would need the reference sequence, which a panel site does not carry. A row that states no
+   REF at all (an array export before `resolve_ref`) is read from its haplotype letters as it always
+   was. Before `resolve_ref` a row's `ref_check` is `not_run` and it is read as written. Where the facet
    carries no SNV at all (`callset.class_gate(facet, "snv")` in `CLASS_UNSAID`: no SNV among its
    `variant_classes`, or its `content_filter` cut SNVs away, even where a residue is left), its rows
    say no more of a panel SNV than its silence would, and a site with rows is **class_not_carried**:
@@ -110,6 +123,11 @@ class SiteBasis(str, Enum):
     a panel SNV than its silence would (RM302), so unknown. Still rows at the position, so the facet's
     silence is not read there either. Of an array (`Facet.per_probe`), none of its rows there probes an
     SNV (RM303)."""
+    PANEL_REF_MISMATCH = "panel_ref_mismatch"
+    """Rows at the site, every one stating a REF that is not the panel's reference allele (RM405): the row
+    and the panel's site disagree about the reference, so the row's alleles are not the panel's however
+    they are spelled. Unknown, never a copy count (charter invariant 9). Still rows at the position, so the
+    facet's silence is not read there."""
     EXCLUDED_REGION = "excluded_region"
     """The site lies inside a region the caller asked to leave out (`exclude_regions`, RM392): unknown,
     whatever the facet wrote there or its silence would say."""
@@ -206,17 +224,21 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, ex
     own = (probed == VariantClass.SNV.value).fill_null(True) if facet.per_probe else pl.lit(True)
     rows = (
         loaded.calls.filter(pl.col("facet_id") == facet.facet_id)
-        .select("chrom", "pos", "gt_alleles", "split_signal", _unstated=unstated_sequence_alt(), _own=own)
+        .select("chrom", "pos", "gt_alleles", "split_signal", _unstated=unstated_sequence_alt(), _own=own, _ref=pl.coalesce("ref", "source_ref"))
         .join(keys.select("chrom", "pos").unique(), on=["chrom", "pos"], how="semi")
         .with_row_index("_row")
     )
     pairs = keys.join(rows, on=["chrom", "pos"], how="inner").with_columns(
         _ploidy=pl.col("gt_alleles").list.len(),
         _split=pl.col("split_signal").is_not_null(),
+        # The row's REF against the panel's reference allele (RM405). A row that states no REF — an array
+        # export before `resolve_ref` — is read as written, as its haplotype letters always were; a row
+        # whose REF states no base is `_unstated` and carries its own reason.
+        _ref_ok=pl.col("_unstated") | pl.col("_ref").is_null() | (pl.col("_ref") == pl.col("ref_allele")),
     )
     allele = pl.col("_allele")
     per_row = (
-        pairs.select("_site", "_row", "_ploidy", "_split", "_unstated", "_own", "ref_allele", "effect_allele", pl.col("gt_alleles").alias("_allele"))
+        pairs.select("_site", "_row", "_ploidy", "_split", "_unstated", "_own", "_ref_ok", "ref_allele", "effect_allele", pl.col("gt_alleles").alias("_allele"))
         .explode("_allele", empty_as_null=True)
         .group_by("_site", "_row")
         .agg(
@@ -224,15 +246,19 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, ex
             pl.col("_split").first(),
             pl.col("_unstated").first(),
             pl.col("_own").first(),
+            pl.col("_ref_ok").first(),
             _in_pair=((allele == pl.col("ref_allele")) | (allele == pl.col("effect_allele"))).fill_null(False).sum(),
             _effect=(allele == pl.col("effect_allele")).fill_null(False).sum(),
         )
-        .with_columns(_usable=pl.col("_own") & (~pl.col("_split")) & (~pl.col("_unstated")) & (pl.col("_ploidy") == 2) & (pl.col("_in_pair") == 2))
+        .with_columns(
+            _usable=pl.col("_own") & pl.col("_ref_ok") & (~pl.col("_split")) & (~pl.col("_unstated")) & (pl.col("_ploidy") == 2) & (pl.col("_in_pair") == 2)
+        )
     )
     per_site = per_row.group_by("_site").agg(
         _n_usable=pl.col("_usable").sum(),
         _n_own=pl.col("_own").sum(),
         _all_unstated=pl.col("_unstated").all(),
+        _all_ref_other=(~pl.col("_ref_ok")).all(),
         _count=pl.col("_effect").filter(pl.col("_usable")).first(),
     )
     reference = _absent_as_reference(loaded, facet, sites)
@@ -253,6 +279,8 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, ex
             .alias("count"),
             pl.when((pl.col("_n_usable") == 0) & pl.col("_all_unstated"))
             .then(pl.lit(SiteBasis.REF_UNSTATED.value))
+            .when((pl.col("_n_usable") == 0) & pl.col("_all_ref_other"))
+            .then(pl.lit(SiteBasis.PANEL_REF_MISMATCH.value))
             .when(pl.col("_n_usable").is_not_null() & ~carried)
             .then(pl.lit(SiteBasis.CLASS_NOT_CARRIED.value))
             .when(pl.col("_n_usable") == 1)

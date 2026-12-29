@@ -4,6 +4,30 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A row of another REF at a panel site is unknown, where it was read as the panel's allele** (RM405). A released
+  reading changes. `site_genotypes.read_site_genotypes` met a panel's site by contig and position and never read the
+  row's own REF, so at an indel site a row spelled against another reference was read as the panel's pair of alleles.
+  A hom-ref deletion, `AT` > `A` `0/0`, at an `A` > `AT` panel site spells both its haplotypes `AT`, which is the
+  string of the panel's effect allele, and read as **two copies of the panel's insertion** — the opposite of what the
+  row says; the same row's `0/1` read one copy and its `1/1` zero. The row and the site disagree about what the
+  reference is there, so the row's alleles are not the panel's: such a site is now unknown, never a copy count
+  (charter invariant 9), with a reason of its own, `SiteBasis.PANEL_REF_MISMATCH` (`panel_ref_mismatch`), counted as
+  `SiteDosages.n_panel_ref_mismatch` and reported by every estimate as `AncestryEstimate.n_sites_panel_ref_mismatch`
+  (`CountsEstimate` too), and named in the per-estimate log line. Only the row's spelling is compared, not an
+  equivalence: at one position a row's haplotype strings come from its own REF and ALT, so a row spelled another way —
+  the same insertion against one more reference base, a differently trimmed or left-aligned allele, a symbolic ALT, a
+  `*` — already named no panel allele and was already unknown, and normalizing two spellings together would need the
+  reference sequence, which a panel site does not carry. A row that states no REF at all (an array export before
+  `resolve_ref`) is read from its haplotype letters as it always was, and a row whose REF states no base keeps
+  `ref_unstated`. What a caller sees instead: on a panel holding indels — Privé's does — some sites that carried a
+  count now carry none, so `n_sites_observed` falls, `n_sites_panel_ref_mismatch` rises, `n_sites_used` and
+  `coverage` fall, and a proportion computed from those sites moves. An SNV-only panel reading is unchanged: at an SNV
+  site every row that was usable already spelled the site's one-base REF. Touches `just_vcf.site_genotypes`,
+  `just_vcf.ancestry.sites`, `ancestry.prive`, `ancestry.pca`, `ancestry.frequency`, `ancestry._counts_reading`,
+  `ancestry.result`, and through `read_site_genotypes` also `just_vcf.relatedness`, which reads only sites with a
+  count and so loses those sites. Released in 0.2.2 and therefore in every ancestry estimate made over a panel
+  holding indels. Minor (a new optional field; the changed reading is pre-1.0 and said here).
+
 - **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
   and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each
   group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many

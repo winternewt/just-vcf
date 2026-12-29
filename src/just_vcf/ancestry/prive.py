@@ -178,15 +178,17 @@ def prive_proportions(
         "n_sites_absent_as_reference": counts.n_absent_as_reference,
         "n_sites_unusable": counts.n_unusable,
         "n_sites_ref_unstated": counts.n_ref_unstated,
+        "n_sites_panel_ref_mismatch": counts.n_panel_ref_mismatch,
         "n_sites_class_not_carried": counts.n_class_not_carried,
         "n_sites_excluded_region": counts.n_excluded_region,
         "filtered_absence_facets": counts.filtered_absence_facets,
         "coverage": counts.n_used / n_panel if n_panel else 0.0,
     }
     logger.info(
-        "%s on Privé: %d of %d sites (%d observed, %d absent read as reference, %d unusable, %d with a REF that states no base, %d from a facet that carries no SNV, %d in regions left out)",
-        facet.facet_id, counts.n_used, n_panel, counts.n_observed, counts.n_absent_as_reference, counts.n_unusable, counts.n_ref_unstated, counts.n_class_not_carried,
-        counts.n_excluded_region,
+        "%s on Privé: %d of %d sites (%d observed, %d absent read as reference, %d unusable, %d with a REF that states no base, "
+        "%d with a REF that is not the panel's, %d from a facet that carries no SNV, %d in regions left out)",
+        facet.facet_id, counts.n_used, n_panel, counts.n_observed, counts.n_absent_as_reference, counts.n_unusable, counts.n_ref_unstated,
+        counts.n_panel_ref_mismatch, counts.n_class_not_carried, counts.n_excluded_region,
     )
     if counts.n_used < max(min_sites, 1):
         return AncestryEstimate(**measured, reason="too_few_sites", detail=f"{counts.n_used} sites read, fewer than {min_sites}{counts.left_out}")

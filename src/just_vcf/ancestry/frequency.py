@@ -236,6 +236,7 @@ def _site_counts(dosages: SiteDosages, n_panel: int) -> dict[str, object]:
         "n_sites_absent_as_reference": dosages.n_absent_as_reference,
         "n_sites_unusable": dosages.n_unusable,
         "n_sites_ref_unstated": dosages.n_ref_unstated,
+        "n_sites_panel_ref_mismatch": dosages.n_panel_ref_mismatch,
         "n_sites_class_not_carried": dosages.n_class_not_carried,
         "n_sites_excluded_region": dosages.n_excluded_region,
         "filtered_absence_facets": dosages.filtered_absence_facets,
@@ -256,7 +257,10 @@ def _too_few(dosages: SiteDosages, n_panel: int, coverage_floor: float, min_site
 def _carriers_only(dosages: SiteDosages, panel: AncestryPanel, n_panel: int, chosen: Sequence[str]) -> str | None:
     """`_counts_reading.carriers_only` over the panel's sites: the person's copies where a genotype was read, against
     the mean frequency of `alt` there over the groups asked for (a group that states none at a site is passed over)."""
-    silent = n_panel - dosages.n_used - dosages.n_unusable - dosages.n_ref_unstated - dosages.n_class_not_carried - dosages.n_excluded_region
+    silent = (
+        n_panel - dosages.n_used - dosages.n_unusable - dosages.n_ref_unstated - dosages.n_panel_ref_mismatch
+        - dosages.n_class_not_carried - dosages.n_excluded_region
+    )
     read, copies = _read_genotypes(dosages)
     frequencies = panel.frequencies()[:, [panel.groups.index(group) for group in chosen]][read]
     known = ~np.isnan(frequencies).all(axis=1)

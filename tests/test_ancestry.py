@@ -1200,8 +1200,11 @@ def test_consensus_of_two_panels(panel, tmp_path: Path) -> None:
     """`synth2` is drawn from another seed, so its reference samples are not `synth`'s. Declared so, the
     two are two witnesses and multiplied; undeclared, they are one and averaged."""
     panel_dir, sites, freqs, _ = panel
-    other_sites, _, genotypes, labels = synthetic_panel(SEED + 2)
-    build_pca_panel(genotypes, other_sites, labels, panel="synth2", assembly="GRCh37", panel_dir=panel_dir)
+    _, _, genotypes, labels = synthetic_panel(SEED + 2)
+    # `synth`'s sites, so the two panels spell the same REF where they name the same position: a panel that
+    # named another REF there would be read as `panel_ref_mismatch` since RM405, and the second witness would
+    # lose its sites. What makes the two witnesses disjoint is their reference samples, not their alleles.
+    build_pca_panel(genotypes, sites, labels, panel="synth2", assembly="GRCh37", panel_dir=panel_dir)
     loaded = load(write_vcf(tmp_path / "p.vcf", sites, person(freqs, "EAS", seed=7)))
     # The witness rules, without RM363's range check: on `synth2`, whose populations are not `synth`'s, the person is
     # beyond the panel's range, and the consensus would set that placement aside (tests/test_ancestry_range.py).

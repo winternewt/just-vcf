@@ -33,6 +33,9 @@ class SiteDosages:
     n_excluded_region: int = 0
     """Sites inside a region the caller asked to leave out (`exclude_regions`, RM392), whatever the facet
     shows there; 0 when no region file was given."""
+    n_panel_ref_mismatch: int = 0
+    """Sites whose every row states a REF of its own that is not the panel's reference allele (RM405):
+    the row and the site disagree about the reference, so the row's alleles are not the panel's."""
     filtered_absence_facets: tuple[str, ...] = ()
     """The facet's id where it is a genome cut to its SNVs (`Facet.silence_forced`) and at least one absent site
     of it was read as reference; empty otherwise. An estimate made from these dosages carries it (RM400)."""
@@ -64,5 +67,6 @@ def site_dosages(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, exclude_r
         n_ref_unstated=int((basis == SiteBasis.REF_UNSTATED.value).sum()),
         n_class_not_carried=int((basis == SiteBasis.CLASS_NOT_CARRIED.value).sum()),
         n_excluded_region=int((basis == SiteBasis.EXCLUDED_REGION.value).sum()),
+        n_panel_ref_mismatch=int((basis == SiteBasis.PANEL_REF_MISMATCH.value).sum()),
         filtered_absence_facets=(facet.facet_id,) if facet.silence_forced and n_absent_as_reference else (),
     )

@@ -483,7 +483,7 @@ indel starting at the position, two records) makes the marker unreadable.
 | Whole genome (`wgs`, `weak_reference`): a row with a call of the panel's alleles | `observed`, its count | read | same |
 | Whole genome: a no-call or half-call row, or one that is not two of the panel's alleles | `unusable`, unknown | a record there, never restored; not read | same |
 | Whole genome: the panel's SNV row beside another record at the position (an indel starting there) | the SNV row read, the other row not usable (two usable rows make the site unusable) | unreadable: any second record | **differs**; ours stands (below) |
-| Whole genome: a row whose REF is not the panel's first allele | read from its haplotype alleles (`gt_alleles`), REF not asked | unreadable | **differs**; ours stands (below) |
+| Whole genome: a row whose REF is not the panel's first allele | `panel_ref_mismatch`, unknown, since RM405 (before: read from its haplotype alleles, REF not asked) | unreadable | same since RM405 (below) |
 | Whole genome: a row whose `FILTER` is not `PASS` (`LowQual`, `RefCall`) | read as written: a `LowQual` `0/1` is 1, a `RefCall` `0/0` is 0, a `RefCall` `./.` is unusable | dropped by its quality filter; never read and never restored | **differs**; ours stands (below) |
 | Whole genome: no row, on an autosome | reference, outside every block (the no-call blocks over a masked reference's spans, RM332) | reference only with a call within 10 kb, outside the hard-to-read regions | **differs** (the flank); ours stands (below) |
 | Whole genome: no row, on X, Y or MT | unknown (homozygous is two copies only on the autosomes) | restored by the same gates on any contig | **differs**; ours stands (homozygous is two copies only on the autosomes; a male's X is one) |
@@ -518,11 +518,26 @@ value):
   whether the rejected row's own genotype counts: dropping it throws away a caller's `RefCall` `0/0`, the reference
   evidence it wrote there; reading it takes a weak `0/1` at face value. Each side has a cost, so it stays as it is and
   goes to the person as a choice.
-- **A second record at the position, or another REF.** Ours reads a row by its haplotype alleles against the
-  panel's two, so an indel starting at the panel's SNV does not hide the SNV row beside it, and a row whose
-  alleles are the panel's is read whatever REF it states (an array export writes none). just-dna-lite's stricter
-  test reads fewer markers and no wrong ones; neither breaches an invariant, and ours is the rule relatedness and
-  the current estimators share. Ours stands.
+- **A second record at the position.** Ours reads a row by its haplotype alleles against the panel's two, so an
+  indel starting at the panel's SNV does not hide the SNV row beside it. just-dna-lite's stricter test, any second
+  record makes the marker unreadable, reads fewer markers; neither breaches an invariant, and ours is the rule
+  relatedness and the current estimators share. Ours stands.
+- **Another REF (RM405).** Ours read a row whose alleles matched the panel's two whatever REF it stated, and that
+  was wrong: at an indel site the two spellings disagree about the reference, so the strings coincide while the
+  alleles do not. An `A` > `AT` panel site met a hom-ref deletion row, `AT` > `A` `0/0`, whose haplotypes both spell
+  `AT`; it read as two copies of the panel's insertion, the opposite of what the row says, and its `0/1` as one.
+  Since RM405 a row that states a REF of its own which is not the panel's reference allele is not usable, and a site
+  whose every row is such a row is `panel_ref_mismatch`, unknown (invariant 9), counted apart as
+  `SiteDosages.n_panel_ref_mismatch` and `AncestryEstimate.n_sites_panel_ref_mismatch`. It is still a row at the
+  position, so the facet's silence is not read there. A row that states no REF at all, an array export before
+  `resolve_ref`, is read from its haplotype letters as before; a row whose REF states no base keeps `ref_unstated`.
+  Only the spelling is compared: at one position a row's haplotype strings come from its own REF and ALT, so a row
+  spelled another way — the same insertion against one more reference base, a differently trimmed or left-aligned
+  allele, a symbolic ALT, a `*` — already named no panel allele and was already unknown. Normalizing two spellings
+  together (`just_vcf.normalize`, the VRS ids) needs the reference sequence, which a panel site does not carry, so it
+  would make the reading depend on a reference store the ancestry path does not take; nothing is lost by leaving it
+  out, since no such row was readable before. This brings us to just-dna-lite's rule on REF. An SNV-only panel
+  reading is unchanged: at an SNV site every row that was usable already spelled the site's one-base REF.
 - **A gVCF's reference block.** A `ref` block is the caller's own reference call over the span, the case invariant 11
   names; just-dna-lite's restoration reads silence, and a block is not silence. Ours stands.
 - **A callset of unknown type, or imputed.** A genome-wide file without read evidence may be imputed or derived from an array,

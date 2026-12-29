@@ -271,3 +271,94 @@ def test_a_row_that_failed_its_filters_is_read_as_written(tmp_path: Path) -> Non
         (None, SiteBasis.UNUSABLE.value),
         (0, SiteBasis.ABSENT_AS_REFERENCE.value),
     ]
+
+
+# A row of another REF at a panel site (RM405): the panel's site and the row disagree about the
+# reference, so the row's haplotypes name other alleles than the panel's, however they are spelled.
+
+INDEL_PANEL = panel_sites(pl.DataFrame({"chrom": ["1"], "pos": [100], "ref_allele": ["A"], "effect_allele": ["AT"]}))
+"""One insertion site, `A` > `AT` at 1:100: the reference holds `A` there and the panel's allele adds a `T`."""
+
+
+def indel_genome(path: Path, record: str) -> Loaded:
+    """A whole genome carrying both classes, with `record` at 1:100 and an SNV and an indel elsewhere."""
+    return with_columns(vcf(path, [record, *INDELS, SNV_ELSEWHERE]), callset_type="wgs", absence_means="weak_reference")
+
+
+def read_indel(loaded: Loaded) -> tuple[int | None, str]:
+    got = read_site_genotypes(loaded, facet_of(loaded), INDEL_PANEL)
+    return (got["count"].to_list()[0], got["basis"].to_list()[0])
+
+
+def test_a_hom_ref_deletion_row_is_not_read_as_the_panel_s_insertion(tmp_path: Path) -> None:
+    """RM405, the reproduction. At the panel's `A` > `AT` site the facet writes a deletion row, `AT` > `A`,
+    hom-ref: it says the person carries the reference `AT` of its own spelling, two bases, where the panel's
+    site says the reference is the one base `A`. The two disagree about the reference. Read by position
+    alone, both haplotypes spell `AT`, which is the panel's effect allele as a string, and the site read as
+    two copies of the panel's insertion, the opposite of what the row says. The row's REF is not the panel's,
+    so the site is unknown."""
+    hom_ref_deletion = indel_genome(tmp_path / "homref.vcf", "1\t100\t.\tAT\tA\t.\tPASS\t.\tGT\t0/0")
+    assert read_indel(hom_ref_deletion) == (None, SiteBasis.PANEL_REF_MISMATCH.value)
+
+
+def test_a_het_and_a_hom_alt_deletion_row_are_unknown_at_the_panel_s_insertion(tmp_path: Path) -> None:
+    """The same disagreement in the row's other two genotypes. Read by position alone the het `AT`/`A` gave
+    one copy of the panel's insertion and the hom-alt `A`/`A` gave zero, the second right only by accident:
+    the person's deleted `T` is not the panel's inserted one. Both are unknown now."""
+    het = indel_genome(tmp_path / "het.vcf", "1\t100\t.\tAT\tA\t.\tPASS\t.\tGT\t0/1")
+    hom_alt = indel_genome(tmp_path / "homalt.vcf", "1\t100\t.\tAT\tA\t.\tPASS\t.\tGT\t1/1")
+    assert read_indel(het) == (None, SiteBasis.PANEL_REF_MISMATCH.value)
+    assert read_indel(hom_alt) == (None, SiteBasis.PANEL_REF_MISMATCH.value)
+
+
+def test_the_panel_s_own_insertion_spelling_is_read_as_before(tmp_path: Path) -> None:
+    """The control. A row spelled as the panel spells the site, `A` > `AT`, has the panel's REF, and its
+    genotypes read as they did: a het one copy, a hom-alt two, a hom-ref zero."""
+    for genotype, count in (("0/1", 1), ("1/1", 2), ("0/0", 0)):
+        loaded = indel_genome(tmp_path / f"panel{count}.vcf", f"1\t100\t.\tA\tAT\t.\tPASS\t.\tGT\t{genotype}")
+        assert read_indel(loaded) == (count, SiteBasis.OBSERVED.value)
+
+
+def test_another_spelling_of_the_panel_s_insertion_is_unknown(tmp_path: Path) -> None:
+    """The same insertion of a `T`, spelled against a two-base REF: `AT` > `ATT` at 1:100 is the panel's
+    `A` > `AT` with one more reference base carried along. Neither haplotype string is a panel allele, so
+    the row was already unusable before RM405 and stays unknown; the REF test does not make it worse. A
+    reading that compared the alleles after normalizing them would have to read the reference sequence,
+    which a panel site does not carry."""
+    loaded = indel_genome(tmp_path / "padded.vcf", "1\t100\t.\tAT\tATT\t.\tPASS\t.\tGT\t0/1")
+    assert read_indel(loaded) == (None, SiteBasis.PANEL_REF_MISMATCH.value)
+
+
+def test_a_snv_panel_site_is_read_as_before(tmp_path: Path) -> None:
+    """An SNV panel site, `A` > `G`: every row there spells the panel's REF, so nothing changes. The
+    hom-ref insertion row of `HOM_REF_INSERTION` keeps its REF `A` too."""
+    snv = indel_genome(tmp_path / "snv.vcf", "1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t0/1")
+    assert read(snv)[0] == (1, SiteBasis.OBSERVED.value)
+    insertion = indel_genome(tmp_path / "insertion.vcf", HOM_REF_INSERTION)
+    assert read(insertion)[0] == (0, SiteBasis.OBSERVED.value)
+
+
+def test_a_multi_allelic_row_at_the_panel_s_site(tmp_path: Path) -> None:
+    """A row of the panel's REF whose ALTs hold the panel's allele beside another reads as before: `A` >
+    `AT,AG`, `1/2`, has one haplotype `AT` and one `AG`, and `AG` is neither panel allele, so the row is
+    unusable. `2/2` likewise. With the panel's REF and a `0/1`, the panel's allele is read: one copy. A
+    multi-allelic row of another REF is a REF mismatch, as a bi-allelic one is."""
+    mixed_haplotypes = indel_genome(tmp_path / "multi12.vcf", "1\t100\t.\tA\tAT,AG\t.\tPASS\t.\tGT\t1/2")
+    other_alt = indel_genome(tmp_path / "multi22.vcf", "1\t100\t.\tA\tAT,AG\t.\tPASS\t.\tGT\t2/2")
+    panel_alt = indel_genome(tmp_path / "multi01.vcf", "1\t100\t.\tA\tAT,AG\t.\tPASS\t.\tGT\t0/1")
+    other_ref = indel_genome(tmp_path / "multiref.vcf", "1\t100\t.\tAT\tA,ATT\t.\tPASS\t.\tGT\t1/2")
+    assert read_indel(mixed_haplotypes) == (None, SiteBasis.UNUSABLE.value)
+    assert read_indel(other_alt) == (None, SiteBasis.UNUSABLE.value)
+    assert read_indel(panel_alt) == (1, SiteBasis.OBSERVED.value)
+    assert read_indel(other_ref) == (None, SiteBasis.PANEL_REF_MISMATCH.value)
+
+
+def test_a_row_whose_ref_matches_but_whose_alt_does_not(tmp_path: Path) -> None:
+    """The panel's REF with another ALT: `A` > `AG` at the `A` > `AT` site. The row states the panel's
+    reference, so it is no REF mismatch; its `AG` haplotype is neither panel allele, so a het is unusable,
+    as it was. A hom-ref `0/0` of it names `A` twice, both the panel's reference allele, and reads as zero
+    copies of the panel's insertion, which is what the row says."""
+    het = indel_genome(tmp_path / "altonly.vcf", "1\t100\t.\tA\tAG\t.\tPASS\t.\tGT\t0/1")
+    hom_ref = indel_genome(tmp_path / "altonlyref.vcf", "1\t100\t.\tA\tAG\t.\tPASS\t.\tGT\t0/0")
+    assert read_indel(het) == (None, SiteBasis.UNUSABLE.value)
+    assert read_indel(hom_ref) == (0, SiteBasis.OBSERVED.value)

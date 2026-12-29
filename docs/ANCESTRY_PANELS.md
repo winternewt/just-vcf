@@ -622,11 +622,16 @@ variants, reads about half of any panel and is answered by both. "Moved" is half
 | Zenodo 19487816, its GRCh38 file taken as of unknown silence | `infer_ancestry`, `1000g`, `hgdp_1kg` | same, same | 0.16, 0.44 |
 | exome of hu2FEC01, against the person's array | `prive_proportions` | same | 0.11 |
 | exome of huD7960A, against the person's CGI genome | `prive_proportions` | same | 0.08 |
+| exome of huF06AD0, against the person's CGI genome | `prive_proportions` | same | 0.20 |
+| imputed genome of hu832966 (Gencove), its `0/0` rows taken out, against the file whole | `infer_ancestry`, `aadr_ho` | same | 0.32 |
+| the same | `prive_proportions` | same | 0.14 |
+| **array** of hu832966, against that imputed genome | `prive_proportions` | changed, on the same continent | 0.11 |
 | **array** of hu4DB380, against the person's genome | `infer_ancestry`, `aadr_ho`; `prive_proportions` | same, same | 0.00, 0.04 |
 
 The Zenodo genome lifted to GRCh37 is compared with the same lift, its silence read as reference. Arrays are not
-touched: three real ones (23andMe, AncestryDNA, Genes for Good) get from the fixed functions the answer 0.2.2 gave, field by field. No public
-imputed file at hand lists variants alone, so that kind was tested on made-up files only. Privé's reference was cut to a
+touched: three real ones (23andMe, AncestryDNA, Genes for Good) get from the fixed functions the answer 0.2.2 gave, field by field. So Privé's 21
+close groups move by up to 0.11 between two sound files of one person, and an exome's 0.08 to 0.20 is not far above that.
+No public imputed file at hand lists variants alone; the one above was cut to them here. Privé's reference was cut to a
 fifth of its sites (positions divisible by 5) in all of this.
 
 **What a file in between would do.** No file met lies there, so it was made: the same 56 people with a share of their

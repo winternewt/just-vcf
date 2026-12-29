@@ -300,6 +300,15 @@ workarounds marked "stays while 1.x is admitted".
 
 **Timestamps: store ISO-8601 UTC, display local.** Never write a naive `YYYY-MM-DD HH:MM:SS`.
 
+**There is no linter, on purpose** (desk #91 ended on its default, 2026-11-22). `ruff` is not a dependency and not
+configured; a builder that finds it missing has found the decision, not a gap, and says nothing about it. Reopening that
+is a question for the person, not an edit.
+
+**A merge worktree has two failure modes, both met:** a full suite run without `uv sync --all-extras` skips every
+extra's tests and still exits 0 (132 skipped, read as green on 2026-12-24), and two suites sharing one basetemp delete
+each other's files mid-run (2,418 errors). Every suite run therefore does `uv sync --all-extras` first and passes its
+own `--basetemp`, and a green run is read together with its passed count, never from its exit code alone.
+
 ---
 
 ## 5. Coding standards

@@ -22,6 +22,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from collections.abc import Sequence
 from typing import NamedTuple
 
 import numpy as np
@@ -315,6 +316,32 @@ def _write_panel(
     }
     meta.update(extra_meta or {})
     paths["meta"].write_text(json.dumps(meta, indent=2))
+
+
+def restate_fitted(panel_dir: Path, panel: str, assembly: str, fitted: Sequence[FittedNumbers]) -> PcaPanel:
+    """Replace the numbers a reference-PCA panel's meta states as fitted, and change nothing else.
+
+    The counterpart of `panels.restate_fitted` for this layout, and for the same reason: the vote's
+    temperature and its distance cut are measured on people held out of the panel, so they are written after
+    the panel is built (`scripts/ancestry_calibrate.py`). `fitted` replaces what is there rather than adding
+    to it. The meta file is written under a temporary name and moved over the old one; the two parquet files
+    are not touched.
+    """
+    paths = panel_paths(panel_dir, panel, assembly)
+    if not paths["meta"].exists():
+        raise FileNotFoundError(f"ancestry panel file missing: {paths['meta']}")
+    meta = json.loads(paths["meta"].read_text())
+    if meta["build"] != assembly:
+        raise ValueError(f"{paths['meta']} says build {meta['build']!r}, its name says {assembly!r}")
+    meta["fitted"] = [numbers.model_dump(mode="json") for numbers in sorted(fitted, key=lambda f: f.method)]
+    temporary = paths["meta"].with_name(f".{paths['meta'].name}.tmp-{os.getpid()}")
+    try:
+        temporary.write_text(json.dumps(meta, indent=2))
+        os.replace(temporary, paths["meta"])
+    finally:
+        temporary.unlink(missing_ok=True)
+    logger.info("panel %s on %s: %d fitted entries restated", panel, assembly, len(meta["fitted"]))
+    return load_pca_panel(panel_dir, panel, assembly)
 
 
 def load_pca_panel(panel_dir: Path, panel: str, assembly: str) -> PcaPanel:

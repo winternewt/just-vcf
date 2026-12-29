@@ -923,6 +923,10 @@ stands in for it; the panels' `parameters.pruning` says so.
 | `hgdp_1kgp_world` | the `.psam`'s six regions: AFR 616, AMR 369, CSA 611, EAS 662, EUR 601, MID 142 | 3,001 | 243,554 |
 | `hgdp_1kgp_europe` | lite's European classes: CEU_GBR 190, TSI 102, IBS 97, FIN 89, French 23, Russian 23, Basque 21, Sardinian 20, Adygei 13, Orcadian 13, Bergamo 10 | 601 | 243,070 |
 
+Both state the numbers `classify_frequency` is fitted with, measured on the 329 held-out people ("The fitted
+numbers", under RM396 below); a third panel, the reference-PCA `hgdp_1kgp_pca`, is built from the same 3,001
+people for the vote and is described there.
+
 `CSA` folds onto SAS and `MID` onto nothing: 1000 Genomes sampled no Middle Eastern group, so none of its five
 continental names stands for one. lite's class table names `BergamoItalian`; this release's `.psam` spells the same
 HGDP sample `Italian`, which is what is mapped onto `Bergamo`. A class with fewer than 8 unrelated people left is no
@@ -1068,7 +1072,8 @@ panel states them in its meta's `fitted`, a list of `{method, parameters, basis}
 panel cannot drift apart. `fitted_from` on the result says `panel`, `caller` or `default`, and `fitted_basis`
 what the panel says they were measured on. With none stated the temperature is 1.0 (the vote's log shares
 unchanged) and there is no cut. just-dna-lite fitted 0.4467 and 7.68 for its `hgdp_1kg` panel; those hold for
-that panel alone and are not defaults here.
+that panel alone and are not defaults here. The panels this repository builds now state their own, measured
+on held-out people (below).
 
 **What just-dna-lite measured**, for comparison, on 3,329 held-out people of the `pgsc_HGDP+1kGP_v1` fileset,
 five folds, each person projected from their own genotypes (its `docs/ancestry/panel_classifier.md`, round 2):
@@ -1076,8 +1081,7 @@ the weighted vote on 30 axes named the right one of 73 populations for 0.868 of 
 0.994, with an expected calibration error of 0.024; the counted vote on 10 axes, which is `infer_ancestry`'s
 rule, 0.803 and 0.994 with an ECE of 0.028; a Gaussian on group centres at 30 axes 0.866 with an ECE of 0.095.
 D24 keeps the vote for the calibration, not the accuracy. **Matching those numbers is not the goal**, and
-nothing here has yet been measured on people held out of a panel built in this repository:
-`scripts/ancestry_calibrate.py` is the run that would, and it has not been run (see RM396's leftovers).
+what this repository measured on its own held-out people is below, beside them.
 
 ### The gates
 
@@ -1108,6 +1112,112 @@ it for their panel passes their own number and says where it came from.
 of parents from two populations: the shares describe such a person well and the distance stays small (RM395).
 The excess is what sees it. **Which gate a page applies stays the application's**; nothing in the library runs
 one by itself.
+
+### The fitted numbers, measured on held-out people (RM396 item 2, 2026-12-29)
+
+A temperature, a prior weight and a distance cut belong to one panel and one method, so each is measured on
+people that panel has never seen and written into its own `fitted`. `scripts/ancestry_calibrate.py` is that
+run, in three stages (`genotypes`, `pca`, `fit`), and everything below comes out of it.
+
+**Who the people are.** RM402 holds 329 of the fileset's people out of every panel it builds, a tenth of each
+region, named in each panel's `parameters.held_out`: AFR 68, AMR 40, CSA 67, EAS 73, EUR 66, MID 15. Their
+genotypes are not in the builder's working matrix, so the `genotypes` stage reads them again out of the
+`.pgen` at all 265,272 chosen sites — 410 s, a peak of 1.8 GB, 1.2 M of 87.3 M genotypes (1.4 %) unread.
+
+**The split, fixed before the run.** The 329 sorted by IID, the even places fit (165) and the odd places
+report (164). **Every number below is on the reporting half unless it says otherwise**, and the fitting
+half's own figures are given beside them so that the gap between fitting on people and reading on them is
+visible rather than hidden.
+
+**A panel the held-out people are not in.** The installed `hgdp_1kg` panel holds all 3,330 people, the 329
+among them, so a temperature fitted on it would be fitted on people who shaped its axes. The `pca` stage
+builds `hgdp_1kgp_pca` on GRCh38 from the 3,001 counted people alone, at every fifth of the 243,554 sites the
+`hgdp_1kgp_world` counts panel kept (48,711, near the 51,802 the installed panel carries), 71
+populations after the two merges lite makes (CEU with GBR, the HGDP Tuscans with TSI; the HGDP `Italian`
+sample is renamed `Bergamo`). The merge is in the panel's own `population` column, as the European counts
+panel does it, and its `label_merges` is therefore empty: merging the label adds the two populations' **votes**
+before the log, where `label_merges` adds their **probabilities** after the softmax, and the first is what
+lite does and what a temperature is then fitted against. **224 s and a peak of 2.66 GB**, 16 MB of parquet.
+It lives on `/cache` beside RM402's, and like them is neither committed nor shipped. Its leave-one-out
+superpopulation accuracy is **0.9933**, against **0.9940** for the installed `hgdp_1kg`: the two panels
+separate the broad groups alike.
+
+#### The vote (`pca_weighted_vote` on `hgdp_1kgp_pca`, 30 axes, 71 populations)
+
+| | top-1 | broad group | mean log loss | calibration error |
+|---|---|---|---|---|
+| report half (164), before, temperature 1.0 | 0.768 | 0.982 | 1.351 | 0.401 |
+| **report half (164), after, temperature 0.553** | **0.768** | **0.982** | **0.787** | **0.062** |
+| fit half (165), after — fitted on these people | 0.746 | 0.988 | 0.817 | 0.090 |
+
+**Top-1 cannot move with the temperature** and does not: dividing fixed log shares by a positive number
+leaves their order alone. What the fit buys is the probability attached to the name — the calibration error
+falls from 0.401 to 0.062 and the log loss from 1.351 to 0.787. Casting the 329 votes took 547 s; the scores
+are kept in `vote_scores.npz` so a second `fit` run does not repeat it.
+
+The **distance cut** is the 95th percentile of the fitting half's whitened distance to the nearest population
+centre, **7.008** (lite's number for its own panel is 7.68). **3.1 %** of the reporting half sit beyond it, where 5 %
+is the mark if the two halves are alike; on 164 people that share carries a standard error of 1.7 points, so
+the two agree.
+
+#### The frequency classifier (`frequency_likelihood`)
+
+Fitted on the same split: a grid of eleven prior weights from 2 to 1,600 alleles, a temperature fitted by
+golden-section search inside each, and the pair with the least fit-half log loss taken.
+
+| Panel | groups | people (fit / report) | prior | temperature | report half before | report half after |
+|---|---|---|---|---|---|---|
+| `hgdp_1kgp_world` | 6 regions | 165 / 164 | 2 | 3,299.4 | top-1 0.945, loss 37.91, ECE 0.055 | top-1 0.945, loss 0.231, **ECE 0.034** |
+| `hgdp_1kgp_europe` | 11 classes | 31 / 35 | 100 | 199.4 | top-1 0.886, loss 62.19, ECE 0.114 | top-1 0.886, loss 0.452, **ECE 0.069** |
+
+On the fitting half, after: the world panel 0.952 top-1, loss 0.247, ECE 0.047; Europe 0.903 top-1, loss
+0.440, ECE 0.100.
+
+**The temperature is of the order of a thousand, not of one.** A score here is a log-likelihood summed over a
+quarter of a million sites whose genotypes are nowhere near independent draws, so the untempered posterior is
+one-hot and a wrong answer costs 38 nats on the world panel and 62 on Europe. That is why the default of 1.0
+only orders the groups and says so (`temperature_fitted` False). A first run fitted every panel at 20.0,
+which is `fit_temperature`'s own ceiling: the script now refuses a temperature that comes back at either end
+of its bracket, and asks for 0.02 to 1,000,000 here.
+
+**The prior weight is identified on Europe and barely on the world panel.** Europe's fit-half loss is a
+genuine curve — 1.349 at a prior of 2, least at 0.440 at 100, back to 0.914 at 1,600 — which is what a panel
+with classes of 10 to 190 people should show. The world panel's runs the other way and hardly at all, 0.247
+at 2 rising to 0.325 at 1,600: its six groups hold 142 to 662 people each, so there is nothing for a prior to
+pull, and the least value sits at the grid's lowest point. Each panel's `basis` says which of the two it is,
+with the span of the loss. Top-1 did not move with the prior on either panel.
+
+#### Beside just-dna-lite's published figures
+
+lite measured its own weighted vote on 3,329 held-out people of the same fileset, five folds, on **its**
+`hgdp_1kg` panel: top-1 0.868, broad group 0.994, calibration error 0.024, at 30 axes, with a temperature of
+0.4467 and a cut of 7.68 (its `docs/ancestry/panel_classifier.md`, round 2).
+
+| | ours (164 held-out people) | just-dna-lite (3,329, five folds) |
+|---|---|---|
+| top-1 over fine populations | 0.768 | 0.868 |
+| broad group | 0.982 | 0.994 |
+| calibration error | 0.062 | 0.024 |
+| temperature | 0.553 | 0.4467 |
+| distance cut | 7.008 | 7.68 |
+
+The two fitted numbers land close. The three measures do not, and **matching lite is not the goal** (D24).
+What can be supported about the gap:
+
+- **They are not the same panel.** Ours has 48,711 sites chosen one to a 50 kb stretch out of a 10 kb
+  candidate list, with **no LD pruning** — lite prunes with `plink2 --indep-pairwise`, which is not a
+  dependency here — and without the Ukrainian cohort lite's candidates meet. 71 populations against 73.
+- **They are not the same measurement.** Ours is 164 people, a tenth of each region, so a fine population is
+  represented by nought to twenty of them; lite's is every one of 3,329 across five folds. At 0.768 on 164
+  people the standard error alone is 0.033, so the 0.10 gap is about three of them: real, but measured on a
+  sample that small.
+- Which of the two does it is **supposed, not measured**. The panels' leave-one-out broad-group accuracies
+  are within 0.0007 of each other, so whatever it is does not show at the continental level — consistent with
+  the broad-group figures, 0.982 against 0.994.
+
+Not measured here: the counted vote on 10 axes (`infer_ancestry`'s rule, lite's 0.803) on this panel and
+these people, which would separate "our panel is weaker" from "our vote reads it differently". It needs a
+second pass of the projection and is RM396's one leftover.
 
 ### A/T and C/G sites, measured (RM396 item 4)
 
@@ -1228,7 +1338,9 @@ two alleles, the group's counts shrunk toward the mean of all the groups' freque
 `prior_alleles` alleles, so a group of 15 people is pulled further than one of 210. The log-likelihoods are summed
 over the sites read, divided by one `temperature` and normalized over the groups. The temperature is there because
 people of one group are not independent draws from one frequency vector; without a temperature fitted for the panel
-the probabilities order the groups and are not calibrated, and `temperature_fitted` is False. It needs the sample
+the probabilities order the groups and are not calibrated, and `temperature_fitted` is False. The two HGDP+1kGP
+counts panels state one measured on their own held-out people ("The fitted numbers" above), and it is of the order
+of a thousand, which is how far from independent a quarter of a million linked sites are. It needs the sample
 sizes, so it refuses a frequency-only panel (`frequencies_only`, from `AncestryPanel.carries_counts()`): no n
 is assumed. `groups=` answers over a subset, which is how a worldwide panel is read as, say, its European groups.
 

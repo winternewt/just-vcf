@@ -104,6 +104,8 @@ from just_vcf.ancestry.frequency import (
     FrequencyClassification,
     GroupMixture,
     classify_frequency,
+    genotype_log_tables,
+    group_log_likelihoods,
     group_mixture,
 )
 from just_vcf.ancestry.gates import (
@@ -140,6 +142,7 @@ from just_vcf.ancestry.panels import (
     metadata_sha256,
     panel_files,
     population_token,
+    restate_fitted,
     table_sha256,
     write_panel,
 )
@@ -157,6 +160,7 @@ from just_vcf.ancestry.pca import (
     infer_ancestry,
     load_pca_panel,
     panel_assemblies,
+    restate_fitted as restate_pca_fitted,
 )
 from just_vcf.ancestry.prive import PRIVE_ASSEMBLY, PriveBuild, build_prive_reference, prive_proportions
 from just_vcf.ancestry.vote import (
@@ -166,10 +170,12 @@ from just_vcf.ancestry.vote import (
     VOTE_METHOD,
     VOTE_SMOOTHING,
     WITHIN_SHRINKAGE,
+    VoteReading,
     Whitening,
     fit_whitening,
     panel_coordinates,
     vote_ancestry,
+    vote_reading,
     weighted_votes,
 )
 from just_vcf.ancestry.result import (
@@ -269,6 +275,8 @@ __all__ = [
     "build_prive_reference",
     "build_reference_pca",
     "classify_frequency",
+    "genotype_log_tables",
+    "group_log_likelihoods",
     "consensus",
     "continental_of",
     "f4_ratio",
@@ -292,10 +300,12 @@ __all__ = [
     "VOTE_METHOD",
     "VOTE_SMOOTHING",
     "WITHIN_SHRINKAGE",
+    "VoteReading",
     "Whitening",
     "fit_whitening",
     "panel_coordinates",
     "vote_ancestry",
+    "vote_reading",
     "weighted_votes",
     "infer_ancestry",
     "load_panel",
@@ -305,6 +315,8 @@ __all__ = [
     "panel_files",
     "population_token",
     "prive_proportions",
+    "restate_fitted",
+    "restate_pca_fitted",
     "project_samples",
     "region_of",
     "standardize",

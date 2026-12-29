@@ -24,7 +24,7 @@ does not say what its silence means is refused by the shared `carriers_only` che
 
 import logging
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, NamedTuple
 
 import numpy as np
 
@@ -52,10 +52,12 @@ __all__ = [
     "VOTE_METHOD",
     "VOTE_SMOOTHING",
     "WITHIN_SHRINKAGE",
+    "VoteReading",
     "Whitening",
     "fit_whitening",
     "panel_coordinates",
     "vote_ancestry",
+    "vote_reading",
     "weighted_votes",
 ]
 
@@ -175,6 +177,66 @@ def _merged(
     return {label: folded[label] for label in sorted(folded)}
 
 
+class VoteReading(NamedTuple):
+    """What one genome's vote on a panel comes to, before any temperature is applied.
+
+    `log_shares` are the log vote shares over `groups`, in that order; a reader turns them into
+    probabilities at whatever temperature holds (`vote_ancestry` at the panel's, a calibration run at the one
+    it is trying). `coords` are the panel's own axes, unwhitened, as a result reports them, and
+    `centroid_distance` the whitened distance to the nearest group centre.
+    """
+
+    groups: list[str]
+    log_shares: np.ndarray
+    coords: np.ndarray
+    centroid_distance: float
+    n_axes: int
+
+
+def vote_reading(
+    model: PcaPanel,
+    dosage: np.ndarray,
+    read: np.ndarray,
+    *,
+    dim: int | None = None,
+    knn_k: int | None = None,
+    resolution: str = "population",
+) -> VoteReading:
+    """The vote one genome's dosages cast on `model`, with no temperature and no merge applied.
+
+    `dosage` is the effect-allele dosage at the panel's sites in the panel's order, `DEFAULT_MISSING` where
+    the genome says nothing, and `read` marks the sites it does say something at — what `sites.site_dosages`
+    gives `vote_ancestry`. The whole of the vote's arithmetic is here, so that a calibration run
+    (`scripts/ancestry_calibrate.py`) fits a temperature on the numbers the library itself produces rather
+    than on a second implementation of them.
+
+    The caller has already decided there are sites enough: nothing here refuses.
+    """
+    if resolution not in {"population", "superpop"}:
+        raise ValueError(f"resolution {resolution!r}; known: ['population', 'superpop']")
+    axes = _axes(model, dim)
+    at_dim = _pca_at(model.pca, axes)
+    target = np.asarray(dosage, dtype=np.float64).reshape((-1, 1)).copy()
+    standardize(target, at_dim.mean, at_dim.std, miss=DEFAULT_MISSING)
+    placed = project_restricted(at_dim, target, read)
+
+    labels = model.populations if resolution == "population" else model.superpops
+    groups = sorted({str(label) for label in labels.tolist()})
+    reference = panel_coordinates(model.pca, axes)
+    whiten = fit_whitening(reference, labels)
+    whitened = whiten(reference)
+    centroids = np.stack([whitened[labels == group].mean(axis=0) for group in groups])
+    here = whiten(placed)
+    k = model.knn_k if knn_k is None else knn_k
+    return VoteReading(
+        groups=groups,
+        log_shares=weighted_votes(here, whitened, labels, groups, min(k, whitened.shape[0])),
+        coords=placed,
+        centroid_distance=float(np.sqrt(np.square(centroids - here[None, :]).sum(axis=1)).min()),
+        n_axes=axes,
+    )
+
+
 def vote_ancestry(
     loaded: Loaded,
     panel_dir: Path,
@@ -273,18 +335,8 @@ def vote_ancestry(
     if leaning is not None:
         return AncestryEstimate(**measured, reason="carriers_only", detail=leaning)
 
-    at_dim = _pca_at(model.pca, axes)
-    target = counts.dosage.astype(np.float64).reshape((-1, 1)).copy()
-    standardize(target, at_dim.mean, at_dim.std, miss=DEFAULT_MISSING)
-    placed = project_restricted(at_dim, target, read)
-
-    labels = model.populations if resolution == "population" else model.superpops
-    groups = sorted({str(label) for label in labels.tolist()})
-    reference = panel_coordinates(model.pca, axes)
-    whiten = fit_whitening(reference, labels)
-    whitened = whiten(reference)
-    centroids = np.stack([whitened[labels == group].mean(axis=0) for group in groups])
-    here = whiten(placed)
+    cast = vote_reading(model, counts.dosage, read, dim=axes, knn_k=knn_k, resolution=resolution)
+    groups = cast.groups
 
     used, source, basis = model.vote_settings(
         VOTE_METHOD,
@@ -293,9 +345,7 @@ def vote_ancestry(
     )
     if used["temperature"] <= 0:
         raise ValueError(f"temperature is {used['temperature']}, not a number above 0")
-    k = model.knn_k if knn_k is None else knn_k
-    logits = weighted_votes(here, whitened, labels, groups, min(k, whitened.shape[0]))
-    probabilities = _softmax(logits, used["temperature"])
+    probabilities = _softmax(cast.log_shares, used["temperature"])
 
     folds = (
         {}
@@ -304,7 +354,7 @@ def vote_ancestry(
     )
     distribution = _merged(probabilities, groups, folds)
     leader = max(sorted(distribution), key=lambda label: distribution[label])
-    distance = float(np.sqrt(np.square(centroids - here[None, :]).sum(axis=1)).min())
+    distance = cast.centroid_distance
     limit = used["distance_limit"]
     rollup = (
         {str(population): str(superpop) for population, superpop in zip(model.populations, model.superpops, strict=True)}
@@ -325,7 +375,7 @@ def vote_ancestry(
             for group in groups
             for label in [folds.get(group, group)]
         },
-        pc_coords=tuple(float(x) for x in placed),
+        pc_coords=tuple(float(x) for x in cast.coords),
         n_axes_read=axes,
         centroid_distance=distance,
         centroid_distance_limit=None if limit is None else float(limit),

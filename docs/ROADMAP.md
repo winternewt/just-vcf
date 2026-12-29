@@ -228,7 +228,7 @@ Two runs of the same check belong here, since each costs a whole genome: with ju
 and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
 
 ## RM404 — Released in 0.2.2: an ancestry answer from a variants-only file leans to the wrong group
-**State:** urgent · **Owner:** lead
+**State:** building; one fix for main and one on rm404-023 from v0.2.2, the release choice on desk #1494 · **Owner:** lead
 
 Severity: high · Status: not started; found by the review of RM394 and RM395 (2026-12-29). Size: half a day.
 

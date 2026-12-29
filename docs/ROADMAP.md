@@ -63,32 +63,8 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
-## RM390 — Held-out ancestry: each person's draw keyed by IID, and admixed held-out people read
-**State:** building; on branch worktree-agent-a7ee66c6fea07ea83, built, merges with RM393 (one full suite on both majors) · **Owner:** lead
-
-Severity: low · Status: not started; RM348's residuals (2026-12-27)
-
-(1) `range` and `curve` give each person their random sites by their place in the roster, so adding people redraws
-everyone and the tables in docs/ANCESTRY_PANELS.md change with no change to the code: key each draw by the IID (and the
-seed), test that a person's sites stay the same when others are added. (2) HG01881 (ACB, voted AFR by all 20 neighbours)
-sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut below that: read more admixed held-out
-people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
-admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
-
-## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** building; on branch merge-rm392, full suite running on both majors · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
-
-just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
-hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
-filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
-`annotation/restoration.py` and its ancestry package as they are today (D22: ported under MIT, read and copied freely). Where they
-differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
-leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
-
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** building; built as layout version 0, merged with RM390 on merge-rm390-rm393, full suite next; frozen as version 1 once just-dna-compiler agrees · **Owner:** lead
+**State:** waits until 2026-12-30: version 0 is on main (4b0e578), agreed by just-dna-compiler; frozen as version 1 after the person answers on the people file · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 
@@ -124,7 +100,7 @@ whether every number they fit is a single finite one (if not, their pm hears fir
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
-**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
+**State:** building; built on worktree-agent-aa4376716bc8412f5, merging with RM395 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
 
@@ -139,7 +115,7 @@ results on the same panel as a check of the port (D24: matching lite is not the 
 ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
 
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
-**State:** building; a builder ports it from just-dna-lite, stacked on merge-rm390-rm393 · **Owner:** lead
+**State:** building; built on worktree-agent-a837c240427adb851, merges with RM394 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
 
@@ -150,7 +126,7 @@ and an outgroup the ratio needs; if not, say which file is needed and from where
 RM394.
 
 ## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
-**State:** after RM394 and RM395 · **Owner:** lead
+**State:** building; a builder ports the vote, the calibration and the gates onto the real panels · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
 
@@ -159,6 +135,9 @@ people, twin populations merged into one label, and a "not close" cut beside `wi
 (2) Gates: a function over estimates that answers yes, no or unknown with its reason (Kleene), e.g. "read as European"
 before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
 Port and controls as RM394.
+
+From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
+populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
 
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
 **State:** after RM396 · **Owner:** lead
@@ -173,7 +152,7 @@ majors pass and `import just_vcf` still works without numpy. Then tell lite's pm
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
 
 ## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
-**State:** after RM392 · **Owner:** lead
+**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
 
@@ -183,7 +162,7 @@ and carry the count onto `AncestryEstimate` (an added field, default 0), so a ca
 away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
 
 ## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
-**State:** after RM392 · **Owner:** lead
+**State:** building; a builder measures it on the public genomes · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: half a day.
 
@@ -195,7 +174,7 @@ other non-PASS rows unknown. If no estimate moves past its own error, keep ours 
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
 ## RM400 — An SNV-only facet's silence read at a panel's sites: the estimate says so
-**State:** after RM392 · **Owner:** lead
+**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
 
@@ -208,7 +187,7 @@ not, add one (an added field or warning reason naming the filtered facet), the r
 synthetic `snv_only` facet.
 
 ## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
-**State:** after RM390 · **Owner:** lead
+**State:** unattended · **Owner:** lead
 
 Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
 
@@ -222,7 +201,7 @@ unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one pers
 the figures with 60 % of sites removed.
 
 ## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
-**State:** after RM393 · **Owner:** lead
+**State:** building; built on worktree-agent-ae0cb06427c6e4d68, merges with RM396 and RM404 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
 
@@ -233,6 +212,35 @@ panel's sites at once. One person at a time costs about 1,257 CPU-seconds, so 3,
 just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so comparing with them needs that release.
 Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
 unreviewed.
+
+## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
+**State:** after RM394, whose merge is in its full suite · **Owner:** lead
+
+Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
+
+RM394's check of `group_mixture` on the two public genomes took about 38 minutes each on just-dna-lite's 250,292-site panel,
+on a machine running other agents' suites. just-dna-lite is to drop its own copy for ours (D21), so the time counts. Measure
+the parts apart (the load, `site_dosages`, the fit, the bootstrap) and against just-dna-lite's own run on the same genome and
+panel, then cut the largest, with results identical before and after. Before RM397 closes.
+
+Two runs of the same check belong here, since each costs a whole genome: with just-dna-lite's own region map as
+`exclude_regions`, to learn whether its mask explains the 0.017 between its shares and ours (a cause supposed, not measured),
+and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
+
+## RM404 — Released in 0.2.2: an ancestry answer from a variants-only file leans to the wrong group
+**State:** building; one fix for main and one on rm404-023 from v0.2.2, the release choice on desk #1494 · **Owner:** lead
+
+Severity: high · Status: not started; found by the review of RM394 and RM395 (2026-12-29). Size: half a day.
+
+`infer_ancestry` and `prive_proportions` read a file that lists only the person's variants, and does not say what its silence
+means (an exome, a lifted or imputed file, one of unknown type), only where the person carries `alt`. Reproduced on the
+v0.2.2 source with 20 made-up people of one of two close groups (Fst 0.01), the other carrying `alt` 8 % more often: the
+nearest neighbours named the wrong group for 18 of 20 and Privé's method for all 20; read whole, none. With the groups far
+apart the name stays right and a share drops from 0.99 to 0.90. `within_panel` was False for all 20, which warns of it;
+Privé's method says nothing. The fix is the shared check of RM394 and RM395: such a file gets no answer, reason
+`carriers_only` (charter invariant 9: a reading that cannot be made is unknown). A file that writes its `0/0` rows, or whose
+silence reads as reference, answers as before. Its 75 % cut was chosen, not measured: measure it here on real exome, lifted
+and imputed files where public ones are at hand. A changed answer in a released function, so CHANGELOG says so first.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
@@ -254,7 +262,7 @@ already computes both (`vrs_version`), 2.0 by default (RM319).
 Done with RM319: SCHEMA and `just_vcf.vrs` name the Allele ids' version, 2.0, instead of "2.x".
 
 ## RM315 — just-vcf on a CPU without AVX2
-**State:** waits until 2026-12-29: polars-bio's answer to the request for a baseline x86_64 wheel, https://github.com/biodatageeks/polars-bio/issues/533 (P27), filed 2026-12-15; looked at again then · **Owner:** lead
+**State:** waits until 2027-01-12: polars-bio to answer our comment of 2026-12-27 on https://github.com/biodatageeks/polars-bio/issues/533 (P27); looked at 2026-12-29, open; looked at again then · **Owner:** lead
 
 Severity: high for that hardware, none elsewhere · Status: not started, no workaround built
 
@@ -653,7 +661,7 @@ gives callsets of known XX and XY karyotype carrying DP, which is what the calib
 public data, so aggregates and per-sample figures may be shown.
 
 ## RM1 — Final shape and plan
-**State:** waits until 2026-12-29: the charter is signed when the person chooses; looked at 2026-12-15, still a draft, looked at again then · **Owner:** user
+**State:** waits until 2027-01-12: the charter is signed when the person chooses; looked at 2026-12-29, still a draft, looked at again then · **Owner:** user
 
 Severity: blocker · Status: charter drafted, not signed
 

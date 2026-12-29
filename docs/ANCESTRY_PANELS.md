@@ -865,6 +865,22 @@ That no site lost its alleles at the target base is worth saying: a lift that ha
 show there first. Each lifted panel's `parameters` carry `lifted_from`, `lift_chain`, `lift_dropped` and
 `lift_swapped`, so it never reads as a panel built on GRCh38.
 
+**The numbers each panel fits for its method**, as single finite values in `fitted`, which `ancient_mixture` and
+`f4_ratio` read in place of their defaults:
+
+| Panel | Method | Numbers | Where they come from |
+|---|---|---|---|
+| `aadr_ancient_sources` | `ancient_mixture` | `distance_limit` 0.095, `min_sites` 50,000, `min_alleles` 20 | the limit is just above the largest distance among **268 present-day diploid Europeans of this release** on these three sources — 0.0902, an `Italian_North`; mean 0.0171, median 0.0156, 99th percentile 0.0560 (measured 2026-12-29, straight from the `.geno` through `ancient.moment_fit`, no VCF in the way). The two floors are chosen, as lite chose them |
+| `aadr_archaic` | `f4_ratio` | `min_sites` 90,000, `min_baseline_alleles` 50 | chosen, lite's |
+
+That limit is looser than lite's 0.06, measured the same way on 254 Europeans of v62.0: the sources here are drawn
+from v66.p1's finer labels and hold other people, which is exactly why a fitted number belongs to a panel and a
+method together and is never carried from one panel to another. On lite's 0.06 two of the 268 would be refused.
+
+**The HGDP panels carry no `fitted` entry.** Their methods are the frequency classifier's and the vote's (RM394,
+RM396), whose prior, temperature and "not close" distance are fitted by those items on held-out people; this build
+leaves 329 people out for them and names each one in `parameters.held_out`.
+
 **Six baseline people are held out** of the archaic panel's counts (`B_Yoruba-3.DG`, `NA18489.DG`, `NA18873.DG`,
 `NA19108.DG`, `NA19185.DG`, `S_Yoruba-2.DG`), because everyone in a panel is pulled towards their own group and a
 share measured on one of them would not be a stranger's.
@@ -873,7 +889,9 @@ share measured on one of them would not be a stranger's.
 
 `scripts/ancestry_panel_first_use.py` writes a named individual of the release out as a GRCh37 VCF over the 1240K
 sites they were read at, loads it through `just_vcf.load`, and puts it to both AADR panels. Nothing below was tuned:
-the panels were built once and these are the first numbers they gave.
+the panels were built once and these are the first numbers they gave. The run was made before the panels carried
+their `fitted` numbers, so the distances were judged against the default limit of 0.06; against the panel's own
+0.095 every one of them falls the same way, the `no_fit` refusals at 0.37 and 1.5 included.
 
 | Person | `ancient_mixture` over farmer / steppe / whg | distance | heterozygosity excess | `f4_ratio` Neanderthal share |
 |---|---|---|---|---|

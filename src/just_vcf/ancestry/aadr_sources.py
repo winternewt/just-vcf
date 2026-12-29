@@ -44,7 +44,7 @@ import polars as pl
 from just_vcf.ancestry.aadr import AADR_ASSEMBLY, PASSING_ASSESSMENTS, aadr_sites, group_label_flag
 from just_vcf.ancestry.eigenstrat import MISSING, read_anno, read_ind, read_snp
 from just_vcf.ancestry.eigenstrat import read_genotypes as read_eigenstrat
-from just_vcf.ancestry.panels import AncestryPanel, PanelSource, build_counts_panel
+from just_vcf.ancestry.panels import AncestryPanel, FittedNumbers, PanelSource, build_counts_panel
 from just_vcf.reference import ReferenceStore
 
 logger = logging.getLogger(__name__)
@@ -61,6 +61,16 @@ MIN_ALLELES = 20
 """Alleles every source needs at a site for the ancient panel to keep it (`ancient.DEFAULT_MIN_ALLELES`)."""
 MIN_BASELINE_ALLELES = 50
 """Alleles the baseline needs at a site for the archaic panel to keep it (lite's `MIN_AFRICAN_ALLELES`)."""
+
+DISTANCE_LIMIT = 0.095
+"""The ancient mixture's fit limit for the panel this module builds, as its `fitted` numbers state it: just above
+the largest distance among AADR v66.p1's 268 present-day diploid Europeans on these three sources (0.0902, an
+`Italian_North`; mean 0.0171, median 0.0156, 99th percentile 0.0560, measured 2026-12-29). That is lite's rule for
+its own 0.06 on its v62.0 panel, measured again here because the sources hold other people."""
+
+MIN_SITES_MIXTURE = 50_000
+MIN_SITES_RATIO = 90_000
+"""just-dna-lite's floors, chosen and not measured; this panel's 212,648 and 185,950 sites leave room for both."""
 
 PRESENT = 1950
 """`Date mean in BP` counts years before 1950 CE, so a year CE is `PRESENT - BP`."""
@@ -267,10 +277,21 @@ def build_ancient_panel(
     )
     members = chosen.select(pl.col("genetic_id").alias("iid"), pl.col("group_name").alias("population"), "pseudo_haploid")
     genotypes = _counts_frame(copies, chosen["genetic_id"].to_list(), sites, ploidy)
+    fitted = [
+        FittedNumbers(
+            method="ancient_mixture",
+            parameters={"distance_limit": DISTANCE_LIMIT, "min_sites": MIN_SITES_MIXTURE, "min_alleles": min_alleles},
+            basis=(
+                f"distance_limit just above the largest distance among 268 present-day diploid Europeans of this release on these "
+                f"sources (0.0902); min_sites and min_alleles chosen, as just-dna-lite chose them"
+            ),
+        )
+    ]
     built = build_counts_panel(
         genotypes,
         members,
         groups,
+        fitted=fitted,
         panel=panel,
         version=version,
         assembly=AADR_ASSEMBLY,
@@ -287,6 +308,7 @@ def build_ancient_panel(
         genotypes.filter(pl.Series(enough)),
         members,
         groups,
+        fitted=fitted,
         panel=panel,
         version=version,
         assembly=AADR_ASSEMBLY,
@@ -346,8 +368,15 @@ def build_archaic_panel(
     members = chosen.select(pl.col("genetic_id").alias("iid"), pl.col("group_name").alias("population"), "pseudo_haploid")
     genotypes = _counts_frame(copies, chosen["genetic_id"].to_list(), sites, ploidy)
     parameters = {"release": anno.name, "sites": "1240K", "min_baseline_alleles": min_baseline_alleles, "genomes": dict(ARCHAIC_GENOMES), "baseline_groups": list(BASELINE_GROUPS)}
+    fitted = [
+        FittedNumbers(
+            method="f4_ratio",
+            parameters={"min_sites": MIN_SITES_RATIO, "min_baseline_alleles": min_baseline_alleles},
+            basis="chosen, as just-dna-lite chose them; this panel keeps enough sites for the floor to bite only on a thinly read genome",
+        )
+    ]
     draft = build_counts_panel(
-        genotypes, members, groups, panel=panel, version=version, assembly=AADR_ASSEMBLY, panel_dir=panel_dir, sources=[source], parameters=parameters, reference=store
+        genotypes, members, groups, fitted=fitted, panel=panel, version=version, assembly=AADR_ASSEMBLY, panel_dir=panel_dir, sources=[source], parameters=parameters, reference=store
     )
     read = np.ones(draft.table.height, dtype=bool)
     for name in sorted(ARCHAIC_GENOMES):
@@ -359,7 +388,7 @@ def build_archaic_panel(
     counts["sites the three genomes read"] = int(read.sum())
     counts["sites Altai and chimp differ at, baseline read"] = int(keep.sum())
     built = build_counts_panel(
-        genotypes.filter(pl.Series(keep)), members, groups, panel=panel, version=version, assembly=AADR_ASSEMBLY, panel_dir=panel_dir, sources=[source], parameters=parameters, reference=store
+        genotypes.filter(pl.Series(keep)), members, groups, fitted=fitted, panel=panel, version=version, assembly=AADR_ASSEMBLY, panel_dir=panel_dir, sources=[source], parameters=parameters, reference=store
     )
     return AadrCountsBuild(panel=built, people=chosen, counts=counts, held_out=held_out)
 
@@ -369,6 +398,7 @@ __all__ = [
     "ARCHAIC_PANEL",
     "ARCHAIC_GENOMES",
     "BASELINE_GROUPS",
+    "DISTANCE_LIMIT",
     "SOURCE_DEFINITIONS",
     "AadrCountsBuild",
     "SourceDefinition",

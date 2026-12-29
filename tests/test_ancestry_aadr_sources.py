@@ -14,6 +14,7 @@ import pytest
 
 from just_vcf.ancestry.aadr_sources import (
     ANCIENT_PANEL,
+    DISTANCE_LIMIT,
     ARCHAIC_GENOMES,
     ARCHAIC_PANEL,
     BASELINE,
@@ -275,3 +276,23 @@ def test_a_release_whose_anno_repeats_a_genetic_id_is_refused(release: Release, 
 
 def test_min_snps_is_the_rule_the_release_states() -> None:
     assert MIN_SNPS == 100_000
+
+
+def test_each_panel_states_its_methods_numbers_as_single_finite_values(panels: dict) -> None:
+    """A fitted number belongs to a panel and a method together, and a method reads it in place of its default."""
+    import math
+
+    wanted = {"ancient": ("ancient_mixture", {"distance_limit", "min_sites", "min_alleles"}), "archaic": ("f4_ratio", {"min_sites", "min_baseline_alleles"})}
+    for name, (method, keys) in wanted.items():
+        built = panels[name].panel
+        fitted = built.fitted_for(method)
+        assert fitted is not None and set(fitted.parameters) == keys, name
+        assert fitted.basis
+        for key, value in fitted.parameters.items():
+            assert isinstance(value, (int, float)) and not isinstance(value, bool), (name, key)
+            assert math.isfinite(value), (name, key)
+        assert built.fitted_for("something_else") is None
+
+
+def test_the_fit_limit_is_the_one_measured_on_this_release(panels: dict) -> None:
+    assert panels["ancient"].panel.fitted_for("ancient_mixture").parameters["distance_limit"] == DISTANCE_LIMIT

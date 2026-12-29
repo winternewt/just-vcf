@@ -5928,7 +5928,7 @@ written to a frame, as nowhere on the ancestry path is.
   `facet_ids`, `facet_assembly`, the site counts by origin (`n_sites_panel`, `n_sites_used`, `n_sites_observed`,
   `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_class_not_carried`,
   `n_sites_excluded_region`, `coverage`), `filtered_absence_facets`, and `estimate` with `reason` exactly one of the two (`too_few_sites`, `frequencies_only`,
-  `no_group_data`, `assembly_unknown`, `assembly_mismatch`).
+  `no_group_data`, `carriers_only`, `assembly_unknown`, `assembly_mismatch`).
 - **Both add** `panel_version`, `panel_content_sha256` and `panel_method`, so a stored answer names the panel that
   produced it, and `groups_read`, the panel groups it answered over.
 - **`FrequencyClassification`**: `probabilities` and `log_likelihoods` per group, `margin`, and the fitted numbers
@@ -6024,6 +6024,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-29, RM404: a list of variants with an unknown silence gets no ancestry answer): no column
+  changes. `ANCESTRY_REASONS` gains `carriers_only` (first used by RM394's estimators). **Values change**: `infer_ancestry` and
+  `prive_proportions` answer unknown with it on a facet read almost only where the person carries `alt`, where they named
+  a group; a `consensus` whose every estimate is unknown for it gives it instead of `no_estimates`
+  (docs/ANCESTRY_PANELS.md, "Files that list only variants").
 - **No version change** (2026-12-28, RM400: a caveat for a filtered genome's silence): no column of the stored frames and no
   value changes. `AncestryEstimate` and `SiteDosages` gain `filtered_absence_facets` (empty by default); `RELATEDNESS_FRAME`,
   `Relatedness` and `PEDIGREE_CHECKS` gain it as their last column (`List(String)`, null where the pair was not compared

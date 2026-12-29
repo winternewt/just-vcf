@@ -572,6 +572,65 @@ and is counted in `SiteDosages.n_excluded_region`, outside `n_used`.
 little of it gives `too_few_sites`. `classify_frequency` and `group_mixture` do the same, and `ancient_mixture` and `f4_ratio` carry the count
 under the same name, over the panel's sites they can use. `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take it too.
 
+## Files that list only variants (`carriers_only`, RM404)
+
+Every estimator here (`infer_ancestry`, `prive_proportions`, `classify_frequency`, `group_mixture`,
+`ancient_mixture`, `f4_ratio`) compares genotypes with a panel's frequencies. A
+file that lists only the person's variants, and whose facet does not say what its silence means (`absence_means =
+unknown`: an exome, a lifted genome, an imputed file cut to its variants, a callset of unknown type), is read only where
+the person carries `alt`, so it leans towards whichever group carries `alt` more often. Such a file gets no answer:
+`carriers_only`. A `consensus` whose every estimate is unknown for that reason gives it too.
+
+**What to do instead.** Give the file with its `0/0` rows (a gVCF, or the caller's output with every site written), or,
+where you know that a site the file leaves out was looked at and found reference, say so: `load_rows(...,
+absence_means="weak_reference")`. For a lifted genome, estimate from the file before the lift.
+
+**The rule** (`ancestry.sites.carriers_only`). Where some panel sites have no row and no meaning, the homozygous-reference
+sites read are counted against the number the panel's own frequencies predict at the sites read, the sum of `(1 - f)^2`.
+Under 75 % of it (`MIN_REFERENCE_SHARE`) there is no answer. A file without such silent sites is never refused.
+
+**Where the 75 % lies** (2026-12-29; public genomes alone). The share, found over predicted:
+
+| Files | n | Share |
+|---|---|---|
+| exomes from GATK, variants alone (PGP-HMS, GRCh37), on `aadr_ho` and Privé's sites | 14 | 0.000 to 0.003 |
+| exomes from Genos (PGP-HMS), the same two panels | 7 | 0.000 to 0.001 |
+| lifted: two of those exomes and GIAB's HG002 to GRCh38 (`1000g`), both Zenodo genomes to GRCh37 | 5 | 0.000 to 0.037 |
+| imputed, its `0/0` rows written (Gencove and one other, PGP-HMS) | 6 | 1.017 to 1.060 |
+| arrays (Genes for Good VCFs, 23andMe, AncestryDNA and others; PGP-HMS) | 15 | 0.997 to 1.052 |
+| Helix's gVCF (PGP-HMS), on `1000g` | 2 | 1.070 to 1.077 |
+| 56 real people read whole (HGDP and 1000 Genomes), on `1000g` and `hgdp_1kg` | 56 | 0.962 to 1.056 |
+
+So the files that must be refused end at 0.037 and those that must answer start at 0.962; the lowest are African
+people on both panels (0.962 to 0.990). From the published frequencies of Privé's 21 groups a complete reading should
+give 0.998 to 1.036 on his sites and 0.980 to 1.025 on `aadr_ho`'s. One Privé estimate needs only 1,000 sites, and each
+GATK exome has 12,172 to 19,753 of a fifth of them, so 0.2.2 answered them all.
+
+**What a file in between would do.** No file met lies there, so it was made: the same 56 people with a share of their
+`0/0` sites left out, and people taken out of a VCF called on a few people together, which lists a site where any of
+them carries `alt`. "Moved" is a name other than the one the same person gets
+read whole (most are HGDP people, whose own samples are in `hgdp_1kg`):
+
+| On `1000g` / `hgdp_1kg` | Share, median | Broad group moved | Population moved |
+|---|---|---|---|
+| no `0/0` written | 0 / 0 | 11 / 7 of 56 | 21 / 35 of 56 |
+| a quarter written | 0.48 / 0.49 | 3 / 3 | 11 / 25 |
+| half written | 0.75 / 0.74 | 1 / 0 | 4 / 13 |
+| three quarters written | 0.91 / 0.91 | 0 / 0 | 2 / 4 |
+| two people called together | 0.70 / 0.68 | 3 / 1 | 14 / 21 |
+| three people | 0.87 / 0.86 | 2 / 0 | 9 / 14 |
+| ten people | 1.01 / 0.99 | 1 / 0 | 1 / 2 |
+
+On two made-up close groups (Fst 0.01, 20 people) the nearest neighbours name the wrong one for 19, 15, 4, 1 and 0
+people at shares of 0, 0.33, 0.60, 0.82 and 0.88, and Privé's method for 20, 20, 9, 0 and 0.
+
+The cut stays at 75 %: any cut from 0.04 to 0.96 parts the files met, and this one leaves room for a thin file's noise.
+It is no guarantee between: a file of two or three people called together, whose silence is unknown, can pass it (three
+people, 0.80 to 0.94) and still move a population's name. A cut at 0.90 would refuse most of those, 0.06 below the
+lowest complete reading.
+
+`scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`); it prints shares and counts alone.
+
 ## A panel's files, layout version 0 (RM393)
 
 **A draft, not frozen.** Version 0 may change without notice until it is agreed with just-dna-compiler; it becomes 1 then,
@@ -705,7 +764,8 @@ The panel and group names are the caller's. **No real panel of either kind is bu
 - **`carriers_only`** is not a second rule for absent sites. A file that lists variants alone, and whose silence is unknown (an exome,
   a lifted or imputed file), is read only where the person carries `alt`, which biases any comparison of frequencies, and the mixture's
   distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 75 % of
-  what the panel's frequencies predict, there is no answer. An array, or a file that writes its `0/0` rows, passes.
+  what the panel's frequencies predict, there is no answer. An array, or a file that writes its `0/0` rows, passes. How the 75 %
+  was measured: "Files that list only variants", above.
 
 **One person's limits.**
 

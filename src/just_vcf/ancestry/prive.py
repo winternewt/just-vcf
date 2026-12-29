@@ -35,7 +35,7 @@ from just_vcf.ancestry._projection import DEFAULT_MISSING
 from just_vcf.ancestry.consensus import continental_of
 from just_vcf.ancestry.pca import margin, simplex_lstsq
 from just_vcf.ancestry.result import AncestryEstimate
-from just_vcf.ancestry.sites import facet_of, panel_sites, site_dosages
+from just_vcf.ancestry.sites import facet_of, panel_carriers_only, panel_sites, site_dosages
 from just_vcf.loading import Loaded
 
 logger = logging.getLogger(__name__)
@@ -134,10 +134,12 @@ def prive_proportions(
     """A facet's proportions over Privé's 21 groups, with block-bootstrap standard errors.
 
     The reference is on GRCh37; a facet on another assembly, or with none stated, is unknown with a
-    reason. Sites are read as `sites.site_dosages` reads them. The projection and the group centroids
-    are sums over sites, so the sites (in genome order) are cut into `n_blocks` contiguous blocks and
-    resampled `n_bootstrap` times with a generator seeded by `seed`; neighbouring sites move together,
-    which keeps linkage between them from shrinking the errors. `n_bootstrap=0` skips it.
+    reason. Sites are read as `sites.site_dosages` reads them; a file that lists variants and does not say
+    what its silence means leans towards `a1` and gets `carriers_only`, as `infer_ancestry` says (RM404).
+    The projection and the group centroids are sums over sites, so the sites (in genome order) are cut into
+    `n_blocks` contiguous blocks and resampled `n_bootstrap` times with a generator seeded by `seed`;
+    neighbouring sites move together, which keeps linkage between them from shrinking the errors.
+    `n_bootstrap=0` skips it.
 
     `exclude_regions` is a BED file of regions to leave out, on GRCh37 like the reference: a site inside one
     is not read whatever the facet shows there, and is counted as `n_sites_excluded_region` (`site_dosages`).
@@ -192,8 +194,13 @@ def prive_proportions(
         return AncestryEstimate(**measured, reason="too_few_sites", detail=f"{counts.n_used} sites read, fewer than {min_sites}{counts.left_out}")
 
     table = pl.read_parquet(reference_path, columns=[*loads, *groups]).filter(pl.Series(used))
-    loadings = table.select(loads).to_numpy()
     freqs = table.select(groups).to_numpy()
+    frequency = np.full(n_panel, np.nan)
+    frequency[used] = freqs.mean(axis=1)
+    carriers = panel_carriers_only(counts, frequency)
+    if carriers is not None:
+        return AncestryEstimate(**measured, reason="carriers_only", detail=carriers)
+    loadings = table.select(loads).to_numpy()
     dose = counts.dosage[used]
 
     blocks = np.array_split(np.arange(dose.size), min(n_blocks, dose.size))

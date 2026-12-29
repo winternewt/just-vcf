@@ -47,10 +47,11 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
   reference-PCA panel, no more than its `dim_online` whatever the floor (`pca.spans_kept_sites`: the projection on
   so few sites has no residual for OADP to augment with); `detail` says which.
 - `carriers_only`: the file lists variants and does not say what its silence means, so it was read almost only where
-  the person carries `alt` and every frequency read off it leans that way (`_counts_reading.carriers_only`, RM395).
+  the person carries `alt` and every frequency read off it leans that way (`sites.carriers_only`, RM395, RM404). A consensus
+  of estimates every one of which is unknown for this reason gives it too.
 - `group_missing`: a group the caller asked for is not in the panel (`ancestry.frequency`, as `ancient_mixture` and
   `f4_ratio` answer it).
-- `no_estimates`: a consensus was asked of estimates none of which answered.
+- `no_estimates`: a consensus was asked of estimates none of which answered (`carriers_only` where that is why none did).
 - `frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
   that sample size (`AncestryPanel.carries_counts()`); no n is assumed for it.
 - `no_group_data`: the panel holds loadings and nothing per group, so a frequency method has nothing to read.

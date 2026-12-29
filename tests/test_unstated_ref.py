@@ -730,8 +730,12 @@ def test_site_genotypes_read_no_genotype_spelled_against_an_unstated_ref(tmp_pat
     twin = [(p, i, base(p), alt, g) for p, i, ref, alt, g in SITE_RECORDS if p in (300, 400, 500)]
     stated = with_facet(resolve_ref(load(vcf(tmp_path, twin, "twin.vcf")), store), absence_means="weak_reference")
     assert {p: read_sites(stated)[p] for p in (300, 400, 500)} == {300: (2, "observed"), 400: (1, "observed"), 500: (0, "observed")}
-    # Before `resolve_ref` no REF was compared: the row is read as written.
-    assert read_sites(with_facet(load(path), absence_means="weak_reference"))[300] == (2, "observed")
+    # Before `resolve_ref` the unstated rule cannot apply (`ref_check` is `not_run`), but RM405 compares the
+    # REF the row states against the panel's reference allele whatever `ref_check` says, and `N` is not it:
+    # the site is `panel_ref_mismatch`, unknown. It read two copies of the panel's `X` until RM405, which is
+    # the reading `ref_unstated` already refused once `resolve_ref` had run; the two now agree that the site
+    # is unknown, and differ only in which reason they can give for it.
+    assert read_sites(with_facet(load(path), absence_means="weak_reference"))[300] == (None, "panel_ref_mismatch")
 
 
 PHASED_RECORDS: list[Record] = [

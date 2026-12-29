@@ -74,9 +74,10 @@ class CountsPanelAnswer(BaseModel):
     n_sites_absent_as_reference: int | None = None
     n_sites_unusable: int | None = None
     n_sites_ref_unstated: int | None = None
+    n_sites_panel_ref_mismatch: int | None = None
     n_sites_class_not_carried: int | None = None
     n_sites_excluded_region: int | None = None
-    """These six as `ancestry.sites.SiteDosages` counts them, over the usable sites."""
+    """These seven as `ancestry.sites.SiteDosages` counts them, over the usable sites."""
     filtered_absence_facets: tuple[str, ...] = ()
     """`facet_id` where it is a genome cut to its SNVs whose silence was read as reference at a usable site
     (`AncestryEstimate.filtered_absence_facets`, RM400); empty otherwise."""
@@ -219,6 +220,7 @@ def read_counts_panel(
         "n_sites_absent_as_reference": read.n_absent_as_reference,
         "n_sites_unusable": read.n_unusable,
         "n_sites_ref_unstated": read.n_ref_unstated,
+        "n_sites_panel_ref_mismatch": read.n_panel_ref_mismatch,
         "n_sites_class_not_carried": read.n_class_not_carried,
         "n_sites_excluded_region": read.n_excluded_region,
         "filtered_absence_facets": read.filtered_absence_facets,
@@ -235,7 +237,10 @@ def read_counts_panel(
     measured["n_blocks"] = n_blocks
     if n_blocks < MIN_BLOCKS:
         return stop("too_few_blocks", f"the sites read lie in {n_blocks} stretches of 5 Mb, under the {MIN_BLOCKS} an error needs")
-    silent = sites.height - read.n_used - read.n_unusable - read.n_ref_unstated - read.n_class_not_carried - read.n_excluded_region
+    silent = (
+        sites.height - read.n_used - read.n_unusable - read.n_ref_unstated - read.n_panel_ref_mismatch
+        - read.n_class_not_carried - read.n_excluded_region
+    )
     carriers = carriers_only(silent, copies, (ac / an).mean(axis=1), read.n_used)
     if carriers is not None:
         return stop("carriers_only", carriers)

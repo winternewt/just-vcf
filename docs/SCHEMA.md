@@ -166,7 +166,25 @@ those (merge audit 13, 2026-10-28, found liftover, the writers and `query` readi
   position is the one usable row. `ancestry` counts such sites apart (`SiteDosages.n_ref_unstated`,
   `AncestryEstimate.n_sites_ref_unstated`); `relatedness` reads only sites with a count, as it does for
   every unknown. A symbolic ALT is read as before (it is no panel allele, so `unusable`); before
-  `resolve_ref` the row is read as written (`not_run`).
+  `resolve_ref` the unstated rule cannot apply (`not_run`), but the REF the row states is still compared
+  with the panel's reference allele (`panel_ref_mismatch`, below), and `N` is not it, so such a row is
+  unknown there too (RM405; until then it was read as written, two copies).
+- `site_genotypes.read_site_genotypes` compares the REF a row states (`ref`, else `source_ref`) with the
+  panel's reference allele, and a row that states another one is not usable; a site whose every row is
+  such a row is unknown, `basis = panel_ref_mismatch` (RM405, charter invariant 9). The row and the site
+  disagree about the reference there, so the row's alleles are not the panel's however they are spelled:
+  at an `A` → `AT` panel site a hom-ref deletion row, `AT` → `A` `0/0`, spells both haplotypes `AT`, the
+  string of the panel's effect allele, and read as two copies of the panel's insertion until RM405 — the
+  opposite of what the row says (its `0/1` read one copy, its `1/1` zero). It is still a row at the
+  position, so the facet's absence rule is not read there. Only the spelling is compared: a row spelled
+  another way at the same position (the same insertion against one more reference base, a differently
+  trimmed allele, a symbolic ALT, a `*`) already named no panel allele and was already unknown, and
+  comparing them after normalization would need the reference sequence, which a panel site does not carry.
+  A row that states no REF at all (an array export before `resolve_ref`) is read from its haplotype letters
+  as before. `ancestry` counts such sites apart (`SiteDosages.n_panel_ref_mismatch`,
+  `AncestryEstimate.n_sites_panel_ref_mismatch`, `CountsEstimate.n_sites_panel_ref_mismatch`);
+  `relatedness` reads only sites with a count. An SNV-only panel reading is unchanged: at an SNV site every
+  row that was usable already spelled the site's one-base REF.
 - `cis_phased_blocks` takes no slot of it into a block, its REF slot included: the GT indexes
   `[N] + alts`, so a `0` names no base either, as `genotype_evidence` reads it (2026-10-31; before,
   `reference_alleles=True` took the REF slot's minted id, so `N` → `G`, `0|0`, joined both blocks
@@ -5926,7 +5944,8 @@ written to a frame, as nowhere on the ancestry path is.
 
 - **Shared with every estimate**: `method` (`frequency_likelihood`, `group_mixture`), `panel`, `panel_assembly`,
   `facet_ids`, `facet_assembly`, the site counts by origin (`n_sites_panel`, `n_sites_used`, `n_sites_observed`,
-  `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_class_not_carried`,
+  `n_sites_absent_as_reference`, `n_sites_unusable`, `n_sites_ref_unstated`, `n_sites_panel_ref_mismatch`,
+  `n_sites_class_not_carried`,
   `n_sites_excluded_region`, `coverage`), `filtered_absence_facets`, and `estimate` with `reason` exactly one of the two (`too_few_sites`, `frequencies_only`,
   `no_group_data`, `assembly_unknown`, `assembly_mismatch`).
 - **Both add** `panel_version`, `panel_content_sha256` and `panel_method`, so a stored answer names the panel that

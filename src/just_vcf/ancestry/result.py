@@ -274,6 +274,11 @@ class AncestryEstimate(BaseModel):
     """Sites the source wrote only rows for whose REF states no base (`ref_check = unstated`, a
     copy-number caller's `N`) and whose ALT is a sequence allele spelled against it: unknown, never
     read as a genotype and never as an absence."""
+    n_sites_panel_ref_mismatch: int | None = None
+    """Sites the source wrote only rows for whose own REF is not the panel's reference allele (RM405):
+    the row and the panel's site disagree about the reference there, so the row's alleles are not the
+    panel's and no copy count is read from them. Unknown, never read as a genotype and never as an
+    absence. An indel site of a panel that holds indels, Privé's among them, is where this happens."""
     n_sites_class_not_carried: int | None = None
     """Sites the source wrote rows at, from a facet that carries no SNV (none among its
     `variant_classes`, or its `content_filter` cut SNVs away): its rows say no more of a panel SNV than

@@ -565,38 +565,56 @@ def test_a_file_read_only_where_the_person_carries_alt_is_refused(made: Made, pa
 # --- the controls, which must fail -------------------------------------------------------------------------------
 
 
-def test_control_shuffled_group_labels_lose_the_answer(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
-    """The control: the panel's reference people keep their genotypes and swap their group labels round, so its
-    groups no longer describe anyone. A person drawn from Japan's frequencies is then no longer named Japan by
-    either estimator, and the mixture no longer gives one group nearly everything. Watched failing with the
-    positive assertions against the shuffled panel."""
-    rng = numpy.random.default_rng(SEED)
-    shuffled = made.people.with_columns(pl.Series("population", rng.permutation(made.people["population"].to_numpy())))
-    broken = made.panel(tmp_path / "shuffled", people=shuffled)
-    people = {group: loaded_person(made, tmp_path / f"{group}.vcf", made.person(group, seed=17)) for group in panel.groups}
+SHUFFLES = 12
+"""Shuffles the control measures over. Each is one trial: the people read against one shuffled panel share whatever
+composition it happened to get, so they are not twelve independent draws."""
 
-    named = [classify_frequency(loaded, panel).estimate == group for group, loaded in people.items()]
-    assert all(named), "the control's comparison: on the true panel each person is named their own group"
-    assert all(group_mixture(loaded, panel).estimate == group for group, loaded in people.items())
+CHANCE = 1.0 / len(PEOPLE_PER_GROUP)
+"""What a shuffled panel can do: name one of its k groups by chance."""
 
-    broken_named = [classify_frequency(loaded, broken).estimate == group for group, loaded in people.items()]
-    assert sum(broken_named) < len(people), "a shuffled panel cannot name people it no longer describes"
-    for group, loaded in people.items():
-        true_answer, broken_answer = classify_frequency(loaded, panel), classify_frequency(loaded, broken)
-        spread = lambda answer: max(answer.log_likelihoods.values()) - min(answer.log_likelihoods.values())  # noqa: E731
-        # Under a fifth of the true panel's spread; what is left is the sampling noise of the shuffled group of
-        # 12 people, not a group that describes anyone.
-        assert spread(broken_answer) < 0.2 * spread(true_answer), "the shuffled groups are nearly one group"
 
-    # The mixture on a shuffled panel still answers — a corner of the simplex fits a set of near-identical
-    # frequency vectors as well as any point does — but it no longer reproduces the shares: for at least one
-    # person their own group all but vanishes. Each shuffled group holds about half the people of the group it is
-    # named after, so a share there is not a milder version of the true one.
-    drops = {
-        group: group_mixture(loaded, panel).proportions[group] - group_mixture(loaded, broken).proportions[group]
-        for group, loaded in people.items()
-    }
-    assert max(drops.values()) > 0.5, drops
+def test_control_shuffled_group_labels_leave_only_chance(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:
+    """The control: the panel's reference people keep their genotypes and swap their group labels round.
+
+    The criterion, from the construction and fixed before it was run: after the shuffle a label and the population a
+    person really belongs to are independent, so in expectation over shuffles every labelled group has the frequencies
+    of the whole cohort and the labels are exchangeable. For a person drawn from one population and never in the panel,
+    the estimator can then do no better than name their own group's label by chance, `1/k`, and the mixture can give
+    that label no more than `1/k` of them on average.
+
+    One shuffle is not enough to see it, which is what the first version of this control missed: of 132 people in three
+    groups, a shuffled label still holds a few more of one population than of another by chance (29 Irish against 25
+    Japanese in one), and over a thousand sites that residue is real signal, which the estimators report correctly. The
+    unit of measurement is therefore the shuffle, not the person, and the test is of the mean over `SHUFFLES`: it must
+    sit within three standard errors of `CHANCE`, those errors taken over the shuffles. The band must also be narrow
+    enough to exclude what the true panel gives, or it would pass on anything.
+    """
+    # A third of the fixture's sites, which is enough to tell its groups apart and keeps thirteen panel builds quick;
+    # the site floor goes with them, this control being about the labels and not about how many sites answer.
+    sites = made.sites.with_columns(pl.int_range(pl.len()).over("chrom").alias("rank")).filter(pl.col("rank") < 150).drop("rank")
+    floor = {"min_sites": 300}
+    true_panel = made.panel(tmp_path / "true", sites=sites)
+    people = [
+        (group, loaded_person(made, tmp_path / f"{group}{i}.vcf", made.person(group, seed=700 + 10 * i + j), sites=sites))
+        for j, group in enumerate(sorted(PEOPLE_PER_GROUP))
+        for i in range(3)
+    ]
+    named = [classify_frequency(loaded, true_panel, **floor).estimate == group for group, loaded in people]
+    own = [group_mixture(loaded, true_panel, **floor).proportions[group] for group, loaded in people]
+    assert all(named), "the comparison: on the true panel every person is named their own group"
+    assert min(own) > 0.75, "and the mixture gives their own group most of them"
+
+    rates, shares = [], []
+    for shuffle in range(SHUFFLES):
+        labels = numpy.random.default_rng(900 + shuffle).permutation(made.people["population"].to_numpy())
+        broken = made.panel(tmp_path / f"s{shuffle}", people=made.people.with_columns(pl.Series("population", labels)), sites=sites)
+        rates.append(numpy.mean([classify_frequency(loaded, broken, **floor).estimate == group for group, loaded in people]))
+        shares.append(numpy.mean([group_mixture(loaded, broken, **floor).proportions[group] for group, loaded in people]))
+
+    for what, measured, true_value in (("named", numpy.array(rates), 1.0), ("own share", numpy.array(shares), float(numpy.mean(own)))):
+        error = measured.std(ddof=1) / math.sqrt(SHUFFLES)
+        assert 3 * error < (true_value - CHANCE) / 2, f"{what}: the band must exclude what the true panel gives"
+        assert abs(measured.mean() - CHANCE) <= 3 * error, f"{what}: {measured.mean():.3f}, not chance {CHANCE:.3f} within {3 * error:.3f}"
 
 
 def test_control_a_person_from_outside_the_panel(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:

@@ -607,7 +607,7 @@ give 0.998 to 1.036 on his sites and 0.980 to 1.025 on `aadr_ho`'s. One Privé e
 GATK exome has 12,172 to 19,753 of a fifth of them, so 0.2.2 answered them all.
 
 **What 0.2.2 answered on real files** (2026-12-29; its own source run on public files, each against the same person's whole
-genome or array). `infer_ancestry` never answers an exome: it reads 2 % of `aadr_ho`'s sites or less, and two lifted ones
+genome or array). `infer_ancestry` answered no exome: it reads under 3 % of `aadr_ho`'s sites, and two lifted ones
 1.3 % of `1000g`'s, under the floor of 20 %. `prive_proportions` answers every one. A lifted genome, or a genome cut to its
 variants, reads about half of any panel and is answered by both. "Moved" is half the summed change of the shares:
 

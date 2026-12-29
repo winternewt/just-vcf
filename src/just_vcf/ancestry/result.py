@@ -7,7 +7,7 @@ estimate with its uncertainty, never a statement of anyone's identity, and it ca
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus"})
+ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus", "frequency_likelihood", "group_mixture"})
 """How an estimate was made. Grows additively, so it is a validated vocabulary, not an enum.
 
 - `pca_knn`: projection onto a reference PCA (FRAPOSA's OADP), then a k-nearest-neighbour vote among
@@ -16,6 +16,11 @@ ANCESTRY_METHODS: frozenset[str] = frozenset({"pca_knn", "prive_qp", "consensus"
   then group proportions by simplex-constrained least squares.
 - `consensus`: the answered estimates combined over five continental groups, one panel's methods as
   one witness (`consensus.consensus`, `CONSENSUS_COMBINATIONS`).
+- `frequency_likelihood`: the likelihood of the genotypes under each group's allele frequencies on a panel of
+  `ancestry.panels`' layout, a small group shrunk by a prior worth so many alleles, one temperature
+  (`ancestry.frequency.classify_frequency`, RM394).
+- `group_mixture`: maximum-likelihood shares over such a panel's fixed group frequencies, with a block bootstrap
+  (`ancestry.frequency.group_mixture`, RM394); `proportions` are that fit.
 """
 
 ANCESTRY_REASONS: frozenset[str] = frozenset(
@@ -24,8 +29,12 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
         "assembly_mismatch",
         "panel_missing",
         "too_few_sites",
+        "carriers_only",
+        "group_missing",
         "no_estimates",
         "no_continental_groups",
+        "frequencies_only",
+        "no_group_data",
     }
 )
 """Why an estimate is unknown. Grows additively.
@@ -37,7 +46,14 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
 - `too_few_sites`: too few panel sites could be read from the facet (`coverage_floor`, `min_sites`), or, on a
   reference-PCA panel, no more than its `dim_online` whatever the floor (`pca.spans_kept_sites`: the projection on
   so few sites has no residual for OADP to augment with); `detail` says which.
+- `carriers_only`: the file lists variants and does not say what its silence means, so it was read almost only where
+  the person carries `alt` and every frequency read off it leans that way (`_counts_reading.carriers_only`, RM395).
+- `group_missing`: a group the caller asked for is not in the panel (`ancestry.frequency`, as `ancient_mixture` and
+  `f4_ratio` answer it).
 - `no_estimates`: a consensus was asked of estimates none of which answered.
+- `frequencies_only`: the panel states frequencies without the alleles behind them, and the method reads
+  that sample size (`AncestryPanel.carries_counts()`); no n is assumed for it.
+- `no_group_data`: the panel holds loadings and nothing per group, so a frequency method has nothing to read.
 - `no_continental_groups`: the estimates answered, but every group they put weight on folds onto none of
   the five continental groups (an `aadr_ho` placement in Central Asia or Siberia), so a consensus over
   those groups has nothing to read.
@@ -77,9 +93,10 @@ Grows additively.
   `resolution="population"`, a panel's group of a handful of people). The distance is still reported.
 """
 
-PROPORTION_METHODS: frozenset[str] = frozenset({"pca_nnls", "prive_qp"})
-"""How `proportions` were computed. Either way they are a projection-space approximation, not
-haplotype-level admixture."""
+PROPORTION_METHODS: frozenset[str] = frozenset({"pca_nnls", "prive_qp", "group_mixture"})
+"""How `proportions` were computed. `pca_nnls` and `prive_qp` are a projection-space approximation, not
+haplotype-level admixture; `group_mixture` is a maximum-likelihood fit over a panel's group frequencies, and
+likewise says which reference groups explain the genome, never where anyone comes from."""
 
 CONSENSUS_COMBINATIONS: frozenset[str] = frozenset({"mean", "product_of_means"})
 """How a consensus combined its witnesses (a witness: the estimates whose panels are not known to have
@@ -261,6 +278,16 @@ class AncestryEstimate(BaseModel):
     """Sites the source wrote rows at, from a facet that carries no SNV (none among its
     `variant_classes`, or its `content_filter` cut SNVs away): its rows say no more of a panel SNV than
     its silence would (RM302), so unknown, never read as a genotype and never as an absence."""
+    n_sites_excluded_region: int = 0
+    """Panel sites inside a region the caller asked to leave out (`exclude_regions`, RM398): unknown whatever
+    the facet shows there, and in no other count but `n_sites_panel`. 0 where no region file was given, where the
+    estimate stopped before the sites were read, and on a consensus, whose estimates carry their own."""
+    filtered_absence_facets: tuple[str, ...] = ()
+    """A caveat (RM400): those of `facet_ids` that are a whole genome cut to its SNVs (`content_filter = snv_only`)
+    and had absent sites read as reference here (`n_sites_absent_as_reference`). The filter kept the SNVs, so the
+    reading holds, but `absence_is_reference` holds such a silence back unless forced, and a panel read forces it:
+    a cut file can have lost SNVs too, and each would read as reference. Empty where no such silence was read. A
+    consensus names those of every estimate it was given."""
     coverage: float | None = None
     """`n_sites_used / n_sites_panel`."""
 

@@ -4,6 +4,49 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
+  and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each
+  group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many
+  alleles (`prior_alleles`), the summed log-likelihoods divided by one `temperature` and turned into probabilities over
+  any subset of the panel's groups. It reads the groups' sample sizes, so a panel of bare frequencies is refused with
+  `frequencies_only` and no n is ever assumed. A file read almost only where the person carries ALT (an exome, a lifted
+  or an imputed file, whose silence is unknown) is refused by both with `carriers_only`, RM395's check, now shared by all
+  four estimators: such a reading leans towards ALT, and named the wrong one of two close groups for 16 of 20 people
+  before it (docs/ANCESTRY_PANELS.md). The mixture fits maximum-likelihood shares over the panel's fixed
+  frequencies (supervised ADMIXTURE's model, EM with SQUAREM), with a block bootstrap over stretches of the genome for
+  the errors and the percentiles, and the same shares summed over the broad groups the panel folds its groups onto,
+  each interval from the draws summed within each draw. Both read the facet through `ancestry.sites.site_dosages`, with
+  `exclude_regions`, so the facet's own `absence_means` is the one absent-site rule; both answer unknown with a reason
+  (`too_few_sites`, `frequencies_only`, `no_group_data`, `assembly_unknown`, `assembly_mismatch`); both are
+  seeded and deterministic, and say which panel, which version and hash, and which fitted numbers they used. Ported
+  from just-dna-lite's `ancestry/european.py` and `ancestry/mixture.py` under MIT (D22, docs/PROVENANCE.md); its
+  restoration gates, hard-region mask, model files and the Fisher errors stayed behind. A share is always "like this
+  reference group", never a statement of descent. Minor.
+
+- **A genome's shares over ancient source groups, and an f4 ratio: `just_vcf.ancestry.ancient_mixture` and `f4_ratio`** (RM395). Both
+  read a facet against a counts panel (`load_panel`) through `site_dosages`, `exclude_regions` included, and are ported from
+  just-dna-lite (D22, docs/PROVENANCE.md). `ancient_mixture` gives least-squares shares with each source's sampling noise taken off,
+  their intervals, and a distance above which there are no shares (`no_fit`). `f4_ratio` gives one share with a block jackknife's
+  error, for a Neanderthal share or any other four groups. Each answers in a type of its own (`AncientMixture`, `F4Ratio`), unknown with
+  a reason: a panel of bare frequencies, a missing group, too few sites or stretches, a file that lists only variants and does not
+  say what its silence means. A share means "like this reference group". No panel ships, and none is built from real data yet (RM402).
+  just-dna-lite's published numbers are not reproduced yet, since its panel files are not on this machine; its code and ours agree on
+  made-up data (docs/ANCESTRY_PANELS.md, "Shares over ancient sources, and an f4 ratio"). Minor.
+- **An estimate that read a filtered genome's silence as reference names the facet** (RM400). A panel read takes the
+  silence of a whole genome cut to its SNVs (`content_filter = snv_only`) as reference by passing `force=True` itself, and
+  nothing told the caller. The reading stays; `AncestryEstimate`, `Relatedness`, `RELATEDNESS_FRAME`, `PEDIGREE_CHECKS`
+  and `SiteDosages` gain `filtered_absence_facets`, the ids of such facets with at least one absent site read so. An uncut
+  genome, a gVCF's reference blocks, and a cut genome that wrote every site read get none. An ancestry `consensus` names those
+  of every estimate it was given. `same_person` answers a bare True, False or None and cannot say it (`relatedness` does),
+  and somalier's rows leave it null. No value changes. Minor (added fields and columns).
+- **A region file reaches every estimate read at a panel's sites** (RM398). `infer_ancestry`, `prive_proportions`,
+  `relatedness`, `pairwise_relatedness`, `same_person` and `check_pedigree` take `exclude_regions=`, the BED file
+  `site_dosages` has taken since RM392, keyword-only and `None` by default. The panel sites it took away are counted in
+  the new `AncestryEstimate.n_sites_excluded_region` (0 without a file) and in a new column of that name, last, on
+  `RELATEDNESS_FRAME`, `Relatedness` and `PEDIGREE_CHECKS` (null where a pair was not compared). A file covering too much
+  of a panel gives `too_few_sites`, unknown, and an ancestry estimate's `detail` says how many sites it took. Without a file no
+  existing value changes. `just_vcf.somalier` does not take one. RM394's and RM395's four estimators carry this count and
+  RM400's `filtered_absence_facets` too. Minor (added arguments, fields and columns).
 - **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
   `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
   (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's

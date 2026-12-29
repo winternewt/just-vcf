@@ -48,10 +48,11 @@ Per panel site, in this order:
    SNVs, a panel's sites (`callset.absence_is_reference(facet, "snv", force=True)`): a facet that wrote
    no SNV, or a genome cut to its indels (`content_filter = indel_only`), leaves it unknown. `force`
    is passed because a panel read has always read an SNV-only half's silence through its filter's
-   hold; a class the filter cut is not lifted by it. A one-base `ref` block of a facet whose blocks
-   are probe-shaped (`callset.blocks_per_probe`, a GET-Evidence GFF's listed `REF` site) speaks for an
-   SNV at its base, and a panel's sites are SNVs, so it is read here as any block (RM303 withholds it
-   only from other classes, in `concordance` and `consensus`).
+   hold; a class the filter cut is not lifted by it. Such a facet is marked (`Facet.silence_forced`), and
+   every estimate that read its silence names it in `filtered_absence_facets` (RM400). A one-base `ref`
+   block of a facet whose blocks are probe-shaped (`callset.blocks_per_probe`, a GET-Evidence GFF's
+   listed `REF` site) speaks for an SNV at its base, and a panel's sites are SNVs, so it is read here as
+   any block (RM303 withholds it only from other classes, in `concordance` and `consensus`).
 
 3. **Regions left out** (`exclude_regions`, RM392). A caller may pass a file of regions to leave out,
    in BED's layout (`atlas.read_bed`: tab-separated `chrom`, 0-based `start`, exclusive `end`, more
@@ -76,7 +77,7 @@ from pathlib import Path
 import polars as pl
 
 from just_vcf.atlas import read_bed
-from just_vcf.callset import CLASS_UNSAID, absence_is_reference, class_gate, reads_per_probe, row_class_expr
+from just_vcf.callset import CLASS_UNSAID, AbsenceReason, absence_support, class_gate, reads_per_probe, row_class_expr
 from just_vcf.concordance import _covered, _merged_intervals
 from just_vcf.loading import Loaded
 from just_vcf.loaders.text import scan_text_lines
@@ -132,6 +133,11 @@ class Facet:
     per_probe: bool = False
     """`callset.reads_per_probe(facet)`: an array, whose rows are read only where they probe an SNV
     (`callset.row_class_expr`, RM303), not by `snv_not_carried`."""
+    silence_forced: bool = False
+    """`absence_support(facet, "snv", force=True)` answers `content_filter_forced`: a genome cut to its SNVs, whose
+    silence `silent_snv_is_reference` allows only because a panel read passes `force`. An estimate that read an
+    absent site of it as reference says so (RM400). A gVCF cut to its SNVs is not one: its `ref` blocks state
+    the reference, which is no silence."""
 
 
 _ABSENCE_COLUMNS = ("facet_id", "assembly_label", "absence_means", "callset_type", "variant_classes", "content_filter")
@@ -139,18 +145,20 @@ _ABSENCE_COLUMNS = ("facet_id", "assembly_label", "absence_means", "callset_type
 
 def facets_of(loaded: Loaded) -> list[Facet]:
     """Every facet of `loaded`, in its `facets` order."""
-    rows = loaded.facets.select(_ABSENCE_COLUMNS).collect().iter_rows(named=True)
-    return [
-        Facet(
-            row["facet_id"],
-            row["assembly_label"],
-            None if row["absence_means"] is None else str(row["absence_means"]),
-            absence_is_reference(row, VariantClass.SNV, force=True) is True,
-            not reads_per_probe(row) and class_gate(row, VariantClass.SNV) in CLASS_UNSAID,
-            reads_per_probe(row),
-        )
-        for row in rows
-    ]
+    return [_facet(row) for row in loaded.facets.select(_ABSENCE_COLUMNS).collect().iter_rows(named=True)]
+
+
+def _facet(row: dict[str, object]) -> Facet:
+    silence = absence_support(row, VariantClass.SNV, force=True)
+    return Facet(
+        facet_id=row["facet_id"],
+        assembly_label=row["assembly_label"],
+        absence_means=None if row["absence_means"] is None else str(row["absence_means"]),
+        silent_snv_is_reference=silence.reads_reference is True,
+        snv_not_carried=not reads_per_probe(row) and class_gate(row, VariantClass.SNV) in CLASS_UNSAID,
+        per_probe=reads_per_probe(row),
+        silence_forced=silence.reason is AbsenceReason.CONTENT_FILTER_FORCED,
+    )
 
 
 def facet_of(loaded: Loaded, facet_id: str | None = None) -> Facet:

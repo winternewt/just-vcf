@@ -20,6 +20,15 @@ from AADR's Human Origins release (`just_vcf.ancestry.aadr`).
 `load_panel` reads a panel of the layout the frequency methods share (RM393, `just_vcf.ancestry.panels`,
 docs/ANCESTRY_PANELS.md; a draft, layout version 0), `build_counts_panel` makes one from people's
 genotypes and `write_panel` from numbers already counted. `load_pca_panel` reads just-prs's layout.
+
+On a panel of that layout, `classify_frequency` gives the likelihood of a facet's genotypes under each group's
+allele frequencies and `group_mixture` fits it as a mixture of the groups with a block bootstrap
+(`just_vcf.ancestry.frequency`, RM394). Both read the facet through `sites.site_dosages` and answer unknown with
+a reason; a share is always "like this reference group", never a statement of descent.
+
+Two methods read such a panel's counts (RM395) and answer in types of their own, unknown with a reason among them:
+`ancient_mixture`, a genome's shares over a few source groups with a distance that says when no mixture fits, and
+`f4_ratio`, how much of a genome is like one group rather than another, with its error.
 """
 
 try:
@@ -55,7 +64,32 @@ from just_vcf.ancestry.aadr import (
     group_label_flag,
     region_of,
 )
+from just_vcf.ancestry.ancient import (
+    ANCIENT_MIXTURE_REASONS,
+    DEFAULT_DISTANCE_LIMIT,
+    MIXTURE_FITS,
+    AncientMixture,
+    ancient_mixture,
+)
 from just_vcf.ancestry.consensus import CANONICAL_SUPERPOPS, consensus, continental_of, to_continental
+from just_vcf.ancestry.f4 import F4_RATIO_REASONS, F4Ratio, f4_ratio
+from just_vcf.ancestry.frequency import (
+    AF_FLOOR,
+    DEFAULT_PRIOR_ALLELES,
+    DEFAULT_TEMPERATURE,
+    FITTED_SOURCES,
+    FREQUENCY_METHOD,
+    FREQUENCY_MIN_SITES,
+    MIXTURE_BLOCK_BP,
+    MIXTURE_BOOTSTRAP,
+    MIXTURE_ERROR_REASONS,
+    MIXTURE_METHOD,
+    UNASSIGNED_BROAD_GROUP,
+    FrequencyClassification,
+    GroupMixture,
+    classify_frequency,
+    group_mixture,
+)
 from just_vcf.ancestry.panels import (
     COUNTS_METHOD,
     PANEL_ANSWER_REASONS,
@@ -113,8 +147,10 @@ from just_vcf.ancestry.result import (
 
 __all__ = [
     "AADR_REGIONS",
+    "AF_FLOOR",
     "ANCESTRY_METHODS",
     "ANCESTRY_REASONS",
+    "ANCIENT_MIXTURE_REASONS",
     "CANONICAL_SUPERPOPS",
     "CONSENSUS_COMBINATIONS",
     "CONSENSUS_READINGS",
@@ -122,13 +158,25 @@ __all__ = [
     "DEFAULT_COVERAGE_FLOOR",
     "DEFAULT_DIM_REF",
     "DEFAULT_DISTANCE_CUT",
+    "DEFAULT_DISTANCE_LIMIT",
     "DEFAULT_KNN_K",
     "DEFAULT_MISSING",
+    "DEFAULT_PRIOR_ALLELES",
+    "DEFAULT_TEMPERATURE",
     "ERROR_METHODS",
+    "F4_RATIO_REASONS",
+    "FITTED_SOURCES",
+    "FREQUENCY_METHOD",
+    "FREQUENCY_MIN_SITES",
     "INDIVIDUAL_EXCLUSIONS",
     "JACKKNIFE_REASONS",
     "MIN_DISTANCE_REFERENCES",
     "MIN_JACKKNIFE_BLOCKS",
+    "MIXTURE_BLOCK_BP",
+    "MIXTURE_BOOTSTRAP",
+    "MIXTURE_ERROR_REASONS",
+    "MIXTURE_FITS",
+    "MIXTURE_METHOD",
     "PANEL_ANSWER_REASONS",
     "PANEL_LAYOUT_VERSION",
     "PANEL_REFUSALS",
@@ -137,15 +185,20 @@ __all__ = [
     "QC_QUALIFIERS",
     "RESOLUTIONS",
     "SITE_DROPS",
+    "UNASSIGNED_BROAD_GROUP",
     "WEST_EURASIA",
     "WITHIN_PANEL_REASONS",
     "AadrBuild",
     "AncestryEstimate",
     "AncestryPanel",
+    "AncientMixture",
     "ConsensusWitness",
+    "F4Ratio",
     "FittedNumbers",
+    "FrequencyClassification",
     "GroupCounts",
     "GroupData",
+    "GroupMixture",
     "PanelAnswer",
     "PanelAxis",
     "PanelBuild",
@@ -158,15 +211,19 @@ __all__ = [
     "PriveBuild",
     "ReferencePCA",
     "WitnessReading",
+    "ancient_mixture",
     "broad_groups",
     "build_aadr_panel",
     "build_counts_panel",
     "build_pca_panel",
     "build_prive_reference",
     "build_reference_pca",
+    "classify_frequency",
     "consensus",
     "continental_of",
+    "f4_ratio",
     "group_label_flag",
+    "group_mixture",
     "infer_ancestry",
     "load_panel",
     "load_pca_panel",

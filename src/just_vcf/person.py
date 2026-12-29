@@ -18,6 +18,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from enum import Enum
 from itertools import combinations
+from pathlib import Path
 
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
@@ -236,11 +237,15 @@ PEDIGREE_CHECKS = pl.Schema(
         "relatedness_reason": pl.String,
         "agreement": enum_dtype(PedigreeAgreement),
         "reason": pl.String,
+        "n_sites_excluded_region": pl.UInt32,
+        "filtered_absence_facets": pl.List(pl.String),
     }
 )
 """`check_pedigree`: `EXPECTED_KINSHIP`'s pair, a facet of each (`facet_a` the individual's, `facet_b`
 the relative's), the measured `relatedness` (`band`, `kinship`, `kinship_se`, `ibs0`, `n_sites`, and
-its `reason` as `relatedness_reason`), and the `agreement`, with `reason` when it is `cannot_tell`."""
+its `reason` as `relatedness_reason`), and the `agreement`, with `reason` when it is `cannot_tell`.
+`n_sites_excluded_region` is `relatedness`'s, the panel sites `exclude_regions` left out, and
+`filtered_absence_facets` its caveat: the facets cut to their SNVs whose silence was read as reference."""
 
 
 def _measured_ladder(kinship: float, se: float | None) -> list[RelationBand]:
@@ -281,14 +286,15 @@ def check_pedigree(
     *sources: Person | Loaded,
     panel: SitePanel | None = None,
     min_sites: int = DEFAULT_MIN_SITES,
+    exclude_regions: Path | None = None,
 ) -> pl.DataFrame:
     """A supplied pedigree set beside the measured relatedness of its individuals' facets, as
     `PEDIGREE_CHECKS`: one row per pair of individuals (`expected_kinship`) and pair of their facets.
 
     An individual's facets are those whose `subject` is its `individual_id` (RM273), each source once,
     standing as `Person.checks` has it. A pair with an individual that has none is one row,
-    `cannot_tell`, `no_facet`. Relatedness is `just_vcf.relatedness`'s KING-robust estimate (`panel`
-    and `min_sites` passed on). The pedigree is never changed: a disagreement is a row, not a
+    `cannot_tell`, `no_facet`. Relatedness is `just_vcf.relatedness`'s KING-robust estimate (`panel`,
+    `min_sites` and `exclude_regions` passed on). The pedigree is never changed: a disagreement is a row, not a
     correction (charter invariant 8). Facets under subjects the pedigree does not list are not read.
     """
     expected = expected_kinship(pedigree)
@@ -321,7 +327,7 @@ def check_pedigree(
             continue
         plan.extend((pair, a, b) for a in first for b in second)
     measured_pairs = sorted({(min(position[a], position[b]), max(position[a], position[b])) for _, a, b in plan if a is not None})
-    measured = pairwise_relatedness([pieces[index] for index in used], panel, min_sites=min_sites, pairs=measured_pairs)
+    measured = pairwise_relatedness([pieces[index] for index in used], panel, min_sites=min_sites, pairs=measured_pairs, exclude_regions=exclude_regions)
     by_pair = {frozenset((row["facet_a"], row["facet_b"])): row for row in measured.iter_rows(named=True)}
 
     out = []
@@ -345,6 +351,8 @@ def check_pedigree(
                 "relatedness_reason": found["reason"],
                 "agreement": agreement.value,
                 "reason": reason,
+                "n_sites_excluded_region": found["n_sites_excluded_region"],
+                "filtered_absence_facets": found["filtered_absence_facets"],
             }
         )
     unknown = sorted({row["reason"] for row in out if row["reason"] is not None} - PEDIGREE_CHECK_REASONS)

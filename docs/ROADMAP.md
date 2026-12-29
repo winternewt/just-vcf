@@ -125,16 +125,6 @@ its reason, listed for lite; no fallback to a broader group (D23); lite's held-o
 majors pass and `import just_vcf` still works without numpy. Then tell lite's pm which of our names replace each of its
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
 
-## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
-**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
-
-Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
-
-RM392 gave `site_dosages` and `read_site_genotypes` a keyword-only `exclude_regions` and `SiteDosages.n_excluded_region`.
-Pass it through `infer_ancestry`, `prive_proportions` and every other public entry that reads a facet at a panel's sites,
-and carry the count onto `AncestryEstimate` (an added field, default 0), so a caller sees how many panel sites the map took
-away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
-
 ## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
 **State:** building; a builder measures it on the public genomes · **Owner:** lead
 

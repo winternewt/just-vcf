@@ -2929,3 +2929,15 @@ jackknife and its error (its `neanderthal_share`). First check that the AADR rel
 and an outgroup the ratio needs; if not, say which file is needed and from where. Port, controls and done-when as
 RM394.
 
+
+## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
+**Ended:** 2026-12-29 · done in 933ed10, residuals: none
+**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
+
+Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
+
+RM392 gave `site_dosages` and `read_site_genotypes` a keyword-only `exclude_regions` and `SiteDosages.n_excluded_region`.
+Pass it through `infer_ancestry`, `prive_proportions` and every other public entry that reads a facet at a panel's sites,
+and carry the count onto `AncestryEstimate` (an added field, default 0), so a caller sees how many panel sites the map took
+away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
+

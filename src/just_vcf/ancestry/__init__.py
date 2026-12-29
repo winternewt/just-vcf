@@ -80,6 +80,13 @@ from just_vcf.ancestry.aadr_sources import (
     build_ancient_panel,
     build_archaic_panel,
 )
+from just_vcf.ancestry.calibration import (
+    accuracy,
+    calibration_error,
+    fit_temperature,
+    mean_log_loss,
+    probabilities_at,
+)
 from just_vcf.ancestry.consensus import CANONICAL_SUPERPOPS, consensus, continental_of, to_continental
 from just_vcf.ancestry.f4 import F4_RATIO_REASONS, F4Ratio, f4_ratio
 from just_vcf.ancestry.frequency import (
@@ -267,6 +274,11 @@ __all__ = [
     "f4_ratio",
     "DEFAULT_HETEROZYGOSITY_EXCESS",
     "GATE_REASONS",
+    "accuracy",
+    "calibration_error",
+    "fit_temperature",
+    "mean_log_loss",
+    "probabilities_at",
     "GateAnswer",
     "every",
     "parents_one_population",

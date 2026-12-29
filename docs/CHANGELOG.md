@@ -26,7 +26,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   Both read a facet through `ancestry.sites.site_dosages` and refuse a file that lists the person's variants and
   does not say what its silence means through the shared `carriers_only` check (`carriers_only`, RM395/RM404).
   Ported from just-dna-lite's `ancestry/fine.py` and `ancestry/compute.py` under MIT (D22, docs/PROVENANCE.md);
-  their model file, panel download, record store and hardcoded group names stayed behind. Minor.
+  their model file, panel download, record store and hardcoded group names stayed behind.
+  `just_vcf.ancestry.calibration` fits such a temperature and measures how well it holds —
+  `fit_temperature` (a golden-section search on the log of the temperature, no random start),
+  `mean_log_loss`, `accuracy` and `calibration_error`, the expected error of the leading probability — over
+  score matrices a caller has already computed, so the same four serve the vote and `classify_frequency`
+  alike. **No number has yet been fitted on held-out people and written into a panel**: the panels this
+  repository builds state none, so the vote's temperature is 1.0 and it has no distance cut. Minor.
 
 - **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
   and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each

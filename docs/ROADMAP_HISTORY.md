@@ -2871,3 +2871,17 @@ that moves one fails here first. (2) Public names in `just_vcf.ancestry` (curate
 uses, the private names kept as they are beside them. (3) The private names go only in a release after lite has moved
 off them, said in CHANGELOG and told to lite's pm.
 
+
+## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
+**Ended:** 2026-12-28 · done in 94ee88b, residuals: RM398, RM399, RM400
+**State:** building; on branch merge-rm392, full suite running on both majors · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
+
+just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
+hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
+filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
+`annotation/restoration.py` and its ancestry package as they are today (D22: ported under MIT, read and copied freely). Where they
+differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
+leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
+

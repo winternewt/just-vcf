@@ -75,20 +75,8 @@ sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut
 people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
 admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
 
-## RM392 — Absent sites in an ancestry reading: our rule against just-dna-lite's, case by case
-**State:** building; on branch worktree-agent-a6c72f8ca3ddea0b9, built, merges after RM391 (full suite on both majors) · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: half a day to a day.
-
-just-dna-lite's mixtures read an absent site as reference only where its restoration rules allow, and leave out sites in
-hard-to-read regions; ours is `ancestry.sites.site_dosages`. Table the two rules over every callset type and content
-filter (`wgs`, `wgs` filtered to one class, `targeted`, array, gVCF blocks, unknown), from lite's `docs/ANCESTRY.md` and its
-`annotation/restoration.py` and its ancestry package as they are today (D22: ported under MIT, read and copied freely). Where they
-differ, charter invariants 11 and 9 decide, and the decision is written in docs/ANCESTRY_PANELS.md. The region map (sites to
-leave out) becomes an optional file argument, in a documented layout; just-vcf ships none.
-
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** building; a builder drafts the layout and its loader, frozen once just-dna-compiler agrees · **Owner:** lead
+**State:** building; built as layout version 0, merged with RM390 on merge-rm390-rm393, full suite next; frozen as version 1 once just-dna-compiler agrees · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 
@@ -116,8 +104,15 @@ A frequency-only panel cannot run two estimators at all (pm, 2026-12-28, ba7217c
 small group toward the average by a prior worth so many alleles and the ancient mixture takes off each source's noise
 f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
 
+just-dna-compiler agreed to layout version 0 as it stands on 2026-12-28 (zulip 655813352; their docs/proposals/PROPOSAL_0_16.md,
+sections 2, 3 and 7): one `alt` per position, `alt` the counted allele, an empty broad group never guessed. They added people
+per group and a table of fitted numbers, one finite number a row; `ref_collection` stays ours. A panel made from a module
+records the module's version and `content_signature` in `sources`. Left before version 1 is frozen: RM394 and RM395 say
+whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
+file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
+
 ## RM394 — A frequency classifier and a group mixture with a block bootstrap
-**State:** after RM392 and RM393 · **Owner:** lead
+**State:** building; built on worktree-agent-aa4376716bc8412f5, merging with RM395 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 2 (2026-12-27). Size: a day (a port since D22; two as a rewrite).
 
@@ -132,7 +127,7 @@ results on the same panel as a check of the port (D24: matching lite is not the 
 ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
 
 ## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
-**State:** after RM393 · **Owner:** lead
+**State:** building; built on worktree-agent-a837c240427adb851, merges with RM394 (one full suite on both majors) · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
 
@@ -153,6 +148,9 @@ people, twin populations merged into one label, and a "not close" cut beside `wi
 before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
 Port and controls as RM394.
 
+From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
+populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
+
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
 **State:** after RM396 · **Owner:** lead
 
@@ -166,7 +164,7 @@ majors pass and `import just_vcf` still works without numpy. Then tell lite's pm
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
 
 ## RM398 — The region map reaches `infer_ancestry` and `prive_proportions`, and the estimate counts what it left out
-**State:** after RM392 · **Owner:** lead
+**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
 
@@ -176,7 +174,7 @@ and carry the count onto `AncestryEstimate` (an added field, default 0), so a ca
 away. Tests: the count equals the sites a synthetic BED covers; a map covering every site gives "too few sites", unknown.
 
 ## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
-**State:** after RM392 · **Owner:** lead
+**State:** unattended · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: half a day.
 
@@ -188,7 +186,7 @@ other non-PASS rows unknown. If no estimate moves past its own error, keep ours 
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
 ## RM400 — An SNV-only facet's silence read at a panel's sites: the estimate says so
-**State:** after RM392 · **Owner:** lead
+**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
 
@@ -205,7 +203,7 @@ synthetic `snv_only` facet.
 
 Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
 
-(1) RM390 read 12 more admixed people and none passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
+(1) Of the 13 admixed people RM390 tables (eleven newly read), only HG01881 passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
 samples puts 13 of 95 ACB and 14 of 55 ASW past it, so HG01881 may stand for a minority rather than alone. Find out how far
 the leave-one-out ratio agrees with a true held-out read (the 13 people read both ways), then read a few of the ACB and ASW
 people it flags; write the expected share of false flags per population in docs/ANCESTRY_PANELS.md. (2) Four queued people are
@@ -215,7 +213,7 @@ unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one pers
 the figures with 60 % of sites removed.
 
 ## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
-**State:** after RM393 · **Owner:** lead
+**State:** building; a builder is on it, stacked on merge-rm390-rm393 · **Owner:** lead
 
 Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
 
@@ -226,6 +224,20 @@ panel's sites at once. One person at a time costs about 1,257 CPU-seconds, so 3,
 just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so comparing with them needs that release.
 Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
 unreviewed.
+
+## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
+**State:** after RM394 · **Owner:** lead
+
+Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
+
+RM394's check of `group_mixture` on the two public genomes took about 38 minutes each on just-dna-lite's 250,292-site panel,
+on a machine running other agents' suites. just-dna-lite is to drop its own copy for ours (D21), so the time counts. Measure
+the parts apart (the load, `site_dosages`, the fit, the bootstrap) and against just-dna-lite's own run on the same genome and
+panel, then cut the largest, with results identical before and after. Before RM397 closes.
+
+Two runs of the same check belong here, since each costs a whole genome: with just-dna-lite's own region map as
+`exclude_regions`, to learn whether its mask explains the 0.017 between its shares and ours (a cause supposed, not measured),
+and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
 
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead

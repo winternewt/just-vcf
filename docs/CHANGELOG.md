@@ -43,6 +43,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   for this reason says `carriers_only` too, not `no_estimates`. The check is RM395's, now read by all six estimators,
   and its 75 % cut is measured (docs/ANCESTRY_PANELS.md, "Files that list only variants"): files to refuse gave 0.000 to
   0.037, complete readings 0.96 or more. A wrong answer in a released function corrected.
+  It also declines a gVCF with `<*>` on some records only (just-dna-lite's issue 72), whose variants alone pass the coverage
+  floors, while under about half of the person's reference sites have a block; tests pin that for every estimator, and that
+  a gVCF lacking sites whatever the genotype answers. Known limit: with about half of them written such a file passes the
+  75 %, and GIAB's HG002 made so is answered with the wrong broad group on `aadr_ho`.
 - **A distance-weighted vote on a reference-PCA panel, and gates over estimates: `just_vcf.ancestry.vote_ancestry`,
   `reads_as`, `parents_one_population`, `every`** (RM396, D21 step 4, D24). `vote_ancestry` reads a panel of the
   just-prs layout on up to 30 axes instead of the 10 `infer_ancestry` reads, whitens them by the pooled

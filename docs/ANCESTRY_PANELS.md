@@ -672,7 +672,51 @@ It is no guarantee between: a file of two or three people called together, whose
 people, 0.80 to 0.94) and still move a population's name. A cut at 0.90 would refuse most of those, 0.06 below the
 lowest complete reading.
 
-`scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`); it prints shares and counts alone.
+**A gVCF with `<*>` on some records only** (just-dna-lite's shape, reported 2026-12-29 as their issue 72). Its blocks make
+`load` read it as a gVCF, so what no block covers is unknown, and its variants alone still cover about half of a panel, past
+the floors. Whether it leans depends on which sites lack a record. The check counts reference sites against what the
+sites *read* predict, not against the panel's size, so it tells the two apart:
+
+- **The person's reference sites lack one**, every variant being listed: refused while under about half of them have a block.
+  From about half on, the share passes 75 % and the file is answered.
+- **Any site may lack one, whatever the genotype:** the share stays near 1 and the file is answered.
+
+45 held-out HGDP people, on `1000g` / `hgdp_1kg` (`people`); the last two columns count the files the check lets through:
+
+| Sites with a record | Share, median | Answered, of 45 | Broad group moved | Population moved |
+|---|---|---|---|---|
+| a quarter of the reference sites | 0.48 / 0.49 | 0 / 0 | | |
+| half of the reference sites | 0.75 / 0.75 | 19 / 20 | 0 / 0 | 0 / 2 |
+| 60 % of the reference sites | 0.82 / 0.82 | 42 / 45 | 1 / 0 | 0 / 4 |
+| three quarters of the reference sites | 0.92 / 0.91 | 45 / 45 | 0 / 0 | 1 / 3 |
+| a quarter of all sites | 1.03 / 1.02 | 45 / 45 | 1 / 0 | 3 / 5 |
+| half of all sites | 1.03 / 1.02 | 45 / 45 | 1 / 0 | 1 / 4 |
+
+Three public genomes written as such gVCFs and read back by `load` (`gvcf`): Zenodo 19487816 and 18370498 (GRCh38) and GIAB's
+HG002 (Illumina's 2014 file, GRCh37). Each cell is how far the shares move from the gVCF with every site; "refused" is
+`carriers_only`, with the move the estimator would have made. Privé's reference was cut to a fifth, as above.
+
+| Genome, estimator | 1 % of reference sites | A quarter | Half | 60 % | Three quarters | Half of all sites |
+|---|---|---|---|---|---|---|
+| 19487816, `infer_ancestry` `1000g` | refused, 0.16 | refused, 0.10 | 0.06 | 0.05 | 0.03 | 0.01 |
+| the same, `hgdp_1kg` | refused, 0.43 | refused, 0.29 | 0.15 | 0.12 | 0.08 | 0.01 |
+| the same, `vote_ancestry` | refused, 0.15 | refused, 0.06 | refused, 0.01 | 0.01 | 0.02 | 0.02 |
+| the same, `classify_frequency` | refused, 0.32 | refused, 0.22 | refused, 0.13 | 0.10 | 0.06 | 0.21 |
+| the same, `group_mixture` | refused, 0.32 | refused, 0.23 | refused, 0.15 | 0.12 | 0.07 | 0.01 |
+| the same, `ancient_mixture` | refused, 0.03 | refused, 0.01 | 0.01 | 0.01 | 0.01 | 0.01 |
+| the same, `f4_ratio` | `too_few_sites` | refused, 0.01 | 0.01 | 0.01 | 0.00 | 0.00 |
+| 18370498, `infer_ancestry` `1000g` | refused, 0.16 | refused, 0.10 | 0.06 | 0.04 | 0.02 | 0.01 |
+| the same, `hgdp_1kg` | refused, 0.25 | refused, 0.09 | 0.04 | 0.04 | 0.01 | 0.01 |
+| HG002, `infer_ancestry` `aadr_ho` | refused, 0.52, **renamed** | refused, 0.31, **renamed** | 0.15, **renamed** | 0.11 | 0.06 | 0.02 |
+| the same, `prive_proportions` | refused, 0.09 | refused, 0.08 | 0.06 | 0.05 | 0.03 | 0.02 |
+
+**The 75 % does not catch all of it.** HG002, named Europe on `aadr_ho` read whole, is named Northern Africa with half of
+its reference sites written, at a share of 0.79, and answered: 20 of 20 random draws. At 60 % (0.85) the broad name is right in
+20 of 20. In a wider run (61 people on `1000g` and `hgdp_1kg`, and HG002, with 50 to 90 %
+of the reference sites written) a cut at 0.85 refused every such gVCF that changed broad group, not every one that changed
+population; the lowest complete reading of a real file is 0.962. No real file of this shape has been met.
+
+`scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`, `gvcf`); it prints shares and counts alone.
 
 ## A panel's files, layout version 0 (RM393)
 

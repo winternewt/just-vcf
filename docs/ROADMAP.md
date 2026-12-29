@@ -214,7 +214,7 @@ Outputs go to /cache or the root disk, never to /data, and no panel is committed
 unreviewed.
 
 ## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
-**State:** after RM394 · **Owner:** lead
+**State:** after RM394, whose merge is in its full suite · **Owner:** lead
 
 Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
 

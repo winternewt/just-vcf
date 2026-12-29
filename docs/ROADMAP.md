@@ -137,19 +137,6 @@ PCA placement, the vote and Privé's proportions move under each of keep, drop, 
 other non-PASS rows unknown. If no estimate moves past its own error, keep ours and write the numbers in
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
-## RM400 — An SNV-only facet's silence read at a panel's sites: the estimate says so
-**State:** building; built on worktree-agent-afd7e96ff4f2e0382, joins the merge of RM394 and RM395 · **Owner:** lead
-
-Severity: low · Status: not started; RM392's residual (2026-12-28). Size: two hours.
-
-`site_genotypes` reads an SNV-only facet's silence as reference at a panel's SNV sites with
-`absence_is_reference(facet, "snv", force=True)` (its module docstring): the class is one the filter kept, so the
-2026-10-22 ruling's "absence reads as reference only for those" holds, but the ruling also wanted a caveat ("can't be treated
-same as WGS anymore, or it can, but with a caveat that ref restoration is additionally gated (needs force)"), and a panel
-read passes the gate itself with no word to the caller. Check whether an ancestry estimate already carries that caveat; if
-not, add one (an added field or warning reason naming the filtered facet), the reading itself unchanged. Test on a
-synthetic `snv_only` facet.
-
 ## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
 **State:** unattended · **Owner:** lead
 

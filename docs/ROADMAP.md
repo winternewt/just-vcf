@@ -247,7 +247,7 @@ already computes both (`vrs_version`), 2.0 by default (RM319).
 Done with RM319: SCHEMA and `just_vcf.vrs` name the Allele ids' version, 2.0, instead of "2.x".
 
 ## RM315 — just-vcf on a CPU without AVX2
-**State:** waits until 2026-12-29: polars-bio's answer to the request for a baseline x86_64 wheel, https://github.com/biodatageeks/polars-bio/issues/533 (P27), filed 2026-12-15; looked at again then · **Owner:** lead
+**State:** waits until 2027-01-12: polars-bio to answer our comment of 2026-12-27 on https://github.com/biodatageeks/polars-bio/issues/533 (P27); looked at 2026-12-29, open; looked at again then · **Owner:** lead
 
 Severity: high for that hardware, none elsewhere · Status: not started, no workaround built
 

@@ -40,7 +40,7 @@ from just_vcf.ancestry._projection import (
 )
 from just_vcf.ancestry.consensus import continental_of
 from just_vcf.ancestry.result import AncestryEstimate
-from just_vcf.ancestry.sites import AUTOSOMES, facet_of, panel_sites, site_dosages
+from just_vcf.ancestry.sites import AUTOSOMES, facet_of, panel_carriers_only, panel_sites, site_dosages
 from just_vcf.jackknife import weighted_block_jackknife
 from just_vcf.loading import Loaded
 from just_vcf.schema import CONTIG_RANK
@@ -301,6 +301,11 @@ def infer_ancestry(
     The facet is projected on the panel sites it read alone (`project_dosage`, RM346): a site it did
     not read is left out of the projection, never filled with the panel's mean.
 
+    A file that lists variants and does not say what its silence means (an exome, a lifted or imputed file, a
+    callset of unknown type) was read almost only where the person carries the effect allele, and leans towards
+    the group that carries it more often: it gets `carriers_only` (`sites.carriers_only`, RM404). A file that writes
+    its `0/0` rows, a gVCF, an array and a whole genome whose silence reads as reference are placed.
+
     With `jackknife` (the default) an estimate that answered carries its uncertainty from a
     leave-one-chromosome-out jackknife (`chromosome_jackknife`): `pc_errors`, `vote_stability` and
     `proportion_errors`, or `jackknife_reason = too_few_blocks` below `MIN_JACKKNIFE_BLOCKS` autosomes,
@@ -352,6 +357,10 @@ def infer_ancestry(
             reason="too_few_sites",
             detail=f"{counts.n_used} of {n_panel} panel sites read ({coverage:.3f}), below the floor {coverage_floor}",
         )
+
+    carriers = panel_carriers_only(counts, model.pca.mean.ravel() / 2)
+    if carriers is not None:
+        return AncestryEstimate(**measured, reason="carriers_only", detail=carriers)
 
     pcs = project_dosage(model.pca, counts.dosage)
     labels = model.populations if resolution == "population" else model.superpops

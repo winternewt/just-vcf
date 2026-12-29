@@ -4645,6 +4645,11 @@ Q1 (CGI `GC?`), Q2 (array code 25), Q3 (withheld VRS ids), Q4 (sample names), Q5
 
 ## Changes since sign-off
 
+- **No version change** (2026-12-29, RM404: a list of variants with an unknown silence gets no ancestry answer): no column
+  changes. `ANCESTRY_REASONS` gains `carriers_only`. **Values change**: `infer_ancestry` and
+  `prive_proportions` answer unknown with it on a facet read almost only where the person carries `alt`, where they named
+  a group; a `consensus` whose every estimate is unknown for it gives it instead of `no_estimates`
+  (docs/ANCESTRY_PANELS.md, "Files that list only variants").
 - **No version change** (2026-12-23, RM335: a lifted `ref` block over a base the assemblies differ at):
   no column changes. `liftover` cuts a lifted `ref` block at each base where the target's base is not
   the source's ("Lifting blocks"; `LIFT_VERSION` 22), that base left behind as `ref_mismatch_after_lift`,

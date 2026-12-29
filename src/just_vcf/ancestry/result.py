@@ -24,6 +24,7 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
         "assembly_mismatch",
         "panel_missing",
         "too_few_sites",
+        "carriers_only",
         "no_estimates",
         "no_continental_groups",
     }
@@ -35,7 +36,10 @@ ANCESTRY_REASONS: frozenset[str] = frozenset(
 - `assembly_mismatch`: the facet's assembly is not the panel's (no liftover happens here).
 - `panel_missing`: the panel path holds no panel of the asked name.
 - `too_few_sites`: too few panel sites could be read from the facet (`coverage_floor`, `min_sites`).
-- `no_estimates`: a consensus was asked of estimates none of which answered.
+- `carriers_only`: the file lists variants and does not say what its silence means, so it was read almost only where
+  the person carries `alt` and every frequency read off it leans that way (`sites.carriers_only`,
+  RM404). A consensus of estimates every one of which is unknown for this reason gives it too.
+- `no_estimates`: a consensus was asked of estimates none of which answered (`carriers_only` where that is why none did).
 - `no_continental_groups`: the estimates answered, but every group they put weight on folds onto none of
   the five continental groups (an `aadr_ho` placement in Central Asia or Siberia), so a consensus over
   those groups has nothing to read.

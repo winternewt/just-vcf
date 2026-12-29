@@ -87,6 +87,25 @@ reader by the time they cut their 0.16 (no date yet), their two panel tables lea
 Our panel builders write the two tables, from the same run as the local file. Publishing a module is not part of that, and a panel derived from
 gnomAD or the PGS Catalog is published by nobody before its source's terms are read.
 
+### The PCA half, read 2026-12-29
+
+The person allowed published reference people in a module (just-dna-compiler's D43, on desk #1402), so section 5 of their proposal adds axes, loadings
+and people. Read against layout version 0 (`ancestry/panels.py`) and the two real panels. **It fits, with two changes to our layout before it is
+frozen as version 1:**
+
+- **`source_group` on each group, optional**: the source's own broader label, verbatim, set on every group of a panel or on none, since a vote over
+  a half-filled column has no meaning. `infer_ancestry` votes on the source's broad label by default; `hgdp_1kg` has six, and `MID` (157 people, 4
+  populations) folds onto none of our five, so without the field a panel moved to the new layout could no longer name it. In both panels every
+  population sits in one broad group, so one value a group is enough. A version 1 loader refuses unknown keys, so adding it later is a new version.
+- **With reference people, each axis's loadings are of unit length over the panel's sites, and so are the people's numbers over the people**, and the
+  loader refuses a panel where they are not. `project_restricted` reads them as the two factors of one decomposition; loadings on another scale, or a
+  panel that lost sites or people after it was made, would be placed wrongly with nothing said, and neither text states the rule. *Measured*: the sum
+  of squares is 1 within 4e-15 on all 40 axes of `1000g` and `hgdp_1kg`, loadings and people alike. A tolerance of 1e-6 is proposed (chosen, not
+  measured). A panel without people (Privé's method) is not held to it.
+
+Their rule that loadings need people or markers is stricter than ours, which also takes loadings alone; nothing we make is refused by it. A person's
+row holds the singular vector and the position is that times `singular_value`, as in our `v_<axis>`. The people's order is ours to sort by id.
+
 ## How the code comes over
 
 As a port, with its tests, under MIT (D22): the person is a co-author of just-dna-lite and has Anton Kulaga's approval. Each port gets its row in

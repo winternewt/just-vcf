@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-29, 02:05 CET)
+## Now (2026-12-29, 18:50 CET)
 
 - **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM383 item 3 on desk #1336; RM348, RM371, RM380, RM381 and RM385 to RM388 are done; RM384's PLINK leftovers wait until 2027-01-27), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
@@ -47,8 +47,8 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
-- **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): landed: RM391 (5437421), RM392 (94ee88b), RM390 and RM393 (4b0e578), RM394, RM395, RM398 and RM400 (933ed10, a day early); RM399 2026-12-29; RM402 is built and merges with RM396 and RM404; RM401 and RM403 are unattended; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
-- **RM404, a fault in the released 0.2.2** (946eb61, urgent, the lead's): ancestry from a variants-only file of unstated silence leans to the wrong group; 0.2.2 gives no sign (no `within_panel` there), the 18 of 20 is a made-up worst case, real files not measured. When it ships is desk #1494 (default 0.3.0, the lead recommends 0.2.3, deadline 2026-12-31). An answer the person gives in chat is relayed there first.
+- **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): landed: RM391 (5437421), RM392 (94ee88b), RM390 and RM393 (4b0e578), RM394, RM395, RM398 and RM400 (933ed10, a day early); RM399 is measured and blocked on desk #1505; RM402 is built and merges with RM396 and RM404; RM401 and RM403 are unattended; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
+- **RM404, a fault in the released 0.2.2** (946eb61, urgent, the lead's): ancestry from a variants-only file of unstated silence leans to the wrong group; 0.2.2 gives no sign (no `within_panel` there), on real people cut to their variants 11 of 56 (`1000g`) and 7 of 56 (`hgdp_1kg`) changed broad group. Built for both releases, not merged; a gVCF with `<*>` on some records only still to be checked. just-prs pins `just-vcf<0.3`, so only a 0.2.3 reaches it; just-dna-lite needs none. RM405, a second released fault (a reference row of another REF read as the panel's insertion), is built, not merged. When they ship is desk #1494 (default 0.3.0, the lead and this seat recommend 0.2.3, deadline 2026-12-31). An answer the person gives in chat is relayed there first.
 - **Dates ahead:** 2026-12-30 (RM393 looked at again: frozen as version 1 after the person answers on the people file), 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 

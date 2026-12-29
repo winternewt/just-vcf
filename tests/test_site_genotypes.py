@@ -362,3 +362,84 @@ def test_a_row_whose_ref_matches_but_whose_alt_does_not(tmp_path: Path) -> None:
     hom_ref = indel_genome(tmp_path / "altonlyref.vcf", "1\t100\t.\tA\tAG\t.\tPASS\t.\tGT\t0/0")
     assert read_indel(het) == (None, SiteBasis.UNUSABLE.value)
     assert read_indel(hom_ref) == (0, SiteBasis.OBSERVED.value)
+
+
+# Every SNV-only panel reading, unchanged by RM405. The expectations below were dumped from the source
+# as it stood before the fix and compared byte for byte with the same dump after it: identical. An SNV
+# site's REF is one base, which every row that was usable there already spelled, so the REF test takes
+# nothing away; this pins that for each kind of facet the reading branches on.
+
+SNV_PANEL = panel_sites(
+    pl.DataFrame({"chrom": ["1"] * 8, "pos": [100, 200, 300, 400, 500, 600, 700, 800], "ref_allele": ["A"] * 8, "effect_allele": ["G"] * 8})
+)
+
+SNV_ROWS = [
+    "1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t0/1",
+    "1\t200\t.\tA\tG\t.\tPASS\t.\tGT\t1/1",
+    "1\t300\t.\tA\tG\t.\tPASS\t.\tGT\t0/0",
+    "1\t400\t.\tA\tG\t.\tPASS\t.\tGT\t./.",
+    "1\t500\t.\tA\tG,C\t.\tPASS\t.\tGT\t1/2",
+    "1\t600\t.\tA\tC\t.\tPASS\t.\tGT\t0/1",
+    "1\t700\t.\tA\tAT\t.\tPASS\t.\tGT\t0/0",
+]
+"""A het, a hom-alt, a hom-ref, a no-call, a multi-allelic row one of whose haplotypes is off the panel,
+another ALT entirely, and a hom-ref insertion. 1:800 has no row, so the facet's silence decides it."""
+
+CODES = {"1o": (1, "observed"), "2o": (2, "observed"), "0o": (0, "observed"), "Xu": (None, "unusable"),
+         "0r": (0, "absent_as_reference"), "Xa": (None, "absent"), "Xc": (None, "class_not_carried")}
+
+SNV_READINGS = {
+    "weak_reference": "1o 2o 0o Xu Xu Xu 0o 0r",
+    "reference": "1o 2o 0o Xu Xu Xu 0o 0r",
+    "unknown": "1o 2o 0o Xu Xu Xu 0o Xa",
+    "exome": "1o 2o 0o Xu Xu Xu 0o Xa",
+    "array": "1o 2o 0o Xu Xu Xu Xc Xa",
+    "gvcf": "1o 2o 0o Xu Xu Xu 0o 0r",
+    "indel_only": "Xa Xa Xa Xa Xa Xa Xc Xa",
+    "filtered_rows": "1o 0o 0r 0r 0r 0r 0r 0r",
+    "two_rows": "Xu 0r 0r 0r 0r 0r 0r 0r",
+}
+"""Per facet shape, the eight sites' `(count, basis)` as `CODES` spells them."""
+
+
+def snv_shapes(tmp_path: Path) -> dict[str, Loaded]:
+    plain = vcf(tmp_path / "plain.vcf", SNV_ROWS)
+    facet_id = facet_of(plain).facet_id
+    blocks = pl.LazyFrame(
+        {"facet_id": [facet_id], "chrom": ["1"], "pos": [790], "end_pos": [810], "kind": ["ref"]},
+        schema_overrides={"pos": pl.UInt32, "end_pos": pl.UInt32},
+    )
+    gvcf = Loaded(facets=plain.facets, calls=plain.calls, blocks=conform(blocks, BLOCKS))
+    return {
+        "weak_reference": with_columns(plain, callset_type="wgs", absence_means="weak_reference"),
+        "reference": with_columns(plain, callset_type="wgs", absence_means="reference"),
+        "unknown": with_columns(plain, absence_means="unknown"),
+        "exome": with_columns(plain, callset_type="wes", absence_means="unknown"),
+        "array": with_columns(plain, callset_type="array", absence_means="unknown"),
+        "gvcf": with_columns(gvcf, absence_means="blocks"),
+        "indel_only": with_columns(
+            vcf(tmp_path / "indels.vcf", ["1\t700\t.\tA\tAT\t.\tPASS\t.\tGT\t0/0", "1\t900\t.\tC\tCT\t.\tPASS\t.\tGT\t0/1"]),
+            callset_type="wgs", absence_means="weak_reference",
+        ),
+        "filtered_rows": with_columns(
+            vcf(tmp_path / "filtered.vcf", ["1\t100\t.\tA\tG\t.\tLowQual\t.\tGT\t0/1", "1\t200\t.\tA\tG\t.\tRefCall\t.\tGT\t0/0"]),
+            callset_type="wgs", absence_means="weak_reference",
+        ),
+        "two_rows": with_columns(
+            vcf(tmp_path / "two.vcf", ["1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t0/1", "1\t100\t.\tA\tG\t.\tPASS\t.\tGT\t1/1"]),
+            callset_type="wgs", absence_means="weak_reference",
+        ),
+    }
+
+
+def test_every_snv_only_panel_reading_is_unchanged_by_rm405(tmp_path: Path) -> None:
+    """RM405 takes nothing from an SNV panel. Nine facet shapes over the same eight `A` > `G` sites: a
+    whole genome under each silence rule, a callset of unknown silence, an exome, an array, a gVCF with a
+    `ref` block, an indel-only facet, rows that failed their filters, and two usable rows at one site.
+    No site reads `panel_ref_mismatch`, and none of them loses a count."""
+    got = {}
+    for name, loaded in snv_shapes(tmp_path).items():
+        read = read_site_genotypes(loaded, facet_of(loaded), SNV_PANEL)
+        got[name] = list(zip(read["count"].to_list(), read["basis"].to_list(), strict=True))
+    assert got == {name: [CODES[code] for code in codes.split()] for name, codes in SNV_READINGS.items()}
+    assert not any(basis == SiteBasis.PANEL_REF_MISMATCH.value for sites in got.values() for _, basis in sites)

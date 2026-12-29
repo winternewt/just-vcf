@@ -761,6 +761,158 @@ What differs, and stays (D24):
 | "Read as European" before the mixture answers | built in | not here | a gate, RM396 |
 | How many sources | three | two to eight, any groups of the panel | the method is not tied to Europe |
 
+## Counts panels built from the real sources (RM402)
+
+RM393 brought the layout above and `build_counts_panel`, tried on made-up people; these are the four panels built
+from the sources themselves. **None is committed or shipped**, and none is in `assets/`: the sources' terms are
+unreviewed, so each panel's metadata names its source with `licence_reviewed` false. They are rebuilt with
+`scripts/ancestry_hgdp_panels.py` and `scripts/ancestry_aadr_counts_panels.py`, which hold the paths and the stages;
+the rules are the library's, in `just_vcf.ancestry.hgdp` and `just_vcf.ancestry.aadr_sources`. That split is
+deliberate: `build_counts_panel` is library API, and the choice of people, sites and groups is a rule that a test
+can pin, while which disk a release sits on is not.
+
+### Reading many people at once out of a PLINK 2 fileset
+
+polars-bio reads a fileset one sample at a time. Measured on the 84.3M-variant HGDP+1kGP `.pgen` (2026-12-28,
+`POLARS_MAX_THREADS=2`, nice 18): `register_pgen` with **one** sample took 472 s and 5.09 GB of resident memory
+before a row was read, because it parses the whole `.pvar` at every registration; a `LIMIT 2000` query after it then
+ran at 364 variants a second, so one pass over the fileset would be about 64 hours for that one person. A
+registration naming all **3,942** samples had not finished after 35 minutes and was stopped. For 3,330 people that
+road does not exist.
+
+So `just_vcf.loaders.pgen_records` reads the `.pgen`'s own record index and seeks to the records a panel asks for,
+decoding each one for everybody at once. On the same machine it read **265,272 chosen sites for 3,001 people in
+368 s** (about 0.9 ms a variant, every person included), after 95 s to build the index of 84,325,213 records
+(930 MB of arrays). Only records that carry their genotypes on their own are decoded; 5,776,977 of the fileset's
+records (6.9 %) are difflists against the variant before them, which a seeking reader cannot follow without an
+unbounded walk back, and those are left out of the choice. `tests/test_pgen_records.py` checks every representation
+against what polars-bio reads from the same bytes, over 40 people of a synthetic fileset.
+
+### HGDP + 1000 Genomes (`hgdp_1kgp_world` and `hgdp_1kgp_europe`, GRCh38)
+
+The PGS Catalog's `pgsc_HGDP+1kGP_v1`, gnomAD v3.1.2's joint call: 3,942 people, GRCh38. 612 are left out by the
+release's own `GRCh38_HGDP+1kGP.king.cutoff.out.id`, and 329 more — a tenth of each region, drawn with a fixed seed —
+are **held out** and named in each panel's `parameters.held_out`, so RM394 and RM396 have people the panels have
+never seen. 3,001 are counted.
+
+The sites, each rule in order (`choose_sites`, measured 2026-12-29):
+
+| | |
+|---|---|
+| variants in the fileset | 84,325,213 |
+| autosomal one-base SNVs, not A/T or C/G, outside the masked stretches, `.pvar` AF 0.05 to 0.95 | 5,734,872 |
+| the record stands on its own | 5,414,527 |
+| one record a position | 5,409,301 |
+| one site per 10 kb stretch, the commonest of it | 265,272 |
+| its own people read 98 % of the alleles and the minor allele is 5 % or commoner | 243,554 (world), 243,070 (Europe) |
+
+The masked stretches are the six long-range-linkage and structurally hard regions just-dna-lite masks. **There is no
+LD pruning**: lite prunes with `plink2 --indep-pairwise`, which is not a dependency here, and the 10 kb spacing
+stands in for it; the panels' `parameters.pruning` says so.
+
+| Panel | Groups | People | Sites |
+|---|---|---|---|
+| `hgdp_1kgp_world` | the `.psam`'s six regions: AFR 616, AMR 369, CSA 611, EAS 662, EUR 601, MID 142 | 3,001 | 243,554 |
+| `hgdp_1kgp_europe` | lite's European classes: CEU_GBR 190, TSI 102, IBS 97, FIN 89, French 23, Russian 23, Basque 21, Sardinian 20, Adygei 13, Orcadian 13, Bergamo 10 | 601 | 243,070 |
+
+`CSA` folds onto SAS and `MID` onto nothing: 1000 Genomes sampled no Middle Eastern group, so none of its five
+continental names stands for one. lite's class table names `BergamoItalian`; this release's `.psam` spells the same
+HGDP sample `Italian`, which is what is mapped onto `Bergamo`. A class with fewer than 8 unrelated people left is no
+class, as there.
+
+**Time and memory** on this machine (nice 18, `POLARS_MAX_THREADS=4`, beside two other test runs): the sites 732 s
+and 1.9 GB resident; the genotypes 368 s, a 796 MB matrix on disk; both panels written in 143 s. Each `ref` was
+checked against GRCh38 in the refget store, and the collection is in each panel's `ref_collection`.
+
+### AADR v66.p1 (`aadr_ancient_sources` and `aadr_archaic`, GRCh37)
+
+From the release's **1240K** files, not Human Origins: Vindija is read at 1,061,414 of the 1240K sites and a quarter
+as many of the Human Origins ones. The source groups and the archaic genomes are ported from just-dna-lite
+(docs/PROVENANCE.md); what changed is in `just_vcf.ancestry.aadr_sources`' docstring, and chiefly this: v66.p1
+splits v62's group labels, so each source's pattern matches the release's own spelling.
+
+**The build states GRCh37, as the `.snp` writes it, and lifts nothing.** lite carries its markers to GRCh38 while
+building. Here the two panels are built on the assembly their source is on, and a second pair is made from them by
+`just_vcf.ancestry.panel_lift.lift_counts_panel`, which carries the positions with this repository's own
+`lift_positions` and says what the lift lost (below). Each panel names its own assembly, and a facet is matched on
+that: put to the GRCh37 pair, the public genome of Zenodo 19487816 (GRCh38) answered `assembly_mismatch` for both
+methods, which is the right answer and not a result.
+
+| Panel | Groups | Sites | Built in |
+|---|---|---|---|
+| `aadr_ancient_sources` | `whg` 122, `farmer` 237, `steppe` 217 people, 575 of the 576 pseudo-haploid | 212,648 | 108 s |
+| `aadr_archaic` | `vindija` (Vindija.DG), `altai` (AltaiNeanderthal_snpAD.DG), `chimp` (Chimp.REF), `africa` (120 of the 126 Yoruba and YRI) | 185,950 | 55 s, peak 2.89 GB |
+
+Who the sources hold, rule by rule: of 23,089 individuals, 21,640 pass the assessment, 18,535 are read at 100,000
+autosomal 1240K sites or more, 17,474 have a group label with no QC qualifier, and 576 match one of the three
+patterns inside its years, once each. The ancient panel keeps transversions only (ancient-DNA damage imitates C>T
+and G>A): 213,539 of the autosomal, non-palindromic, reference-matched sites, of which 212,648 have at least 20
+alleles in every source. The archaic panel keeps the 1,008,055 sites all three genomes read, cut to the 185,950
+where Altai and the chimpanzee differ and the baseline has 50 alleles or more — lite's panel from v62.0 kept
+185,779, which is near enough to be worth saying and is not the same set.
+
+**To GRCh38, by our own liftover** (2026-12-29, UCSC's `hg19ToHg38.over.chain.gz`, each new `ref` read from the
+GRCh38 collection of the refget store). A site is dropped where it does not lift, lands on another chromosome,
+lands on the minus strand, or lands where another site lands; where the target's base is the panel's `alt` the two
+change places and every group's `ac` becomes `an - ac`. Nothing is complemented and no count is invented.
+
+| Panel | Sites, GRCh37 → GRCh38 | Did not lift | Another chromosome | Minus strand | Alleles changed places | Neither allele the base there |
+|---|---|---|---|---|---|---|
+| `aadr_ancient_sources` | 212,648 → 212,431 | 84 | 30 | 103 | 372 | 0 |
+| `aadr_archaic` | 185,950 → 185,856 | 52 | 0 | 42 | 272 | 0 |
+
+That no site lost its alleles at the target base is worth saying: a lift that had gone to the wrong places would
+show there first. Each lifted panel's `parameters` carry `lifted_from`, `lift_chain`, `lift_dropped` and
+`lift_swapped`, so it never reads as a panel built on GRCh38.
+
+**Six baseline people are held out** of the archaic panel's counts (`B_Yoruba-3.DG`, `NA18489.DG`, `NA18873.DG`,
+`NA19108.DG`, `NA19185.DG`, `S_Yoruba-2.DG`), because everyone in a panel is pulled towards their own group and a
+share measured on one of them would not be a stranger's.
+
+### The first use of them (2026-12-29)
+
+`scripts/ancestry_panel_first_use.py` writes a named individual of the release out as a GRCh37 VCF over the 1240K
+sites they were read at, loads it through `just_vcf.load`, and puts it to both AADR panels. Nothing below was tuned:
+the panels were built once and these are the first numbers they gave.
+
+| Person | `ancient_mixture` over farmer / steppe / whg | distance | heterozygosity excess | `f4_ratio` Neanderthal share |
+|---|---|---|---|---|
+| `S_Sardinian-1.DG` | 0.746 / 0.133 / 0.121 | 0.049 | −0.033 | 0.0191 ± 0.0034 |
+| `S_French-1.DG` | 0.505 / 0.387 / 0.108 | 0.046 | −0.036 | 0.0164 ± 0.0034 |
+| `B_French-3.DG` | 0.408 / 0.451 / 0.140 | 0.008 | −0.003 | 0.0135 ± 0.0033 |
+| `S_Orcadian-1.DG` | 0.389 / 0.492 / 0.119 | 0.020 | −0.005 | 0.0180 ± 0.0031 |
+| `S_Russian-1.DG` | 0.327 / 0.523 / 0.150 | 0.020 | −0.007 | 0.0196 ± 0.0033 |
+| `B_Yoruba-3.DG` (held out) | `no_fit` | 0.373 | 0.048 | 0.0012 ± 0.0022 |
+| `NA18489.DG` (held out) | `no_fit` | 0.372 | 0.042 | −0.0001 ± 0.0022 |
+| `NA18873.DG` (held out) | `no_fit` | 0.368 | 0.043 | 0.0010 ± 0.0022 |
+| `NA19108.DG` (held out) | `no_fit` | 0.378 | 0.036 | 0.0014 ± 0.0023 |
+| `NA19185.DG` (held out) | `no_fit` | 0.367 | 0.046 | −0.0038 ± 0.0023 |
+| `S_Yoruba-2.DG` (held out) | `no_fit` | 0.374 | 0.043 | 0.0003 ± 0.0023 |
+| `Chagyrskaya8.DG` | `no_fit` | 1.500 | −0.953 | 1.0002 ± 0.0016 |
+| `Denisova3_snpAD.DG` | `no_fit` | 1.520 | −0.960 | 0.2399 ± 0.0056 |
+
+What that says, and what it does not:
+
+- **The sanity check holds.** Every one of the six held-out Yoruba is within two standard errors of a zero
+  Neanderthal share, and every present-day European is between 1.4 and 2.0 %. The Europeans sit a little under the
+  2 % usually quoted; nothing here was moved towards it, and whether the gap is the panel, the sites or the ratio is
+  not settled by these runs.
+- **The two Neanderthal checks come out where just-dna-lite's did**: Chagyrskaya 100.0 % and Denisova 24 %, which
+  are the numbers its docs give for the same two genomes on its own v62.0 panel. That is a check of the port, not of
+  the truth of either number.
+- **The mixtures fall where the published pattern falls**: the Sardinian is farmer-heavy with little steppe, the
+  steppe share rises north and east (Orcadian 0.49, Russian 0.52), and every European fits inside the limit
+  (distance 0.008 to 0.049, under 0.06). The Sardinian's 0.133 steppe is higher than the literature's near-zero;
+  again, not tuned, and the panel states the limit it was measured against, not these numbers.
+- **The refusals are right.** A Yoruba is no mixture of three European ancient sources and gets `no_fit` at a
+  distance of about 0.37; the two archaic genomes get `no_fit` at about 1.5 with a heterozygosity excess near −0.95,
+  which is what a genome called from one read a site looks like.
+- **The public genome, on the lifted panels.** Zenodo 19487816's `SIMHIFQTILQ.hard-filtered.vcf.gz` is a GRCh38
+  whole genome. Put to the GRCh37 panels it answers `assembly_mismatch` for both methods; put to the GRCh38 pair
+  carried there by our own liftover it gives farmer 0.495 ± 0.015, steppe 0.424 ± 0.016, whg 0.081 ± 0.011, at a
+  distance of 0.013, fit `inside`; and a Neanderthal share of **0.0209 ± 0.0033**. That is the 2 % the check looks
+  for, on a whole genome read through the shipped surface, with a panel this repository built and lifted.
+
 ## How the panels are checked
 
 `tests/test_ancestry_panels.py`, opt-in through `JUST_VCF_ANCESTRY_DIR`, draws 12 people a group from the panel's own factors and

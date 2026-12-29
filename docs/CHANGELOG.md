@@ -10,9 +10,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   rows or a gVCF, or state what its silence means (`load_rows` with `absence_means="weak_reference"` and `variant_classes`) where you know the
   sites left out were looked at; estimate a lifted genome before its lift. Released versions through 0.2.2 read such a
   file only where the person carries `alt`, leaned towards the group that carries it more often, and 0.2.2 gave no sign of
-  it. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, `infer_ancestry` named the
-  wrong one for 18 of 20 people and `prive_proportions` for all 20; of 56 real people cut to their variants, 11 changed
-  broad group on `1000g`. Files that write their `0/0` rows, gVCFs, arrays and
+  it. On real public files: GIAB's HG002 lifted to GRCh38 changed broad group on `hgdp_1kg` and kept it on `1000g`;
+  exomes read too few sites for `infer_ancestry`, and the two compared kept their group in `prive_proportions`, shares moved by about
+  0.1. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, they named the wrong one for
+  18 and 20 of 20 people. Files that write their `0/0` rows, gVCFs whose reference
+  blocks reach the panel's sites (Genos' exomes do not, and are declined), arrays and
   whole genomes whose silence reads as reference answer exactly as before. A `consensus` whose every estimate is unknown
   for this reason says `carriers_only` too, not `no_estimates`. `ANCESTRY_REASONS` gains the value (additive). How the check's
   cut was measured is in docs/ANCESTRY_PANELS.md, "Files that list only variants". Patch: a wrong answer corrected.

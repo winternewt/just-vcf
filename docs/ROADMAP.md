@@ -100,7 +100,7 @@ whether every number they fit is a single finite one (if not, their pm hears fir
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
 ## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
-**State:** building; the vote and the gates built on rm396-vote-gates (with RM402), the calibration on held-out people left · **Owner:** lead
+**State:** building; the vote and the gates on rm396-vote-gates, ancestry tests green on both majors; the calibration on held-out people left · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
 

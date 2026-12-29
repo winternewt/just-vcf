@@ -1429,10 +1429,16 @@ the measurement; the test itself ran at 0.1, and the shares recorded here are wi
   its restoration gates: a passing call within 10 kb, nothing dropped by the quality filter, and the hard-region
   mask. Here the facet's `absence_means` decides (charter invariant 11) and a region file is the caller's to pass
   (`exclude_regions`); what the two rules do case by case is "Absent sites" above. The shares differ by at most
-  0.017 in all; how much of that each rule accounts for was not measured.
+  0.017 in all; what the region mask accounts for is the next point.
 - **Both shares lean the same way**: ours gives `nfe` a little more and the small groups a little less on both
-  genomes. We read 5,162 and 6,508 more markers; whether they cause the lean was not tested (a run with
-  just-dna-lite's region map as `exclude_regions` would tell).
+  genomes. We read 5,162 and 6,508 more markers.
+- **Our reading hardly moves with just-dna-lite's region map** (RM403, measured 2026-12-30: the map,
+  `GRCh38_alllowmapandsegdupregions.bed.gz`, as `exclude_regions`; 6,835 sites out on each genome). `nfe` goes from
+  0.7947 to 0.7942 and from 0.6368 to 0.6355, and no share moves by more than 0.002. just-dna-lite's published
+  column left out the unlisted markers inside the map and kept the listed ones, and its shares moved by 0.009 and
+  0.008 when it left both out (0.783 to 0.792, 0.620 to 0.628). With both out on both sides `nfe` differs by 0.002
+  and 0.008, where the table has 0.012 and 0.017: about 0.009 of each difference goes with the mask, and what makes
+  the rest was not measured.
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
   passes the map as `exclude_regions`; the result counts the sites it took out (`n_sites_excluded_region`).

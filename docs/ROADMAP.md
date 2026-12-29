@@ -63,18 +63,6 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
-## RM390 — Held-out ancestry: each person's draw keyed by IID, and admixed held-out people read
-**State:** building; on branch worktree-agent-a7ee66c6fea07ea83, built, merges with RM393 (one full suite on both majors) · **Owner:** lead
-
-Severity: low · Status: not started; RM348's residuals (2026-12-27)
-
-(1) `range` and `curve` give each person their random sites by their place in the roster, so adding people redraws
-everyone and the tables in docs/ANCESTRY_PANELS.md change with no change to the code: key each draw by the IID (and the
-seed), test that a person's sites stay the same when others are added. (2) HG01881 (ACB, voted AFR by all 20 neighbours)
-sits at a distance ratio of 1.68 on `1000g`, a held-in person flagged at any cut below that: read more admixed held-out
-people (ACB, ASW, PUR, CLM, MXL on the release's KING-cut list) one at a time, as RM348 did, before saying whether an
-admixed person of a held population is flagged as a rule. Runner and queue: /cache/just-dna-cache/rm380/scripts/runner3.sh.
-
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
 **State:** building; built as layout version 0, merged with RM390 on merge-rm390-rm393, full suite next; frozen as version 1 once just-dna-compiler agrees · **Owner:** lead
 

@@ -193,7 +193,7 @@ carried sites still cover half the panel, which named a European as Middle Easte
 shape before the fix is released. just-prs pins `just-vcf<0.3`, so only a 0.2.3 reaches it.
 
 ## RM405 — A reference row of another REF is read as the panel's allele at an indel site
-**State:** building; built and green on both majors on rm405-panel-ref; the count of changed sites on real files left · **Owner:** lead
+**State:** unattended: the fix is on main (2c596d6); left: the count of changed sites on real files, and the two small proportion moves of RM399 read again · **Owner:** lead
 
 Severity: high · Status: not started; found while measuring RM399 (2026-12-29). Size: half a day.
 

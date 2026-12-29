@@ -99,17 +99,6 @@ records the module's version and `content_signature` in `sources`. Left before v
 whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
-## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
-**State:** building; built on worktree-agent-a837c240427adb851, merges with RM394 (one full suite on both majors) · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
-
-Behind `[ancestry]`, from AADR-derived counts: (1) least-squares shares over ancient sources with each source's sampling
-noise taken off, and a fit distance that says when no mix fits (lite's `ancient_mixture`); (2) an f4 ratio with a block
-jackknife and its error (its `neanderthal_share`). First check that the AADR release we read carries the archaic genomes
-and an outgroup the ratio needs; if not, say which file is needed and from where. Port, controls and done-when as
-RM394.
-
 ## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
 **State:** building; a builder ports the vote, the calibration and the gates onto the real panels · **Owner:** lead
 

@@ -2916,3 +2916,16 @@ person from outside the panel. Done when the two public genomes (Zenodo 18370498
 results on the same panel as a check of the port (D24: matching lite is not the goal); where our rule answers otherwise,
 ours stands, and the difference and its reason go in docs/ANCESTRY_PANELS.md, listed for lite.
 
+
+## RM395 — An ancient-source mixture with a fit check, and a Neanderthal share by f4 ratio
+**Ended:** 2026-12-29 · done in 933ed10, residuals: RM397, RM402
+**State:** building; built on worktree-agent-a837c240427adb851, merges with RM394 (one full suite on both majors) · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 3 (2026-12-27). Size: a day (a port since D22).
+
+Behind `[ancestry]`, from AADR-derived counts: (1) least-squares shares over ancient sources with each source's sampling
+noise taken off, and a fit distance that says when no mix fits (lite's `ancient_mixture`); (2) an f4 ratio with a block
+jackknife and its error (its `neanderthal_share`). First check that the AADR release we read carries the archaic genomes
+and an outgroup the ratio needs; if not, say which file is needed and from where. Port, controls and done-when as
+RM394.
+

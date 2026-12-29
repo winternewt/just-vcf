@@ -43,12 +43,12 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
-  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM390 and RM393 (4b0e578).
+  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM394 and RM395 (933ed10).
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
-- **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): landed: RM391 (5437421), RM392 (94ee88b), RM390 and RM393 (4b0e578); RM398 to RM400 2026-12-29; RM401 is unattended, RM402 building, RM403 after RM394, none of the three dated; RM394 and RM395 2026-12-30; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
-- **RM404, a fault in the released 0.2.2** (946eb61, urgent, the lead's): ancestry from a variants-only file of unstated silence leans to the wrong group. When it ships is desk #1494 (default 0.3.0, the lead recommends 0.2.3, deadline 2026-12-31). An answer the person gives in chat is relayed there first.
+- **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): landed: RM391 (5437421), RM392 (94ee88b), RM390 and RM393 (4b0e578), RM394, RM395, RM398 and RM400 (933ed10, a day early); RM399 2026-12-29; RM402 is built and merges with RM396 and RM404; RM401 and RM403 are unattended; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
+- **RM404, a fault in the released 0.2.2** (946eb61, urgent, the lead's): ancestry from a variants-only file of unstated silence leans to the wrong group; 0.2.2 gives no sign (no `within_panel` there), the 18 of 20 is a made-up worst case, real files not measured. When it ships is desk #1494 (default 0.3.0, the lead recommends 0.2.3, deadline 2026-12-31). An answer the person gives in chat is relayed there first.
 - **Dates ahead:** 2026-12-30 (RM393 looked at again: frozen as version 1 after the person answers on the people file), 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 

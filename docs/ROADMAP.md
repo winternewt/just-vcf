@@ -227,6 +227,21 @@ Two runs of the same check belong here, since each costs a whole genome: with ju
 `exclude_regions`, to learn whether its mask explains the 0.017 between its shares and ours (a cause supposed, not measured),
 and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
 
+## RM404 — Released in 0.2.2: an ancestry answer from a variants-only file leans to the wrong group
+**State:** urgent · **Owner:** lead
+
+Severity: high · Status: not started; found by the review of RM394 and RM395 (2026-12-29). Size: half a day.
+
+`infer_ancestry` and `prive_proportions` read a file that lists only the person's variants, and does not say what its silence
+means (an exome, a lifted or imputed file, one of unknown type), only where the person carries `alt`. Reproduced on the
+v0.2.2 source with 20 made-up people of one of two close groups (Fst 0.01), the other carrying `alt` 8 % more often: the
+nearest neighbours named the wrong group for 18 of 20 and Privé's method for all 20; read whole, none. With the groups far
+apart the name stays right and a share drops from 0.99 to 0.90. `within_panel` was False for all 20, which warns of it;
+Privé's method says nothing. The fix is the shared check of RM394 and RM395: such a file gets no answer, reason
+`carriers_only` (charter invariant 9: a reading that cannot be made is unknown). A file that writes its `0/0` rows, or whose
+silence reads as reference, answers as before. Its 75 % cut was chosen, not measured: measure it here on real exome, lifted
+and imputed files where public ones are at hand. A changed answer in a released function, so CHANGELOG says so first.
+
 ## RM316 — VRS 2.1 takes the smallest repeat unit; our insertion ids are VRS 2.0's
 **State:** waits until 2027-01-15: the vrs-python release cut from its `v3` branch, which https://github.com/ga4gh/vrs-python/pull/690 (open 2026-12-16) targets, not `main` (the pm, 2026-12-23), so a 2.4.0 may come without VRS 2.1; looked at again then · **Owner:** lead
 

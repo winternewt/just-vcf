@@ -21,8 +21,10 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `resolve_ref`) is read from its haplotype letters as it always was, and a row whose REF states no base keeps
   `ref_unstated`. What a caller sees instead: on a panel holding indels — Privé's does — some sites that carried a
   count now carry none, so `n_sites_observed` falls, `n_sites_panel_ref_mismatch` rises, `n_sites_used` and
-  `coverage` fall, and a proportion computed from those sites moves. An SNV-only panel reading is unchanged: at an SNV
-  site every row that was usable already spelled the site's one-base REF. Touches `just_vcf.site_genotypes`,
+  `coverage` fall, and a proportion computed from those sites moves. Where the panel's two alleles and the row's REF are each one
+  base the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
+  SNV-only panel's reading is unchanged, a site whose reference allele is not the assembly's included (Privé's
+  reference has 252). Touches `just_vcf.site_genotypes`,
   `just_vcf.ancestry.sites`, `ancestry.prive`, `ancestry.pca`, `ancestry.frequency`, `ancestry._counts_reading`,
   `ancestry.result`, and through `read_site_genotypes` also `just_vcf.relatedness`, which reads only sites with a
   count and so loses those sites. Released in 0.2.2 and therefore in every ancestry estimate made over a panel
@@ -74,8 +76,36 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `fit_temperature` (a golden-section search on the log of the temperature, no random start),
   `mean_log_loss`, `accuracy` and `calibration_error`, the expected error of the leading probability — over
   score matrices a caller has already computed, so the same four serve the vote and `classify_frequency`
-  alike. **No number has yet been fitted on held-out people and written into a panel**: the panels this
-  repository builds state none, so the vote's temperature is 1.0 and it has no distance cut. Minor.
+  alike. `vote_reading` is the vote's whole arithmetic over one genome's dosages and `genotype_log_tables`
+  with `group_log_likelihoods` the classifier's, both public, so a calibration run fits on the numbers the
+  library itself makes; `panels.restate_fitted` and `pca.restate_fitted` put a measured number back into a
+  panel already on disk, changing nothing else about it (a counts panel's `content_sha256` is recomputed, so
+  it still checks out; a panel `load_panel` refuses is refused before anything is written, and a method stated
+  twice is refused in either kind of panel). `fit_temperature` refuses an answer at an end of its bracket. A
+  panel's fitted temperature and cut are read only at the axes, neighbours and resolution they were measured at;
+  at others the temperature is 1.0 and there is no cut. `parents_one_population` has no default limit and answers
+  unknown (`no_limit`) without one. A `consensus` reads the vote's `fits_a_group` as it reads `within_panel`, so a
+  vote close to no group is set aside beside one within its panel's range. Minor.
+
+- **The HGDP+1kGP panels state the numbers they are fitted with, measured on 329 people they have never
+  seen** (RM396 item 2, `scripts/ancestry_calibrate.py`). RM402 holds a tenth of each region out of every
+  panel it builds; those people are read again out of the `.pgen`, the 329 are split by sorted IID into a
+  fitting half of 165 and a reporting half of 164, and every figure is given on the half it was not fitted
+  on. A new reference-PCA panel, `hgdp_1kgp_pca` on GRCh38, is built from the 3,001 counted people alone
+  (48,711 sites, 71 populations, leave-one-out broad-group accuracy 0.9933 against the installed
+  `hgdp_1kg` panel's 0.9940), because the installed one holds all 329 and a temperature fitted on it would
+  be fitted on people who shaped its axes. The vote takes temperature **0.553** and a distance cut of
+  **7.008**: on the reporting half the calibration error falls from 0.401 to **0.062** and the log loss from
+  1.351 to 0.787, with top-1 0.768 and the broad group 0.982 — top-1 cannot move with a temperature and does
+  not. `classify_frequency` takes temperature **3,299** with a prior of **2** alleles on `hgdp_1kgp_world`
+  (top-1 0.945, calibration error 0.055 to **0.034**) and **199** with a prior of **100** on
+  `hgdp_1kgp_europe` (top-1 0.886, 0.114 to **0.069**); its untempered loss of 38 and 62 nats is what a
+  log-likelihood summed over a quarter of a million linked sites does, which is why the default of 1.0 only
+  orders the groups. just-dna-lite's own vote on its own panel and 3,329 people reads 0.868, 0.994 and 0.024
+  with a temperature of 0.4467 and a cut of 7.68: the two fitted numbers land close, the three measures do
+  not, and the reasons that can be supported — a different site list with no LD pruning, and 164 people
+  against 3,329 — are in docs/ANCESTRY_PANELS.md, with what is only supposed marked as such. No panel is
+  committed or shipped. Minor.
 
 - **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
   and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each

@@ -135,3 +135,12 @@ def test_every_names_each_refusing_gate() -> None:
     combined = every(gates)
     assert combined.answer is False
     assert "reads_as_european" in combined.detail
+
+
+def test_an_excess_without_a_limit_is_unknown_whatever_its_sign() -> None:
+    answered = dict(shares={"a": 1.0}, errors={"a": 0.01}, low={"a": 0.98}, high={"a": 1.0}, fit="inside",
+                    distance=0.01, distance_limit=0.06)
+    for excess in (-0.01, 0.0057):
+        gate = parents_one_population(_ancient(**answered, heterozygosity_excess=excess))
+        assert gate.answer is None and gate.reason == "no_limit"
+        assert gate.measured == {"heterozygosity_excess": excess}

@@ -506,6 +506,36 @@ def load_panel(panel_dir: Path, panel: str, assembly: str, *, reference: Referen
     return AncestryPanel(metadata=metadata, table=table, people=people)
 
 
+def restate_fitted(panel_dir: Path, panel: str, assembly: str, fitted: Sequence[FittedNumbers]) -> AncestryPanel:
+    """Replace the numbers a panel states as fitted, and change nothing else about it.
+
+    A temperature or a prior weight is measured on people held out of the panel, which means after the panel
+    exists (`scripts/ancestry_calibrate.py`); this is how the measurement gets back into the file. Only the
+    metadata is rewritten — the tables, their hashes, `ref_collection` and every parameter stay as they are —
+    and `content_sha256` is recomputed over the result, so the panel still checks out. `fitted` replaces what
+    is there rather than adding to it, so a run that fits two methods states both.
+
+    The file is written under a temporary name and moved over the old one. Refuses, writing nothing, whatever
+    `load_panel` would refuse.
+    """
+    # Checked whole before anything is written: the new hash must never be put over a file that was changed
+    # after it was written, nor over tables the metadata does not describe.
+    load_panel(panel_dir, panel, assembly)
+    paths = panel_files(panel_dir, panel, assembly)
+    raw = json.loads(paths["metadata"].read_text(encoding="utf-8"), parse_constant=_refuse_constant)
+    raw["fitted"] = [numbers.model_dump(mode="json") for numbers in sorted(fitted, key=lambda f: f.method)]
+    raw["content_sha256"] = metadata_sha256(raw)
+    _validated(_dump(raw), "the metadata")
+    temporary = paths["metadata"].with_name(f".{paths['metadata'].name}.tmp-{os.getpid()}")
+    try:
+        temporary.write_text(_dump(raw), encoding="utf-8")
+        os.replace(temporary, paths["metadata"])
+    finally:
+        temporary.unlink(missing_ok=True)
+    logger.info("panel %s on %s: %d fitted entries restated", panel, assembly, len(raw["fitted"]))
+    return load_panel(panel_dir, panel, assembly)
+
+
 def _refuse_constant(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 

@@ -60,6 +60,9 @@ def fit_temperature(
 
     Accuracy does not move with the temperature at all — the ranking of the groups is unchanged — so a fit can
     only be judged by the loss and the calibration error, which is why both are reported beside it.
+
+    A search that ends at `low` or `high` found the bracket's end, not a minimum, and is refused: summed
+    log-likelihoods over many sites need temperatures in the hundreds or thousands, so pass a wider bracket.
     """
     if np.asarray(scores).shape[0] == 0:
         raise ValueError("no people to fit a temperature on")
@@ -77,7 +80,10 @@ def fit_temperature(
             left, first, loss_first = first, second, loss_second
             second = left + inverse_phi * (right - left)
             loss_second = mean_log_loss(scores, truth, math.exp(second))
-    return math.exp((left + right) / 2.0)
+    fitted = math.exp((left + right) / 2.0)
+    if fitted <= low * 1.01 or fitted >= high * 0.99:
+        raise ValueError(f"the temperature came back at {fitted:.4g}, an end of the bracket {low:g} to {high:g}: widen it")
+    return fitted
 
 
 def accuracy(scores: np.ndarray, truth: np.ndarray) -> float:

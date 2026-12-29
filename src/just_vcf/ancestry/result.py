@@ -93,7 +93,8 @@ FITS_REASONS: frozenset[str] = frozenset({"no_distance_limit"})
 """Why an answered `pca_weighted_vote` estimate says neither that it fits a group of the panel nor that it
 fits none (`fits_reason`). Grows additively.
 
-- `no_distance_limit`: neither the caller nor the panel states a cut for this panel and this method. A cut is
+- `no_distance_limit`: neither the caller nor the panel states a cut for this panel and this method, read on
+  the axes, neighbours and resolution it was fitted at. A cut is
   a quantile of that panel's own people's distances and means nothing on another, so none is assumed.
 """
 
@@ -142,7 +143,7 @@ class WitnessReading(BaseModel):
     """Over the five continental groups, summing to 1; empty for a reading left out because none of its
     groups folds onto one of them."""
     within_panel: bool | None = None
-    """The estimate's `within_panel`: False where the person lies beyond the range of that panel's own people
+    """The estimate's `within_panel` (a `pca_weighted_vote`'s `fits_a_group`): False where the person lies beyond the range of that panel's own people
     of the group it named, so this reading says where they lie nearest, not that the panel holds their group."""
 
     @field_validator("reading")
@@ -269,7 +270,8 @@ class AncestryEstimate(BaseModel):
     On a consensus, the Kleene AND of its answered estimates': False where any is False, True where all
     are True, None otherwise."""
     within_panel_reason: str | None = None
-    """`pca_knn` only: why an answered estimate's `within_panel` is None (`WITHIN_PANEL_REASONS`). Null
+    """Why an answered `pca_knn` estimate's `within_panel` is None (`WITHIN_PANEL_REASONS`); a `pca_weighted_vote`,
+    which has its own test (`fits_a_group`), always says `not_requested`. Null
     when it is True or False, and on an estimate that did not answer."""
 
     n_axes_read: int | None = None

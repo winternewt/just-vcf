@@ -91,9 +91,10 @@ def consensus(
     view. Read `probabilities` as relative support, not as calibrated probabilities.
 
     Unknown estimates contribute nothing (an estimate that could not run is not evidence). With no
-    answered estimate the result is unknown (`no_estimates`); with no reading that folds onto a
-    continental group, `no_continental_groups`. A consensus is not taken as an estimate to combine: pass
-    the estimates it was made of.
+    answered estimate the result is unknown: `carriers_only` where every estimate is unknown for that reason
+    (the file lists variants alone, RM404), else `no_estimates`. With no reading that folds onto a
+    continental group it is `no_continental_groups`. A consensus is not taken as an estimate to combine:
+    pass the estimates it was made of.
     """
     if any(estimate.method == "consensus" for estimate in estimates):
         raise ValueError("a consensus is not combined again: pass the estimates it was made of")
@@ -120,7 +121,7 @@ def consensus(
             method="consensus",
             panel=panels,
             facet_ids=facet_ids,
-            reason="no_estimates",
+            reason="carriers_only" if reasons == ["carriers_only"] else "no_estimates",
             detail=f"none of {len(estimates)} estimates answered ({', '.join(reasons) or 'none given'})",
             filtered_absence_facets=filtered,
         )

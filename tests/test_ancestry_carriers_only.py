@@ -1,0 +1,164 @@
+"""A file that lists only a person's variants, and does not say what its silence means, gets no ancestry answer (RM404).
+
+0.2.2 read such a file only where the person carries `alt`, and named the group that carries `alt` more often. The panel
+is made of two close groups, `alt` a little more common in one of them, and a third far off. Every person is drawn
+from the first by its true frequencies, so the right answer is the parameter they were drawn by.
+"""
+
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+np = pytest.importorskip("numpy")
+pytest.importorskip("threadpoolctl")
+
+from just_vcf import FACETS, Loaded, load_rows  # noqa: E402
+from just_vcf.ancestry import (  # noqa: E402
+    AncestryEstimate,
+    build_pca_panel,
+    build_prive_reference,
+    consensus,
+    infer_ancestry,
+    pca,
+    prive,
+    prive_proportions,
+)
+from just_vcf.ancestry._projection import build_reference_pca  # noqa: E402
+from just_vcf.schema import BLOCKS, conform  # noqa: E402
+
+N_SITES = 16_000
+N_REFERENCE = 100
+N_PEOPLE = 10
+CHROMS = ("1", "2", "3", "4", "5", "6", "7", "10")
+SPACING = 40_000
+GROUPS = {"AFR": "Africa (West)", "EAS": "Japan", "EUR": "Italy"}
+"""The group people are drawn from, its close neighbour with more `alt`, and one far off, as each panel spells them."""
+OWN, OTHER = "AFR", "EAS"
+
+
+def _drift(rng: np.random.Generator, parent: np.ndarray, fst: float) -> np.ndarray:
+    """Balding and Nichols: the frequencies of a population drifted from `parent` by `fst`."""
+    scale, parent = (1 - fst) / fst, np.clip(parent, 0.001, 0.999)
+    return rng.beta(parent * scale, (1 - parent) * scale)
+
+
+class World:
+    """Both panels on the same sites, and people of `OWN`."""
+
+    def __init__(self, panel_dir: Path, n_people: int = N_PEOPLE) -> None:
+        rng = np.random.default_rng(7)
+        ancestor = rng.beta(0.5, 1.5, N_SITES)
+        truth = np.stack([_drift(rng, ancestor, 0.01), np.clip(_drift(rng, ancestor, 0.01) * 1.08, 0, 1), _drift(rng, ancestor, 0.12)])
+        genotypes = np.hstack([rng.binomial(2, f[:, None], (N_SITES, N_REFERENCE)) for f in truth]).astype(np.int8)
+        varies = genotypes.std(axis=1) > 0
+        each = N_SITES // len(CHROMS)
+        self.sites = pl.DataFrame(
+            {"chrom": np.repeat(CHROMS, each), "pos": np.tile(np.arange(1, each + 1) * SPACING, len(CHROMS)), "ref": "A", "alt": "C"}
+        ).filter(pl.Series(varies))
+        truth, genotypes = truth[:, varies], genotypes[varies]
+        iids = [(group, i) for group in GROUPS for i in range(N_REFERENCE)]
+        labels = pl.DataFrame({"iid": [f"{g}{i}" for g, i in iids], "superpop": [g for g, _ in iids], "population": [g for g, _ in iids]})
+        self.dir = panel_dir
+        build_pca_panel(genotypes, self.sites, labels, panel="close", assembly="GRCh37", panel_dir=panel_dir)
+        loadings = build_reference_pca(genotypes, dim_ref=8).U[:, :16]
+        key = self.sites.select(
+            pl.col("chrom").alias("chr"), "pos", pl.col("ref").alias("a0"), pl.col("alt").alias("a1"), pl.format("rs{}", pl.int_range(1, pl.len() + 1)).alias("rsid")
+        )
+        key.with_columns(pl.Series(name, f) for name, f in zip(GROUPS.values(), truth, strict=True)).write_csv(panel_dir / "freqs.csv")
+        key.with_columns(pl.Series(f"PC{i + 1}", loadings[:, i]) for i in range(16)).write_csv(panel_dir / "loadings.csv")
+        build_prive_reference(panel_dir / "freqs.csv", panel_dir / "loadings.csv", panel_dir / "prive")
+        self.people = [rng.binomial(2, truth[0]) for _ in range(n_people)]
+
+    def rows(self, copies: np.ndarray, keep: np.ndarray) -> pl.DataFrame:
+        letters = [["A"] * (2 - n) + ["C"] * n for n in copies[keep].tolist()]
+        return self.sites.filter(pl.Series(keep)).select(
+            "chrom", pl.col("pos").cast(pl.UInt32), pl.col("ref").alias("source_ref"), pl.concat_list("alt").alias("alts"), gt_alleles=pl.Series(letters)
+        )
+
+    def listed(self, copies: np.ndarray, keep: np.ndarray | None = None, *, absence: str = "unknown", callset_type: str | None = None) -> Loaded:
+        """A person's file with rows at `keep`, by default only where they carry `alt`."""
+        keep = copies > 0 if keep is None else keep
+        return load_rows(self.rows(copies, keep), assembly="GRCh37", absence_means=absence, callset_type=callset_type, variant_classes=["snv", "indel"])
+
+    def estimates(self, loaded: Loaded) -> tuple[AncestryEstimate, AncestryEstimate]:
+        return infer_ancestry(loaded, self.dir, "close", jackknife=False), prive_proportions(loaded, self.dir / "prive", n_bootstrap=0)
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory: pytest.TempPathFactory) -> World:
+    return World(tmp_path_factory.mktemp("close"))
+
+
+@pytest.mark.parametrize("callset_type", ["wes", "imputed", "wgs", None])
+def test_a_list_of_variants_with_an_unknown_silence_gets_no_answer(world: World, callset_type: str | None) -> None:
+    """An exome, an imputed file, a lifted genome and a callset of unknown type; the consensus says the same reason."""
+    copies = world.people[0]
+    loaded = world.listed(copies, callset_type=callset_type)
+    answers = world.estimates(loaded)
+    for answer in (*answers, consensus(answers)):
+        assert not answer and answer.reason == "carriers_only", answer.method
+        assert answer.estimate is None and answer.proportions is None and answer.probabilities == {}
+    for answer in answers:
+        assert (answer.n_sites_observed, answer.n_sites_used) == (int((copies > 0).sum()),) * 2
+        assert f"{int((copies == 0).sum())} usable sites have no row" in answer.detail
+        assert " 0 are homozygous reference" in answer.detail
+
+
+def test_such_a_list_named_the_wrong_one_of_two_close_groups(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """0.2.2's fault, shown with the check alone taken away: read whole every person is named their own group, and the
+    same people's lists of variants are named the other one for most."""
+    whole = [world.estimates(world.listed(copies, absence="weak_reference")) for copies in world.people]
+    assert [(knn.estimate, qp.estimate) for knn, qp in whole] == [(OWN, GROUPS[OWN])] * N_PEOPLE
+    for module in (pca, prive):
+        monkeypatch.setattr(module, "panel_carriers_only", lambda *_: None)
+    silent = [world.estimates(world.listed(copies)) for copies in world.people]
+    assert sum(knn.estimate == OTHER for knn, _ in silent) > N_PEOPLE / 2
+    assert sum(qp.estimate == GROUPS[OTHER] for _, qp in silent) > N_PEOPLE / 2
+
+
+def _file(world: World, kind: str, copies: np.ndarray) -> Loaded:
+    """One person's file of a kind that must answer. `typed` is half of the panel's sites, drawn without a look at the person."""
+    typed, everywhere = np.random.default_rng(404).random(copies.size) < 0.5, np.ones(copies.size, dtype=bool)
+    if kind == "writes 0/0 rows":
+        return world.listed(copies, everywhere, callset_type="imputed")
+    if kind == "writes 0/0 rows at half the sites":
+        return world.listed(copies, typed, callset_type="wes")
+    if kind == "array of half the sites":
+        rows = world.rows(copies, typed).select("chrom", "pos", "gt_alleles")
+        return load_rows(rows, assembly="GRCh37", callset_type="array")
+    if kind == "silence is reference":
+        return world.listed(copies, absence="weak_reference", callset_type="wgs")
+    assert kind == "gVCF"
+    listed = world.listed(copies)
+    facets = listed.facets.with_columns(pl.lit("blocks").cast(FACETS["absence_means"]).alias("absence_means"))
+    reference = world.sites.filter(pl.Series((copies == 0) & typed))
+    blocks = reference.lazy().select(
+        pl.lit(listed.facets.select("facet_id").collect().item()).alias("facet_id"), "chrom",
+        pl.col("pos").cast(pl.UInt32), pl.col("pos").cast(pl.UInt32).alias("end_pos"), pl.lit("ref").alias("kind"),
+    )  # fmt: skip
+    # Its variants at the sites the blocks do not reach are left out, as a caller that did not look there would.
+    calls = listed.calls.join(world.sites.filter(pl.Series(typed)).lazy().select("chrom", pl.col("pos").cast(pl.UInt32)), on=["chrom", "pos"], how="semi")
+    return Loaded(facets=facets, calls=calls, blocks=conform(blocks, BLOCKS))
+
+
+@pytest.mark.parametrize("kind", ["writes 0/0 rows", "writes 0/0 rows at half the sites", "array of half the sites", "silence is reference", "gVCF"])
+def test_a_file_that_shows_its_reference_sites_answers_as_before(world: World, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """The answer is the one the estimators give without the check, field by field."""
+    files = [_file(world, kind, copies) for copies in world.people[:3]]
+    checked = [world.estimates(loaded) for loaded in files]
+    for module in (pca, prive):
+        monkeypatch.setattr(module, "panel_carriers_only", lambda *_: None)
+    assert checked == [world.estimates(loaded) for loaded in files]
+    assert [(knn.estimate, qp.estimate) for knn, qp in checked] == [(OWN, GROUPS[OWN])] * 3
+
+
+def test_a_consensus_beside_an_answer_or_another_reason(world: World) -> None:
+    """A refused list says nothing against an estimate that answered, and beside another reason it is `no_estimates`."""
+    copies = world.people[0]
+    refused, answered = world.estimates(world.listed(copies))[0], world.estimates(world.listed(copies, absence="weak_reference"))[1]
+    assert consensus([refused, answered]).estimate == consensus([answered]).estimate == OWN
+    few = infer_ancestry(world.listed(copies), world.dir, "close", coverage_floor=0.99)
+    assert few.reason == "too_few_sites"
+    mixed = consensus([refused, few])
+    assert mixed.reason == "no_estimates" and "carriers_only, too_few_sites" in mixed.detail

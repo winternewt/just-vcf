@@ -28,6 +28,21 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   count and so loses those sites. Released in 0.2.2 and therefore in every ancestry estimate made over a panel
   holding indels. Minor (a new optional field; the changed reading is pre-1.0 and said here).
 
+- **`infer_ancestry` and `prive_proportions` now decline where they answered before: a file that lists only a person's
+  variants and does not say what its silence means (an exome, a lifted genome, an imputed file without its `0/0` rows, a
+  callset of unknown type) gets `carriers_only`, no group and no shares** (RM404). Instead, give the file with its `0/0`
+  rows or a gVCF, or state what its silence means (`load_rows` with `absence_means="weak_reference"` and `variant_classes`) where you know the
+  sites left out were looked at; estimate a lifted genome before its lift. Released versions through 0.2.2 read such a
+  file only where the person carries `alt`, leaned towards the group that carries it more often, and 0.2.2 gave no sign of
+  it. On real public files: GIAB's HG002 lifted to GRCh38 changed broad group on `hgdp_1kg` and kept it on `1000g`;
+  exomes read too few sites for `infer_ancestry`, and the three compared kept their
+  group in `prive_proportions`, shares moved by 0.08 to 0.20. In a made-up worst case, two close groups of which one carries `alt` 8 % more often, they named the wrong one for
+  18 and 20 of 20 people. Files that write their `0/0` rows, gVCFs whose reference
+  blocks reach the panel's sites (Genos' exomes do not, and are declined), arrays and
+  whole genomes whose silence reads as reference answer exactly as before. A `consensus` whose every estimate is unknown
+  for this reason says `carriers_only` too, not `no_estimates`. The check is RM395's, now read by all six estimators,
+  and its 75 % cut is measured (docs/ANCESTRY_PANELS.md, "Files that list only variants"): files to refuse gave 0.000 to
+  0.037, complete readings 0.96 or more. A wrong answer in a released function corrected.
 - **A frequency classifier and a group mixture, on a panel of the RM393 layout: `just_vcf.ancestry.classify_frequency`
   and `group_mixture`** (RM394, D21 step 2). The classifier gives the likelihood of a facet's genotypes under each
   group's allele frequencies, a small group's counts shrunk toward the mean of all of them by a prior worth so many

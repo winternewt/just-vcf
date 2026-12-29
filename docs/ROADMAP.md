@@ -126,7 +126,7 @@ majors pass and `import just_vcf` still works without numpy. Then tell lite's pm
 estimators; its retirement is theirs to schedule, after 0.3.0 is on PyPI.
 
 ## RM399 — Rows whose FILTER is not PASS in an ancestry reading: measure, then decide
-**State:** building; a builder measures it on the public genomes · **Owner:** lead
+**State:** blocked: desk #1505 (measured on four public files, branch rm399-filter-rows; default: the reading stays as it is) · **Owner:** lead
 
 Severity: low · Status: not started; RM392's residual (2026-12-28). Size: half a day.
 

@@ -5,7 +5,6 @@ Private to `ancestry.ancient` and `ancestry.f4`, but for `setting`, which `ances
 """
 
 import logging
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +14,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict
 
 from just_vcf.ancestry._projection import DEFAULT_MISSING
+from just_vcf.ancestry.fitted import fitted_setting
 from just_vcf.ancestry.panels import AncestryPanel
 from just_vcf.ancestry.sites import carriers_only, facet_of, panel_sites, site_dosages
 from just_vcf.loading import Loaded
@@ -102,19 +102,13 @@ class CountsReading:
 
 def setting(panel: AncestryPanel, method: str, name: str, given: float | None, default: float) -> tuple[float, str]:
     """A number that belongs to a panel and a method together, and where it came from: the caller, the panel's own
-    `fitted` numbers for the method, or this module's default. Each is one finite number, so that a panel can be stored
-    as a row a number (just-dna-compiler's tables); a limit that is no number would refuse nobody."""
-    if given is not None:
-        if not math.isfinite(given):
-            raise ValueError(f"{name} is {given}, not a finite number")
-        return given, "caller"
-    fitted = panel.fitted_for(method)
-    if fitted is None or name not in fitted.parameters:
-        return default, "default"
-    value = fitted.parameters[name]
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f"panel {panel.metadata.panel} states {name} for {method} as {value!r}, not a finite number")
-    return value, "panel"
+    `fitted` numbers for the method, or this module's default.
+
+    `panels.fitted_setting` is the rule; a reference-PCA panel reads its own numbers through the same one
+    (`pca.PcaPanel.vote_settings`, RM396), so the two kinds of panel cannot drift apart."""
+    value, source = fitted_setting(panel.fitted_for(method), panel.metadata.panel, name, given, default)
+    assert value is not None  # every default this module passes is a number
+    return value, source
 
 
 def genome_blocks(sites: pl.DataFrame, block_bp: int = BLOCK_BP) -> np.ndarray:

@@ -35,6 +35,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, ValidationError, field_validator, model_validator
 
 from just_vcf.ancestry.consensus import CANONICAL_SUPERPOPS, continental_of
+from just_vcf.ancestry.fitted import FittedNumbers, fitted_setting, settings_together
 from just_vcf.ancestry.pca import PcaPanel
 from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.reference import ReferenceStore
@@ -161,15 +162,6 @@ class PanelSource(_Model):
     licence_reviewed: bool
     """Whether someone read the source's terms for this use. A panel holding a source without a review is not to be
     published."""
-
-
-class FittedNumbers(_Model):
-    """Numbers fitted for one method on this panel. They belong to the two together and hold for no other panel."""
-
-    method: Text
-    parameters: dict[str, JsonValue] = Field(min_length=1)
-    basis: Text
-    """What they were measured on, or that they were chosen."""
 
 
 class PanelTable(_Model):

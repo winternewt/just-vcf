@@ -914,8 +914,8 @@ figures are its `restore` column in `docs/ancestry/gnomad_admixture.md` (measure
 
 So the port gives just-dna-lite's answer: the largest difference over both genomes and all eight groups is 0.017,
 against its own two readings of one genome (`restore` and `truncated`) differing by up to 0.10, and against
-bootstrap intervals about ±0.10 wide for a large share. `tests/test_ancestry_lite_mixture.py` pins it at 0.03,
-above what was measured and far below what would be a different answer.
+bootstrap intervals about ±0.10 wide for a large share. `tests/test_ancestry_lite_mixture.py` allows 0.03, a limit chosen after
+the measurement; the test itself ran at 0.1, and the shares recorded here are within 0.03.
 
 **Where the two differ, and why ours stands** (D24: matching just-dna-lite checks the port, it is not the goal):
 
@@ -924,11 +924,11 @@ above what was measured and far below what would be a different answer.
   absent and not restorable, 2 unreadable). On the DeepVariant genome, 250,236 against 243,728. The difference is
   its restoration gates: a passing call within 10 kb, nothing dropped by the quality filter, and the hard-region
   mask. Here the facet's `absence_means` decides (charter invariant 11) and a region file is the caller's to pass
-  (`exclude_regions`); what the two rules do case by case is "Absent sites" above. The shares move by at most
-  0.017 for it on these two genomes.
+  (`exclude_regions`); what the two rules do case by case is "Absent sites" above. The shares differ by at most
+  0.017 in all; how much of that each rule accounts for was not measured.
 - **Both shares lean the same way**: ours gives `nfe` a little more and the small groups a little less on both
-  genomes, which is what reading some 6,000 more sites as reference does to a fit whose other groups carry the
-  alternate allele more often.
+  genomes. We read 5,162 and 6,508 more markers; whether they cause the lean was not tested (a run with
+  just-dna-lite's region map as `exclude_regions` would tell).
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
   passes the map as `exclude_regions`; the result counts the sites it took out (`n_sites_excluded_region`).
@@ -936,7 +936,7 @@ above what was measured and far below what would be a different answer.
   the markers its file lists inside hard-to-read regions kept, which is our default reading. Its shipped model
   (`gnomad_mixture` version 3, its docs/ANCESTRY.md "The two public genomes") leaves those 3,246 and 3,323
   markers out and reads non-Finnish European 0.792 and 0.628 against our 0.795 and 0.637, Finnish 0.163 and
-  0.046 against 0.164 and 0.043: nearer still, and moved the way reading more sites as reference moves a fit.
+  0.046 against 0.164 and 0.043: nearer still, though by a reading we did not run.
 
 **The classifier could not be compared.** just-dna-lite's European model file (`european_population.npz`, 11
 European groups, 185,292 sites) is not on this machine — only its gnomAD marker table is — and nothing was

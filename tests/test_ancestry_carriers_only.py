@@ -13,7 +13,9 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("threadpoolctl")
 
-from just_vcf import FACETS, Loaded, load_rows  # noqa: E402
+from ancestry_drift import write_gvcf  # noqa: E402
+
+from just_vcf import FACETS, Loaded, load, load_rows  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     AncestryEstimate,
     build_pca_panel,
@@ -151,6 +153,42 @@ def test_a_file_that_shows_its_reference_sites_answers_as_before(world: World, m
         monkeypatch.setattr(module, "panel_carriers_only", lambda *_: None)
     assert checked == [world.estimates(loaded) for loaded in files]
     assert [(knn.estimate, qp.estimate) for knn, qp in checked] == [(OWN, GROUPS[OWN])] * 3
+
+
+def _partial(world: World, person: int, tmp_path: Path, *, of_reference: float = 1.0, of_any: float = 1.0) -> Loaded:
+    """A gVCF, read by `load`, with a record at `of_reference` of the person's reference sites and `of_any` of all sites."""
+    copies, draw = world.people[person], np.random.default_rng([404, person])
+    keep = ((copies > 0) | (draw.random(copies.size) < of_reference)) & (draw.random(copies.size) < of_any)
+    loaded = load(write_gvcf(tmp_path / f"{person}.g.vcf", "GRCh37", world.sites, copies, keep))
+    assert loaded.facets.select("absence_means").collect().item() == "blocks", "what no block covers is unknown"
+    return loaded
+
+
+@pytest.mark.parametrize("of_reference", [0.01, 0.25])
+def test_a_gvcf_with_blocks_at_few_of_the_reference_sites_gets_no_answer(world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, of_reference: float) -> None:
+    """just-dna-lite's shape (their issue 72): every variant is listed and `<*>` stands on some records alone, so the file
+    reads as a gVCF, its gaps are unknown, and its other records still cover a third or more of the panel, past the floors of
+    both estimators. The control takes the check away: the same files are then answered, and with a hundredth of the
+    reference sites most of the people are named the wrong group."""
+    files = [_partial(world, i, tmp_path, of_reference=of_reference) for i in range(5)]
+    for answers in map(world.estimates, files):
+        assert {answer.reason for answer in answers} == {"carriers_only"}
+        assert all(answer.n_sites_used > pca.DEFAULT_COVERAGE_FLOOR * world.sites.height for answer in answers), "no floor refuses it"
+    for module in (pca, prive):
+        monkeypatch.setattr(module, "panel_carriers_only", lambda *_: None)
+    unchecked = [world.estimates(loaded) for loaded in files]
+    assert all(answer for answers in unchecked for answer in answers)
+    if of_reference == 0.01:
+        assert sum(knn.estimate == OTHER for knn, _ in unchecked) > len(files) / 2
+        assert sum(qp.estimate == GROUPS[OTHER] for _, qp in unchecked) > len(files) / 2
+
+
+def test_a_gvcf_that_lacks_sites_whatever_the_genotype_answers(world: World, tmp_path: Path) -> None:
+    """Half of the sites have no record, drawn without a look at the person: unknown sites, and no lean towards `alt`."""
+    for person in range(3):
+        knn, qp = world.estimates(_partial(world, person, tmp_path, of_any=0.5))
+        assert (knn.estimate, qp.estimate) == (OWN, GROUPS[OWN]), (knn.detail, qp.detail)
+        assert 0.4 < knn.coverage < 0.6
 
 
 def test_a_consensus_beside_an_answer_or_another_reason(world: World) -> None:

@@ -5,21 +5,21 @@ each reset.
 
 Diary: LEAD_DIARY.md (one line a day, written by the retro).
 
-## Now (2026-12-30, 04:20 CET, written at a handoff)
+## Now (2026-12-30, 06:40 CET)
 
 This section is the present; everything below it is older and read only when an item sends you there.
 
-- **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). On main: RM390 to RM396, RM398, RM400, RM402,
-  RM405 with its one-base rule (87501b8, both majors in full), RM404's first fix. Step 3 of 4 is done.
-- **Step 4 of 4, running: branch `merge-0.3.0-batch`, 04efb37**, pushed: RM393 layout 1, RM401, RM403, RM404 (85 %), RM406, RM407, and
-  three `.pgen` reader fixes (6068950). A second agent read RM401's merge and RM406/RM407; its findings are fixed but nits 4, 5 and 10
-  below. Its full suite runs detached in .worktrees/merge-0.3.0-batch as four parts, data/interim/full/{1slow,1rest,2slow,2rest}.log
-  (1 = polars 1.44.2, 2 = the lock; 198 + 4,501 tests = all 4,699), each ending `END ... rc=`. Never edit that worktree while they run.
-- **All four green:** merge origin/main in (documents only: `git diff --stat 04efb37 HEAD -- src tests scripts pyproject.toml uv.lock` is empty), push
-  HEAD:main, `git pull --ff-only` in the main clone, then `plan-state.sh` for RM393, RM401, RM403, RM404, RM405, RM406, RM407 (`done in <sha>, residuals:
-  none`; RM397 waits on RM393, so set it `unattended` first; RM404 names desk #1494), tell #just-vcf>plan, the day's line in #just-vcf>daily.
-- **Then the six panels as layout version 1**: .worktrees/rm406-rm407/data/interim/rm406/panels_v1.py SRC DST rewrites and loads each; checked copies are in
-  .worktrees/rm406-rm407/data/interim/panels1. Replace those in /cache/just-dna-cache/rm402/panels (version 0 is refused by the batch). Then RM397.
+- **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). All of it is on main (291619b, both majors
+  green) but RM397, the last item. The six counts panels in /cache/just-dna-cache/rm402/panels are layout version 1.
+- **RM397, three parts.** (1) Done: our answers beside just-dna-lite's on the two public genomes (docs/ANCESTRY_PANELS.md; results in
+  /cache/just-dna-cache/rm397/work). (2) Running: the Opus builder aad79715271f78912, in its own worktree, reproduces just-dna-lite's
+  held-out accuracy tables (`scripts/ancestry_lite_held_out.py`, output /cache/just-dna-cache/rm397/heldout); its report is a claim
+  until checked. (3) Then a second model family's review, the merge, and just-dna-lite's pm told which of our names replace its own.
+- **RM408** (a "fits none" cut for each broad group) is unattended; it may use part 2's five-fold distances.
+- **Two of just-dna-lite's model files are published nowhere** (`ancient_panel.parquet`, `european_population.npz`): asked its pm for them.
+- **Traps met:** a commit message goes through `-F FILE`, given before `--only -- PATHS`; an empty main `.venv` fails a landing's tests
+  (`uv sync --all-extras`); several items close as one commit, never one `plan-state.sh` landing each; `land.sh` wants `Seat:` on merge
+  commits too.
 - **Nits left from the review, none filed:** an LD base search past its block is untested (a valid file never reaches it);
   `ancestry_flag_rate.py` picks its sites with the held-out people in (say so in "Not covered"); a VCF Zarr `variant_END` as 2-D floats padded with NaN
   counts as several values.
@@ -29,7 +29,6 @@ This section is the present; everything below it is older and read only when an 
 - **Four questions wait on the person**: desk #1494 (0.2.3, or wait for 0.3.0), #1505, #1508, #1336. ETAs given to the pm: the batch 12-30; RM397 2027-01-01.
 - **Two suite traps met tonight:** `echo "END $(date) rc=$?"` prints date's status, always 0, so read pytest's own `passed` line; and a test script
   started twice shares its basetemp and fails with files missing, so a basetemp carries the script's pid (`$$`).
-- **october's film pause is over** (since about 03:50 CET). Run tests with `setsid nohup`, wait on an `END rc=` line, and never read a missing verdict as a pass.
 - **Read every builder report as a claim**, and have a second agent read a merge before it lands.
 - **Privé's reference** is built in data/interim/prive of the main clone (git-ignored, from Krypton's prive/): use it, never a builder's copy.
 - **uv**: the default cache ~/.cache/uv. **Kit** pin v0.8.32. **/data loses writes silently**; /cache has 13 GB free.

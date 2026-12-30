@@ -452,5 +452,8 @@ def test_a_snv_row_that_calls_the_panel_s_effect_allele_its_ref_is_read_by_its_b
     for genotype, count in (("0/0", 2), ("0/1", 1), ("1/1", 0)):
         loaded = indel_genome(tmp_path / f"swapped{count}.vcf", f"1\t100\t.\tG\tA\t.\tPASS\t.\tGT\t{genotype}")
         assert read(loaded)[0] == (count, SiteBasis.OBSERVED.value)
+    for code in ("N", "R"):  # one letter, and no base: the row does not say what its REF is
+        unread = indel_genome(tmp_path / f"{code}.vcf", f"1\t100\t.\t{code}\tA\t.\tPASS\t.\tGT\t1/1")
+        assert read(unread)[0] == (None, SiteBasis.PANEL_REF_MISMATCH.value)
     longer = indel_genome(tmp_path / "longer.vcf", "1\t100\t.\tGG\tG\t.\tPASS\t.\tGT\t1/1")
     assert read(longer)[0] == (None, SiteBasis.PANEL_REF_MISMATCH.value)

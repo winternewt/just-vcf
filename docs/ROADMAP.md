@@ -123,20 +123,6 @@ PCA placement, the vote and Privé's proportions move under each of keep, drop, 
 other non-PASS rows unknown. If no estimate moves past its own error, keep ours and write the numbers in
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
-## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
-**State:** building · **Owner:** lead
-
-Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
-
-(1) Of the 13 admixed people RM390 tables (eleven newly read), only HG01881 passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
-samples puts 13 of 95 ACB and 14 of 55 ASW past it, so HG01881 may stand for a minority rather than alone. Find out how far
-the leave-one-out ratio agrees with a true held-out read (the 13 people read both ways), then read a few of the ACB and ASW
-people it flags; write the expected share of false flags per population in docs/ANCESTRY_PANELS.md. (2) Four queued people are
-unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one person):
-/cache/just-dna-cache/rm390/scripts/runner.sh skips the finished ones, and its worktree path and its 03:00 stop need editing.
-(3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
-the figures with 60 % of sites removed.
-
 ## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
 **State:** building · **Owner:** lead
 

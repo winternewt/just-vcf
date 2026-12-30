@@ -2987,3 +2987,19 @@ Port and controls as RM394.
 From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
 populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
 
+
+## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
+**Ended:** 2026-12-30 · done in 291619b, residuals: none
+**State:** building · **Owner:** lead
+
+Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
+
+(1) Of the 13 admixed people RM390 tables (eleven newly read), only HG01881 passed the 1.3 cut, but its rougher leave-one-out measure on the panel's own
+samples puts 13 of 95 ACB and 14 of 55 ASW past it, so HG01881 may stand for a minority rather than alone. Find out how far
+the leave-one-out ratio agrees with a true held-out read (the 13 people read both ways), then read a few of the ACB and ASW
+people it flags; write the expected share of false flags per population in docs/ANCESTRY_PANELS.md. (2) Four queued people are
+unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one person):
+/cache/just-dna-cache/rm390/scripts/runner.sh skips the finished ones, and its worktree path and its 03:00 stop need editing.
+(3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
+the figures with 60 % of sites removed.
+

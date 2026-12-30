@@ -100,7 +100,7 @@ whether every number they fit is a single finite one (if not, their pm hears fir
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
-**State:** after RM393 · **Owner:** lead
+**State:** unattended · **Owner:** lead
 
 Severity: medium · Status: not started; D21's done-when (2026-12-27). Size: half a day.
 

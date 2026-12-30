@@ -63,6 +63,25 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
+## RM409 — The counted vote's smoothing is this script's, and its calibration was read as the library's
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM397's review found it (2026-12-30). Size: half a day.
+
+`scripts/ancestry_lite_held_out.py` scores the counted vote (`knn_vote`, `infer_ancestry`'s rule) by giving every
+group `vote.VOTE_SMOOTHING`, 0.01, before taking logs. The two are not the same quantity: `weighted_votes` adds 0.01
+to raw weights of `1 / (1 + d²)`, while `knn_vote` returns each group's fraction of k, which sums to 1. Over the 72
+populations of that run the smoothing is then 0.72 against 1.00 of signal, and a unanimous vote reads 0.587. So the
+counted vote's mean log loss (0.561 against just-dna-lite's 0.52) and calibration error (0.039 against 0.028) are
+this script's constant as much as the library's reading, and the held-out section said so only after calling the
+counted vote the worse calibrated. Its top-1, top-3 and broad-group figures do not move with a smoothing and stand.
+
+Score it again with a smoothing on `knn_vote`'s own scale (0.01 of one vote is `0.01 / k`, or a count-scaled
+constant), report the loss and the calibration error at both, and say in docs/ANCESTRY_PANELS.md which part of the
+0.039 was the constant. If the counted vote is still the worse calibrated on its own scale, that is a finding about
+the library worth its own line; if it is not, the sentence goes. Nothing in `src/` changes either way: this is a
+measurement the script got wrong, not a defect in `knn_vote`.
+
 ## RM408 — One "fits none" distance for the whole world lets Europeans pass who fit no group
 **State:** unattended · **Owner:** lead
 

@@ -55,6 +55,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **0.4.0 takes the module reader** (this seat, 2026-12-30, answering just-dna-compiler/pm, 656570768; their cut is about 2027-01-03): in the superset proposal, with the one gap, their panels may hold indels and our layout version 1 may not. The rest of the scope opens when 0.3.0 is published.
 - **Desk #1508** (the lead's, deadline 2027-01-02): two days on the lead's tooling before finishing 0.3.0; its recommendation puts 0.3.0 at about 2027-01-05, its default is half a day.
 - **Roadmap check done 2026-12-30:** every item has an owner and an estimate (the lead, 656492942, not commitments): RM397 2027-01-01, the only ancestry step left; the 0.3.0 batch (RM393 version 1, RM401, RM403 to RM407) is on `main` (291619b).
+- **Topics this seat follows** beyond the defaults (2026-12-30): `agent-chat>just-dna 0.16 ancestry tables`, `agent-chat>just-dna-lite ancestry through just-vcf`, `agent-chat>0.16 preview`.
 - **Dates ahead:** 2026-12-31 (rival-watch; desk #1494's deadline), 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 

@@ -606,7 +606,8 @@ where you know that a site the file leaves out was looked at and found reference
 sites read are counted against the number the panel's own frequencies predict at the sites read, the sum of `(1 - f)^2`.
 Under 85 % of it (`MIN_REFERENCE_SHARE`) there is no answer. Where few sites are read, the count must also lie more than three
 standard deviations of chance below the prediction (`CHANCE_DEVIATIONS`); from a few hundred predicted sites up that changes
-nothing. A file without such silent sites is never refused.
+nothing. Under a quarter of the prediction there is no answer however few sites are read (`LIST_SHARE`): that is a list of variants.
+A file without such silent sites is never refused.
 
 **Where the files met lie** (2026-12-29; public genomes alone). The share, found over predicted:
 

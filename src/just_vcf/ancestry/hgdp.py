@@ -11,7 +11,7 @@ Two panels come out of one reading of the fileset:
 - **the European panel**, one group per European population, as just-dna-lite forms them
   (`european_build.PANEL_CLASSES` and `MERGED` at 2eb7ab90, D22): the frequency classifier's groups.
 
-Both are written by `build_counts_panel`, so both are layout-version-0 counts panels (docs/ANCESTRY_PANELS.md).
+Both are written by `build_counts_panel`, so both are layout-version-1 counts panels (docs/ANCESTRY_PANELS.md).
 No panel is committed or shipped: the sources' terms are unreviewed.
 
 **Which people.** Everybody the release's own KING cut leaves out is left out here, and of the rest a

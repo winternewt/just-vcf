@@ -232,6 +232,15 @@ def test_chance_at_few_sites_is_not_a_lean(monkeypatch: pytest.MonkeyPatch) -> N
     assert np.mean([sites.carriers_only(1, c, frequency, c.size) is not None for c in people]) > 0.05
 
 
+@pytest.mark.parametrize("frequency", [0.1, 0.3, 0.5, 0.7, 0.9])
+def test_a_list_of_variants_is_refused_however_few_sites_are_read(frequency: float) -> None:
+    """No reference site read where some are predicted: three standard deviations reach below zero there, so chance
+    alone would let the list pass (at a frequency of 0.9, up to 891 sites)."""
+    for n in (1, 5, 40, 200, 2_000):
+        assert sites.carriers_only(1, np.ones(n), np.full(n, frequency), n)
+    assert sites.carriers_only(1, np.ones(0), np.zeros(0), 0) is None
+
+
 def test_a_complete_file_read_at_few_sites_still_answers(world: World, tmp_path: Path) -> None:
     """Sites missing whatever the genotype, down to just above each estimator's own floor: a fifth of the panel for the
     neighbours, 1,000 sites for Privé's method."""

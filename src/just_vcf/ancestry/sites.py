@@ -30,6 +30,10 @@ number. It matters where few sites are read: of 41 sites about 20 are reference,
 `MIN_REFERENCE_SHARE` by chance in 8 to 11 % of draws. Where a few hundred or more are predicted it asks less than the
 share does and changes nothing."""
 
+LIST_SHARE = 0.25
+"""Under this share a file is refused however few sites are read: chance alone would reach down to no reference site at
+all where a handful are predicted, and that is what a list of variants shows (0.000 to 0.037 measured)."""
+
 
 @dataclass(frozen=True)
 class SiteDosages:
@@ -103,13 +107,13 @@ def carriers_only(n_silent: int, copies: np.ndarray, frequency: np.ndarray, n_us
     about `sum (1 - f)^2` homozygous-reference sites among them; a file listing variants alone has next to none, and
     every frequency read off it leans towards `alt`. A complete reading gives about 1 of what is predicted and a list of
     variants 0, so the floor sits at `MIN_REFERENCE_SHARE` of it, or lower where so few sites are read that chance
-    alone reaches further down (`CHANCE_DEVIATIONS`).
+    alone reaches further down (`CHANCE_DEVIATIONS`), and never under `LIST_SHARE` of it.
     """
     is_reference = (1 - frequency) ** 2
     expected = float(is_reference.sum())
     chance = CHANCE_DEVIATIONS * float((is_reference * (1 - is_reference)).sum()) ** 0.5
     reference = int((copies == 0).sum())
-    if not n_silent or reference >= min(MIN_REFERENCE_SHARE * expected, expected - chance):
+    if not n_silent or reference >= min(MIN_REFERENCE_SHARE * expected, max(LIST_SHARE * expected, expected - chance)):
         return None
     return (
         f"{n_silent} usable sites have no row and the file does not say what that means; of the {n_used} read {reference} are "

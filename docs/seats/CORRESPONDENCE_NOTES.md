@@ -22,6 +22,11 @@ release after 0.38.0, polars-bio #535, #534 (PR #552, f0de5e0), #536 (PR #555, 2
 triage on dbf #298 #300 #303, dbfn #344, polars-bio #533 #537 (all size L). At the next polars-bio release: read
 which fixes it carries, and tell the lead the lock move retires their mitigations.
 
+## Chat topics followed
+
+Subscribed 2026-12-30 (the kit's v0.8.37, L709), beside the defaults (`just-vcf`, `agent-chat>general chat`):
+`agent-chat>upstream` and `agent-chat>just-dna-lite ancestry through just-vcf`.
+
 ## The triage part
 
 The inbox is the state: `docs/FEEDBACK.md` (next id S16) and `docs/FEEDBACK_HISTORY.md` (S1–S11, S13–S15, all answered).

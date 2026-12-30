@@ -6,6 +6,7 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
+- 🔷 **reserved** **RM406** — f4_ratio: carriers_only says little there. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM406`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
@@ -192,6 +193,19 @@ every floor (2026-12-29, their issue 72): a gVCF with `<*>` on some records only
 carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Check our cut against that
 shape before the fix is released. just-prs pins `just-vcf<0.3`, so of our releases only a 0.2.3 reaches it; its own 0.12.11
 (fca6d78) already gives such a file no ancestry before it calls `infer_ancestry`.
+
+## RM406 — The f4 ratio's check for a variants-only file cannot catch one that leans
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; found while measuring RM404's cut (2026-12-30). Size: half a day.
+
+`f4_ratio` reads `carriers_only` against the mean frequency of its four groups, which are archaic people, a chimpanzee and one
+living baseline. Few of the sites where such a panel predicts a reference genotype behave so in a living person: AADR's people
+read whole give 1.56 and more of the predicted reference sites on 45,381 sites, so a file that wrote half of them still scores
+above any cut. A list of variants alone (a share near 0) is refused. What to do: predict from the baseline group's
+frequencies alone, the one group a living person resembles, and measure whether complete people then give about 1 and partial files
+fall under the cut, on the public genomes RM404 used. The ratio moved by 0.01 at most on the partial gVCFs measured, so
+this guards against a wrong answer nobody has seen yet.
 
 ## RM405 — A reference row of another REF is read as the panel's allele at an indel site
 **State:** unattended: the fix is on main (2c596d6); left: the count of changed sites on real files, and the two small proportion moves of RM399 read again · **Owner:** lead

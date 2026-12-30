@@ -580,6 +580,19 @@ value):
   base the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
   SNV-only panel's reading is unchanged, a site whose reference allele is not the assembly's included (Privé's
   reference has 252).
+  Measured on four public genomes over Privé's 5,816,590 sites (2026-12-30), 0.2.2's reading against this one:
+
+  | Genome | Sites no longer read | of them at indel sites |
+  |---|---|---|
+  | Zenodo 18370498 | 29,171 | 28,553 |
+  | GIAB HG002, DeepVariant | 19,843 | 19,202 |
+  | Zenodo 19487816 | 15,354 | 14,692 |
+  | GIAB HG002, GATK (another 135 SNV sites are read now and were not) | 12,713 | 12,092 |
+
+  The leading group stays the same on all four. RM399 had left rows whose FILTER is not PASS out of these readings and seen
+  Africa (South) move on 18370498 by more than its own error. With the REF read, that is gone: the largest move of any proportion is
+  0.0022 of an error of 0.0137 there, 0.0001 of 0.0121 on 19487816, 0.0017 of 0.0184 and 0.0118 of 0.0181 on HG002's
+  two files. So the indel sites were its cause.
 - **A gVCF's reference block.** A `ref` block is the caller's own reference call over the span, the case invariant 11
   names; just-dna-lite's restoration reads silence, and a block is not silence. Ours stands.
 - **A callset of unknown type, or imputed.** A genome-wide file without read evidence may be imputed or derived from an array,
@@ -783,8 +796,24 @@ On these panels no complete file fell under 0.85 at a number of sites its method
 - **Where a caller lowers the floor.** Of the draws of 1,000 sites, 201 of 60,020 on the European panel fall under 0.85 and none under 0.75; of
   5,000 sites, 1.
 
-People of Oceania are not among the 3,001. For the f4 ratio the check says little: its groups are archaic people and a chimpanzee, and AADR's people read whole give 1.56
-and more on 45,381 of its sites. No real gVCF of this partial shape has been met.
+People of Oceania are not among the 3,001. 
+
+**The f4 ratio predicts from its baseline group alone** (RM406, 2026-12-30). Its other three groups are archaic people and a
+chimpanzee, and the mean of the four predicts far fewer reference sites than a living person has. `aadr_archaic`, complete
+readings:
+
+| People | Sites | From the baseline: lowest, median | From the mean of four: lowest, median |
+|---|---|---|---|
+| 1,000 living people of AADR | 45,381 | 0.937, 1.127 | 1.557, 1.871 |
+| 3,001 of HGDP and 1000 Genomes | 8,727 | 0.833, 0.933 (2 people under 0.85) | 0.934, 1.045 |
+
+The method answers from 90,000 sites on, which neither set reaches; at the full 185,856 the public genomes 18370498 and
+19487816 answer. Written as gVCFs with 25 % and 50 % of their reference sites they are now refused (their share had moved by
+0.016 and 0.010, 0.013 and 0.007), with 60 % and 75 % answered (moved by 0.007 at most), and with half of all sites whatever the genotype answered (0.002 at
+most). A person with much of the source's own ancestry has fewer reference sites than the baseline predicts and can be refused from a
+complete file with silent sites (`just_vcf.ancestry.f4`, "Whom it answers for").
+
+No real gVCF of this partial shape has been met.
 
 `scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`, `gvcf`, `cuts`, `complete`, `small`); it prints shares and counts alone.
 
@@ -1543,7 +1572,7 @@ figures are its `restore` column in `docs/ancestry/gnomad_admixture.md` (measure
 So the port gives just-dna-lite's answer: the largest difference over both genomes and all eight groups is 0.017,
 against its own two readings of one genome (`restore` and `truncated`) differing by up to 0.10, and against
 bootstrap intervals about ±0.10 wide for a large share. `tests/test_ancestry_lite_mixture.py` allows 0.03, a limit chosen after
-the measurement; the test itself ran at 0.1, and the shares recorded here are within 0.03.
+the measurement; it passes at that limit on both genomes (2026-12-30, RM403's branch).
 
 **Where the two differ, and why ours stands** (D24: matching just-dna-lite checks the port, it is not the goal):
 
@@ -1563,6 +1592,10 @@ the measurement; the test itself ran at 0.1, and the shares recorded here are wi
   0.008 when it left both out (0.783 to 0.792, 0.620 to 0.628). With both out on both sides `nfe` differs by 0.002
   and 0.008, where the table has 0.012 and 0.017: about 0.009 of each difference goes with the mask, and what makes
   the rest was not measured.
+- **Ours takes about a quarter of the CPU time** (RM403, 2026-12-30, Zenodo 18370498, two threads, 20 bootstrap
+  replicates): 263 s here, `load` 118 s and `group_mixture` 145 s; 991 s in just-dna-lite's own steps, `normalize_vcf` 236 s,
+  `read_sample` 9 s, the fit with its bootstrap 746 s. Its `normalize_vcf` loads through the released just-vcf it has installed.
+  CPU seconds, one run each, since other runs shared the machine and wall times say little.
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
   passes the map as `exclude_regions`; the result counts the sites it took out (`n_sites_excluded_region`).

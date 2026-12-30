@@ -103,7 +103,8 @@ def carriers_only(n_silent: int, copies: np.ndarray, frequency: np.ndarray, n_us
     None where it can. Shared by every estimator that reads a panel; it is no second rule for absent sites.
 
     `n_silent` is the usable sites with no row whose silence the facet does not explain, `copies` the person's copies of
-    `alt` at the sites read, and `frequency` the panel's mean frequency of `alt` at those same sites. The panel predicts
+    `alt` at the sites read, and `frequency` what the panel says of `alt` at those same sites: the mean over its groups, or
+    the one group the person is like (`f4_ratio`'s baseline, RM406). The panel predicts
     about `sum (1 - f)^2` homozygous-reference sites among them; a file listing variants alone has next to none, and
     every frequency read off it leans towards `alt`. A complete reading gives about 1 of what is predicted and a list of
     variants 0, so the floor sits at `MIN_REFERENCE_SHARE` of it, or lower where so few sites are read that chance

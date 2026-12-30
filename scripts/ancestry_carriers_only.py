@@ -417,7 +417,10 @@ def readings_of(pca_panel: list[str], counts_panel: list[str], prive_dir: Path |
             sister, outgroup = F4_ROLES["sister"], F4_ROLES["outgroup"]
             differ = pl.col(f"ac_{sister}").cast(pl.Int64) * pl.col(f"an_{outgroup}") != pl.col(f"ac_{outgroup}").cast(pl.Int64) * pl.col(f"an_{sister}")
             least = dict.fromkeys(F4_ROLES.values(), 1) | {F4_ROLES["baseline"]: f4.DEFAULT_MIN_BASELINE_ALLELES}
-            found.append(counts(f"{name} (f4_ratio)", panel, _counts_reading._usable(panel, least, differ), list(least), f4.DEFAULT_MIN_SITES))
+            usable = _counts_reading._usable(panel, least, differ)
+            # The check predicts from the baseline alone (RM406); the mean of the four is what it took before.
+            found.append(counts(f"{name} (f4_ratio)", panel, usable, [F4_ROLES["baseline"]], f4.DEFAULT_MIN_SITES))
+            found.append(counts(f"{name} (f4_ratio, mean of four)", panel, usable, list(least), f4.DEFAULT_MIN_SITES))
         elif "steppe" in panel.groups:
             least = dict.fromkeys(panel.groups, ancient.DEFAULT_MIN_ALLELES)
             found.append(counts(f"{name} (ancient_mixture)", panel, _counts_reading._usable(panel, least, None), list(least), ancient.DEFAULT_MIN_SITES))

@@ -137,10 +137,16 @@ def read_counts_panel(
     *,
     min_sites: float,
     keep: pl.Expr | None = None,
+    resembled: str | None = None,
     facet_id: str | None = None,
     exclude_regions: Path | None = None,
 ) -> CountsReading:
     """The facet against the groups `min_alleles` names, each with the fewest alleles a site needs in it.
+
+    `resembled` is the one of those groups a living person is like, whose frequencies alone then predict how many
+    reference sites a complete file shows; None takes the mean over them all. Archaic people and an ape among the groups
+    predict far fewer than anyone living has, and a file lacking many would still pass (RM406). The other way round, a
+    complete file of a person far from that group can show too few and be stopped; the detail then names both causes.
 
     `carriers_only` is no second rule for absent sites: it looks at what `site_dosages` gave. Where absence is unknown
     (an exome, a lifted or imputed file) a file that lists variants alone is read at the sites where the person carries
@@ -207,7 +213,9 @@ def read_counts_panel(
     measured["n_blocks"] = n_blocks
     if n_blocks < MIN_BLOCKS:
         return stop("too_few_blocks", f"the sites read lie in {n_blocks} stretches of 5 Mb, under the {MIN_BLOCKS} an error needs")
-    carriers = carriers_only(read.n_silent, copies, (ac / an).mean(axis=1), read.n_used)
+    frequency = ac / an
+    predicted_from = frequency.mean(axis=1) if resembled is None else frequency[:, list(min_alleles).index(resembled)]
+    carriers = carriers_only(read.n_silent, copies, predicted_from, read.n_used)
     if carriers is not None:
-        return stop("carriers_only", carriers)
+        return stop("carriers_only", carriers if resembled is None else f"{carriers}, or the person is far from {resembled}")
     return CountsReading(measured, ac, an, copies, block)

@@ -293,6 +293,12 @@ _LIST_INFO = ("SVLEN", "CIPOS", "CIEND", "CN", "SVCLAIM", *IMPUTATION_QUALITY)
 read as the one-value list of a one-ALT record. The imputation quality keys are read as lists whatever their
 Number (minimac's R2 is `1`, Beagle's DR2 `A`), so a row's count of values is known (`_one_value`)."""
 
+_SEVERAL = "_several_info_"
+_SCALAR_INFO = tuple(key for key, (number, _) in INFO_KEYS.items() if number == "1" and key not in _LIST_INFO)
+"""INFO keys read as one value (END, SVTYPE, just-vcf's own evidence key). A header declaring one with another Number
+makes polars-bio give a list: a list of one is read as its value, a list of several is no single value and is left
+out, counted per key in `_several_info_<KEY>` (RM407)."""
+
 SPLIT_MARKER_ID = "OLD_MULTIALLELIC"
 """The INFO key vt decompose and Glow write on a record split off a multi-allelic site."""
 
@@ -1512,8 +1518,14 @@ def shape_records(frame: pl.LazyFrame, header: Header, extra_info: tuple[str, ..
         if name in present and not isinstance(schema[name], pl.List):
             # Declared Number=1, as older SV callers do: one value, read as the list of a one-ALT record.
             reshaped.append(pl.concat_list(pl.col(name)).alias(name))
-    if "info_SVTYPE" in present and isinstance(schema["info_SVTYPE"], pl.List):
-        reshaped.append(pl.col("info_SVTYPE").list.first().alias("info_SVTYPE"))
+    for key in _SCALAR_INFO:
+        name = f"info_{key}"
+        if name in present and isinstance(schema[name], pl.List):
+            length = pl.col(name).list.len()
+            reshaped += [
+                pl.when(length == 1).then(pl.col(name).list.first()).alias(name),
+                (length > 1).alias(f"{_SEVERAL}{key}"),
+            ]
     frame = frame.with_columns(reshaped)
     # A marker declared with a Number other than 1 comes back as a list: its first value is enough.
     frame = frame.with_columns(
@@ -1718,7 +1730,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None, abs
         # asked for), so a value it cannot parse is met where the retry can leave the key out.
         *[pl.col(name).null_count().alias(f"_read:{name}") for name in records.collect_schema().names() if name.startswith(("info_", KEEP_PREFIX))],
         *_psl_stats(),
-        *[pl.col(name).sum().alias(name) for name in records.collect_schema().names() if name.startswith(("_multi_", "_unread_"))],
+        *[pl.col(name).sum().alias(name) for name in records.collect_schema().names() if name.startswith(("_multi_", _SEVERAL, "_unread_"))],
         *[
             (pl.col(f"fmt_{key}").is_not_null() & ~_fits(pl.col(f"fmt_{key}"), key, alts)).sum().alias(f"unfit_{key}")
             for key in VECTOR_NUMBERS
@@ -1747,7 +1759,7 @@ def _known_without_looking(count: pl.Expr, absent: frozenset[str]) -> pl.Expr:
     return pl.lit(0).alias(name) if absent.intersection(ZERO_WITHOUT.get(name, ())) else count
 
 
-STATS_VERSION = 6
+STATS_VERSION = 7
 """Bumped whenever `scan_stats` could return something else for the same file under the same request:
 its own expressions and helpers (`_hq_slots`, `_end_stats`, `_psl_stats`, `_fits`, `_alts_expr`,
 `past_alts`, `past_gt`…), how `read_records` shapes the records before the pass sees them
@@ -1758,7 +1770,8 @@ computed is never read, and the sweep retires its entry. The source of this modu
 never a stale count. 2: the imputation quality keys' counts (`_imputation_quality_stats`, RM287).
 3: SVCLAIM's counts (`_sv_claim_stats`). 4: SVLEN's counts (`_svlen_stats`, schema 0.0.25's `svlen`).
 5: a length past a VCF Integer (`SVLEN_MAX` 2^31 - 1, was 2^32 - 1) counted as not kept (audit 19).
-6: records whose `JUST_VCF_EVIDENCE` value is none `write_vcf` writes (`evidence_unknown`, RM355)."""
+6: records whose `JUST_VCF_EVIDENCE` value is none `write_vcf` writes (`evidence_unknown`, RM355).
+7: records writing several values of a one-value INFO key (`_several_info_`, RM407)."""
 
 POLARS_BIO_VERSION = version("polars-bio")
 """The polars-bio that read the records the cached stats count: in their key and their manifest."""
@@ -2159,6 +2172,11 @@ def to_rows(
         f"{count} {name.removeprefix('_multi_')} value(s) held more than one number; the first was kept"
         for name, count in stats.items()
         if name.startswith("_multi_") and count
+    ] + [
+        f"{count} INFO {name.removeprefix(_SEVERAL)} value(s) left out: the record writes several, and the key holds one"
+        + (", so the row is read as the caller's own (assay)" if name == f"{_SEVERAL}{EVIDENCE_INFO_KEY}" else "")
+        for name, count in stats.items()
+        if name.startswith(_SEVERAL) and count
     ] + [
         f"{count} {WHOLE_COLUMNS[column]} value(s) {UNREAD_REASONS[reason]} left out"
         + (": a phased record among them has its phase withheld, since the set it is in is unknown" if column == "fmt_PS" else "")

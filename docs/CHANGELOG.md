@@ -23,6 +23,18 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   are, to the last bit, what the old fit gave at one thread. At more threads the old fit's last digits moved with the
   number of threads (by 7e-6 of a share at most in the cases tried), and now they do not. Patch.
 
+- **A person of a population `1000g` holds is flagged as outside it about once in 125** (RM401). The panel's own people held
+  out in 20 folds: 20 of 2,504 past `DEFAULT_DISTANCE_CUT` (1.3), PEL most often (7 of 86), ACB and ASW together 3 of 145,
+  17 of the 26 populations never. The leave-one-out ratio on stored coordinates, which RM390 went by, overstates it: of 273
+  people it flags, 20 are flagged when held out. The cut is unchanged. Table, intervals and limits in
+  docs/ANCESTRY_PANELS.md, "Held-out people"; `scripts/ancestry_flag_rate.py` measures it. `scripts/ancestry_aadr_held_out.py`
+  now draws each person's removed sites from the seed and their id, and its figures with 60 % of sites removed are re-run
+  under five seeds: still nobody held out is flagged. No library code changes.
+- **`loaders.pgen_records.read_alt_copies(..., follow_ld=True)` reads LD-compressed records too** (RM401). Such a record
+  is a difflist against the nearest earlier one that is not LD-compressed, so reading it costs one more decode, not
+  the unbounded walk the module first claimed. Off by default: without it such a record is refused as before. A panel
+  that chooses its own sites can do without them, one whose sites are given cannot: of the 112,166 HGDP+1kGP rows at
+  the `1000g` and `hgdp_1kg` panels' positions, 22,103 are LD-compressed.
 - **A row of another REF at a panel site is unknown, where it was read as the panel's allele** (RM405). A released
   reading changes. `site_genotypes.read_site_genotypes` met a panel's site by contig and position and never read the
   row's own REF, so at an indel site a row spelled against another reference was read as the panel's pair of alleles.
@@ -151,8 +163,8 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   at a time and parses the whole `.pvar` at every registration (472 s and 5.1 GB for one sample of HGDP+1kGP; a
   registration naming all 3,942 did not finish in 35 minutes), so `pgen_records` reads the `.pgen`'s own record index
   and seeks to the records a panel asks for, decoding each for everybody: 265,272 sites for 3,001 people in 368 s.
-  It decodes only records that carry their genotypes on their own and refuses an LD-compressed one with that reason,
-  never a guess; every representation is checked against what polars-bio reads from the same bytes. On top of it,
+  It refuses an LD-compressed record with that reason, never a guess, unless asked to follow it to its base
+  (`follow_ld=True`, RM401); every representation is checked against what polars-bio reads from the same bytes. On top of it,
   four panels of layout version 1: `hgdp_1kgp_world` and `hgdp_1kgp_europe` (GRCh38) and, from AADR v66.p1's 1240K
   files, `aadr_ancient_sources` and `aadr_archaic` (GRCh37, nothing lifted). The group and site rules are ported from
   just-dna-lite (D22, docs/PROVENANCE.md). `ancestry.aadr._sites` became `aadr_sites`, shared between the builders.

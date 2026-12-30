@@ -132,3 +132,34 @@ def test_a_pgen_whose_index_is_not_in_the_file_is_refused(tmp_path) -> None:
     with pytest.raises(PgenRecordError) as refused:
         read_index(path)
     assert refused.value.reason == "storage_mode"
+
+
+def test_an_ld_compressed_record_is_read_through_its_base(tmp_path) -> None:
+    """Types 2 and 3, the second of two in a row included: its base is the record before *both*, not the LD-compressed
+    one in front of it. Read for everybody and checked against polars-bio and against the codes written."""
+    base = _codes(11, (0.4, 0.3, 0.2, 0.1))
+    near, inverted, last = list(base), [{0: 2, 2: 0}.get(code, code) for code in base], list(base)
+    near[5], near[21] = (near[5] + 1) % 3, MISSING_CODE
+    inverted[0], inverted[39] = MISSING_CODE, HOM_REF
+    last[5], last[30] = (last[5] + 2) % 3, HOM_ALT
+    other = _codes(12, (0.9, 0.05, 0.03, 0.02))
+    written = [
+        ("base", base, None),
+        ("ld", near, ld_record(near, base)),
+        ("ld_inverted", inverted, ld_record(inverted, base, inverted=True)),
+        ("ld_again", last, ld_record(last, base)),
+        ("common_ref", other, difflist_record(other, HOM_REF)),
+        ("ld_of_common", near, ld_record(near, other)),
+    ]
+    variants = [Variant("1", 100_000 + 1_000 * n, name, "A", "G", codes, **({"written": record} if record else {})) for n, (name, codes, record) in enumerate(written)]
+    path = write_fileset(tmp_path, "ld", variants, SAMPLES, meta=GRCH37_CONTIGS, variable=True)
+    index = read_index(path)
+    assert [int(kind) & 7 for kind in index.types] == [0, 2, 3, 2, 4, 2]
+    ours = read_alt_copies(index, np.arange(6), follow_ld=True)
+    assert ours.tolist() == [[MISSING if code == MISSING_CODE else code for code in variant.codes] for variant in variants]
+    for column in (0, 5, 21, 30, 39):
+        loaded = load(path, sample=SAMPLES[column])
+        theirs = site_dosages(loaded, facet_of(loaded), _sites(variants)).dosage
+        assert ours[:, column].tolist() == np.where(theirs == DEFAULT_MISSING, MISSING, theirs).tolist()
+    standing = self_contained(index)
+    assert (read_alt_copies(index, np.flatnonzero(standing)) == ours[standing]).all()

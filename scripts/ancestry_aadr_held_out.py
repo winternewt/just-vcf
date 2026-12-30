@@ -8,10 +8,14 @@ with `build_pca_panel` (20 components, as `aadr_ho`), and each person left out i
 (`project_dosage`), voted, and measured (`pca.panel_fit`). Beside them, present-day diploid individuals of the
 same release who pass every rule but the West Eurasia box (East Asia, Africa south of the Sahara, the Americas,
 Oceania) are placed the same way: a group the panel lacks. Printed: per region, the share flagged at each cut,
-at every share of sites removed at random.
+at every share of sites removed at random: each person's own draw, from the seed and their genetic id
+(`ancestry_held_out._masks`), so another `--cap`, `--fold` or order of people redraws no one (RM401; until then the
+draws went by place in the roster).
 
     uv run python scripts/ancestry_aadr_held_out.py AADR_DIR STORE OUT --fold 10
 """
+
+from ancestry_held_out import _masks  # before numpy: it caps the thread pools before any library starts one
 
 from collections import Counter
 from pathlib import Path
@@ -24,7 +28,7 @@ from threadpoolctl import threadpool_limits
 from just_vcf.ancestry import aadr
 from just_vcf.ancestry._projection import DEFAULT_MISSING
 from just_vcf.ancestry.eigenstrat import MISSING, read_anno, read_genotypes, read_ind, read_snp
-from just_vcf.ancestry.pca import build_pca_panel, knn_vote, load_pca_panel, panel_fit, project_dosage
+from just_vcf.ancestry.pca import PcaPanel, build_pca_panel, knn_vote, load_pca_panel, panel_fit, project_dosage
 from just_vcf.reference import ReferenceStore
 
 PREFIX = "v66.p1_compatibility_HO.aadr.patch.PUB"
@@ -32,6 +36,26 @@ ANNO = "v66.p1_compatibility_HO.aadr.PUB.anno"
 SEED = 20261225
 OUTSIDE = 120
 """At most this many present-day people from outside the box, evenly through the `.ind` order."""
+
+
+def place(model: PcaPanel, people: pl.DataFrame, matrix: np.ndarray, levels: list[float], seed: int) -> pl.DataFrame:
+    """`people` (`iid`, and any columns to carry along) placed on `model`: one row per person and share of sites
+    removed. `matrix` holds their dosages, sites by people in the frame's order. A person's row depends on their own
+    dosage, their `iid` and `seed` alone, never on who else is placed or in what order."""
+    regions = model.superpops.astype(str)
+    draws = _masks(matrix.shape[0], people["iid"].to_list(), seed)
+    rows = []
+    for level in levels:
+        for n, person in enumerate(people.iter_rows(named=True)):
+            dosage = np.where(draws[n] < level, DEFAULT_MISSING, matrix[:, n])
+            with threadpool_limits(limits=1, user_api="blas"):
+                coords = project_dosage(model.pca, dosage)
+            leader, votes = knn_vote(model.pca.pcs_ref, regions, coords, model.knn_k)
+            fit = panel_fit(model, dosage, regions, coords, leader, cut=float("inf"))
+            rows.append({**person, "removed": level, "leader": leader, "vote": votes[leader], "ratio": fit.get("neighbour_distance_ratio"),
+                         "sites_read": int(np.count_nonzero(dosage != DEFAULT_MISSING))})
+        print(f"{level:.2f} done", flush=True)
+    return pl.DataFrame(rows)
 
 
 def main(
@@ -43,6 +67,7 @@ def main(
     cap: int = 0,
     levels: str = "0,0.6",
     cuts: str = "1.2,1.3,1.4,1.5,1.6,1.8,2.0",
+    seed: int = SEED,
 ) -> None:
     """`cap` places at most that many held-out people and that many from outside the box, evenly through the
     `.ind` order (0: every one). A fold panel already under `out` is read again rather than rebuilt."""
@@ -56,7 +81,7 @@ def main(
     outside = anywhere.filter(~pl.col("row").is_in(chosen["row"].implode()))
     outside = outside[np.unique(np.linspace(0, outside.height - 1, min(OUTSIDE, outside.height)).astype(int)).tolist()]
     snp = read_snp(aadr_dir / f"{PREFIX}.snp").with_row_index("row")
-    sites, _ = aadr._sites(snp, store, digest)
+    sites, _ = aadr.aadr_sites(snp, store, digest)
 
     def dosage_of(rows: np.ndarray) -> np.ndarray:
         counts = read_genotypes(geno, ind.height, snp.height, rows)[sites["row"].to_numpy()]
@@ -84,27 +109,14 @@ def main(
             return frame
         return frame[np.unique(np.linspace(0, frame.height - 1, cap).astype(int)).tolist()]
 
-    people = [(row, "held", region, group) for row, region, group in thin(held).select("row", "region", "group").iter_rows()]
-    people += [(row, "outside", "outside", group) for row, group in thin(outside).select("row", "group").iter_rows()]
-    print(f"placing {len(people)} people", flush=True)
-    matrix = dosage_of(np.array([p[0] for p in people]))[common].astype(np.float64)
+    held_rows = thin(held).select(pl.col("genetic_id").alias("iid"), "row", pl.lit("held").alias("kind"), "region", "group")
+    outside_rows = thin(outside).select(pl.col("genetic_id").alias("iid"), "row", pl.lit("outside").alias("kind"), pl.lit("outside").alias("region"), "group")
+    people = pl.concat([held_rows, outside_rows])
+    print(f"placing {people.height} people", flush=True)
+    matrix = dosage_of(people["row"].to_numpy())[common].astype(np.float64)
     matrix[matrix == MISSING] = DEFAULT_MISSING
-    rng = np.random.default_rng(SEED)
-    draws = rng.random(matrix.shape)
-    rows = []
-    for level in (float(x) for x in levels.split(",")):
-        for n, (row, kind, region, group) in enumerate(people):
-            dosage = np.where(draws[:, n] < level, DEFAULT_MISSING, matrix[:, n])
-            with threadpool_limits(limits=1, user_api="blas"):
-                coords = project_dosage(model.pca, dosage)
-            leader, votes = knn_vote(model.pca.pcs_ref, regions, coords, model.knn_k)
-            fit = panel_fit(model, dosage, regions, coords, leader, cut=float("inf"))
-            rows.append({"row": row, "kind": kind, "region": region, "group": group, "removed": level, "leader": leader,
-                         "vote": votes[leader], "ratio": fit.get("neighbour_distance_ratio"),
-                         "sites_read": int(np.count_nonzero(dosage != DEFAULT_MISSING))})
-        frame = pl.DataFrame(rows)
-        frame.write_csv(out / "aadr_held_out.tsv", separator="\t")
-        print(f"{level:.2f} done", flush=True)
+    frame = place(model, people, matrix, [float(x) for x in levels.split(",")], seed)
+    frame.write_csv(out / "aadr_held_out.tsv", separator="\t")
     flagged = [pl.col("ratio").gt(float(cut)).mean().round(2).alias(f">{cut}") for cut in cuts.split(",")]
     with pl.Config(tbl_rows=100, tbl_cols=30, tbl_width_chars=250):
         print(frame.group_by("kind", "region", "removed").agg(pl.len().alias("n"), pl.col("ratio").median().round(2).alias("median"), *flagged).sort("kind", "region", "removed"))

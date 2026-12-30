@@ -15,6 +15,7 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("threadpoolctl")
 
+import ancestry_aadr_held_out  # noqa: E402
 import ancestry_held_out  # noqa: E402
 from just_vcf.ancestry import build_pca_panel, load_pca_panel  # noqa: E402
 from just_vcf.ancestry.pca import drawn_dosage  # noqa: E402
@@ -85,3 +86,34 @@ def test_curve_and_range_share_one_draw_per_iid() -> None:
         assert np.array_equal(ancestry_held_out._masks(n_sites, roster, seed)[roster.index(TARGET)], alone), roster
     assert not np.array_equal(ancestry_held_out._masks(n_sites, ["t_twin"], seed)[0], alone)
     assert not np.array_equal(ancestry_held_out._masks(n_sites, [TARGET], 1)[0], alone)
+
+
+def _placed(panel, roster: list[str], seed: int = ancestry_aadr_held_out.SEED) -> dict[str, dict]:
+    """The AADR script's rows at `LEVEL` for `roster`, in that order, by IID; `mark` is a column carried along."""
+    panel_dir, dosages = panel
+    model = load_pca_panel(panel_dir, PANEL, "GRCh37")
+    people = pl.DataFrame({"iid": roster, "mark": [f"of {iid}" for iid in roster]})
+    frame = ancestry_aadr_held_out.place(model, people, np.column_stack([dosages[iid] for iid in roster]), [LEVEL], seed)
+    return {row["iid"]: row for row in frame.iter_rows(named=True)}
+
+
+def test_the_aadr_scripts_draws_do_not_move_when_the_roster_is_shuffled(panel) -> None:
+    """Every person's whole row (sites read, vote, ratio and the columns carried along) is the same in every order of
+    the roster and with people left out of it."""
+    roster = sorted(panel[1])
+    ordered = _placed(panel, roster)
+    assert all(row["sites_read"] < len(panel[1][iid]) and row["mark"] == f"of {iid}" for iid, row in ordered.items())
+    orders = [roster[::-1], *(np.random.default_rng(seed).permutation(roster).tolist() for seed in range(3))]
+    assert any(order != roster for order in orders)
+    for order in orders:
+        assert _placed(panel, order) == ordered, order
+    assert _placed(panel, [TARGET, "a_first"]) == {iid: ordered[iid] for iid in (TARGET, "a_first")}
+
+
+def test_the_aadr_script_draws_each_person_and_seed_their_own_sites(panel) -> None:
+    """The control: two people of the same genotypes read different sites, and another seed redraws the target. A
+    draw keyed on the seed alone would pass the test above."""
+    placed = _placed(panel, [TARGET, "t_twin"])
+    read = lambda row: (row["sites_read"], row["ratio"])  # noqa: E731
+    assert read(placed["t_twin"]) != read(placed[TARGET])
+    assert read(_placed(panel, [TARGET], seed=1)[TARGET]) != read(placed[TARGET])

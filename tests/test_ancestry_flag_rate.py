@@ -24,13 +24,14 @@ SEED = 401
 
 def test_copies_at_a_panels_sites_are_the_librarys_own_dosages(tmp_path: Path) -> None:
     """Against `load` and `site_dosages`, person by person: a plain row, the panel's alleles the other way round, a row
-    of another ALT, two rows at one position, an indel, a row spelled against another REF, and no row at all."""
+    of another ALT, two rows at one position, an indel, a row spelled against another REF, a REF of `N`
+    (no base, so not the panel's), and no row at all."""
     rng = np.random.default_rng(SEED)
     codes = lambda: rng.choice(4, size=len(SAMPLES), p=(0.4, 0.3, 0.2, 0.1)).tolist()  # noqa: E731
-    rows = [(1, "A", "G"), (2, "C", "T"), (3, "G", "T"), (4, "T", "C"), (4, "T", "G"), (5, "A", "AT"), (6, "AT", "A"), (7, "C", "A")]
+    rows = [(1, "A", "G"), (2, "C", "T"), (3, "G", "T"), (4, "T", "C"), (4, "T", "G"), (5, "A", "AT"), (6, "AT", "A"), (7, "C", "A"), (8, "N", "A")]
     variants = [Variant("1", 100_000 + 1_000 * at, f"v{n}", ref, alt, codes()) for n, (at, ref, alt) in enumerate(rows)]
     path = write_fileset(tmp_path, "sites", variants, SAMPLES, meta=GRCH37_CONTIGS, variable=True)
-    wanted = [(1, "A", "G"), (2, "T", "C"), (3, "G", "A"), (4, "T", "C"), (5, "A", "AT"), (6, "A", "AT"), (7, "C", "A"), (8, "G", "A")]
+    wanted = [(1, "A", "G"), (2, "T", "C"), (3, "G", "A"), (4, "T", "C"), (5, "A", "AT"), (6, "A", "AT"), (7, "C", "A"), (8, "G", "A"), (9, "G", "A")]
     sites = panel_sites(
         pl.DataFrame({"chrom": ["1"] * len(wanted), "pos": [100_000 + 1_000 * at for at, _, _ in wanted],
                       "ref_allele": [ref for _, ref, _ in wanted], "effect_allele": [alt for _, _, alt in wanted]})

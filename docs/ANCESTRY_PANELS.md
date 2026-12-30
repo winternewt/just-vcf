@@ -144,9 +144,12 @@ each cut:
 | held out of the fold, whose group it holds | 60 | 0.64 | 0.76 | 0.84 | 0 | 0 | 0 | 0 |
 | present-day, from outside the box | 60 | 1.05 | 5.46 | 5.66 | 0.45 | 0.42 | 0.40 | 0.35 |
 
-**How it moves with coverage.** The same people with 60 % of the panel's sites removed at random (73,900 read of
-184,784): the held-out median goes from 0.64 to 0.66 and still not one is flagged at any cut, and the outside
-people's shares move by at most 0.04 (0.40 flagged at 1.5 either way, their median 1.05 to 1.00). Both sides of the
+**How it moves with coverage.** The same people with 60 % of the panel's sites removed at random (about 73,600 read of
+184,784), under five seeds: the held-out median goes from 0.64 to between 0.66 and 0.68, the largest of them reaches 0.91,
+and still not one is flagged at any cut. Of the 60 outside people 25 or 26 are past 1.3 (25 with every site) and 23 or 24
+past 1.5 (24), their median between 1.00 and 1.05. Each person's sites are drawn from the seed and their genetic id since RM401
+(2026-12-30); until then the draws went by place in the roster, and gave the same picture (0.66, none flagged, 26 past 1.3).
+Both sides of the
 ratio are read at the same sites, so the person's distance and the comparison group's grow together; that is what
 the like-for-like comparison buys. Measured at 0 and 60 % removed on a 184,784-site panel only: the coverage floor
 is 80 % removed, and `1000g` has 53,526 sites, so how the ratio behaves at the floor, and on a panel a third the
@@ -293,18 +296,55 @@ six ACB and ASW people read as African and European with at most 0.05 of anythin
 of that mixture, so the flag says what it is meant to say (docs/SCHEMA.md: a mixture the panel has nobody like is
 flagged too).
 
-Such people are a minority, not a single case. By a leave-one-out analogue of the ratio on the panel's own stored
-coordinates, a different quantity from the cut's that runs higher (median 1.07), 13 of `1000g`'s 95 ACB samples and
-14 of its 55 ASW ones lie past 1.3. None flagged of 12 bounds the share on held-out people below about 22 % (95 %,
-one-sided), no tighter, and MXL is one person.
+Such people are a minority, and the next section counts them. RM390 had only a leave-one-out analogue of the ratio on the
+panel's own stored coordinates to go by, past 1.3 for 13 of `1000g`'s 95 ACB samples and 14 of its 55 ASW ones. It
+overstates the share several times over.
+
+**How often a person of a held population is flagged** (RM401, 2026-12-30; `scripts/ancestry_flag_rate.py`). `1000g`'s own
+people, held out for real: the 2,504 of its 2,575 the HGDP+1kGP release holds, in 20 folds spread over the populations, each
+fold placed on the panel rebuilt without it (47,504 of the 53,526 sites, those read in at least 90 % of them), every site
+read, broad groups. **20 of 2,504 are past 1.3, 0.8 %**:
+
+| Population | People | Median ratio | Past 1.3 | Share | 95 % interval (exact) |
+|---|---|---|---|---|---|
+| PEL | 86 | 0.83 | 7 | 8.1 % | 3.3 to 16.1 % |
+| ASW | 53 | 0.78 | 2 | 3.8 % | 0.5 to 13.0 % |
+| CLM | 95 | 0.82 | 2 | 2.1 % | 0.3 to 7.4 % |
+| FIN | 98 | 0.53 | 2 | 2.0 % | 0.2 to 7.2 % |
+| KHV | 101 | 0.74 | 2 | 2.0 % | 0.2 to 7.0 % |
+| PUR | 103 | 0.74 | 2 | 1.9 % | 0.2 to 6.8 % |
+| MXL | 63 | 0.80 | 1 | 1.6 % | 0.0 to 8.5 % |
+| ACB | 92 | 0.74 | 1 | 1.1 % | 0.0 to 5.9 % |
+| STU | 101 | 0.62 | 1 | 1.0 % | 0.0 to 5.4 % |
+| each of the other 17 | 66 to 118 | 0.24 to 0.71 | 0 | 0 % | up to 3.1 to 5.4 % |
+
+By group: 12 of 347 in the Americas, 3 of 145 ACB and ASW together, 5 of the other 2,012. So the expected share of false
+flags is a few in a hundred for an admixed person and for the Americas, highest for PEL, and well under one in a hundred
+elsewhere. The intervals are wide: PEL's lower end meets the others' upper ends, and the order of the rest means nothing.
+At other cuts, of the same 2,504: 30 past 1.2, 15 past 1.4, 12 past 1.5. That is the held-in side alone, so it says nothing
+of what a higher cut would miss.
+
+*What the figure rests on.* Folding stands for leaving one person out: 20 people drawn by a seeded rule (ten ACB, ten ASW)
+were also placed on a panel rebuilt without that one person, and all 20 fall on the same side of 1.3 both ways (median
+difference 0.04, largest 0.09). The rebuild stands for the shipped panel: the 13 people above keep their flags on it, median
+difference 0.04. The dosages are the ones the library reads: equal at every site for all 61 people kept from RM363 to RM390,
+by the reading rule those files were made under; RM405's rule, used here, differs from it at 6 of the 53,526 sites at most. Not covered: sites removed, the fine populations, `hgdp_1kg`, and
+people of no 1000 Genomes population.
+
+*The leave-one-out ratio does not stand for it.* The rule was written down before the read: at least 8 of the 10 drawn
+people it flags, and at most 1 of the 10 it does not, had to be past 1.3 when held out. It was 1 of 10 and 0 of 10. Over
+everyone, it flags 273 and only 20 of them are flagged held out (ACB 1 of 11, ASW 2 of 12); it missed none of the 20.
+
+*The people the release's KING cut left out*, on `1000g` as it is: 4 of 619 past 1.3 (HG01881, ACB, 1.68; HG01109, PUR, 2.05;
+HG01946 and HG02273, PEL, 1.51 and 1.46). They are not a second measurement of the rate: 612 of them have a
+first-degree relative in the panel. That holds for all 13 in the table above too. With the 23 relatives taken out of the
+panel, every one of the 13 keeps its flag or lack of one, HG01881 at 1.45. The four RM390 left unread are among the 619, none flagged: HG01249
+(PUR) 0.79, HG01552 (CLM) 1.06, NA19727 and NA19796 (MXL) 0.89 and 0.77.
 
 The cut stays at 1.3. The 11 new people add 231 held-in placements and no flag at 1.3, 1.4 or 1.5, and two at 1.2: over
 all 861 and the 420 Middle Eastern ones, errors are 34 at 1.2 (31 flags, 3 misses), 26 at 1.3 (21, 5), 36 at 1.4
 (17, 19) and 55 at 1.5 (14, 41). Four Middle Eastern populations are a small sample for the far side: these numbers
 support 1.3 and do not calibrate it further.
-
-The queue held 15 new people. HG01249 (PUR), HG01552 (CLM), NA19727 and NA19796 (MXL) were not read: the reads were
-stopped after 11, with none past 1.14, when each was taking hours on a busy machine.
 
 On the synthetic panels the tests use (`tests/test_ancestry_range.py`), a panel built without one of three
 populations puts that population's people at 1.4 to 1.9 and its own at 0.6 to 0.8, so those tests set their own cut

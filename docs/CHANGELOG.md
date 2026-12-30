@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A person of a population `1000g` holds is flagged as outside it about once in 125** (RM401). The panel's own people held
+  out in 20 folds: 20 of 2,504 past `DEFAULT_DISTANCE_CUT` (1.3), PEL most often (7 of 86), ACB and ASW together 3 of 145,
+  17 of the 26 populations never. The leave-one-out ratio on stored coordinates, which RM390 went by, overstates it: of 273
+  people it flags, 20 are flagged when held out. The cut is unchanged. Table, intervals and limits in
+  docs/ANCESTRY_PANELS.md, "Held-out people"; `scripts/ancestry_flag_rate.py` measures it. `scripts/ancestry_aadr_held_out.py`
+  now draws each person's removed sites from the seed and their id, and its figures with 60 % of sites removed are re-run
+  under five seeds: still nobody held out is flagged. No library code changes.
 - **`loaders.pgen_records.read_alt_copies(..., follow_ld=True)` reads LD-compressed records too** (RM401). Such a record
   is a difflist against the nearest earlier one that is not LD-compressed, so reading it costs one more decode, not
   the unbounded walk the module first claimed. Off by default: without it such a record is refused as before. A panel

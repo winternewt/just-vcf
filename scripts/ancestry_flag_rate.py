@@ -68,7 +68,7 @@ def pvar_rows(pvar: Path, positions: pl.DataFrame) -> pl.DataFrame:
 def site_copies(rows: pl.DataFrame, copies: np.ndarray, sites: pl.DataFrame, *, compare_ref: bool = True) -> np.ndarray:
     """Copies of each panel site's effect allele, sites by people, `UNREAD` where unknown: `site_genotypes`'s rule for a
     facet that writes every row it read. A row counts for a person where both its alleles are the site's two and its REF
-    is the panel's (or all are single bases); a site is known where exactly one row counts. `compare_ref=False` leaves the
+    is the panel's (or all are single bases, which an `N` is not); a site is known where exactly one row counts. `compare_ref=False` leaves the
     REF out of it, which was the rule until RM405: files read before it are compared with that one."""
     pairs = (
         sites.with_row_index("site")
@@ -76,7 +76,7 @@ def site_copies(rows: pl.DataFrame, copies: np.ndarray, sites: pl.DataFrame, *, 
         .with_columns(
             ref_in=(pl.col("ref") == pl.col("ref_allele")) | (pl.col("ref") == pl.col("effect_allele")),
             alt_in=(pl.col("alt") == pl.col("ref_allele")) | (pl.col("alt") == pl.col("effect_allele")),
-            ref_ok=(pl.col("ref") == pl.col("ref_allele")) | pl.all_horizontal(pl.col("ref", "ref_allele", "effect_allele").str.len_chars() == 1),
+            ref_ok=(pl.col("ref") == pl.col("ref_allele")) | (pl.col("ref").is_in(["A", "C", "G", "T"]) & pl.all_horizontal(pl.col("ref_allele", "effect_allele").str.len_chars() == 1)),
         )
         .sort("site", "at")
     )

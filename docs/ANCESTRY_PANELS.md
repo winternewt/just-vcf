@@ -540,6 +540,19 @@ value):
   base the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
   SNV-only panel's reading is unchanged, a site whose reference allele is not the assembly's included (Privé's
   reference has 252).
+  Measured on four public genomes over Privé's 5,816,590 sites (2026-12-30), 0.2.2's reading against this one:
+
+  | Genome | Sites no longer read | of them at indel sites |
+  |---|---|---|
+  | Zenodo 18370498 | 29,171 | 28,553 |
+  | GIAB HG002, DeepVariant | 19,843 | 19,202 |
+  | Zenodo 19487816 | 15,354 | 14,692 |
+  | GIAB HG002, GATK (another 135 SNV sites are read now and were not) | 12,713 | 12,092 |
+
+  The leading group stays the same on all four. RM399 had left rows whose FILTER is not PASS out of these readings and seen
+  Africa (South) move on 18370498 by more than its own error. With the REF read, that is gone: the largest move of any proportion is
+  0.0022 of an error of 0.0137 there, 0.0001 of 0.0121 on 19487816, 0.0017 of 0.0184 and 0.0118 of 0.0181 on HG002's
+  two files. So the indel sites were its cause.
 - **A gVCF's reference block.** A `ref` block is the caller's own reference call over the span, the case invariant 11
   names; just-dna-lite's restoration reads silence, and a block is not silence. Ours stands.
 - **A callset of unknown type, or imputed.** A genome-wide file without read evidence may be imputed or derived from an array,
@@ -1521,6 +1534,10 @@ the measurement; the test itself ran at 0.1, and the shares recorded here are wi
   0.008 when it left both out (0.783 to 0.792, 0.620 to 0.628). With both out on both sides `nfe` differs by 0.002
   and 0.008, where the table has 0.012 and 0.017: about 0.009 of each difference goes with the mask, and what makes
   the rest was not measured.
+- **Ours takes about a quarter of the CPU time** (RM403, 2026-12-30, Zenodo 18370498, two threads, 20 bootstrap
+  replicates): 263 s here, `load` 118 s and `group_mixture` 145 s; 991 s in just-dna-lite's own steps, `normalize_vcf` 236 s,
+  `read_sample` 9 s, the fit with its bootstrap 746 s. Its `normalize_vcf` loads through the released just-vcf it has installed.
+  CPU seconds, one run each, since other runs shared the machine and wall times say little.
 - **No hard-region mask is applied by default**, so a repeat-rich region's sites enter the fit. just-dna-lite
   measured 0.8 to 0.9 points of movement from leaving about 3,300 markers out; a caller who wants that reading
   passes the map as `exclude_regions`; the result counts the sites it took out (`n_sites_excluded_region`).

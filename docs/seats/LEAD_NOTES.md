@@ -5,36 +5,34 @@ each reset.
 
 Diary: LEAD_DIARY.md (one line a day, written by the retro).
 
-## Now (2026-12-29, 20:30 CET, written at a handoff)
+## Now (2026-12-29, 23:55 CET, written at a handoff)
 
 This section is the present; everything below it is older and read only when an item sends you there.
 
-- **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). On main: RM390 to RM395,
-  RM398, RM400, full suite green on both majors.
-- **One merge is running and is the next thing to land: `merge-0.3.0`**, in .worktrees/merge-0.3.0, by a subagent this
-  session started (run id a81cfa4c435fca32c, which dies with this session). It takes RM405, RM404's main fix, RM402 and
-  RM396 together, reads them as a caller would, then runs the full suite on both majors. Check its branch and its logs
-  under data/interim/ before restarting anything; if its suite is gone, rerun it rather than trusting a stale log.
-- **Pushed to origin, none merged**: `rm405-panel-ref`, `rm404-main-v2`, `rm404-023-fix` (the same fix from v0.2.2, for a
-  0.2.3), `rm402-real-panels`, `rm396-vote-gates`, `rm396-calibration` (the newest RM396 work: merge this, not
-  rm396-vote-gates alone), `rm399-filter-rows`.
-- **Three questions wait on the person**: desk #1494 (a 0.2.3 with the two released fixes, or wait for 0.3.0; default
-  0.3.0, the lead recommends 0.2.3 since just-prs pins `just-vcf<0.3` and cannot get them otherwise), #1505 (how a line
-  the caller marked doubtful is read; default as today), #1508 (two days on the seat's scaffolding before finishing
-  0.3.0; default: only the standing-rules file and a check). Read each issue, not this line.
-- **RM396's calibration has real numbers** (branch rm396-calibration): the vote's temperature 0.553 fitted on 165
-  held-out people, reported on 164 others — top-1 0.768, broad group 0.982, calibration error 0.401 → 0.062. Left: the
-  counted vote at 10 axes, to tell "our panel is weaker" from "our vote reads it differently"; about 10 minutes.
-- **Free to build**: RM401, RM403. RM397 closes the chain. RM393 freezes as layout version 1 once the person answers
-  just-dna-compiler's question about the reference people's file.
-- **The weekly retro is filed** as desk #1507 with #1508 under it; the mark is at 2026-12-28. Its findings are the
-  seat's own worst habits: briefs retyped by hand, nothing enforcing the rules they repeat, CHANGELOG conflicting on
-  every merge, shared counters with no allocator, nothing watching a builder's liveness.
-- **Read every builder report as a claim.** This period: four reports stated a cause never measured, one called a
-  control strong that was weak, one invented clock times. The practice that paid most is a second agent reading a
-  merge before it lands: that found the fault released in 0.2.2.
+- **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). On main (2c596d6): RM390 to
+  RM395, RM398, RM400, RM402, RM405, RM404's main fix and RM396's vote and gates, full suite green on both majors.
+- **main has a known fault until the next merge**: RM405's REF guard also withholds correct genotypes where the panel's site
+  and the row's REF are each one base (252 such sites in Privé's reference). 64f13ea fixes it, on `merge-rm396-calibration`.
+  Landed so by the lead's mistake: the handoff that named the fault was not read before the merge. No release has it.
+- **Step 3 of 4, running: `merge-rm396-calibration`** (.worktrees of that name, tested commit 64f13ea), its full suite in
+  four detached parts, logs data/interim/full/{1a,1b,2a,2b}.log (1* is polars 1.44.2; the formats part is green). Each needs
+  `END ... rc=0`. Then: `git diff --stat 64f13ea merge-rm396-calibration -- src tests scripts pyproject.toml uv.lock` empty,
+  merge origin/main in, push HEAD:main, RM396's state, tell #just-vcf>plan.
+- **Step 4 of 4, the last batch**: `rm393-layout-v1` (bfd2c74, pushed, done), `rm404-partial-gvcf`, `rm401-flag-rate`,
+  `rm403-mixture-speed`, all on top of 64f13ea or taking it in; one merge worktree, one full suite on both majors. After it
+  is on main, rewrite the six panels in /cache/just-dna-cache/rm402/panels as layout version 1 (version 0 is refused; they
+  are counts panels, so `layout_version`, `source_group` null and the content hash are all that change; check each loads).
+- **RM404's cut goes from 0.75 to 0.85**, the lead's call, for veto: at 0.75 a gVCF with half its 0/0 sites written passes and
+  HG002 is named Northern African. Only if the builder re-derives the figures from the repo and no complete thin file falls
+  under 0.85.
+- **Four questions wait on the person**: desk #1494 (0.2.3, or wait for 0.3.0), #1505, #1508, #1336. If 0.2.3 is chosen,
+  `rm404-023-fix` first needs 64f13ea's one-base correction and the new cut.
+- **Then**: RM397 closes the chain; RM405's count of changed sites on real files is unattended.
+- **Read every builder report as a claim**, and have a second agent read a merge before it lands.
+- **uv**: the default cache ~/.cache/uv since 2026-12-29 22:20 CET. A .venv made before is a full copy: delete it and sync again
+  once its run ends. The main clone has none now.
 - **Kit** pin v0.8.29; v0.8.30 waits for the batch on 2026-12-30 at 18:40 CET.
-- **/data loses writes silently**; /cache is near full (about 4.5 GB), RM402's and RM396's panels among it.
+- **/data loses writes silently**; /cache had 13 GB free on 2026-12-29.
 
 ## Open
 

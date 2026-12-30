@@ -6,6 +6,7 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
+- 🔷 **reserved** **RM406** — f4_ratio: carriers_only says little there. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM406`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
@@ -64,7 +65,7 @@ PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were re
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
 ## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
-**State:** waits until 2026-12-30: version 0 is on main (4b0e578), agreed by just-dna-compiler; frozen as version 1 after the person answers on the people file · **Owner:** lead
+**State:** building; layout version 1 built on rm393-layout-v1, merges after rm396-calibration with one full suite; then the panels on /cache are rewritten as version 1 · **Owner:** lead
 
 Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
 
@@ -138,7 +139,7 @@ other non-PASS rows unknown. If no estimate moves past its own error, keep ours 
 docs/ANCESTRY_PANELS.md; if one does, put the measured choice to the person on the desk, keep-as-now its default.
 
 ## RM401 — How often an admixed person of a held population is flagged, and AADR's held-out draws keyed by IID
-**State:** unattended · **Owner:** lead
+**State:** building · **Owner:** lead
 
 Severity: low · Status: not started; RM390's residuals (2026-12-28). Size: half a day, plus one read at a time.
 
@@ -151,21 +152,8 @@ unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one pers
 (3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
 the figures with 60 % of sites removed.
 
-## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
-**State:** building; built on worktree-agent-ae0cb06427c6e4d68, merges with RM396 and RM404 (one full suite on both majors) · **Owner:** lead
-
-Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
-
-RM393 brought the layout, its writer and `build_counts_panel`, tried on synthetic people only; RM394 and RM395 need real
-panels to check themselves on. (1) HGDP+1kGP (on /cache, 13.2 GB `.pgen`): a reader that takes many people's genotypes at a
-panel's sites at once. One person at a time costs about 1,257 CPU-seconds, so 3,330 people would take some 48 CPU-days.
-(2) AADR (v66.p1 on Krypton, read by `aadr.py`): choose the source groups and mark the pseudo-haploid people, ported from
-just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so comparing with them needs that release.
-Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
-unreviewed.
-
 ## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
-**State:** unattended · **Owner:** lead
+**State:** building · **Owner:** lead
 
 Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
 
@@ -179,7 +167,7 @@ Two runs of the same check belong here, since each costs a whole genome: with ju
 and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
 
 ## RM404 — Released in 0.2.2: an ancestry answer from a variants-only file leans to the wrong group
-**State:** building; one fix for main and one on rm404-023 from v0.2.2, the release choice on desk #1494 · **Owner:** lead
+**State:** building; the fix is on main (2c596d6); a builder on rm404-partial-gvcf checks the cut against a gVCF with <*> on some records only; a 0.2.3 is on desk #1494 · **Owner:** lead
 
 Severity: high · Status: not started; found by the review of RM394 and RM395 (2026-12-29). Size: half a day.
 
@@ -203,10 +191,24 @@ taken from a VCF of three called together scores 0.80 to 0.94 and passes, changi
 0.90 cut would refuse most of those with a 0.06 margin; not changed. just-dna-lite reports one more shape that passes
 every floor (2026-12-29, their issue 72): a gVCF with `<*>` on some records only, so gaps stay unknown while the
 carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Check our cut against that
-shape before the fix is released. just-prs pins `just-vcf<0.3`, so only a 0.2.3 reaches it.
+shape before the fix is released. just-prs pins `just-vcf<0.3`, so of our releases only a 0.2.3 reaches it; its own 0.12.11
+(fca6d78) already gives such a file no ancestry before it calls `infer_ancestry`.
+
+## RM406 — The f4 ratio's check for a variants-only file cannot catch one that leans
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; found while measuring RM404's cut (2026-12-30). Size: half a day.
+
+`f4_ratio` reads `carriers_only` against the mean frequency of its four groups, which are archaic people, a chimpanzee and one
+living baseline. Few of the sites where such a panel predicts a reference genotype behave so in a living person: AADR's people
+read whole give 1.56 and more of the predicted reference sites on 45,381 sites, so a file that wrote half of them still scores
+above any cut. A list of variants alone (a share near 0) is refused. What to do: predict from the baseline group's
+frequencies alone, the one group a living person resembles, and measure whether complete people then give about 1 and partial files
+fall under the cut, on the public genomes RM404 used. The ratio moved by 0.01 at most on the partial gVCFs measured, so
+this guards against a wrong answer nobody has seen yet.
 
 ## RM405 — A reference row of another REF is read as the panel's allele at an indel site
-**State:** building; built and green on both majors on rm405-panel-ref; the count of changed sites on real files left · **Owner:** lead
+**State:** unattended: the fix is on main (2c596d6); left: the count of changed sites on real files, and the two small proportion moves of RM399 read again · **Owner:** lead
 
 Severity: high · Status: not started; found while measuring RM399 (2026-12-29). Size: half a day.
 

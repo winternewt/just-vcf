@@ -42,7 +42,7 @@ This section is the present; everything below it is older and read only when an 
   (zulip 656521288).
 - **Read every builder report as a claim**, and have a second agent read a merge before it lands.
 - **Privé's reference** is built in data/interim/prive of the main clone (git-ignored, from Krypton's prive/): use it, never a builder's copy.
-- **uv**: the default cache ~/.cache/uv. **Kit** pin v0.8.31. **/data loses writes silently**; /cache has 13 GB free.
+- **uv**: the default cache ~/.cache/uv. **Kit** pin v0.8.32. **/data loses writes silently**; /cache has 13 GB free.
 
 ## Open
 

@@ -2971,3 +2971,19 @@ just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so com
 Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
 unreviewed.
 
+
+## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
+**Ended:** 2026-12-30 · done in 87501b8, residuals: none
+**State:** building; the vote and the gates on rm396-vote-gates, ancestry tests green on both majors; the calibration on held-out people left · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
+
+(1) On the PCA panels: a neighbour vote weighted by distance over up to 30 axes, one temperature calibrated on held-out
+people, twin populations merged into one label, and a "not close" cut beside `within_panel` (lite's `fine_population`).
+(2) Gates: a function over estimates that answers yes, no or unknown with its reason (Kleene), e.g. "read as European"
+before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
+Port and controls as RM394.
+
+From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
+populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
+

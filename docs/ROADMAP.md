@@ -99,20 +99,6 @@ records the module's version and `content_signature` in `sources`. Left before v
 whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
-## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
-**State:** building; the vote and the gates on rm396-vote-gates, ancestry tests green on both majors; the calibration on held-out people left · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
-
-(1) On the PCA panels: a neighbour vote weighted by distance over up to 30 axes, one temperature calibrated on held-out
-people, twin populations merged into one label, and a "not close" cut beside `within_panel` (lite's `fine_population`).
-(2) Gates: a function over estimates that answers yes, no or unknown with its reason (Kleene), e.g. "read as European"
-before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
-Port and controls as RM394.
-
-From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
-populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
-
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
 **State:** after RM393 · **Owner:** lead
 

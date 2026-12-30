@@ -17,11 +17,18 @@ from just_vcf.site_genotypes import AUTOSOMES, PANEL_SITE_COLUMNS, Facet, SiteBa
 
 __all__ = ["AUTOSOMES", "MIN_REFERENCE_SHARE", "PANEL_SITE_COLUMNS", "Facet", "SiteDosages", "carriers_only", "facet_of", "panel_carriers_only", "panel_sites", "site_dosages"]
 
-MIN_REFERENCE_SHARE = 0.75
+MIN_REFERENCE_SHARE = 0.85
 """The fewest homozygous-reference sites read, over how many the panel's frequencies predict, where some sites could not
-be read (`carriers_only`). Chosen before it was measured, and kept: on real files (2026-12-29, RM404) lists of variants
-gave 0.000 to 0.037 and every complete reading 0.96 or more, and no file met lies between. What a file between would
-do to an answer is in docs/ANCESTRY_PANELS.md, "Files that list only variants"."""
+be read (`carriers_only`). Measured (RM404, 2026-12-30): complete files read at an estimator's own fewest sites gave 0.877 or
+more, people far from the panel among them, and lists of variants 0.000 to 0.037. At 0.75, the first cut, a gVCF with half
+of its reference sites written passed and named GIAB's HG002 wrongly. What still passes is in docs/ANCESTRY_PANELS.md,
+"Files that list only variants"."""
+
+CHANCE_DEVIATIONS = 3.0
+"""How many standard deviations of a count of independent sites the reference sites must also lie below their predicted
+number. It matters where few sites are read: of 41 sites about 20 are reference, and complete people fell under
+`MIN_REFERENCE_SHARE` by chance in 8 to 11 % of draws. Where a few hundred or more are predicted it asks less than the
+share does and changes nothing."""
 
 
 @dataclass(frozen=True)
@@ -95,11 +102,14 @@ def carriers_only(n_silent: int, copies: np.ndarray, frequency: np.ndarray, n_us
     `alt` at the sites read, and `frequency` the panel's mean frequency of `alt` at those same sites. The panel predicts
     about `sum (1 - f)^2` homozygous-reference sites among them; a file listing variants alone has next to none, and
     every frequency read off it leans towards `alt`. A complete reading gives about 1 of what is predicted and a list of
-    variants 0, so the floor sits at `MIN_REFERENCE_SHARE` of it.
+    variants 0, so the floor sits at `MIN_REFERENCE_SHARE` of it, or lower where so few sites are read that chance
+    alone reaches further down (`CHANCE_DEVIATIONS`).
     """
-    expected = float(((1 - frequency) ** 2).sum())
+    is_reference = (1 - frequency) ** 2
+    expected = float(is_reference.sum())
+    chance = CHANCE_DEVIATIONS * float((is_reference * (1 - is_reference)).sum()) ** 0.5
     reference = int((copies == 0).sum())
-    if not n_silent or reference >= MIN_REFERENCE_SHARE * expected:
+    if not n_silent or reference >= min(MIN_REFERENCE_SHARE * expected, expected - chance):
         return None
     return (
         f"{n_silent} usable sites have no row and the file does not say what that means; of the {n_used} read {reference} are "

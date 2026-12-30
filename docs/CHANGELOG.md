@@ -43,12 +43,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   blocks reach the panel's sites (Genos' exomes do not, and are declined), arrays and
   whole genomes whose silence reads as reference answer exactly as before. A `consensus` whose every estimate is unknown
   for this reason says `carriers_only` too, not `no_estimates`. The check is RM395's, now read by all six estimators,
-  and its 75 % cut is measured (docs/ANCESTRY_PANELS.md, "Files that list only variants"): files to refuse gave 0.000 to
+  and its cut, 85 % of the reference sites predicted, is measured (docs/ANCESTRY_PANELS.md, "Files that list only variants"): files to refuse gave 0.000 to
   0.037, complete readings 0.96 or more. A wrong answer in a released function corrected.
   It also declines a gVCF with `<*>` on some records only (just-dna-lite's issue 72), whose variants alone pass the coverage
-  floors, while under about half of the person's reference sites have a block; tests pin that for every estimator, and that
-  a gVCF lacking sites whatever the genotype answers. Known limit: with about half of them written such a file passes the
-  75 %, and GIAB's HG002 made so is answered with the wrong broad group on `aadr_ho`.
+  floors, while under about three in five of the person's reference sites have a block; tests pin that for every estimator, and that
+  a gVCF lacking sites whatever the genotype answers. At a cut of 75 % GIAB's HG002 with half of them written was answered with the
+  wrong broad group on `aadr_ho`; at 85 % no file measured was, though a population's name still moves for some that pass. Where so
+  few sites are read that chance alone reaches under 85 %, only a shortfall beyond three standard deviations of it is refused.
 - **A distance-weighted vote on a reference-PCA panel, and gates over estimates: `just_vcf.ancestry.vote_ancestry`,
   `reads_as`, `parents_one_population`, `every`** (RM396, D21 step 4, D24). `vote_ancestry` reads a panel of the
   just-prs layout on up to 30 axes instead of the 10 `infer_ancestry` reads, whitens them by the pooled

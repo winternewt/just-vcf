@@ -604,7 +604,9 @@ where you know that a site the file leaves out was looked at and found reference
 
 **The rule** (`ancestry.sites.carriers_only`). Where some panel sites have no row and no meaning, the homozygous-reference
 sites read are counted against the number the panel's own frequencies predict at the sites read, the sum of `(1 - f)^2`.
-Under 75 % of it (`MIN_REFERENCE_SHARE`) there is no answer. A file without such silent sites is never refused.
+Under 85 % of it (`MIN_REFERENCE_SHARE`) there is no answer. Where few sites are read, the count must also lie more than three
+standard deviations of chance below the prediction (`CHANCE_DEVIATIONS`); from a few hundred predicted sites up that changes
+nothing. A file without such silent sites is never refused.
 
 **Where the files met lie** (2026-12-29; public genomes alone). The share, found over predicted:
 
@@ -677,13 +679,14 @@ them, whose silence is unknown, give 0.80 to 0.94, on both sides of it.
 the floors. Whether it leans depends on which sites lack a record. The check counts reference sites against what the
 sites *read* predict, not against the panel's size, so it tells the two apart:
 
-- **The person's reference sites lack one**, every variant being listed: refused while under about half of them have a block.
-  From about half on, the share passes 75 % and the file is answered.
+- **The person's reference sites lack one**, every variant being listed: refused while under about three in five have a block.
+  From three in five to two in three on, depending on the panel, the share passes 85 % and the file is answered.
 - **Any site may lack one, whatever the genotype:** the share stays near 1 and the file is answered.
 
 Three public genomes written as such gVCFs and read back by `load` (`gvcf`): Zenodo 19487816 and 18370498 (GRCh38) and GIAB's
-HG002 (Illumina's 2014 file, GRCh37). Each cell is how far the shares move from the gVCF with every site, with the check taken away. With it, every file
-of the first two columns is refused (the ratio's at 1 % for `too_few_sites`), and HG002's half is answered under the wrong name. Privé's reference was cut to a fifth, as above.
+HG002 (Illumina's 2014 file, GRCh37). Each cell is how far the shares move from the gVCF with every site, with the check taken away. With a cut at 0.75 every file
+of the first two columns was refused (the ratio's at 1 % for `too_few_sites`) and HG002's half was answered under the wrong name;
+at 0.85 that half, at 0.79, is refused. Privé's reference was cut to a fifth, as above.
 
 | Genome, estimator | 1 % of reference sites | A quarter | Half | 60 % | Three quarters | Half of all sites |
 |---|---|---|---|---|---|---|
@@ -705,9 +708,9 @@ the same file read whole gets, among the files answered:
 
 | Cut | `1000g`: answered of 366, broad group moved, population moved | `hgdp_1kg`: the same of 366 | HG002 on `aadr_ho`: the same of 120 |
 |---|---|---|---|
-| **0.75**, the cut | 324, 1, 7 | 326, 0, 28 | 120, 20, 90 |
+| 0.75, the cut before | 324, 1, 7 | 326, 0, 28 | 120, 20, 90 |
 | 0.80 | 291, 0, 6 | 289, 0, 21 | 100, 0, 70 |
-| 0.85 | 228, 0, 4 | 234, 0, 16 | 82, 0, 52 |
+| **0.85**, the cut | 228, 0, 4 | 234, 0, 16 | 82, 0, 52 |
 | 0.90 | 160, 0, 2 | 154, 0, 10 | 76, 0, 46 |
 | 0.95 | 63, 0, 0 | 56, 0, 1 | 20, 0, 0 |
 | any cut to 0.95, files lacking sites whatever the genotype | 122 of 122, 2, 6 | 122 of 122, 0, 11 | 40 of 40, 0, 3 |
@@ -734,7 +737,8 @@ Genomes, and from 1,000 living people of AADR's whole world (`compatibility_HO`)
 On these panels no complete file fell under 0.85 at a number of sites its method answers from. Two kinds of complete file do:
 
 - **On a very small panel, at the default floor.** On a made-up panel of 198 sites, 41 of them read, 8 to 11 % of 2,000 drawn people a
-  group fall under 0.85, and 3 % under the 0.75 that holds now. It is counting noise, about 20 sites being reference.
+  group fall under 0.85, and 3 % under 0.75. It is counting noise, about 20 sites being reference, and the reason for the rule's second
+  half: three standard deviations are about half of 20, so such people are answered and a list of variants is not.
 - **Where a caller lowers the floor.** Of the draws of 1,000 sites, 201 of 60,020 on the European panel fall under 0.85 and none under 0.75; of
   5,000 sites, 1.
 
@@ -875,8 +879,8 @@ The panel and group names are the caller's. **No real panel of either kind is bu
   without it.
 - **`carriers_only`** is not a second rule for absent sites. A file that lists variants alone, and whose silence is unknown (an exome,
   a lifted or imputed file), is read only where the person carries `alt`, which biases any comparison of frequencies, and the mixture's
-  distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 75 % of
-  what the panel's frequencies predict, there is no answer. An array, or a file that writes its `0/0` rows, passes. How the 75 %
+  distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 85 % of
+  what the panel's frequencies predict, further than chance reaches, there is no answer. An array, or a file that writes its `0/0` rows, passes. How the 85 %
   was measured: "Files that list only variants", above.
 
 **One person's limits.**

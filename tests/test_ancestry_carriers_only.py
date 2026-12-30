@@ -25,7 +25,10 @@ from just_vcf.ancestry import (  # noqa: E402
     pca,
     prive,
     prive_proportions,
+    sites,
 )
+from just_vcf.ancestry.pca import load_pca_panel  # noqa: E402
+from just_vcf.ancestry.sites import facet_of, site_dosages  # noqa: E402
 from just_vcf.ancestry._projection import build_reference_pca  # noqa: E402
 from just_vcf.schema import BLOCKS, conform  # noqa: E402
 
@@ -189,6 +192,44 @@ def test_a_gvcf_that_lacks_sites_whatever_the_genotype_answers(world: World, tmp
         knn, qp = world.estimates(_partial(world, person, tmp_path, of_any=0.5))
         assert (knn.estimate, qp.estimate) == (OWN, GROUPS[OWN]), (knn.detail, qp.detail)
         assert 0.4 < knn.coverage < 0.6
+
+
+def _found_over_predicted(world: World, loaded: Loaded) -> float:
+    """The share the check cuts on, worked out here: reference sites read over `sum (1 - f)^2` at the sites read."""
+    model = load_pca_panel(world.dir, "close", "GRCh37")
+    dosage, frequency = site_dosages(loaded, facet_of(loaded), model.sites).dosage, model.pca.mean.ravel() / 2
+    read = dosage >= 0
+    return float((dosage[read] == 0).sum() / ((1 - frequency[read]) ** 2).sum())
+
+
+def test_a_gvcf_that_writes_part_of_its_reference_sites_is_refused_under_the_cut(world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A gVCF that wrote half of the person's reference sites reads about 0.82 of those predicted: still a lean towards
+    `alt`, and refused. The cut was 0.75 first, and with that both estimators answer the same files."""
+    files = [_partial(world, i, tmp_path, of_reference=0.5) for i in range(3)]
+    assert all(0.75 < _found_over_predicted(world, loaded) < 0.85 for loaded in files)
+    for answers in map(world.estimates, files):
+        assert {answer.reason for answer in answers} == {"carriers_only"}
+    monkeypatch.setattr(sites, "MIN_REFERENCE_SHARE", 0.75)
+    assert all(answer for answers in map(world.estimates, files) for answer in answers)
+
+
+def test_chance_at_few_sites_is_not_a_lean(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Complete people read at 41 sites fall under the share by chance and are not refused; a list of variants at those
+    sites is, and so is a lean of a fifth where many sites are read, which chance does not reach."""
+    rng = np.random.default_rng(404)
+    frequency = rng.uniform(0.05, 0.6, 41)
+    people = [rng.binomial(2, frequency) for _ in range(500)]
+    refused = [sites.carriers_only(1, copies, frequency, copies.size) is not None for copies in people]
+    under = [(copies == 0).sum() < sites.MIN_REFERENCE_SHARE * ((1 - frequency) ** 2).sum() for copies in people]
+    assert np.mean(under) > 0.05 and np.mean(refused) < 0.01
+    assert all(sites.carriers_only(1, np.maximum(copies, 1), frequency, copies.size) for copies in people)
+    many = np.tile(frequency, 200)
+    copies = rng.binomial(2, many)
+    leaning = np.where((copies == 0) & (rng.random(copies.size) < 0.2), 1, copies)
+    assert sites.carriers_only(1, copies, many, copies.size) is None
+    assert sites.carriers_only(1, leaning, many, leaning.size)
+    monkeypatch.setattr(sites, "CHANCE_DEVIATIONS", 0.0)
+    assert np.mean([sites.carriers_only(1, c, frequency, c.size) is not None for c in people]) > 0.05
 
 
 def test_a_complete_file_read_at_few_sites_still_answers(world: World, tmp_path: Path) -> None:

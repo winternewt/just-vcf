@@ -24,6 +24,7 @@ from just_vcf.ancestry.vote import (
 )
 from just_vcf.loading import load
 
+from ancestry_drift import write_gvcf
 from test_ancestry import POPULATIONS, SEED, person, synthetic_panel, with_absence, write_vcf  # noqa: E402
 from just_vcf.ancestry.pca import build_pca_panel
 
@@ -107,6 +108,11 @@ def test_a_file_that_lists_only_what_the_person_carries_gets_no_vote(vote_panel,
     dosage = person(freqs, "EUR", seed=14)
     carriers = _loaded(tmp_path, sites, dosage, "carriers.vcf", variant_only=True)
     assert vote_ancestry(carriers, panel_dir, "synth").reason == "carriers_only"
+    # A gVCF whose blocks reach a hundredth of the reference sites (just-dna-lite's issue 72) is no better.
+    few = (dosage > 0) | (np.random.default_rng(404).random(dosage.size) < 0.01)
+    partial = load(write_gvcf(tmp_path / "few.g.vcf", "GRCh37", sites, dosage, few))
+    assert partial.facets.select("absence_means").collect().item() == "blocks"
+    assert vote_ancestry(partial, panel_dir, "synth").reason == "carriers_only"
     whole = with_absence(_loaded(tmp_path, sites, dosage, "whole.vcf", variant_only=True), "reference")
     assert vote_ancestry(whole, panel_dir, "synth"), "the same rows, with the silence read as reference, answer"
 

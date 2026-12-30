@@ -604,9 +604,11 @@ where you know that a site the file leaves out was looked at and found reference
 
 **The rule** (`ancestry.sites.carriers_only`). Where some panel sites have no row and no meaning, the homozygous-reference
 sites read are counted against the number the panel's own frequencies predict at the sites read, the sum of `(1 - f)^2`.
-Under 75 % of it (`MIN_REFERENCE_SHARE`) there is no answer. A file without such silent sites is never refused.
+Under 85 % of it (`MIN_REFERENCE_SHARE`) there is no answer. Where few sites are read, the count must also lie more than three
+standard deviations of chance below the prediction (`CHANCE_DEVIATIONS`); from a few hundred predicted sites up that changes
+nothing. A file without such silent sites is never refused.
 
-**Where the 75 % lies** (2026-12-29; public genomes alone). The share, found over predicted:
+**Where the files met lie** (2026-12-29; public genomes alone). The share, found over predicted:
 
 | Files | n | Share |
 |---|---|---|
@@ -669,12 +671,81 @@ read whole (most are HGDP people, whose own samples are in `hgdp_1kg`):
 On two made-up close groups (Fst 0.01, 20 people) the nearest neighbours name the wrong one for 19, 15, 4, 1 and 0
 people at shares of 0, 0.33, 0.60, 0.82 and 0.88, and Privé's method for 20, 20, 9, 0 and 0.
 
-The cut stays at 75 %: any cut from 0.04 to 0.96 parts the files met, and this one leaves room for a thin file's noise.
-It is no guarantee between: a file of two or three people called together, whose silence is unknown, can pass it (three
-people, 0.80 to 0.94) and still move a population's name. A cut at 0.90 would refuse most of those, 0.06 below the
-lowest complete reading.
+So a file between the two kinds met can still move a name. People called together are the case the cut catches least: three of
+them, whose silence is unknown, give 0.80 to 0.94, on both sides of it.
 
-`scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`); it prints shares and counts alone.
+**A gVCF with `<*>` on some records only** (just-dna-lite's shape, reported 2026-12-29 as their issue 72). Its blocks make
+`load` read it as a gVCF, so what no block covers is unknown, and its variants alone still cover about half of a panel, past
+the floors. Whether it leans depends on which sites lack a record. The check counts reference sites against what the
+sites *read* predict, not against the panel's size, so it tells the two apart:
+
+- **The person's reference sites lack one**, every variant being listed: refused while under about three in five have a block.
+  From three in five to two in three on, depending on the panel, the share passes 85 % and the file is answered.
+- **Any site may lack one, whatever the genotype:** the share stays near 1 and the file is answered.
+
+Three public genomes written as such gVCFs and read back by `load` (`gvcf`): Zenodo 19487816 and 18370498 (GRCh38) and GIAB's
+HG002 (Illumina's 2014 file, GRCh37). Each cell is how far the shares move from the gVCF with every site, with the check taken away. With a cut at 0.75 every file
+of the first two columns was refused (the ratio's at 1 % for `too_few_sites`) and HG002's half was answered under the wrong name;
+at 0.85 that half, at 0.79, is refused. Privé's reference was cut to a fifth, as above.
+
+| Genome, estimator | 1 % of reference sites | A quarter | Half | 60 % | Three quarters | Half of all sites |
+|---|---|---|---|---|---|---|
+| 19487816, `infer_ancestry` `1000g` | 0.16 | 0.10 | 0.06 | 0.05 | 0.03 | 0.01 |
+| the same, `hgdp_1kg` | 0.43 | 0.29 | 0.15 | 0.12 | 0.08 | 0.01 |
+| the same, `vote_ancestry` | 0.15 | 0.06 | 0.01 | 0.01 | 0.02 | 0.02 |
+| the same, `classify_frequency` | 0.32 | 0.22 | 0.13 | 0.10 | 0.06 | 0.21 |
+| the same, `group_mixture` | 0.32 | 0.23 | 0.15 | 0.12 | 0.07 | 0.01 |
+| the same, `ancient_mixture` | 0.03 | 0.01 | 0.01 | 0.01 | 0.01 | 0.01 |
+| the same, `f4_ratio` |  | 0.01 | 0.01 | 0.01 | 0.00 | 0.00 |
+| 18370498, `infer_ancestry` `1000g` | 0.16 | 0.10 | 0.06 | 0.04 | 0.02 | 0.01 |
+| the same, `hgdp_1kg` | 0.25 | 0.09 | 0.04 | 0.04 | 0.01 | 0.01 |
+| HG002, `infer_ancestry` `aadr_ho` | 0.52, **renamed** | 0.31, **renamed** | 0.15, **renamed** | 0.11 | 0.06 | 0.02 |
+| the same, `prive_proportions` | 0.09 | 0.08 | 0.06 | 0.05 | 0.03 | 0.02 |
+
+**What another cut would do** (measured 2026-12-30, `cuts` and `complete`). Files with half to nine tenths of the person's
+reference sites written, of 61 real people on two panels and of HG002, 20 random draws a level; "moved" is another name than
+the same file read whole gets, among the files answered:
+
+| Cut | `1000g`: answered of 366, broad group moved, population moved | `hgdp_1kg`: the same of 366 | HG002 on `aadr_ho`: the same of 120 |
+|---|---|---|---|
+| 0.75, the cut before | 324, 1, 7 | 326, 0, 28 | 120, 20, 90 |
+| 0.80 | 291, 0, 6 | 289, 0, 21 | 100, 0, 70 |
+| **0.85**, the cut | 228, 0, 4 | 234, 0, 16 | 82, 0, 52 |
+| 0.90 | 160, 0, 2 | 154, 0, 10 | 76, 0, 46 |
+| 0.95 | 63, 0, 0 | 56, 0, 1 | 20, 0, 0 |
+| any cut to 0.95, files lacking sites whatever the genotype | 122 of 122, 2, 6 | 122 of 122, 0, 11 | 40 of 40, 0, 3 |
+
+The twenty are HG002 with half of its reference sites written: Europe read whole, Northern Africa in every draw, at a share of
+0.79. At 0.80 and above no answered file changed broad group; population names still move for some (its row), and thinning
+that has nothing to do with the genotype moves some too (the last row). Read a population name off a partial file with that in mind.
+
+The price of a higher cut is room for complete files. Sites were taken at random, 20 draws, from 3,001 people of six regions of HGDP and 1000
+Genomes, and from 1,000 living people of AADR's whole world (`compatibility_HO`):
+
+| Panel and method | Read whole, lowest | Fewest sites the method answers from | Lowest there | Lowest at 1,000 sites |
+|---|---|---|---|---|
+| `1000g` (15,303 of its sites) | 0.912 | 10,705 | 0.888 | 0.790 |
+| `hgdp_1kg` (14,916) | 0.916 | 10,360 | 0.906 | 0.800 |
+| `hgdp_1kgp_pca`, the vote | 0.963 | 9,742 | 0.937 | 0.849 |
+| `hgdp_1kgp_world`, frequencies | 0.956 | 48,711 | 0.937 | 0.831 |
+| `hgdp_1kgp_europe`, people of the whole world on it | 0.893 | 48,614 | 0.881 | 0.775 |
+| `aadr_ho` (184,882) | 0.952 | 36,976 | 0.946 | 0.905 |
+| Privé (160,557) | 0.942 | 1,000 | **0.877** | 0.877 |
+| ancient sources, AADR's people (49,803) | 0.889 | 50,000 | not reached; 0.889 at 49,803 | 0.830 |
+| ancient sources, HGDP's people (11,690) | 0.862 | 50,000 | not reached | 0.765 |
+
+On these panels no complete file fell under 0.85 at a number of sites its method answers from. Two kinds of complete file do:
+
+- **On a very small panel, at the default floor.** On a made-up panel of 198 sites, 41 of them read, 8 to 11 % of 2,000 drawn people a
+  group fall under 0.85, and 3 % under 0.75. It is counting noise, about 20 sites being reference, and the reason for the rule's second
+  half: three standard deviations are about half of 20, so such people are answered and a list of variants is not.
+- **Where a caller lowers the floor.** Of the draws of 1,000 sites, 201 of 60,020 on the European panel fall under 0.85 and none under 0.75; of
+  5,000 sites, 1.
+
+People of Oceania are not among the 3,001. For the f4 ratio the check says little: its groups are archaic people and a chimpanzee, and AADR's people read whole give 1.56
+and more on 45,381 of its sites. No real gVCF of this partial shape has been met.
+
+`scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`, `gvcf`, `cuts`, `complete`, `small`); it prints shares and counts alone.
 
 ## A panel's files, layout version 1 (RM393)
 
@@ -818,8 +889,8 @@ The panel and group names are the caller's. **No real panel of either kind is bu
   without it.
 - **`carriers_only`** is not a second rule for absent sites. A file that lists variants alone, and whose silence is unknown (an exome,
   a lifted or imputed file), is read only where the person carries `alt`, which biases any comparison of frequencies, and the mixture's
-  distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 75 % of
-  what the panel's frequencies predict, there is no answer. An array, or a file that writes its `0/0` rows, passes. How the 75 %
+  distance does not show it. Where usable sites have no row and no meaning, and the homozygous-reference sites read are under 85 % of
+  what the panel's frequencies predict, further than chance reaches, there is no answer. An array, or a file that writes its `0/0` rows, passes. How the 85 %
   was measured: "Files that list only variants", above.
 
 **One person's limits.**

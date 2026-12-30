@@ -10,11 +10,11 @@ import pytest
 np = pytest.importorskip("numpy")
 pytest.importorskip("threadpoolctl")
 
-from ancestry_drift import counts_panel, drift, facet, made_sites  # noqa: E402
+from ancestry_drift import ASSEMBLY, counts_panel, drift, facet, made_sites, write_gvcf  # noqa: E402
 
-from just_vcf import FACETS, Loaded  # noqa: E402
+from just_vcf import FACETS, Loaded, load  # noqa: E402
 from just_vcf.ancestry import AncestryPanel, ancient_mixture, classify_frequency, f4_ratio, group_mixture  # noqa: E402
-from just_vcf.ancestry import frequency  # noqa: E402
+from just_vcf.ancestry import _counts_reading, frequency  # noqa: E402
 from just_vcf.site_genotypes import facet_of  # noqa: E402
 
 N_SITES = 16_000
@@ -141,3 +141,22 @@ def test_a_list_of_variants_moved_the_mixture_of_three_groups(tmp_path: Path, mo
     right, moved = group_mixture(whole, panel, n_bootstrap=20), group_mixture(silent, panel, n_bootstrap=20)
     assert moved.estimate == "eur"
     assert moved.proportion_low["afr"] > right.proportion_high["afr"], "past what either fit's own interval allows"
+
+
+@pytest.mark.parametrize("name", ESTIMATORS)
+def test_a_gvcf_with_blocks_at_few_of_the_reference_sites_is_refused(
+    panel: AncestryPanel, copies: np.ndarray, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """`<*>` on some records alone (just-dna-lite's issue 72): the gaps are unknown and what is left is mostly the person's
+    ALT. With the check taken away each estimator answers the same file, so nothing else refuses it; and a file that
+    lacks half of its sites whatever the genotype is answered."""
+    estimate, sites = ESTIMATORS[name], panel.table.select("chrom", "pos", "ref", "alt")
+    draw = np.random.default_rng(404).random(copies.size)
+    few = load(write_gvcf(tmp_path / "few.g.vcf", ASSEMBLY, sites, copies, (copies > 0) | (draw < 0.01)))
+    half = load(write_gvcf(tmp_path / "half.g.vcf", ASSEMBLY, sites, copies, draw < 0.5))
+    assert few.facets.select("absence_means").collect().item() == "blocks"
+    assert estimate(few, panel, min_sites=1_000).reason == "carriers_only"
+    assert estimate(half, panel, min_sites=1_000)
+    for module in (frequency, _counts_reading):
+        monkeypatch.setattr(module, "carriers_only", lambda *_: None)
+    assert estimate(few, panel, min_sites=1_000)

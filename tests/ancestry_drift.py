@@ -11,6 +11,7 @@ import numpy as np
 import polars as pl
 
 from just_vcf import Loaded, load_rows
+from just_vcf.assembly import ASSEMBLY_LENGTHS
 from just_vcf.ancestry import AncestryPanel, GroupData, PanelGroup, PanelSource, write_panel
 
 ASSEMBLY = "GRCh38"
@@ -76,3 +77,33 @@ def facet(sites: pl.DataFrame, copies: np.ndarray, *, absence: str = "weak_refer
     )
     stated = {"assembly": ASSEMBLY, "absence_means": absence, "variant_classes": ["snv", "indel"]} | given
     return load_rows(pl.concat([rows, indel]), **stated)
+
+
+def write_gvcf(path: Path, assembly: str, sites: pl.DataFrame, copies: np.ndarray, keep: np.ndarray) -> Path:
+    """A gVCF with a record at the sites of `keep` alone: `ALT,<*>` where the person carries ALT, elsewhere a block of one base.
+
+    `sites` has `chrom, pos, ref, alt`, single bases on the autosomes. What lies between the records is in no block."""
+    contigs = [f"##contig=<ID={c},length={next(iter(ASSEMBLY_LENGTHS[assembly][c]))}>" for c in map(str, range(1, 23))]
+    head = ["##fileformat=VCFv4.2", *contigs, '##ALT=<ID=*,Description="Any other allele">']
+    head += ['##INFO=<ID=END,Number=1,Type=Integer,Description="End">', '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">']
+    head.append("\t".join(["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT", "S1"]))
+    n = pl.col("copies")
+    records = (
+        sites.with_columns(copies=pl.Series(copies.astype(np.int8)))
+        .filter(pl.Series(keep))
+        .sort(pl.col("chrom").cast(pl.UInt8), "pos")
+        .select(
+            pl.concat_str(
+                "chrom", "pos", pl.lit("."), "ref",
+                pl.when(n > 0).then(pl.col("alt") + ",<*>").otherwise(pl.lit("<*>")),
+                pl.lit("."), pl.lit("PASS"),
+                pl.when(n > 0).then(pl.lit(".")).otherwise(pl.format("END={}", "pos")),
+                pl.lit("GT"),
+                pl.when(n == 0).then(pl.lit("0/0")).when(n == 1).then(pl.lit("0/1")).otherwise(pl.lit("1/1")),
+                separator="\t",
+            )
+        )
+        .to_series()
+    )  # fmt: skip
+    path.write_text("\n".join([*head, *records]) + "\n")
+    return path

@@ -5,13 +5,15 @@ reader decodes; polars-bio reads it through `just_vcf.load`, so the oracle is an
 same format, not this module's own encoder.
 """
 
+import struct
+
 import numpy as np
 import polars as pl
 import pytest
 
 from just_vcf.ancestry._projection import DEFAULT_MISSING
 from just_vcf.ancestry.sites import facet_of, panel_sites, site_dosages
-from just_vcf.loaders.pgen_records import LD_COMPRESSED, MISSING, PgenRecordError, read_alt_copies, read_index, self_contained
+from just_vcf.loaders.pgen_records import LD_COMPRESSED, MISSING, MULTIALLELIC, VBLOCK, PgenRecordError, read_alt_copies, read_index, self_contained
 from just_vcf.loading import load
 
 from pgen_files import GRCH37_CONTIGS, HOM_ALT, HOM_REF, Variant, difflist_record, ld_record, one_bit_record, write_fileset
@@ -143,13 +145,16 @@ def test_an_ld_compressed_record_is_read_through_its_base(tmp_path) -> None:
     inverted[0], inverted[39] = MISSING_CODE, HOM_REF
     last[5], last[30] = (last[5] + 2) % 3, HOM_ALT
     other = _codes(12, (0.9, 0.05, 0.03, 0.02))
+    # Taken from `other`, so that reading it against any other record gives other codes.
+    of_common = list(other)
+    of_common[7], of_common[21] = (of_common[7] + 1) % 3, MISSING_CODE
     written = [
         ("base", base, None),
         ("ld", near, ld_record(near, base)),
         ("ld_inverted", inverted, ld_record(inverted, base, inverted=True)),
         ("ld_again", last, ld_record(last, base)),
         ("common_ref", other, difflist_record(other, HOM_REF)),
-        ("ld_of_common", near, ld_record(near, other)),
+        ("ld_of_common", of_common, ld_record(of_common, other)),
     ]
     variants = [Variant("1", 100_000 + 1_000 * n, name, "A", "G", codes, **({"written": record} if record else {})) for n, (name, codes, record) in enumerate(written)]
     path = write_fileset(tmp_path, "ld", variants, SAMPLES, meta=GRCH37_CONTIGS, variable=True)
@@ -163,3 +168,59 @@ def test_an_ld_compressed_record_is_read_through_its_base(tmp_path) -> None:
         assert ours[:, column].tolist() == np.where(theirs == DEFAULT_MISSING, MISSING, theirs).tolist()
     standing = self_contained(index)
     assert (read_alt_copies(index, np.flatnonzero(standing)) == ours[standing]).all()
+
+
+def test_an_ld_compressed_record_reads_through_a_base_of_two_alts(tmp_path) -> None:
+    """The base's own copies are refused, since the reader counts one ALT; the record written against it needs its main
+    track alone, which holds a category a sample whatever the ALTs are."""
+    pairs = [(0, 0), (0, 1), (0, 2), (1, 2), None] * (len(SAMPLES) // 5)
+    categories = [{(0, 0): 0, (0, 1): 1, (0, 2): 1, (1, 2): 2, None: MISSING_CODE}[pair] for pair in pairs]
+    codes = list(categories)
+    codes[3], codes[36] = HOM_REF, HOM_ALT
+    dense = _codes(13, (0.4, 0.3, 0.2, 0.1))
+    variants = [
+        Variant("1", 100_000, "dense", "A", "G", dense),
+        Variant("1", 101_000, "two_alts", "A", "G,T", [], pairs=pairs),
+        Variant("1", 102_000, "ld", "A", "G", codes, written=ld_record(codes, categories)),
+    ]
+    path = write_fileset(tmp_path, "two_alts", variants, SAMPLES, meta=GRCH37_CONTIGS, variable=True)
+    index = read_index(path)
+    ours = read_alt_copies(index, np.array([2]), follow_ld=True)[0]
+    assert ours.tolist() == [MISSING if code == MISSING_CODE else code for code in codes]
+    for column in (0, 1, 2, 3, 4, 36):
+        loaded = load(path, sample=SAMPLES[column])
+        theirs = site_dosages(loaded, facet_of(loaded), _sites(variants[2:])).dosage
+        assert ours[column] == (MISSING if theirs[0] == DEFAULT_MISSING else theirs[0])
+    with pytest.raises(PgenRecordError) as refused:
+        read_alt_copies(index, np.array([1]), follow_ld=True)
+    assert (refused.value.reason, refused.value.variant) == (MULTIALLELIC, 1)
+
+
+def _two_blocks(provisional: int, flags: bytes, counts: bytes = b"", allele_width: int = 0) -> bytes:
+    """A `.pgen` of one sample and `VBLOCK + 100` dense records, the second block's genotypes all hom ALT. `flags` and
+    `counts` are one variant byte each, repeated as the control byte's fields ask."""
+    sizes = (VBLOCK, 100)
+    index = b"".join(bytes(n) + b"\x01" * n + counts * n + flags * ((n + 7) // 8) for n in sizes)
+    start = 12 + 8 * len(sizes) + len(index)
+    head = b"\x6c\x1b\x10" + struct.pack("<II", sum(sizes), 1) + bytes([4 | allele_width << 4 | provisional << 6])
+    return head + struct.pack("<QQ", start, start + VBLOCK) + index + bytes(VBLOCK) + bytes([HOM_ALT]) * 100
+
+
+@pytest.mark.parametrize(("provisional", "flags", "counts", "width"), [(1, b"", b"", 0), (3, b"\x55", b"", 0), (3, b"\x55", b"\x02", 1)])
+def test_the_second_block_is_found_past_the_flags_of_the_first(tmp_path, provisional: int, flags: bytes, counts: bytes, width: int) -> None:
+    path = tmp_path / "blocks.pgen"
+    path.write_bytes(_two_blocks(provisional, flags, counts, width))
+    index = read_index(path)
+    assert set(index.types.tolist()) == {0} and set(index.lengths.tolist()) == {1}
+    assert int(index.offsets[-1] + index.lengths[-1]) == path.stat().st_size
+    assert read_alt_copies(index, np.array([0, VBLOCK - 1, VBLOCK, VBLOCK + 99])).ravel().tolist() == [0, 0, HOM_ALT, HOM_ALT]
+
+
+def test_an_index_whose_blocks_do_not_meet_is_refused(tmp_path) -> None:
+    path = tmp_path / "blocks.pgen"
+    whole = bytearray(_two_blocks(1, b""))
+    whole[20] += 1  # the second block's offset
+    path.write_bytes(whole)
+    with pytest.raises(PgenRecordError) as refused:
+        read_index(path)
+    assert refused.value.reason == "index_inconsistent"

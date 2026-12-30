@@ -88,7 +88,9 @@ def read_index(path: Path) -> PgenIndex:
     The header is the magic `6c 1b`, the mode, the variant and sample counts, and a control byte: its low four
     bits say how record types and lengths are stored, bits 4-5 how many bytes an allele count takes, bits 6-7
     what it says about provisional REF (`just_vcf.loaders.pgen.read_pgen_header` reads that). One 8-byte file
-    offset per block of 65,536 variants follows, then each block's types, lengths and allele counts.
+    offset per block of 65,536 variants follows, then each block's types, lengths, allele counts and, where bits 6-7
+    are 3, one provisional-REF flag a variant. A block whose records do not end where the next one's begin was
+    not read as it was written, and is refused (`index_inconsistent`).
     """
     with path.open("rb") as handle:
         head = handle.read(12)
@@ -123,8 +125,12 @@ def read_index(path: Path) -> PgenIndex:
             raw = np.frombuffer(handle.read(count * length_width), dtype=f"<u{length_width}").astype(np.int64)
             lengths[first : first + count] = raw
             offsets[first : first + count] = int(block_offsets[block]) + np.concatenate(([0], np.cumsum(raw[:-1])))
-            if allele_width:
-                handle.read(count * allele_width)
+            handle.read(count * allele_width)
+            if control >> 6 == 3:
+                handle.read((count + 7) // 8)
+    ends = offsets[VBLOCK - 1 :: VBLOCK][: blocks - 1] + lengths[VBLOCK - 1 :: VBLOCK][: blocks - 1]
+    if (ends != block_offsets[1:].astype(np.int64)).any():
+        raise PgenRecordError("index_inconsistent", 0, "a block's records do not end where the next block's begin")
     return PgenIndex(path=path, variants=variants, samples=samples, mode=mode, types=types, offsets=offsets, lengths=lengths)
 
 
@@ -166,19 +172,22 @@ def _ld_base(index: PgenIndex, variant: int) -> int:
     raise PgenRecordError("ld_base", variant, "an LD-compressed record has no base in its block")
 
 
-def _decode(handle, index: PgenIndex, variant: int, follow_ld: bool = False) -> np.ndarray:
-    """One record's categories, one per sample: 0, 1, 2 copies of ALT or 3 for a genotype nobody read."""
+def _decode(handle, index: PgenIndex, variant: int, follow_ld: bool = False, as_base: bool = False) -> np.ndarray:
+    """One record's categories, one per sample: 0, 1, 2 copies of ALT or 3 for a genotype nobody read.
+
+    `as_base`: the record another one is written against. Only its main track counts there, so a multiallelic patch
+    track, which follows the main track, is no reason to refuse it."""
     if not (0 <= variant < index.variants):
         raise PgenRecordError("variant_unknown", variant, f"the fileset has {index.variants} variants")
     kind = int(index.types[variant])
-    if kind & 8:
+    if kind & 8 and not as_base:
         raise PgenRecordError(MULTIALLELIC, variant, "the record carries a multiallelic patch track")
     low = kind & 7
     if low in (2, 3) and not follow_ld:
         raise PgenRecordError(LD_COMPRESSED, variant, "the record is a difflist against an earlier variant")
     if low == 5:
         raise PgenRecordError(RESERVED, variant, "main-track representation 5 is reserved")
-    base = _decode(handle, index, _ld_base(index, variant)) if low in (2, 3) else None
+    base = _decode(handle, index, _ld_base(index, variant), as_base=True) if low in (2, 3) else None
     handle.seek(int(index.offsets[variant]))
     record = handle.read(int(index.lengths[variant]))
     cursor = _Cursor(record, variant)

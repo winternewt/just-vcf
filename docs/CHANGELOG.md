@@ -34,7 +34,11 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   is a difflist against the nearest earlier one that is not LD-compressed, so reading it costs one more decode, not
   the unbounded walk the module first claimed. Off by default: without it such a record is refused as before. A panel
   that chooses its own sites can do without them, one whose sites are given cannot: of the 112,166 HGDP+1kGP rows at
-  the `1000g` and `hgdp_1kg` panels' positions, 22,103 are LD-compressed.
+  the `1000g` and `hgdp_1kg` panels' positions, 22,103 are LD-compressed. A base with two ALTs serves too, since
+  only its main track counts.
+- **`pgen_records.read_index` skips the provisional-REF flags a `.pgen` may store after each block** (found reading the 0.3.0
+  batch). It did not, so in a file of more than 65,536 variants storing them, every record from the second block on was looked for in
+  the wrong place. An index whose blocks do not meet is now refused (`index_inconsistent`). Never in a release.
 - **A row of another REF at a panel site is unknown, where it was read as the panel's allele** (RM405). A released
   reading changes. `site_genotypes.read_site_genotypes` met a panel's site by contig and position and never read the
   row's own REF, so at an indel site a row spelled against another reference was read as the panel's pair of alleles.

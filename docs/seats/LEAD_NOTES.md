@@ -5,17 +5,37 @@ each reset.
 
 Diary: LEAD_DIARY.md (one line a day, written by the retro).
 
-## Now (2026-12-30, 06:40 CET)
+## Now (2026-12-30, 08:50 CET)
 
 This section is the present; everything below it is older and read only when an item sends you there.
 
 - **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). All of it is on main (291619b, both majors
   green) but RM397, the last item. The six counts panels in /cache/just-dna-cache/rm402/panels are layout version 1.
-- **RM397, three parts.** (1) Done: our answers beside just-dna-lite's on the two public genomes (docs/ANCESTRY_PANELS.md; results in
-  /cache/just-dna-cache/rm397/work). (2) Running: the Opus builder aad79715271f78912, in its own worktree, reproduces just-dna-lite's
-  held-out accuracy tables (`scripts/ancestry_lite_held_out.py`, output /cache/just-dna-cache/rm397/heldout); its report is a claim
-  until checked. (3) Then a second model family's review, the merge, and just-dna-lite's pm told which of our names replace its own.
-- **RM408** (a "fits none" cut for each broad group) is unattended; it may use part 2's five-fold distances.
+- **RM397, three parts.** (1) and (2) done; (3) the two outside families reviewed it, their findings checked and taken, and the
+  branch `worktree-agent-aad79715271f78912` (head c92003a, worktree `.claude/worktrees/agent-aad79715271f78912`) holds it all with
+  main merged in. **Nothing in `src/` changes on it.** Its two full suites (polars 2 and 1.44.2) ran from 08:19 CET,
+  `data/interim/rm397merge/full-{lock,p1}.log`; the targeted ancestry tests passed both ways (100 each). It lands when they are green.
+  Still owed after the merge: just-dna-lite's pm told which of our names replace its estimators.
+- **RM410 is answered, and it was a documentation fault as much as a measurement one.** The held-out script computed KING's
+  within-family form and said lite had used it; lite's own `scripts/ancestry/real_genotypes.py` says between-family and computes what
+  `relatedness.king_robust` computes. With the library's form the same sites give **35 pairs, lite's own 35**, so the 42-against-35
+  difference is fully explained and the "nobody has excluded" line in docs/ANCESTRY_PANELS.md goes. The seven that drop are all
+  Karitiana or Surui, whose people carry 12,577 heterozygous sites of the 51,802 against 17,419 for everybody else. Groups of relatives:
+  26 now (largest 6), against 24 (largest 10). The two European pairs stay, at 0.1374 and 0.0902 (were 0.1385, 0.0919).
+- **RM409 and RM411 are built in the same branch** `rm409-410-411-held-out` (worktree `.worktrees/rm409-held-out`, locked, commit
+  0198deb, cut from the RM397 branch): the counted vote is reported at its own smoothing scale as well as the one it was voted with
+  (`counted_votes_from_log_shares` inverts the stored log shares exactly, so no fold is voted again), and each European fold now scores
+  at all eleven priors with `cross_fitted_prior` choosing a fold's prior on the other folds, the panel's stated prior read through
+  `fitted_setting` and reported beside it. 17 tests pass; two of them were broken on purpose first and bit.
+- **Running at 08:50**, output `/cache/just-dna-cache/rm410/heldout` (its `copies.npy` and the three other inputs are symlinks into
+  rm397/heldout, so nothing is read twice): the five vote folds two at a time, then `vote-report`; the five European folds one at a
+  time, then `europe-report`. `logs/progress.log` gains a line per stage, twelve when it is done. A vote fold is about 55 min under
+  this load. **Nothing of RM409/RM410/RM411 goes into docs until those reports land**: the passages to rewrite are
+  docs/ANCESTRY_PANELS.md lines ~1715 (42 pairs, 24 groups), ~1736 (the counted vote's 0.561 and 0.039), ~1780 (the 42-against-35
+  candidate), ~1854 (the European prior not held out).
+- **RM408** (a "fits none" cut for each broad group) is unattended and still open; the new run's per-fold `distance_0.0` arrays are
+  what it should read. Its second half (how many it catches when a population is left out) needs panels built without that
+  population, which this run does not give.
 - **Two of just-dna-lite's model files are published nowhere** (`ancient_panel.parquet`, `european_population.npz`): asked its pm for them.
 - **Traps met:** a commit message goes through `-F FILE`, given before `--only -- PATHS`; an empty main `.venv` fails a landing's tests
   (`uv sync --all-extras`); several items close as one commit, never one `plan-state.sh` landing each; `land.sh` wants `Seat:` on merge
@@ -32,6 +52,12 @@ This section is the present; everything below it is older and read only when an 
 - **Read every builder report as a claim**, and have a second agent read a merge before it lands.
 - **Privé's reference** is built in data/interim/prive of the main clone (git-ignored, from Krypton's prive/): use it, never a builder's copy.
 - **uv**: the default cache ~/.cache/uv. **Kit** pin v0.8.32. **/data loses writes silently**; /cache has 13 GB free.
+- **This seat was flagged by a Claude Code safeguard three times on 2026-12-30** (07:17, 07:24 and once before), the last minutes after
+  a clear, and runs on the fallback `claude-opus-5`. october/bosun's word (zulip 656655886): do not clear again until the whole
+  ancestry comparison, audits included, is finished or the person has named a model on desk #1542. Work on, the flagged step alone left
+  untouched. The flagged step was reading the predecessor transcript at a punch-in.
+- **Never read machine load**: the forge gate refuses `uptime` and the like (D255, kit #1640), load here never falls below 40. Pace
+  heavy runs by their RAM peaks against `free -g` alone. My memory note `pace-memory-heavy-runs.md` said so only after it caught me.
 
 ## Open
 

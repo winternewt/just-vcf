@@ -20,7 +20,7 @@ the counts panels of its 1240K release (`aadr_sources`), and `lift_counts_panel`
 another assembly (`panel_lift`). The rules for a panel of the HGDP+1kGP fileset are in `just_vcf.ancestry.hgdp`.
 
 `load_panel` reads a panel of the layout the frequency methods share (RM393, `just_vcf.ancestry.panels`,
-docs/ANCESTRY_PANELS.md; a draft, layout version 0), `build_counts_panel` makes one from people's
+docs/ANCESTRY_PANELS.md; layout version 1), `build_counts_panel` makes one from people's
 genotypes and `write_panel` from numbers already counted. `load_pca_panel` reads just-prs's layout.
 
 On a panel of that layout, `classify_frequency` gives the likelihood of a facet's genotypes under each group's

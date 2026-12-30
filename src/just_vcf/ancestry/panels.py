@@ -1,7 +1,7 @@
 """The panel files the ancestry estimators read: one layout, its writer, its loader and a counts builder (RM393).
 
-**Layout version 0, a draft.** docs/ANCESTRY_PANELS.md, "A panel's files, layout version 0", is its description; the
-contract is those files, never another package's. A panel is up to three files in one directory, named by `panel_files`:
+**Layout version 1**, agreed with just-dna-compiler. docs/ANCESTRY_PANELS.md, "A panel's files, layout version 1", is its
+description; the contract is those files, never another package's. A panel is up to three files in one directory, named by `panel_files`:
 
 - `ancestry_panel_<panel>_<assembly>.json`: the metadata (`PanelMetadata`), which hashes everything else;
 - `ancestry_panel_<panel>_<assembly>_sites.parquet`: one row per site, with each group's allele counts (`ac_<group>`,
@@ -44,9 +44,14 @@ from just_vcf.site_genotypes import AUTOSOMES, panel_sites
 
 logger = logging.getLogger(__name__)
 
-PANEL_LAYOUT_VERSION = 0
-"""The layout this module writes and the only one it reads. 0 is a draft: it may change without notice until it is
-agreed with just-dna-compiler, and becomes 1 then."""
+PANEL_LAYOUT_VERSION = 1
+"""The layout this module writes and the only one it reads. A key, a column or a rule added to it is a new version. 0 was
+the draft before just-dna-compiler agreed to it; no release wrote one, and a file of it is refused."""
+
+UNIT_LENGTH_TOLERANCE = 1e-6
+"""How far from 1 an axis's sum of squares may be, over the sites or over the people, in a panel with reference people.
+Chosen, not measured: the two real panels it was tried on hold it within 4e-15 on all 40 axes, and just-dna-compiler's
+compile holds a module to the same number."""
 
 COUNTS_METHOD = "allele_counts"
 COUNTS_METHOD_VERSION = "1"
@@ -80,6 +85,7 @@ PANEL_REFUSALS: frozenset[str] = frozenset(
         "frequency_out_of_range",
         "loading_not_finite",
         "scale_not_positive",
+        "not_unit_length",
         "duplicate_person",
         "group_unknown",
         "ref_not_reference",
@@ -132,6 +138,9 @@ class PanelGroup(_Model):
     and is never replaced by a guess from the name."""
     n_people: int | None = Field(default=None, ge=1)
     """How many reference people it holds, None where the source does not say."""
+    source_group: Text | None = None
+    """The source's own broader label for it, verbatim (`MID`, `CSA`), which `ancestry` may have no name for. Stated for
+    every group of a panel or for none: a vote over a half-filled label has no meaning."""
 
     @field_validator("ancestry")
     @classmethod
@@ -213,6 +222,9 @@ class PanelMetadata(_Model):
         ):
             if len(set(values)) != len(values):
                 raise ValueError(f"two entries share one {name}")
+        stated = sum(g.source_group is not None for g in self.groups)
+        if stated not in (0, len(self.groups)):
+            raise ValueError(f"source_group is stated for {stated} of {len(self.groups)} groups: it is for every group or for none")
         if self.group_data is None and not self.axes:
             raise ValueError("a panel with neither group data nor axes holds nothing")
         if self.group_data is not None and not self.groups:
@@ -433,6 +445,22 @@ def _check_sites(table: pl.DataFrame, metadata: PanelMetadata) -> None:
         numbers = pl.col("mean", "std", *(f"load_{axis.axis_index}" for axis in metadata.axes))
         _refuse_rows(table, ~pl.all_horizontal(numbers.is_finite().fill_null(False)), "loading_not_finite", "mean, std or a loading is missing or not a number")
         _refuse_rows(table, pl.col("std") <= 0, "scale_not_positive", "std is not above 0")
+        if metadata.people is not None:
+            _check_unit_length(table, "load", metadata, "the sites' loadings")
+
+
+def _check_unit_length(table: pl.DataFrame, prefix: str, metadata: PanelMetadata, what: str) -> None:
+    """Refuse where an axis's squares do not sum to 1 over the table's rows.
+
+    With reference people, the loadings and the people's numbers are the two factors of one decomposition, and
+    `ancestry.pca.project_restricted` reads them so. On another scale, or with rows lost after the decomposition,
+    they would place a genome wrongly with nothing said. Loadings without people are held to no scale.
+    """
+    sums = table.select((pl.col(f"{prefix}_{axis.axis_index}") ** 2).sum() for axis in metadata.axes).row(0)
+    off = [axis.axis_index for axis, total in zip(metadata.axes, sums, strict=True) if not abs(total - 1.0) <= UNIT_LENGTH_TOLERANCE]
+    if off:
+        worst = max((sums[index - 1] for index in off), key=lambda total: abs(total - 1.0))
+        raise PanelRefused("not_unit_length", f"{what} are not of unit length on {len(off)} of {len(sums)} axes (a sum of squares of {worst:.9g}, not 1): rows were lost, or they were scaled")
 
 
 def _check_counts(table: pl.DataFrame, group: PanelGroup) -> None:
@@ -454,6 +482,7 @@ def _check_people(table: pl.DataFrame, metadata: PanelMetadata) -> None:
     _refuse_rows(table, ~pl.all_horizontal(numbers.is_finite().fill_null(False)), "loading_not_finite", "a person's number on an axis is missing or not a number")
     if not table["iid"].equals(table["iid"].sort()):
         raise PanelRefused("unsorted", "the people are not in the order of their ids")
+    _check_unit_length(table, "v", metadata, "the people's numbers")
 
 
 def _check_reference(table: pl.DataFrame, assembly: str, reference: ReferenceStore | Path) -> str:
@@ -711,7 +740,8 @@ def build_counts_panel(
       `pseudo_haploid` has no default, because it decides the sample size: True for a person whose every genotype is one
       read written twice, as most ancient ones are. They count as one allele a site, and a 1 of theirs is refused.
     - `groups`: `population` (a token, see `population_token`), `source_label`, `ancestry` (null where it folds onto
-      none), a row for each group in `people` and no other.
+      none), a row for each group in `people` and no other; and, if the source has one, `source_group`, its own broader
+      label, for every group or for none.
 
     No site is dropped: which sites and people belong in a panel is the caller's to decide before, and to record in
     `parameters`. The order of rows and columns in the three frames changes nothing, the groups being numbered in the
@@ -760,6 +790,7 @@ def build_counts_panel(
                 source_label=labels[token]["source_label"],
                 ancestry=labels[token]["ancestry"],
                 n_people=members.height,
+                source_group=labels[token].get("source_group"),
             )
         )
     sites = genotypes.select(canonical_chrom_expr("chrom"), "pos", "ref", "alt").with_columns(pl.Series(name, values) for name, values in columns.items())

@@ -129,7 +129,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   and seeks to the records a panel asks for, decoding each for everybody: 265,272 sites for 3,001 people in 368 s.
   It decodes only records that carry their genotypes on their own and refuses an LD-compressed one with that reason,
   never a guess; every representation is checked against what polars-bio reads from the same bytes. On top of it,
-  four panels of layout version 0: `hgdp_1kgp_world` and `hgdp_1kgp_europe` (GRCh38) and, from AADR v66.p1's 1240K
+  four panels of layout version 1: `hgdp_1kgp_world` and `hgdp_1kgp_europe` (GRCh38) and, from AADR v66.p1's 1240K
   files, `aadr_ancient_sources` and `aadr_archaic` (GRCh37, nothing lifted). The group and site rules are ported from
   just-dna-lite (D22, docs/PROVENANCE.md). `ancestry.aadr._sites` became `aadr_sites`, shared between the builders.
   **No panel is committed or shipped**: the sources' terms are unreviewed, and each panel says so with
@@ -163,15 +163,19 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   of a panel gives `too_few_sites`, unknown, and an ancestry estimate's `detail` says how many sites it took. Without a file no
   existing value changes. `just_vcf.somalier` does not take one. RM394's and RM395's four estimators carry this count and
   RM400's `filtered_absence_facets` too. Minor (added arguments, fields and columns).
-- **An ancestry panel has one documented file layout, a draft (layout version 0): `just_vcf.ancestry.load_panel`,
+- **An ancestry panel has one documented file layout, layout version 1: `just_vcf.ancestry.load_panel`,
   `write_panel` and `build_counts_panel`** (RM393). A metadata JSON and a parquet of sites, with each group's allele counts
   (`ac_`, `an_`), or its frequency where the source publishes no counts, or PCA loadings; the reference people's
   eigenvectors in a file of their own. The metadata has the assembly, method, parameters, sources with their licences, the
-  numbers fitted per method, and per group the source's spelling, a token and the broad group (just-dna-compiler's column
-  names; an empty broad group means none and is never guessed). Hashes cover the content, equal on both polars majors.
+  numbers fitted per method, and per group the source's spelling, a token, the broad group (just-dna-compiler's column
+  names; an empty broad group means none and is never guessed) and the source's own broader label (`source_group`, for every
+  group or for none), so `hgdp_1kg`'s `MID` people keep a name. With reference people, an axis whose loadings or people's
+  numbers are not of unit length within 1e-6 is refused (`not_unit_length`): rows lost or another scale would place a genome
+  wrongly with nothing said. Hashes cover the content, equal on both polars majors.
   `load_panel` refuses what does not hold with a reason (`PanelRefused`), and with a reference store finds swapped
   alleles. `AncestryPanel.carries_counts()` says, with a reason, whether a method that needs sample sizes can run.
-  The layout is not frozen until just-dna-compiler agrees (docs/ANCESTRY_PANELS.md, "A panel's files"). `load_pca_panel`,
+  The layout is agreed with just-dna-compiler and frozen; a file of the draft, version 0, is refused
+  (docs/ANCESTRY_PANELS.md, "A panel's files"). `load_pca_panel`,
   `panel_paths`, `PcaPanel` and Privé's reference are untouched, and no panel needs rebuilding. Minor.
 - **An admixed person of a population `1000g` holds is not flagged as a rule** (RM390 item 2). Eleven more held-out ACB,
   ASW, CLM, MXL and PUR people were read and placed: with every site read they sit at 0.63 to 1.14, and none passes 1.3

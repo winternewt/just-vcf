@@ -212,7 +212,7 @@ def test_the_content_hash_is_the_same_on_every_polars(tmp_path: Path) -> None:
         listed += f"{name}\t{kind}\t2\n".encode() + b"\x01\x01"
         listed += struct.pack("<II", *map(len, values)) + "".join(values).encode() if kind == "string" else struct.pack(f"<2{code}", *values)
     assert panel.metadata.sites.sha256 == hashlib.sha256(listed).hexdigest() == "1c23f2b9bf70fd1c9e6fb2b8867faa1aab140ff45782eb1000a9b4361e88aa49"
-    assert panel.metadata.content_sha256 == "7b0e52a897e28a4288f18708e94df594209185a0cd6c9b769c21fc73dfaed62c"
+    assert panel.metadata.content_sha256 == "713fed825268e62ef596ea8d3ed08cd51621455a01b2bc1f6e4f762b376c369e"
 
 
 def test_the_table_hash_tells_apart_what_differs() -> None:
@@ -366,7 +366,7 @@ def test_changed_metadata_is_refused(made: Made, tmp_path: Path) -> None:
 
     # A label changed with every table intact is caught by the metadata's own hash alone.
     broken("metadata_hash_mismatch", lambda raw: raw["groups"][0].update(ancestry="EUR"), rehash=False)
-    broken("layout_version_unknown", lambda raw: raw.update(layout_version=1))
+    broken("layout_version_unknown", lambda raw: raw.update(layout_version=0))
     broken("layout_version_unknown", lambda raw: raw.update(layout_version=False))
     broken("metadata_invalid", lambda raw: raw.update(another_key=1))
     broken("metadata_invalid", lambda raw: raw.pop("sources"))
@@ -427,6 +427,75 @@ def test_broken_frequencies_loadings_and_people_are_refused(made: Made, tmp_path
         _loadings_panel(tmp_path / "pca")
         _rehash(tmp_path / "pca", change, name)
         _refused(reason, lambda: _load(tmp_path / "pca"))
+
+
+def _squared_length(column: str, total: float) -> Callable[[pl.DataFrame], pl.DataFrame]:
+    """The table with one column scaled so that its squares sum to `total` times what they did."""
+    return lambda t: t.with_columns(pl.col(column) * total**0.5)
+
+
+def test_loadings_with_people_that_are_not_of_unit_length_are_refused(tmp_path: Path) -> None:
+    """A panel that lost rows after its decomposition, or was scaled otherwise, places people wrongly and nothing else in
+    it shows that. The same scale inside the tolerance loads, so the refusal is the size of the error and not the edit."""
+    pca = tmp_path / "pca"
+    within, beyond = 1 + 5e-7, 1 + 2e-6  # around the agreed 1e-6, written out so that a changed tolerance fails here
+    for name, column in (("sites", "load_2"), ("people", "v_2")):
+        for total in (within, 2 - within):
+            _loadings_panel(pca)
+            _rehash(pca, _squared_length(column, total), name)
+            assert _load(pca).carries_people()
+        lost = lambda t: t.filter(pl.int_range(pl.len()) != t[column].abs().arg_max())  # noqa: E731
+        for change in (_squared_length(column, beyond), _squared_length(column, 2 - beyond), _squared_length(column, 0.0), lost):
+            _loadings_panel(pca)
+            _rehash(pca, change, name)
+            _refused("not_unit_length", lambda: _load(pca))
+
+
+def test_the_loadings_are_checked_where_the_people_were_left_behind(tmp_path: Path) -> None:
+    """The metadata names the people, so the loadings are still one factor of that decomposition."""
+    _loadings_panel(tmp_path)
+    panel_files(tmp_path, PANEL, ASSEMBLY)["people"].unlink()
+    _rehash(tmp_path, _squared_length("load_1", 1.01))
+    _refused("not_unit_length", lambda: _load(tmp_path))
+
+
+def test_loadings_without_people_are_held_to_no_scale(tmp_path: Path) -> None:
+    """Published loadings alone (Privé's) carry their maker's scale."""
+    panel, *_ = _loadings_panel(tmp_path / "pca")
+    alone = write_panel(
+        tmp_path / "alone", panel.table.with_columns(pl.col("^load_.*$") * 7), panel=PANEL, version="1", assembly=ASSEMBLY,
+        method="published_loadings", method_version="1", parameters={}, sources=[SOURCE], axes=panel.metadata.axes,
+    )
+    assert _load(tmp_path / "alone").table.equals(alone.table)
+
+
+def test_the_writer_refuses_what_is_not_of_unit_length(tmp_path: Path) -> None:
+    panel, *_ = _loadings_panel(tmp_path / "pca")
+    metadata = panel.metadata
+    for table, people in ((panel.table.tail(-20), panel.people), (panel.table, panel.people.tail(-5))):
+        _refused(
+            "not_unit_length",
+            lambda: write_panel(
+                tmp_path / "out", table, panel=PANEL, version="1", assembly=ASSEMBLY, method="reference_pca", method_version="1",
+                parameters={}, sources=[SOURCE], groups=metadata.groups, axes=metadata.axes, people=people,
+            ),
+        )
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_source_group_is_for_every_group_or_for_none(made: Made, tmp_path: Path) -> None:
+    """`MID` is a group the source names and `ancestry` cannot: it is kept in the source's words, and it changes nothing
+    about the fold."""
+    source_groups = ["AFR", "EAS", "MID"]
+    whole = made.build(tmp_path, groups=GROUPS.with_columns(source_group=pl.Series(source_groups)))
+    assert [g.source_group for g in _load(tmp_path).metadata.groups] == source_groups
+    assert broad_groups(whole)["middle_east"] is None
+    assert [g.source_group for g in made.build(tmp_path).metadata.groups] == [None] * 3
+    for half in (["AFR", None, "MID"], [None, None, "MID"]):
+        _refused("metadata_invalid", lambda: made.build(tmp_path / "half", groups=GROUPS.with_columns(source_group=pl.Series(half))))
+    made.build(tmp_path)
+    _edit_metadata(tmp_path, lambda raw: raw["groups"][0].update(source_group="AFR"))
+    assert "source_group" in _refused("metadata_invalid", lambda: _load(tmp_path)).detail
 
 
 def test_swapped_alleles_need_a_reference_to_be_seen(made: Made, tmp_path: Path) -> None:

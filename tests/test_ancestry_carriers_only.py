@@ -191,6 +191,16 @@ def test_a_gvcf_that_lacks_sites_whatever_the_genotype_answers(world: World, tmp
         assert 0.4 < knn.coverage < 0.6
 
 
+def test_a_complete_file_read_at_few_sites_still_answers(world: World, tmp_path: Path) -> None:
+    """Sites missing whatever the genotype, down to just above each estimator's own floor: a fifth of the panel for the
+    neighbours, 1,000 sites for Privé's method."""
+    for person in range(3):
+        knn = world.estimates(_partial(world, person, tmp_path, of_any=0.22))[0]
+        assert knn and knn.coverage < 0.25, knn.detail
+        qp = world.estimates(_partial(world, person, tmp_path, of_any=0.07))[1]
+        assert qp and 1_000 <= qp.n_sites_used < 1_300, qp.detail
+
+
 def test_a_consensus_beside_an_answer_or_another_reason(world: World) -> None:
     """A refused list says nothing against an estimate that answered, and beside another reason it is `no_estimates`."""
     copies = world.people[0]

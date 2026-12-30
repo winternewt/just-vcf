@@ -27,7 +27,7 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
   `ref_unstated`. What a caller sees instead: on a panel holding indels — Privé's does — some sites that carried a
   count now carry none, so `n_sites_observed` falls, `n_sites_panel_ref_mismatch` rises, `n_sites_used` and
   `coverage` fall, and a proportion computed from those sites moves. Where the panel's two alleles and the row's REF are each one
-  base the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
+  base (A, C, G or T; an `N` is none) the REFs need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. So an
   SNV-only panel's reading is unchanged, a site whose reference allele is not the assembly's included (Privé's
   reference has 252). Touches `just_vcf.site_genotypes`,
   `just_vcf.ancestry.sites`, `ancestry.prive`, `ancestry.pca`, `ancestry.frequency`, `ancestry._counts_reading`,

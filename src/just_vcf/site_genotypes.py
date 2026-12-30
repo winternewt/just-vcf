@@ -32,7 +32,7 @@ Per panel site, in this order:
    invariant 9). **Where the panel's two alleles and the row's REF are each one base, the REFs need not agree**:
    a one-base haplotype there is the base the person carries at that position, whichever allele either side calls
    the reference, so `C` > `A` at an `A`/`C` site reads as it did before RM405 (Privé's reference states the
-   assembly's base as its second allele at 252 sites). Only the spelling is compared, not an equivalence: at one position the haplotype
+   assembly's base as its second allele at 252 sites). A REF of `N` states no base and is not one. Only the spelling is compared, not an equivalence: at one position the haplotype
    strings a row carries come from its own REF and ALT, so a row spelled another way — the same
    insertion against one more reference base, a left-aligned or differently trimmed allele, a symbolic
    ALT, a `*` — already names no panel allele and was already unknown. Normalizing the two spellings
@@ -238,11 +238,12 @@ def read_site_genotypes(loaded: Loaded, facet: Facet, sites: pl.DataFrame, *, ex
         # The row's REF against the panel's reference allele (RM405). A row that states no REF — an array
         # export before `resolve_ref` — is read as written, as its haplotype letters always were; a row
         # whose REF states no base is `_unstated` and carries its own reason. Between single bases the REFs
-        # need not agree: a one-base haplotype is the base carried there, whichever allele is called REF.
+        # need not agree: a one-base haplotype is the base carried there, whichever allele is called REF. An `N`
+        # (or another ambiguity code) is one letter and no base, so it is a REF that is not the panel's.
         _ref_ok=pl.col("_unstated")
         | pl.col("_ref").is_null()
         | (pl.col("_ref") == pl.col("ref_allele"))
-        | pl.all_horizontal(pl.col("_ref", "ref_allele", "effect_allele").str.len_chars() == 1),
+        | (pl.col("_ref").is_in(["A", "C", "G", "T"]) & pl.all_horizontal(pl.col("ref_allele", "effect_allele").str.len_chars() == 1)),
     )
     allele = pl.col("_allele")
     per_row = (

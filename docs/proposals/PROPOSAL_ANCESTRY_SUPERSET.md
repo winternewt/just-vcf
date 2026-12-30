@@ -81,9 +81,18 @@ proposal, not released. For the layout of RM393:
   on 30 axes); the ancient mixture's fit cut. Our `DEFAULT_DISTANCE_CUT` (1.3, measured on `1000g`) is of the same kind. The floors on sites read are
   also tied to a panel's size, some of them chosen and not measured. Neighbours counted, block length and bootstrap draws belong to the method.
 
-**Reading and writing a module is proposed for 0.4.0**, the minor after 0.3.0 (the pm, 2026-12-28); 0.3.0 reads local files and waits for none of it.
+**Reading and writing a module is in 0.4.0's scope**, its first item (the pm, 2026-12-30, who sizes scopes here; proposed 2026-12-28); the rest of that
+scope opens when 0.3.0 is published, and the person may still overturn this. 0.3.0 reads local files and waits for none of it.
 just-dna-compiler agreed to our layout version 0 unchanged (2026-12-28), on one condition: if 0.4.0's scope has not taken the module
-reader by the time they cut their 0.16 (no date yet), their two panel tables leave 0.16.
+reader by the time they cut their 0.16 (expected about 2027-01-03), their two panel tables leave 0.16. It has.
+
+Two rules their review added on 2026-12-30, checked against our code at 291619b:
+
+- **`ref` and `alt` are plain bases and differ; insertions and deletions spelled in bases are legal.** Our layout version 1 is narrower: one base each
+  (`allele_not_a_base`) and one row per position (`duplicate_site`). So a module may hold a panel our reader cannot store as a layout file, Privé's
+  reference among them. The 0.4.0 item decides whether the layout widens or the reader refuses such a panel by name; it never drops the sites silently.
+- **`correction` multiplies the placed genome's coordinate on that axis, never a centroid or a reference person's position.** That is what
+  `prive._solve` does. Its further division by 2 is no part of the correction: our dosages count two alleles and the centroids' frequencies one.
 Our panel builders write the two tables, from the same run as the local file. Publishing a module is not part of that, and a panel derived from
 gnomAD or the PGS Catalog is published by nobody before its source's terms are read.
 

@@ -22,6 +22,7 @@ np = pytest.importorskip("numpy")
 pytest.importorskip("threadpoolctl")
 
 import numpy  # noqa: E402
+from threadpoolctl import threadpool_info, threadpool_limits  # noqa: E402
 
 from just_vcf import FACETS, Loaded, load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
@@ -421,6 +422,111 @@ def test_the_bootstrap_is_seeded_and_its_errors_are_positive(made: Made, panel: 
     assert group_mixture(loaded, panel, n_bootstrap=40, seed=394) == answer, "one seed, one answer"
     other = group_mixture(loaded, panel, n_bootstrap=40, seed=395)
     assert other.proportions == answer.proportions and other.proportion_low != answer.proportion_low
+
+
+def _plain_fit(copies, freqs, weights, start, tolerance, max_iterations, *, rounds_from_the_last_point: bool = False):
+    """`frequency._fit` with every product written out where it is used and nothing carried from one line to the next:
+    what the fit was before RM403. `rounds_from_the_last_point` is the control: each round's first update divides by
+    the site probabilities of the round before, the mistake a carried-over array invites."""
+    held = [None]
+
+    def likelihood(q):
+        p = freqs @ q
+        return float(numpy.sum(weights * (copies * numpy.log(p) + (2.0 - copies) * numpy.log1p(-p))))
+
+    def step(q, p=None):
+        p = freqs @ q if p is None else p
+        counts = q * (freqs.T @ (weights * copies / p) + (1.0 - freqs).T @ (weights * (2.0 - copies) / (1.0 - p)))
+        return counts / counts.sum()
+
+    q = start / start.sum()
+    current = likelihood(q)
+    for iteration in range(1, max_iterations + 1):
+        q1 = step(q, held[0] if rounds_from_the_last_point else None)
+        held[0] = freqs @ q
+        q2 = step(q1)
+        r, v = q1 - q, (q2 - q1) - (q1 - q)
+        candidate, value = q2, likelihood(q2)
+        if numpy.any(v != 0):
+            alpha = min(-1.0, -numpy.sqrt(r @ r) / numpy.sqrt(v @ v))
+            further = q - 2 * alpha * r + alpha * alpha * v
+            for _ in range(8):
+                if numpy.all(further > 0):
+                    break
+                alpha = (alpha - 1.0) / 2.0
+                further = q - 2 * alpha * r + alpha * alpha * v
+            if numpy.all(further > 0):
+                further = step(further / further.sum())
+                if likelihood(further) >= value:
+                    candidate, value = further, likelihood(further)
+        moved, gained = float(numpy.max(numpy.abs(candidate - q))), value - current
+        q, current = candidate, value
+        if moved < tolerance or gained < 1e-6:
+            held_back = (step(q) / q) > 1 + 1e-3
+            if not held_back.any():
+                return q, current, iteration, True
+            q = numpy.where(held_back, numpy.maximum(q, 1e-2), q)
+            q = q / q.sum()
+            current = likelihood(q)
+    return q, current, max_iterations, False
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("truth", [(1.0, 0.0, 0.0, 0.0), (0.8, 0.17, 0.03, 0.0), (0.25, 0.25, 0.25, 0.25)], ids=["one", "uneven", "even"])
+def test_the_fit_keeps_every_bit_of_the_formulas_written_out(order: str, truth: tuple[float, ...]) -> None:
+    """RM403: what a round carries over (a point's site probabilities, the other allele's frequencies, the arrays it
+    writes into) changes no bit of the shares, the likelihood or the number of rounds, unweighted and with a
+    bootstrap's block weights. The control, a round that reads the point before, does not give those bits."""
+    rng = numpy.random.default_rng(7)
+    base = rng.uniform(0.05, 0.95, (6_000, 1))
+    freqs = numpy.asarray(numpy.clip(base + rng.normal(0, 0.08, (6_000, 4)), 1e-3, 1 - 1e-3), order=order)
+    copies = rng.binomial(2, freqs @ numpy.array(truth)).astype(numpy.float64)
+    even = numpy.full(4, 0.25)
+    for weights in (numpy.ones(6_000), rng.integers(1, 5, 6_000).astype(numpy.float64)):
+        q, likelihood, rounds, converged = frequency._fit(copies, freqs, weights, even)
+        with threadpool_limits(limits=1, user_api="blas"):
+            plain = _plain_fit(copies, freqs, weights, even, 1e-7, 2000)
+            stale = _plain_fit(copies, freqs, weights, even, 1e-7, 2000, rounds_from_the_last_point=True)
+        assert (q.tobytes(), likelihood, rounds, converged) == (plain[0].tobytes(), *plain[1:])
+        assert converged and rounds > 2
+        assert q.tobytes() != stale[0].tobytes()
+
+
+def test_the_fit_runs_at_one_blas_thread_and_gives_the_callers_setting_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RM403: a second thread only waits between a round's small products, on a busy machine for a scheduler's turn."""
+    seen: set[int] = set()
+    em_step = frequency._Mixture.em_step
+
+    def watched(self, q, p):
+        seen.update(pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas")
+        return em_step(self, q, p)
+
+    monkeypatch.setattr(frequency._Mixture, "em_step", watched)
+    rng = numpy.random.default_rng(2)
+    freqs = rng.uniform(0.1, 0.9, (500, 3))
+    with threadpool_limits(limits=2, user_api="blas"):
+        before = [pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"]
+        frequency._fit(rng.binomial(2, 0.5, 500), freqs)
+        after = [pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"]
+    assert seen == {1}
+    assert before == after and set(before) != {1}
+
+
+def test_the_answer_does_not_move_with_the_callers_blas_threads() -> None:
+    """RM403: several threads split a product's sums, so the fit's last digits moved with the thread count of the machine
+    it ran on. The control is the products themselves, which still do."""
+    rng = numpy.random.default_rng(7)
+    freqs = numpy.ascontiguousarray(rng.uniform(0.05, 0.95, (60_000, 8)))
+    copies = rng.binomial(2, freqs @ numpy.full(8, 1 / 8))
+    fits, products = set(), set()
+    for threads in (1, 3):
+        with threadpool_limits(limits=threads, user_api="blas"):
+            q, likelihood, rounds, _ = frequency._fit(copies, freqs, tolerance=1e-4)
+            fits.add((q.tobytes(), likelihood, rounds))
+            products.add((freqs.T @ copies.astype(numpy.float64)).tobytes())
+    assert len(fits) == 1
+    if max(pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas") >= 3:
+        assert len(products) == 2
 
 
 def test_the_blocks_are_the_stretches_of_the_genome_the_sites_fall_in(made: Made, panel: AncestryPanel, tmp_path: Path) -> None:

@@ -1436,6 +1436,14 @@ def _request(header: Header, sample: str, extra_info: tuple[str, ...]) -> tuple[
     return list(dict.fromkeys(info)), fmt, sample if len(header.samples) > 1 else None
 
 
+def absent_columns(header: Header, extra_info: tuple[str, ...] = ()) -> frozenset[str]:
+    """The `info_<KEY>` and `fmt_<KEY>` columns `read_records` does not ask polars-bio for, so `shape_records`
+    adds each as a typed null on every row. What is read from one alone is known without looking at a row
+    (`ZERO_WITHOUT`, RM403). A key asked for is never named here, whatever the records hold of it."""
+    info, fmt, _ = _request(header, "", extra_info)
+    return frozenset([f"info_{key}" for key in INFO_KEYS if key not in info] + [f"fmt_{key}" for key in FORMAT_KEYS if key not in fmt])
+
+
 def read_records(
     path: Path, header: Header, sample: str, first_record: bytes | None, extra_info: tuple[str, ...] = ()
 ) -> pl.LazyFrame:
@@ -1626,7 +1634,31 @@ def _negative_ps(frame: pl.LazyFrame) -> pl.LazyFrame:
 _BOUNDED = {"GQ": 2**16 - 1, "DP": 2**32 - 1, "MIN_DP": 2**32 - 1}
 
 
-def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> dict:
+ZERO_WITHOUT: dict[str, tuple[str, ...]] = {
+    **{f"out_{key}": (f"fmt_{key}",) for key in _BOUNDED},
+    **{name: ("fmt_HQ",) for name in ("unfit_HQ", "out_HQ", "uncalled_HQ", "not_whole_HQ", "not_number_HQ")},
+    **{name: ("fmt_GP",) for name in ("gp_rows", "gp_off_one")},
+    **{f"unfit_{key}": (f"fmt_{key}",) for key in VECTOR_NUMBERS},
+    **{name: ("fmt_PSL",) for name in ("psl_rows", "psl_unfit", "psl_on_unphased", "psq_unfit", "pso_unfit", "psl_values_out")},
+    "psl_and_ps": ("fmt_PSL", "fmt_PS"),
+    "sv_end_disagrees": ("info_END", "info_SVLEN"),
+    "end_not_read": ("info_END",),
+    **{f"unfit_{key}": (f"info_{key}",) for key in ("CIPOS", "CIEND")},
+    "unfit_info_CN": ("info_CN",),
+    **{name: ("info_SVCLAIM",) for name in ("unfit_info_SVCLAIM", "not_claim_info_SVCLAIM")},
+    **{name: ("info_SVLEN",) for name in ("unfit_info_SVLEN", "over_info_SVLEN")},
+    **{f"{count}_info_{key}": (f"info_{key}",) for key in IMPUTATION_QUALITY for count in ("several", "not_number")},
+    "r2_dr2_differ": ("info_R2", "info_DR2"),
+    "evidence_unknown": (f"info_{EVIDENCE_INFO_KEY}",),
+}
+"""The counts of `scan_stats` that count values a key wrote → the columns each needs: where any of them is null on every
+row, no row counts and the answer is 0. polars runs a `list.eval` over a column of nulls all the same: over a genome
+whose header declares no HQ, the five HQ counts alone were two fifths of the pass (RM403). `gp_max` is null there. A
+count that reads a null as something (`any_block`, `gt_missing`) has no entry; `tests/test_stats_cache.py` compares
+every entry with the pass that looks."""
+
+
+def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None, absent: frozenset[str] = frozenset()) -> dict:
     """One streaming pass for what the warnings and the facet need: out-of-range counts, GP's
     largest value, the source contig names, and whether any record is a reference block. It reads
     GT, which makes polars-bio parse the sample column, and every INFO column the frames read, which
@@ -1634,7 +1666,10 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
 
     `unsourced` (`Part.unsourced`, a merge's first part only) is counted in the same collect, as
     `unsourced`: the merge's records no part takes, which `records`, already one part's, no longer
-    holds. It is a second scan of the file, read beside the first."""
+    holds. It is a second scan of the file, read beside the first.
+
+    `absent` names columns known to be null on every row (`absent_columns`): a count that needs one is
+    given as the constant it is (`ZERO_WITHOUT`), not looked for. It changes no value."""
     out_of_range = [
         ((pl.col(f"fmt_{key}").cast(pl.Int64, strict=False) < 0) | (pl.col(f"fmt_{key}").cast(pl.Int64, strict=False) > top))
         .sum()
@@ -1643,7 +1678,7 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
     ]
     alts = _alts_expr()
     hq = _hq_slots(hq_type(records))
-    plan = records.select(
+    counts = [
         *out_of_range,
         hq.unfit.sum().alias("unfit_HQ"),
         hq.read.list.eval(((pl.element() < 0) | (pl.element() > HQ_MAX)).cast(pl.Int64)).list.sum().fill_null(0).sum().alias("out_HQ"),
@@ -1693,7 +1728,8 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
             if "info_SF" in records.collect_schema().names()
             else []
         ),
-    )
+    ]
+    plan = records.select(_known_without_looking(count, absent) for count in counts)
     if unsourced is None:
         row = _collect(plan).row(0, named=True)
     else:
@@ -1701,6 +1737,14 @@ def scan_stats(records: pl.LazyFrame, unsourced: pl.LazyFrame | None = None) -> 
         row = {**found.row(0, named=True), "unsourced": left_out.item()}
     row["chroms"] = sorted(row["chroms"] or [])
     return row
+
+
+def _known_without_looking(count: pl.Expr, absent: frozenset[str]) -> pl.Expr:
+    """`count`, or the constant it is where a column it needs is in `absent` (`ZERO_WITHOUT`)."""
+    name = count.meta.output_name()
+    if name == "gp_max" and "fmt_GP" in absent:
+        return pl.lit(None, dtype=pl.Float64).alias(name)
+    return pl.lit(0).alias(name) if absent.intersection(ZERO_WITHOUT.get(name, ())) else count
 
 
 STATS_VERSION = 6
@@ -1846,7 +1890,7 @@ def read_part(
     raw = read_records(path, header, part.sample, first, extra_info=part.info)
     records = part.select(raw)
     key = stats_key(path, read_sha256, header, part, origin)
-    return records, cached_stats(key, origin, lambda: scan_stats(records, part.unsourced(raw)))
+    return records, cached_stats(key, origin, lambda: scan_stats(records, part.unsourced(raw), absent_columns(header, part.info)))
 
 
 def _fits(vector: pl.Expr, key: str, alts: pl.Expr) -> pl.Expr:
@@ -2084,7 +2128,8 @@ def _alts_expr() -> pl.Expr:
 
 
 def to_rows(
-    records: pl.LazyFrame, header: Header, stats: dict, text_gt: bool = True, gl_phred: bool = False, plink_codes: bool = False
+    records: pl.LazyFrame, header: Header, stats: dict, text_gt: bool = True, gl_phred: bool = False, plink_codes: bool = False,
+    absent: frozenset[str] = frozenset(),
 ) -> tuple[pl.LazyFrame, pl.LazyFrame, list[str]]:
     """Lazy `calls` and `blocks` rows (without `facet_id`) from `read_records` output, plus warnings.
 
@@ -2098,6 +2143,9 @@ def to_rows(
     `<CGA_CNVWIN>` rows are copy-number windows and are left out; `<CGA_NOCALL>` rows are no-called
     spans to END; and where the header declares `CGA_NOCALL`, a record with ALT `.`, no END and a GT
     with no allele called is a no-called span over its REF, so it goes to `blocks` too.
+
+    `absent` names columns known to be null on every row (`absent_columns`): `hq`, `gp` and `dosage` are given as
+    nulls where nothing they are read from is there, the value they have anyway, without the list arithmetic (RM403).
     """
     warnings = [
         f"{stats[f'out_{key}']} {key} value(s) outside 0..{top} set to null"
@@ -2236,6 +2284,19 @@ def to_rows(
     gp, gp_warning = _gp(header, stats)
     if gp_warning:
         warnings.append(gp_warning)
+    hq = _hq(hq_type(records))
+    dosage = (
+        pl.when(allele_list.list.len() == 2)
+        .then(pl.col("fmt_DS").cast(pl.List(pl.Float32), strict=False).list.first())
+        .otherwise(None)
+        .alias("dosage")
+    )
+    if "fmt_HQ" in absent:
+        hq = pl.lit(None, dtype=CALLS["hq"]).alias("hq")
+    if {"fmt_GP", "fmt_PP"} <= absent:
+        gp = pl.lit(None, dtype=CALLS["gp"])
+    if "fmt_DS" in absent:
+        dosage = pl.lit(None, dtype=CALLS["dosage"]).alias("dosage")
     # A vector of the wrong length for its row cannot be indexed over the alleles: withheld (counted
     # in `scan_stats`), never truncated or padded.
     rows = rows.with_columns(
@@ -2254,14 +2315,11 @@ def to_rows(
             pl.col("fmt_PL").cast(pl.List(pl.Float64), strict=False).list.eval(pl.element() / -10.0).cast(pl.List(pl.Float32)),
         ).alias("gl"),
         gp.alias("gp"),
-        pl.when(allele_list.list.len() == 2)
-        .then(pl.col("fmt_DS").cast(pl.List(pl.Float32), strict=False).list.first())
-        .otherwise(None)
-        .alias("dosage"),
+        dosage,
         _imputation_r2().alias("imputation_r2"),
         _one_value("ER2").alias("imputation_empirical_r2"),
         _bounded("GQ", pl.UInt16).alias("gq"),
-        _hq(hq_type(records)),
+        hq,
         _bounded("DP", pl.UInt32).alias("dp"),
         _bounded("MIN_DP", pl.UInt32).alias("dp_min"),
         pl.col("fmt_AD").cast(pl.List(pl.UInt32), strict=False).alias("ad"),
@@ -2303,6 +2361,11 @@ def to_rows(
         # The haplotypes the block's GT was written with (RM355): the ploidy of the reference call it states.
         pl.col("gt").list.len().cast(pl.UInt8).alias("ploidy"),
     )
+    if not stats["any_block"] and CGI_NOCALL.strip("<>") not in header.alt_ids:
+        # No record is a block (`_block` above is `_is_block_record`, which the stats pass asked of every record,
+        # narrowed by the GT, or CGI's no-call span): the rows are known to be none, and a sink of this plan would
+        # read the whole file again to write them (RM403).
+        blocks = blocks.clear()
     return calls, blocks, warnings
 
 

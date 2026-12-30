@@ -320,3 +320,126 @@ def test_the_stats_code_digest_covers_the_store_loader() -> None:
     loader's: an edit to it never reads a count an older edit computed."""
     sources = b"".join(Path(module.__file__).read_bytes() for module in (vcf, text_loader, vcf_zarr_loader))
     assert vcf._STATS_CODE == hashlib.sha256(sources).hexdigest()
+
+
+def every_key_counted(hq: pl.DataType = pl.Int32) -> pl.DataFrame:
+    """Shaped records (`vcf.shape_records`' columns, every carried key in them) that give every count of
+    `vcf.ZERO_WITHOUT` something to count, but the two of HQ values that are no whole number, which HQ read as text
+    (`hq` String) gives."""
+    schema = {"chrom": pl.String, "start": pl.UInt32, "ref": pl.String, "alt": pl.String}
+    schema |= {f"fmt_{key}": vcf._dtype(number, kind) for key, (number, kind) in vcf.FORMAT_KEYS.items()}
+    schema |= {f"info_{key}": pl.List(vcf._dtype("1", kind)) if key in vcf._LIST_INFO else vcf._dtype("1", kind) for key, (_, kind) in vcf.INFO_KEYS.items()}
+    schema |= {"fmt_HQ": pl.List(hq), "fmt_GQ": pl.Int64, "fmt_DP": pl.Int64, "fmt_MIN_DP": pl.Int64, "info_SVLEN": pl.List(pl.Int64)}
+    schema |= {f"info_{key}": pl.List(pl.String) for key in vcf.IMPUTATION_QUALITY}
+    rows = [
+        # Lengths that fit no allele count, values past every bound, a called and an uncalled allele with an HQ each.
+        {"alt": "G", "fmt_GT": "0/1", "fmt_GQ": 70_000, "fmt_DP": -1, "fmt_MIN_DP": 2**32, "fmt_AD": [1], "fmt_PL": [1], "fmt_GL": [1.0],
+         "fmt_GP": [0.2, 0.2], "fmt_PP": [1], "fmt_HQ": [99_999, 20], "fmt_PS": 5, "fmt_PSL": ["a", "b"], "fmt_PSO": [-1, 1], "fmt_PSQ": [70_000, 1]},
+        {"alt": "G", "fmt_GT": "./1", "fmt_HQ": [20, 30], "fmt_PSL": ["a", "b"], "fmt_PSO": [1], "fmt_PSQ": [1]},
+        {"alt": "G", "fmt_GT": "0|1", "fmt_HQ": [20, 30, 40], "fmt_PSL": ["a"]},
+        {"alt": "<DEL>", "fmt_GT": "0/1", "info_END": 500, "info_SVLEN": [-3], "info_CIPOS": [1], "info_CIEND": [1], "info_CN": [1.0, 2.0], "info_SVCLAIM": ["X"],
+         "info_JUST_VCF_EVIDENCE": "other"},
+        {"alt": "<DEL>", "fmt_GT": "0/1", "info_SVLEN": [2**31], "info_SVCLAIM": ["D", "J"]},
+        {"alt": "G", "fmt_GT": "0/1", "info_END": 900, "info_SVLEN": [1, 2]},
+        {"alt": "G", "fmt_GT": "0/1", **{f"info_{key}": ["0.1", "0.2"] for key in vcf.IMPUTATION_QUALITY}},
+        {"alt": "G", "fmt_GT": "0/1", **{f"info_{key}": ["x"] for key in vcf.IMPUTATION_QUALITY}},
+        {"alt": "G", "fmt_GT": "0/1", "info_R2": ["0.1"], "info_DR2": ["0.2"]},
+        {"alt": "<*>", "fmt_GT": "0/0", "info_END": 1200},
+        {"alt": "", "fmt_GT": "0/0", "info_END": 1300},
+    ]
+    if hq == pl.String:
+        texts = [["30.5", "x"], ["20", "99999"], ["20", "30", "40"]]
+        rows = [{**row, "fmt_HQ": text} for row, text in zip(rows, texts)] + rows[3:]
+    return pl.DataFrame([{"chrom": "1", "start": 100 * (i + 1), "ref": "A", **row} for i, row in enumerate(rows)], schema=schema)
+
+
+@pytest.mark.parametrize("hq", [pl.Int32, pl.String], ids=["whole", "text"])
+def test_a_count_no_row_can_give_is_the_pass_without_looking(hq: pl.DataType) -> None:
+    """RM403: with a column null on every row, `scan_stats` told so gives what it gives by looking, for every
+    column a count needs, alone and all together. The columns filled, the counts are not 0: the test sees them."""
+    filled = every_key_counted(hq)
+    counted = vcf.scan_stats(filled.lazy())
+    silent = {"not_whole_HQ", "not_number_HQ"} if hq == pl.Int32 else set()
+    assert {name for name in vcf.ZERO_WITHOUT if not counted[name]} == silent
+    assert counted["gp_max"] is not None and counted["any_block"]
+    columns = sorted({column for needed in vcf.ZERO_WITHOUT.values() for column in needed})
+    for absent in [*({column} for column in columns), set(columns)]:
+        records = filled.with_columns(pl.lit(None, dtype=filled.schema[column]).alias(column) for column in absent).lazy()
+        looked, told = vcf.scan_stats(records), vcf.scan_stats(records, absent=frozenset(absent))
+        assert told == looked, absent
+        assert {name: type(value) for name, value in told.items()} == {name: type(value) for name, value in looked.items()}
+
+
+def test_a_wrong_entry_in_the_table_of_zeros_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: `any_block` reads more than INFO END (a `<*>` record is a block without it), so an entry
+    saying it is 0 without END disagrees with the pass that looks."""
+    filled = every_key_counted()
+    records = filled.with_columns(pl.lit(None, dtype=filled.schema["info_END"]).alias("info_END")).lazy()
+    monkeypatch.setitem(vcf.ZERO_WITHOUT, "any_block", ("info_END",))
+    assert vcf.scan_stats(records)["any_block"] is True
+    assert vcf.scan_stats(records, absent=frozenset({"info_END"}))["any_block"] == 0
+
+
+ONE_OF_EACH = {
+    "GQ": "30", "HQ": "20,30", "DP": "9", "AD": "4,5", "PL": "30,0,40", "GL": "-3,0,-4", "GP": "0.1,0.8,0.1", "PP": "30,0,40", "DS": "1", "FT": "PASS", "PS": "7", "MIN_DP": "3", "CN": "2",
+}
+"""A readable value of each FORMAT key a VCF 4.2 header can declare, on a `0|1` row of one ALT."""
+
+
+def _declared(key: str) -> str:
+    number, kind = vcf.FORMAT_KEYS[key]
+    return f'##FORMAT=<ID={key},Number={number},Type={kind},Description="{key}">'
+
+
+@pytest.mark.parametrize("keys", [(), *((key,) for key in ONE_OF_EACH), tuple(ONE_OF_EACH)], ids=lambda keys: "+".join(keys) or "GT")
+def test_a_load_told_what_is_absent_gives_the_frames_of_one_that_looks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keys: tuple[str, ...]) -> None:
+    """RM403: `absent_columns` names only columns no row fills, and the calls, blocks, warnings and counts of a load
+    are those of a load told nothing."""
+    records = [
+        "\t".join(["1", str(pos), ".", "A", "G", "50", ".", ".", ":".join(["GT", *keys]), ":".join([gt, *(ONE_OF_EACH[key] for key in keys)])])
+        for pos, gt in ((100, "0|1"), (200, "1/0"), (300, "0/1"))
+    ]
+    path = write(tmp_path, vcf_text(records, extra_meta=tuple(_declared(key) for key in keys)))
+    seen: list[tuple[pl.DataFrame, frozenset[str]]] = []
+    scan_stats = vcf.scan_stats
+
+    def spied(frame: pl.LazyFrame, unsourced: pl.LazyFrame | None = None, absent: frozenset[str] = frozenset()) -> dict:
+        seen.append((frame.collect(), absent))
+        return scan_stats(frame, unsourced, absent)
+
+    monkeypatch.setattr(vcf, "scan_stats", spied)
+    told = load(path)
+    told_frames = pl.collect_all([told.calls, told.blocks])
+    ((frame, absent),) = seen
+    empty = {name for name in frame.columns if name.startswith(("fmt_", "info_")) and frame[name].null_count() == frame.height}
+    assert absent == empty
+    cache.clear_cache()
+    monkeypatch.setattr(vcf, "absent_columns", lambda *args: frozenset())
+    looked = load(path)
+    looked_frames = pl.collect_all([looked.calls, looked.blocks])
+    assert seen[1][1] == frozenset() and scan_stats(frame.lazy()) == scan_stats(frame.lazy(), absent=absent)
+    for ours, theirs in zip(told_frames, looked_frames, strict=True):
+        assert ours.schema == theirs.schema and ours.equals(theirs)
+    assert told.warnings == looked.warnings
+    for column, key in (("hq", "HQ"), ("dosage", "DS"), ("gp", "GP")):
+        assert (told_frames[0][column].null_count() == 0) == (key in keys or (column == "gp" and "PP" in keys)), column
+
+
+@pytest.mark.parametrize("block", [False, True], ids=["no_block", "one_block"])
+def test_a_file_without_a_block_is_not_read_again_for_its_blocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, block: bool) -> None:
+    """RM403: where the stats pass met no block, the blocks plan reads no file; where it met one, it does, and the block
+    is there."""
+    plans: list[pl.LazyFrame] = []
+    to_rows = vcf.to_rows
+
+    def kept(*args, **kwargs):
+        calls, blocks, warnings = to_rows(*args, **kwargs)
+        plans.extend((calls, blocks))
+        return calls, blocks, warnings
+
+    monkeypatch.setattr(vcf, "to_rows", kept)
+    loaded = load(write(tmp_path, vcf_text(RECORDS if block else RECORDS[1:], fmt=("GT", "GQ", "GP"), info=("END",))))
+    calls, blocks = plans
+    assert "SCAN" in calls.explain()
+    assert ("PYTHON SCAN" in blocks.explain().upper()) is block
+    assert loaded.blocks.collect().height == block and loaded.calls.collect().height == 2

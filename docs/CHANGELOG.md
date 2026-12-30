@@ -4,6 +4,25 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A VCF load reads its file twice where it read it three times, and looks for nothing in columns the header does not
+  declare** (RM403). A mixture over a whole genome took 33 minutes on a busy machine, and three quarters of that was
+  `load`, not the mixture. Two things in it did no work. The blocks frame's sink parsed the whole file again to write
+  no row, for a file whose first pass had already found no reference block: `to_rows` now hands such a file an empty
+  blocks frame. And the first pass counted out-of-range, misfit and unreadable values of keys the file does not
+  declare (HQ, GP, PSL, SVLEN and others), columns of nulls polars still walks a list at a time: a count that needs an
+  absent column is now the 0 it always was (`loaders.vcf.ZERO_WITHOUT`), and `hq`, `gp` and `dosage` are nulls without
+  the arithmetic where nothing feeds them. Loading a public DeepVariant genome (Zenodo 18370498) took 190 s of CPU and
+  now takes 118 s, at two threads. No row, warning, count or spill byte changes. A gVCF still reads its file three
+  times. The VCF Zarr loader gets the first of the two only. Patch.
+
+- **`group_mixture`'s fit runs at one BLAS thread** (RM403). A round of the fit is a dozen matrix-vector products of a
+  few hundred microseconds, and between them each further OpenBLAS thread spun for the next: on that genome and
+  250,292 sites the fit took 61 s of CPU at two threads and now takes 22 s. The bootstrap's replicates already ran at
+  one thread (RM307); the fit before them now does too, and it works each point's site probabilities and the other
+  allele's frequencies out once instead of two or three times. The shares, the likelihood and the number of rounds
+  are, to the last bit, what the old fit gave at one thread. At more threads the old fit's last digits moved with the
+  number of threads (by 7e-6 of a share at most in the cases tried), and now they do not. Patch.
+
 - **A row of another REF at a panel site is unknown, where it was read as the panel's allele** (RM405). A released
   reading changes. `site_genotypes.read_site_genotypes` met a panel's site by contig and position and never read the
   row's own REF, so at an indel site a row spelled against another reference was read as the panel's pair of alleles.

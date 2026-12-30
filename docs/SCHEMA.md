@@ -4103,7 +4103,9 @@ frame stops working when its files go.
 - A VCF load's warning counts and the facet fields they feed (`contig_map`, `absence_means`, the GP
   scale, the ploidy) come from one polars-bio pass over the records (`loaders.vcf.scan_stats`), separate
   from the sink. Its result is stored as `stats/<key>/stats.json` (kind `scan_stats`), so a reload reads
-  the records once, to sink them (F26). `<key>` is a sha256 of everything the pass depends on
+  the records once, to sink them (F26), and once more where the pass met a reference block, whose
+  sink is a read of its own (a file without one gets an empty `blocks` and no second read, RM403). A count
+  that needs a key the header does not declare is given as 0, not looked for (`loaders.vcf.ZERO_WITHOUT`). `<key>` is a sha256 of everything the pass depends on
   (`loaders.vcf.stats_key`): the bytes polars-bio reads (the copy's, hashed on every load, or the
   source's when it is read as it is) and the file's name; the source's digest and member, which fix
   the header the loader parsed; the keys and sample column asked for, the registration options, the

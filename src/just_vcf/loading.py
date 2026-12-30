@@ -1316,7 +1316,9 @@ def _load_vcf(sniffed: Sniffed, sample: str | None, keep: tuple[str, ...] = ()) 
                 records, stats = _read_text_records(sniffed, header, missing, data, copy, origin, part, part_warnings, facet_id)
             # A part whose rows name a contig past 26 the header did not declare is no human PLINK file either.
             plink = plink_header and plink_numbered_vcf(header.meta, stats["chroms"])
-            calls, blocks, row_warnings = vcf.to_rows(records, header, stats, text_gt=not binary, gl_phred=gl_phred, plink_codes=plink)
+            calls, blocks, row_warnings = vcf.to_rows(
+                records, header, stats, text_gt=not binary, gl_phred=gl_phred, plink_codes=plink, absent=vcf.absent_columns(header, part.info)
+            )
             part_warnings += row_warnings
             for declaration in vcf.kept_declarations(header) if header.keep else ():
                 declared.setdefault(declaration.name, declaration)

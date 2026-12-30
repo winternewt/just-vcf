@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **A VCF whose header declares `INFO/END` or `INFO/SVTYPE` as a list loads, and a record writing several values there has
+  them left out** (RM407). Under `Number=.` polars-bio gives such a key as a list, and `load` ended in polars' own
+  `InvalidOperationError` for END. A list of one is now read as its value, as `Number=1` would give it, for each INFO key
+  the loader reads as one value (END, SVTYPE and just-vcf's own `JUST_VCF_EVIDENCE`). A list of several is no single value:
+  it is unread, with a warning counting the records. For SVTYPE that changes a reading: `SVTYPE=DEL,CNV` gave
+  `sv_type` `DEL` without a word and now gives null. The specification reserves both as `Number=1`, and no real file
+  with either shape has been met. Patch.
+
 - **A VCF load reads its file twice where it read it three times, and looks for nothing in columns the header does not
   declare** (RM403). A mixture over a whole genome took 33 minutes on a busy machine, and three quarters of that was
   `load`, not the mixture. Two things in it did no work. The blocks frame's sink parsed the whole file again to write

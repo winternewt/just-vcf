@@ -440,6 +440,44 @@ def test_a_scalar_key_declared_as_a_list_keeps_its_value(tmp_path: Path) -> None
     assert loaded.warnings == ("1 GQ value(s) held more than one number; the first was kept",)
 
 
+@pytest.mark.parametrize("kind", ["Integer", "String"])
+def test_end_declared_as_a_list_is_read_where_the_record_writes_one(tmp_path: Path, kind: str) -> None:
+    """RM407: under `Number=.` polars-bio gives END as a list, and `load` ended in polars' own cast error. One value is
+    read as it would be under `Number=1`; a record writing several states no single extent, so none is read."""
+    meta = ('##ALT=<ID=NON_REF,Description="Any other allele">',)
+    records = [
+        "1\t100\t.\tA\t<NON_REF>\t.\t.\tEND=150\tGT\t0/0",
+        "1\t200\t.\tT\t<DEL>\t.\t.\tEND=230\tGT\t0/1",
+        "1\t300\t.\tA\tG\t.\t.\t.\tGT\t0/1",
+    ]
+    read = {}
+    for number in ("1", "."):
+        declared = (*meta, f'##INFO=<ID=END,Number={number},Type={kind},Description="End">')
+        read[number] = load(write(tmp_path, vcf_text(records, extra_meta=declared), f"n{'one' if number == '1' else 'any'}.vcf"))
+    ends = [(f.calls.collect()["end_pos"].to_list(), f.blocks.collect().select("pos", "end_pos").rows()) for f in read.values()]
+    assert ends[0] == ends[1] == ([230, 300], [(100, 150)])
+    assert read["."].warnings == read["1"].warnings
+
+
+def test_several_values_of_a_one_value_info_key_are_left_out_and_counted(tmp_path: Path) -> None:
+    meta = (
+        '##INFO=<ID=END,Number=.,Type=Integer,Description="End">',
+        '##INFO=<ID=SVTYPE,Number=.,Type=String,Description="Type">',
+    )
+    records = [
+        "1\t200\t.\tT\t<DEL>\t.\t.\tEND=230,260;SVTYPE=DEL\tGT\t0/1",
+        "1\t400\t.\tT\t<DEL>\t.\t.\tEND=430;SVTYPE=DEL,CNV\tGT\t0/1",
+        "1\t600\t.\tT\t<DEL>\t.\t.\tEND=.;SVTYPE=.\tGT\t0/1",
+    ]
+    loaded = load(write(tmp_path, vcf_text(records, extra_meta=meta)))
+    calls = loaded.calls.collect()
+    unstated = load(write(tmp_path, vcf_text([records[0].replace("END=230,260;", "")], extra_meta=meta), "none.vcf")).calls.collect()
+    assert calls["end_pos"].to_list()[:2] == [unstated["end_pos"].item(), 430]
+    assert calls["sv_type"].to_list() == ["DEL", None, None]
+    said = [w for w in loaded.warnings if "writes several" in w]
+    assert said == [f"1 INFO {key} value(s) left out: the record writes several, and the key holds one" for key in ("END", "SVTYPE")]
+
+
 def test_duplicate_declarations_are_dropped_in_the_retry_copy(tmp_path: Path) -> None:
     extra = ('##FILTER=<ID=LowQual,Description="one">', '##FILTER=<ID=LowQual,Description="two">')
     records = ["1\t100\t.\tA\tG\t.\tLowQual\t.\tGT\t0/1"]

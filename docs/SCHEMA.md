@@ -2710,6 +2710,11 @@ pass over the file. The value is in a key not carried, so the structural copy, w
 out, loads the file with DP in `dropped_fields`; one in a carried key is left out by name or refused
 as above.
 
+**An INFO key read as one value may be declared a list** (2026-12-30, RM407). A header declaring END, SVTYPE or
+`JUST_VCF_EVIDENCE` with another Number than 1 makes polars-bio give a list per record. One value is read as it is; a record
+writing several states no single value, so none is read, and each key's records are one warning with their count. The
+imputation quality keys have the same rule already ("Imputation quality").
+
 **A carried integer key declared `Float` or `String` keeps only whole numbers** (2026-10-25). VCF 4.2
 reserves no Type, and a later version none for a key it holds no definition of (MIN_DP; LEN before
 4.5; PSO and PSQ before 4.4), so such a header can declare GQ, DP, MIN_DP, LEN, PS, AD, PSO, PSQ, HQ or

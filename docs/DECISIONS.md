@@ -351,3 +351,27 @@ Why: on lite's held-out people the vote and a Gaussian on group centres were equ
 probabilities were nearer the truth (calibration error 0.024 against 0.095).
 
 Rejected: reproducing just-dna-lite exactly where its way is the weaker one.
+
+## D25 — Missing array sites may be filled from population frequencies, weighted by the person's ancestry (2026-12-30)
+
+The person, in the pm's chat: "For non-wgs maybe we add population-avg maf fill/restoration?", then, of the pm's options, "yes, arrays + (1)".
+
+- For arrays only: not for exomes, nor for files that list only variants.
+- The average is the person's own ancestry mix, each group's frequency weighted by its proportion.
+- It is an expected dose with the chance of each genotype, marked as such, never a restored genotype.
+
+The cost, named in the question: a wrong ancestry answer skews every filled site, and with an unknown ancestry it refuses.
+
+Rejected: one group the caller names as the only way (wrong for mixed people); a world average (fits everyone poorly).
+
+## D26 — An exome is told by its share of calls near exons; the spread of its calls confirms (2026-12-30)
+
+The person, in the pm's chat, proposed counting calls in exons and introns, "with respective changes in restoration", and then: "Test both
+detectors on them and either choose authority + confirmational vote (for a more falsy detector), or opt-in for both detectors to be in agreement for
+confident detection if both work reliably".
+
+Tested on 17 public exomes, 11 genome-wide files, 2 arrays and cuts of them: the exon share was right on every one of those whole files, while the existing
+spread rule called thinned genomes exomes, 4 times of 4. So the exon share is the authority and the spread the confirming vote. The person's 95 to 99 % is
+not the cut: no exome has more than 54 % of its calls in exons. Figures and rule: `docs/proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md`.
+
+Rejected: requiring both to agree, which would lose exomes cut to their indels or to one chromosome.

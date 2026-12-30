@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-30, 06:20 CET)
+## Now (2026-12-30, 15:55 CET)
 
 - **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM383 item 3 on desk #1336; RM348, RM371, RM380, RM381 and RM385 to RM388 are done; RM384's PLINK leftovers wait until 2027-01-27), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
@@ -51,6 +51,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): landed: RM391 (5437421), RM392 (94ee88b), RM390 and RM393 (4b0e578), RM394, RM395, RM398 and RM400 (933ed10, a day early); RM399 is measured and blocked on desk #1505; RM402, RM404, RM405 and RM396's vote and gates are on `main` (2c596d6), RM396's calibration left; RM401 and RM403 building; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
 - **RM404, a fault in the released 0.2.2** (946eb61, urgent, the lead's): ancestry from a variants-only file of unstated silence leans to the wrong group; 0.2.2 gives no sign (no `within_panel` there), on real people cut to their variants 11 of 56 (`1000g`) and 7 of 56 (`hgdp_1kg`) changed broad group. On `main` (2c596d6), the 0.2.3 branch built. just-prs 0.12.11 refuses such files itself, so it needs no 0.2.3 for `infer_ancestry`; only its `infer_ancestry_prive` called alone waits on us, and it moves its `<0.3` pin once 0.3.0 is out (656337139, 656360774). just-dna-lite needs none. RM405, a second released fault (a reference row of another REF read as the panel's insertion), is on `main` too. When they ship is desk #1494 (default 0.3.0, the lead and this seat recommend 0.2.3, deadline 2026-12-31). An answer the person gives in chat is relayed there first.
 - **RM396 is on `main`** (87501b8, 2026-12-30), with the one-base correction of RM405's guard: `main`'s known fault is gone. A 0.2.3 would first need that correction and RM404's new cut (0.85, was 0.75).
+- **D25 and D26, the person, 2026-12-30**: a frequency fill for arrays by the person's own ancestry mix, and an exome told by its exon share with the spread confirming; proposed for 0.4.0 in `docs/proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md`, the trial in the overlay, `wes-detection-2026-12-30/`. The lead files the items.
 - **0.4.0 takes the module reader** (this seat, 2026-12-30, answering just-dna-compiler/pm, 656570768; their cut is about 2027-01-03): in the superset proposal, with the one gap, their panels may hold indels and our layout version 1 may not. The rest of the scope opens when 0.3.0 is published.
 - **Desk #1508** (the lead's, deadline 2027-01-02): two days on the lead's tooling before finishing 0.3.0; its recommendation puts 0.3.0 at about 2027-01-05, its default is half a day.
 - **Roadmap check done 2026-12-30:** every item has an owner and an estimate (the lead, 656492942, not commitments): RM397 2027-01-01, the only ancestry step left; the 0.3.0 batch (RM393 version 1, RM401, RM403 to RM407) is on `main` (291619b).

@@ -2,6 +2,92 @@
 Shipped roadmap items, moved here from [ROADMAP.md](ROADMAP.md) with their rationale. Nothing is
 deleted; it is relocated.
 
+## RM403 — A mixture over a whole genome and 250,000 sites takes 38 minutes: find where, and cut it
+**Ended:** 2026-12-30 · done in 291619b, residuals: none
+**State:** building · **Owner:** lead
+
+Severity: medium · Status: not started; RM394's residual (2026-12-28). Size: a day.
+
+RM394's check of `group_mixture` on the two public genomes took about 38 minutes each on just-dna-lite's 250,292-site panel,
+on a machine running other agents' suites. just-dna-lite is to drop its own copy for ours (D21), so the time counts. Measure
+the parts apart (the load, `site_dosages`, the fit, the bootstrap) and against just-dna-lite's own run on the same genome and
+panel, then cut the largest, with results identical before and after. Before RM397 closes.
+
+Two runs of the same check belong here, since each costs a whole genome: with just-dna-lite's own region map as
+`exclude_regions`, to learn whether its mask explains the 0.017 between its shares and ours (a cause supposed, not measured),
+and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
+
+## RM404 — Released in 0.2.2: an ancestry answer from a variants-only file leans to the wrong group
+**Ended:** 2026-12-30 · done in 291619b, residuals: none
+**State:** building; the fix is on main (2c596d6), its cut raised to 85 % on merge-0.3.0-batch (a048f97), which lands with RM393, RM401 and RM403; a 0.2.3 is on desk #1494 · **Owner:** lead
+
+Severity: high · Status: not started; found by the review of RM394 and RM395 (2026-12-29). Size: half a day.
+
+`infer_ancestry` and `prive_proportions` read a file that lists only the person's variants, and does not say what its silence
+means (an exome, a lifted or imputed file, one of unknown type), only where the person carries `alt`. Reproduced on the
+v0.2.2 source with 20 made-up people of one of two close groups (Fst 0.01), the other carrying `alt` 8 % more often: the
+nearest neighbours named the wrong group for 18 of 20 and Privé's method for all 20; read whole, none. With the groups far
+apart the name stays right and a share drops from 0.99 to 0.90. 0.2.2 gives no sign of it: `within_panel` and the
+distance ratio, which caught all 20, are only on main. The 8 % is a made-up worst case: without it 59 and 60 of 60 were named
+right, and at Fst 0.03 with it every name was right but the shares fell to 0.86 and 0.76. Not yet measured on a real file. The fix is the shared check of RM394 and RM395: such a file gets no answer, reason
+`carriers_only` (charter invariant 9: a reading that cannot be made is unknown). A file that writes its `0/0` rows, or whose
+silence reads as reference, answers as before. Its 75 % cut was chosen, not measured: measure it here on real exome, lifted
+and imputed files where public ones are at hand. A changed answer in a released function, so CHANGELOG says so first.
+
+Measured on real files 2026-12-29 (branches `rm404-main-v2` for 0.3.0 and `rm404-023-fix` from v0.2.2, neither merged):
+of 56 real people cut to their variants, 11 changed broad group on `1000g` and 7 on `hgdp_1kg`; a real HG002 lifted to
+GRCh38 changed broad group; three real arrays answer exactly as before. Real exomes read under 3 % of `aadr_ho`, so
+`infer_ancestry` already declines them, but they pass Privé's floor of 1,000 sites. The 75 % cut separates every real
+file measured (0.000 to 0.037 against 0.962 and up) and no real file fell between, but made-up shapes do: one person
+taken from a VCF of three called together scores 0.80 to 0.94 and passes, changing population for 9 and 14 of 56. A
+0.90 cut would refuse most of those with a 0.06 margin; not changed. just-dna-lite reports one more shape that passes
+every floor (2026-12-29, their issue 72): a gVCF with `<*>` on some records only, so gaps stay unknown while the
+carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Checked 2026-12-30:
+at 75 % half such a file passes and misnames HG002, so the cut is 85 % (docs/ANCESTRY_PANELS.md, "Files that list only variants"). just-prs pins `just-vcf<0.3`, so of our releases only a 0.2.3 reaches it; its own 0.12.11
+(fca6d78) already gives such a file no ancestry before it calls `infer_ancestry`.
+
+## RM405 — A reference row of another REF is read as the panel's allele at an indel site
+**Ended:** 2026-12-30 · done in 87501b8, residuals: none
+**State:** unattended: the fix is on main (2c596d6); left: the count of changed sites on real files, and the two small proportion moves of RM399 read again · **Owner:** lead
+
+Severity: high · Status: not started; found while measuring RM399 (2026-12-29). Size: half a day.
+
+`read_site_genotypes` meets a panel's site by contig and position and never reads the row's REF, so at an indel site a row
+of another REF is read as the panel's allele: a hom-ref deletion (`AT`>`A`, 0/0) at an `A`>`AT` site reads as two copies of
+the panel's ALT, the opposite of what the row says. A synthetic VCF reproduces it. Privé's reference holds indels: 15,093
+`RefCall` rows of the public genome 18370498 and 5,077 of HG002's DeepVariant file are read this way, and another 13,460
+PASS rows of 18370498 sit on another REF, of which the wrong ones were not counted. It is the supposed cause of the Africa
+(South) proportion moving in RM399's measurement, which disappears when the indel sites are left out. A site whose REF does
+not match is unknown, never a copy count (charter invariant 9); whether an equivalent spelling of the same allele still
+matches is part of the fix. Released in 0.2.2 and therefore in every ancestry estimate over a panel holding indels. The
+counts above are to be re-measured once it is fixed, and RM399's two small proportion moves read again.
+
+## RM406 — The f4 ratio's check for a variants-only file cannot catch one that leans
+**Ended:** 2026-12-30 · done in 291619b, residuals: none
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; found while measuring RM404's cut (2026-12-30). Size: half a day.
+
+`f4_ratio` reads `carriers_only` against the mean frequency of its four groups, which are archaic people, a chimpanzee and one
+living baseline. Few of the sites where such a panel predicts a reference genotype behave so in a living person: AADR's people
+read whole give 1.56 and more of the predicted reference sites on 45,381 sites, so a file that wrote half of them still scores
+above any cut. A list of variants alone (a share near 0) is refused. What to do: predict from the baseline group's
+frequencies alone, the one group a living person resembles, and measure whether complete people then give about 1 and partial files
+fall under the cut, on the public genomes RM404 used. The ratio moved by 0.01 at most on the partial gVCFs measured, so
+this guards against a wrong answer nobody has seen yet.
+
+## RM407 — A VCF that declares `INFO/END` as `Number=.` fails to load with a raw polars error
+**Ended:** 2026-12-30 · done in 291619b, residuals: none
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; found by the review of the 0.3.0 batch (2026-12-30), older than it. Size: 2 hours.
+
+polars-bio then gives `info_END` as a list, and `loaders/vcf.py` casts it to Int64, so `load` ends in polars'
+`InvalidOperationError` with the whole expression in it. Reproduced with a two-record made-up VCF holding one `<NON_REF>` block. The
+specification says `END` is `Number=1`, so the header is wrong, but the value is plain. Read a list of one as its value, for every INFO
+field the loader reads as a scalar and not `END` alone; a list of several is not a scalar and is counted in a warning, unread. No real
+file with it has been met.
+
 ## RM318 — Lift bare positions through a chain
 **State:** done in 26c6093, residuals: none · **Owner:** lead
 

@@ -3003,3 +3003,41 @@ unread (HG01249 PUR, HG01552 CLM, NA19727 and NA19796 MXL; MXL rests on one pers
 (3) `scripts/ancestry_aadr_held_out.py` still keys its draws by place in the roster: key them by IID as RM390 did, and re-run
 the figures with 60 % of sites removed.
 
+
+## RM393 — An ancestry panel file layout with its metadata and hash, agreed with just-dna-compiler
+**Ended:** 2026-12-30 · done in 291619b, residuals: none
+**State:** building; layout version 1 built on rm393-layout-v1, merges after rm396-calibration with one full suite; then the panels on /cache are rewritten as version 1 · **Owner:** lead
+
+Severity: medium · Status: not started; D21 step 1 (2026-12-27). Size: a day, plus the exchange with just-dna-compiler's pm.
+
+One documented layout for every panel the D21 estimators read: allele frequencies or counts per group per site, or PCA
+loadings, with the method name, parameters, group labels, version, licence record and a content hash; a loader that
+refuses a file whose hash or shape does not hold. Agreed with just-dna-compiler's pm before it is frozen, so a compiler
+module (their D42) can hand over the same file. The code that builds panels from public sources (HGDP+1kGP, AADR) is
+ours, so the estimators' tests run on panels we build; just-dna-lite's own derived files only in opt-in local runs, never
+committed (their gnomAD and PGS Catalog licences are unreviewed).
+
+From just-dna-compiler's pm, 2026-12-27 (zulip 655597383): their native shape is allele counts per (variant, group), AC and
+AN, the frequency derived; a frequency-only panel needs counts kept at the build (lite's gnomAD AIM builder drops AN one
+line before writing) or a table of its own; PCA loadings would be a new table kind keyed (variant, axis) with per-variant
+mean and std; method name, parameters and group labels may ride as data; a panel's version keys on its frequency
+signature, not the content signature. The reference people's coordinates are put to the person by that pm as a fork. Our layout:
+AC and AN wherever the source has them, a frequency-only panel marked as such, and the reference people's PCA
+coordinates a separate file, so either answer fits.
+
+From just-dna-compiler's probe via our pm, 2026-12-28 (zulip 655602222; their docs/probes/ANCESTRY_PANEL_LAYOUTS.md):
+a module is not a copy of our bytes (their grain is a row per allele and group with integer counts, ours a row per site), so
+a converter sits between, its writer open; large panels (Privé's, 122M rows in their shape) stay local files, so the
+loader's contract is the file, never the module; each group carries the source's spelling, a plain token and the broad group
+it folds onto, read where a panel has it, else `ancestry.consensus.continental_of`, so older panels still load.
+A frequency-only panel cannot run two estimators at all (pm, 2026-12-28, ba7217c): the frequency classifier shrinks a
+small group toward the average by a prior worth so many alleles and the ancient mixture takes off each source's noise
+f(1-f)/(n-1); both read n. The loader marks such a panel, and those two refuse it with that reason, never an assumed n.
+
+just-dna-compiler agreed to layout version 0 as it stands on 2026-12-28 (zulip 655813352; their docs/proposals/PROPOSAL_0_16.md,
+sections 2, 3 and 7): one `alt` per position, `alt` the counted allele, an empty broad group never guessed. They added people
+per group and a table of fitted numbers, one finite number a row; `ref_collection` stays ours. A panel made from a module
+records the module's version and `content_signature` in `sources`. Left before version 1 is frozen: RM394 and RM395 say
+whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
+file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
+

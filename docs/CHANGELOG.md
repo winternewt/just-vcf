@@ -4,6 +4,12 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **just-dna-lite's ancestry answers for the two public genomes, beside ours** (RM397, first part). `scripts/ancestry_lite_comparison.py`
+  runs every method on one genome; docs/ANCESTRY_PANELS.md has the table, each difference with its reason, and which of our
+  functions replaces which of just-dna-lite's. The leading group agrees everywhere but one: our European panel has no
+  Ukrainian reference people, so that genome falls between two groups. Our own panel's "fits none" cut lets both people
+  pass where just-dna-lite's flags them (RM408); on its panel, with its numbers, ours flags them too. Documents and a script only.
+
 - **`f4_ratio` refuses a file that lacks many of the person's reference sites, where it answered** (RM406). Its check for a
   variants-only file (RM404) predicted the reference sites from the mean of the four groups, three of which are archaic people
   and a chimpanzee: AADR's living people read whole gave 1.56 times the prediction and more, so a file lacking half still

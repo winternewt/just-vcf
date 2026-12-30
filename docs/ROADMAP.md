@@ -63,6 +63,21 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
+## RM408 — One "fits none" distance for the whole world lets Europeans pass who fit no group
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM397's finding (2026-12-30). Size: half a day.
+
+`vote_ancestry` compares a genome's distance to the nearest population with one cut a panel states, the 95th percentile over
+held-out people of every region (7.01 on `hgdp_1kgp_pca`). The regions do not spread alike: of the held-out people, Europeans
+lie at a median of 4.56 and at most 6.14 (66 people), Americans at 5.44 with 5 of 40 past the cut. So the two public genomes,
+a Ukrainian at 6.49 and a Romanian at 5.60 whose populations the panel lacks, read as fitting, where just-dna-lite's panel flags
+both. Measure a cut for each broad group, on the fitting half and reported on the other: how many people whose population is held
+it wrongly flags, and how many it catches when a population is left out of the panel, beside the one cut. The groups are small (33 Europeans
+a half, 15 Middle Easterners in all), so a cut for a group may be too rough to state; the five-fold distances of RM397's held-out run, on
+3,330 people, may serve better. If the cut for each group catches more at the same false-flag rate, a panel states it in `fitted` and the vote
+reads the leading population's group's; else keep one cut and say in the result's text what it misses.
+
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
 **State:** building · **Owner:** lead
 

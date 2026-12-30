@@ -1611,3 +1611,63 @@ downloaded for this. The classifier is checked against made-up panels with known
 (`tests/test_ancestry_frequency.py`) and against the beta-binomial recomputed there; comparing it with
 just-dna-lite's published European probabilities waits for that file, or for a panel of our own over those groups
 (RM402).
+
+## just-dna-lite's published answers beside ours (RM397, 2026-12-30)
+
+`scripts/ancestry_lite_comparison.py` puts one of the two consented-public genomes (Zenodo 18370498, a Ukrainian; Zenodo
+19487816, a Romanian) to every method here and writes the answers beside the panel they came from. just-dna-lite's
+figures are its docs/ANCESTRY.md, "The two public genomes". Of its model files three are published (dataset
+`just-dna-seq/ancestry-models` at f67d4c4) and were read locally, their hashes checked; `ancient_panel.parquet` and
+`european_population.npz` are published nowhere, so those two models are compared on our panels alone.
+
+| just-dna-lite's model | Panel here | Ukrainian: lite / ours | Romanian: lite / ours |
+|---|---|---|---|
+| `superpopulation` | `1000g`, `hgdp_1kg` | EUR 0.98 / EUR 1.0 on both | EUR 0.97 / EUR 1.0 on both; `within_panel` False on `hgdp_1kg` (ratio 1.48) |
+| `fine_population` | its own, `hgdp_1kg` | CEU_GBR 0.92, FIN 0.01 / CEU_GBR 0.96, FIN 0.01 | TSI 0.89, CEU_GBR 0.06 / TSI 0.88, CEU_GBR 0.07 |
+| its distance, cut 7.68 | the same | 9.29, not close / 8.04, not close | 8.63, not close / 8.23, not close |
+| `fine_population` | ours, `hgdp_1kgp_pca` | CEU_GBR 0.92 / CEU_GBR 0.92 | TSI 0.89 / TSI 0.92 |
+| our distance, cut 7.01 | the same | not close / **6.49, fits** | not close / **5.60, fits** |
+| `european_population` | ours, `hgdp_1kgp_europe` | Eastern European 0.98 / **CEU_GBR 0.44, Russian 0.42** | Tuscan 0.69 / Tuscan 0.68 |
+| `gnomad_mixture` | its own | differs by at most 0.012 | differs by at most 0.017 |
+| `ancient_mixture` (hunter-gatherer, farmer, steppe) | ours, `aadr_ancient_sources` | 0.159, 0.400, 0.441 / 0.149, 0.392, 0.459 | 0.084, 0.499, 0.418 / 0.081, 0.495, 0.424 |
+| `neanderthal_share` | its own, and ours | 1.8 % (1.1 to 2.5) / 1.8 % (1.1 to 2.4) on both | 2.1 % (1.4 to 2.7) / 2.1 % (1.4 to 2.7) on both |
+| the European gate (0.13 outside, 0.30 near) | its gnomAD shares | passes / passes | passes / passes |
+
+The gnomAD rows are "Against just-dna-lite's published shares" above. The two archaic panels rest on different AADR
+releases (v62.0 and v66.p1) and give shares within 0.0001 of each other.
+
+**What differs, and why:**
+
+- **"Fits none" depends on the panel, and ours misses both people.** On just-dna-lite's panel with its numbers our vote
+  says "not close" for both, as it does. On our own panel both pass. Neither person's population is in either panel, so
+  "not close" is the better answer. Our cut, 7.01, is the 95th percentile over people of every region, and Americans
+  and South Asians spread wider than Europeans do: the 66 held-out Europeans lie at a median of 4.56 and none beyond
+  6.14. The Ukrainian at 6.49 is farther out than all 66, the Romanian at 5.60 farther than 63 of them. RM408 measures a
+  cut for each broad group. **Until then a caller who wants just-dna-lite's warning reads its panel with its numbers**
+  (`temperature` 0.4467, `distance_limit` 7.68, its label merges).
+- **The two distances on its panel are not equal** (8.04 against 9.29, 8.23 against 8.63). The arithmetic is the same:
+  just-dna-lite's own whitening, vote and softmax were run beside ours on 200 made-up panels and agree to the last bit or
+  within 1e-18 (with 19 neighbours for 20, as a control, they do not); the distance to the nearest centre is one formula in
+  both, read and not run, and just-dna-lite keeps its model in 32-bit floats. The sites are not: ours reads 50,642 and 51,068 of 51,802, it read 51,474 and
+  51,206. Supposed, not measured, to be the cause. The verdict and the leading population are the same.
+- **No Eastern European group.** just-dna-lite's comes from 96 Ukrainian genomes (GigaDB 100835) our panel does not hold,
+  so the Ukrainian genome falls between the two nearest groups we have, and the small margin (0.02) says so. A panel with
+  that group would answer it; the method is not what is missing.
+- **The European classifier's other answers are on other sites** (243,070 of ours, 185,292 of its) and other reference
+  people, so Tuscan 0.68 against 0.69 is agreement, not a check of the port.
+
+**Which of our names replaces which of its functions**, all under `just_vcf.ancestry`:
+
+| just-dna-lite | just-vcf | What the caller passes |
+|---|---|---|
+| `fine.classify`, `read_panel_dosage`, `project_dosage` | `vote_ancestry` | the panel; `temperature`, `distance_limit` and `merges` where the panel does not state them (`hgdp_1kg` does not) |
+| `fine.fit_whitening`, `weighted_votes` | `fit_whitening`, `weighted_votes` | |
+| `european.read_sample`, `classify` | `classify_frequency` | a counts panel; the prior and temperature from its `fitted`, or its own 60 alleles and 158.5 |
+| `european.fit_temperature`, `posterior` | `fit_temperature`, `probabilities_at` | |
+| `mixture.estimate_sample`, `block_bootstrap` | `group_mixture` | the marker table as a layout panel; the hard-region map as `exclude_regions` |
+| `ancient.estimate_sample` | `ancient_mixture` | a counts panel; `distance_limit` from it, or its own 0.06 |
+| `neanderthal.estimate_sample` | `f4_ratio` | the panel, and which group is `source`, `sister`, `outgroup` and `baseline` |
+| `compute.european_gate`, `reads_as_european` | `reads_as`, joined by `every` | the group names and both limits |
+
+just-dna-lite's marker and count tables become our panels through `write_panel`; the script's `gnomad`, `neanderthal` and
+`ancient` functions are the three conversions.

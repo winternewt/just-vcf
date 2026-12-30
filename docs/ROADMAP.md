@@ -190,7 +190,8 @@ taken from a VCF of three called together scores 0.80 to 0.94 and passes, changi
 0.90 cut would refuse most of those with a 0.06 margin; not changed. just-dna-lite reports one more shape that passes
 every floor (2026-12-29, their issue 72): a gVCF with `<*>` on some records only, so gaps stay unknown while the
 carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Check our cut against that
-shape before the fix is released. just-prs pins `just-vcf<0.3`, so only a 0.2.3 reaches it.
+shape before the fix is released. just-prs pins `just-vcf<0.3`, so of our releases only a 0.2.3 reaches it; its own 0.12.11
+(fca6d78) already gives such a file no ancestry before it calls `infer_ancestry`.
 
 ## RM405 — A reference row of another REF is read as the panel's allele at an indel site
 **State:** unattended: the fix is on main (2c596d6); left: the count of changed sites on real files, and the two small proportion moves of RM399 read again · **Owner:** lead

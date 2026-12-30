@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-30, 01:15 CET)
+## Now (2026-12-30, 04:20 CET)
 
 - **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM383 item 3 on desk #1336; RM348, RM371, RM380, RM381 and RM385 to RM388 are done; RM384's PLINK leftovers wait until 2027-01-27), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
@@ -44,15 +44,15 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The specification and the full imputation plan stay private**, by default; not a question.
 - reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
-  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM396's vote and RM402 (2c596d6).
+  `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to RM396 whole (87501b8).
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
   fogbank-isles/just-vcf, branch `pm/surveys`; push each new one there. Done 2026-12-23: roster, snps, DuckHTS, refbook,
   MOSAIC, genokeeper; the roster's list is finished. No TRUST row is needed for DuckHTS.
 - **The lead's landing estimates** (655611220, 2026-12-28; estimates, not commitments): landed: RM391 (5437421), RM392 (94ee88b), RM390 and RM393 (4b0e578), RM394, RM395, RM398 and RM400 (933ed10, a day early); RM399 is measured and blocked on desk #1505; RM402, RM404, RM405 and RM396's vote and gates are on `main` (2c596d6), RM396's calibration left; RM401 and RM403 building; RM396 2026-12-31; RM397, the end of the chain, 2027-01-01.
 - **RM404, a fault in the released 0.2.2** (946eb61, urgent, the lead's): ancestry from a variants-only file of unstated silence leans to the wrong group; 0.2.2 gives no sign (no `within_panel` there), on real people cut to their variants 11 of 56 (`1000g`) and 7 of 56 (`hgdp_1kg`) changed broad group. On `main` (2c596d6), the 0.2.3 branch built. just-prs 0.12.11 refuses such files itself, so it needs no 0.2.3 for `infer_ancestry`; only its `infer_ancestry_prive` called alone waits on us, and it moves its `<0.3` pin once 0.3.0 is out (656337139, 656360774). just-dna-lite needs none. RM405, a second released fault (a reference row of another REF read as the panel's insertion), is on `main` too. When they ship is desk #1494 (default 0.3.0, the lead and this seat recommend 0.2.3, deadline 2026-12-31). An answer the person gives in chat is relayed there first.
-- **`main` has a known fault** until the lead's next merge (`merge-rm396-calibration`, 64f13ea): RM405's guard withholds good readings at 252 single-base sites of Privé's reference; no release has it. RM404's cut goes from 0.75 to 0.85, the lead's call. A 0.2.3 would first need both.
+- **RM396 is on `main`** (87501b8, 2026-12-30), with the one-base correction of RM405's guard: `main`'s known fault is gone. A 0.2.3 would first need that correction and RM404's new cut (0.85, was 0.75).
 - **Desk #1508** (the lead's, deadline 2027-01-02): two days on the lead's tooling before finishing 0.3.0; its recommendation puts 0.3.0 at about 2027-01-05, its default is half a day.
-- **Roadmap check done 2026-12-30:** every item has an owner and an estimate (the lead, 656492942, not commitments): RM396 and RM405 2026-12-30; RM393 version 1, RM401, RM403 and RM404 in one batch 2026-12-31; RM397 2027-01-01. The merge now waits on a full suite at c85ecfb, which also keeps a REF of `N` unread.
+- **Roadmap check done 2026-12-30:** every item has an owner and an estimate (the lead, 656492942, not commitments): RM405's count, and the 0.3.0 batch (`merge-0.3.0-batch`: RM393 version 1, RM401, RM403, RM404, the new RM406 and RM407), 2026-12-30 (656560949); RM397 2027-01-01.
 - **Dates ahead:** 2026-12-31 (rival-watch; desk #1494's deadline), 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 

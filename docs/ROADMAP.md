@@ -6,7 +6,6 @@ Active items only, newest decisions first. Shipped items move to
 
 ## Items
 
-- 🔷 **reserved** **RM406** — f4_ratio: carriers_only says little there. Claimed by an allocator run so a concurrent session cannot take the same id; replace this line with the item's real entry, or run `item-next.py --release RM406`, which drops it once the entry is written (on a page of a paged index too) and leaves a tombstone if it never was.
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
@@ -100,22 +99,8 @@ records the module's version and `content_signature` in `sources`. Left before v
 whether every number they fit is a single finite one (if not, their pm hears first), and the person's answer on the people's
 file, due 2026-12-30. Their tables leave their 0.16 if our 0.4.0 has not taken the module reader by its cut.
 
-## RM396 — A distance-weighted vote with a calibrated temperature, merged twin groups, and gates
-**State:** building; the vote and the gates on rm396-vote-gates, ancestry tests green on both majors; the calibration on held-out people left · **Owner:** lead
-
-Severity: medium · Status: not started; D21 step 4 (2026-12-27). Size: a day (a port since D22).
-
-(1) On the PCA panels: a neighbour vote weighted by distance over up to 30 axes, one temperature calibrated on held-out
-people, twin populations merged into one label, and a "not close" cut beside `within_panel` (lite's `fine_population`).
-(2) Gates: a function over estimates that answers yes, no or unknown with its reason (Kleene), e.g. "read as European"
-before RM394's European classifier or RM395's ancient mixture answers. Which gate a page applies stays the application's.
-Port and controls as RM394.
-
-From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does not notice a child of parents from two
-populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
-
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
-**State:** after RM396 · **Owner:** lead
+**State:** after RM393 · **Owner:** lead
 
 Severity: medium · Status: not started; D21's done-when (2026-12-27). Size: half a day.
 
@@ -167,7 +152,7 @@ Two runs of the same check belong here, since each costs a whole genome: with ju
 and the opt-in test at its present tolerance of 0.03, which was set after the run and has not been run at that value.
 
 ## RM404 — Released in 0.2.2: an ancestry answer from a variants-only file leans to the wrong group
-**State:** building; the fix is on main (2c596d6); a builder on rm404-partial-gvcf checks the cut against a gVCF with <*> on some records only; a 0.2.3 is on desk #1494 · **Owner:** lead
+**State:** building; the fix is on main (2c596d6), its cut raised to 85 % on merge-0.3.0-batch (a048f97), which lands with RM393, RM401 and RM403; a 0.2.3 is on desk #1494 · **Owner:** lead
 
 Severity: high · Status: not started; found by the review of RM394 and RM395 (2026-12-29). Size: half a day.
 
@@ -190,8 +175,8 @@ file measured (0.000 to 0.037 against 0.962 and up) and no real file fell betwee
 taken from a VCF of three called together scores 0.80 to 0.94 and passes, changing population for 9 and 14 of 56. A
 0.90 cut would refuse most of those with a 0.06 margin; not changed. just-dna-lite reports one more shape that passes
 every floor (2026-12-29, their issue 72): a gVCF with `<*>` on some records only, so gaps stay unknown while the
-carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Check our cut against that
-shape before the fix is released. just-prs pins `just-vcf<0.3`, so of our releases only a 0.2.3 reaches it; its own 0.12.11
+carried sites still cover half the panel, which named a European as Middle Eastern at 0.95. Checked 2026-12-30:
+at 75 % half such a file passes and misnames HG002, so the cut is 85 % (docs/ANCESTRY_PANELS.md, "Files that list only variants"). just-prs pins `just-vcf<0.3`, so of our releases only a 0.2.3 reaches it; its own 0.12.11
 (fca6d78) already gives such a file no ancestry before it calls `infer_ancestry`.
 
 ## RM406 — The f4 ratio's check for a variants-only file cannot catch one that leans
@@ -206,6 +191,17 @@ above any cut. A list of variants alone (a share near 0) is refused. What to do:
 frequencies alone, the one group a living person resembles, and measure whether complete people then give about 1 and partial files
 fall under the cut, on the public genomes RM404 used. The ratio moved by 0.01 at most on the partial gVCFs measured, so
 this guards against a wrong answer nobody has seen yet.
+
+## RM407 — A VCF that declares `INFO/END` as `Number=.` fails to load with a raw polars error
+**State:** unattended · **Owner:** lead
+
+Severity: low · Status: not started; found by the review of the 0.3.0 batch (2026-12-30), older than it. Size: 2 hours.
+
+polars-bio then gives `info_END` as a list, and `loaders/vcf.py` casts it to Int64, so `load` ends in polars'
+`InvalidOperationError` with the whole expression in it. Reproduced with a two-record made-up VCF holding one `<NON_REF>` block. The
+specification says `END` is `Number=1`, so the header is wrong, but the value is plain. Read a list of one as its value, for every INFO
+field the loader reads as a scalar and not `END` alone; a list of several is not a scalar and is counted in a warning, unread. No real
+file with it has been met.
 
 ## RM405 — A reference row of another REF is read as the panel's allele at an indel site
 **State:** unattended: the fix is on main (2c596d6); left: the count of changed sites on real files, and the two small proportion moves of RM399 read again · **Owner:** lead

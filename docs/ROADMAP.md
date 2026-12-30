@@ -63,6 +63,44 @@ no defect seen); RM376's (1) PLINK 1.9 VCF contig lengths as lower bounds (chang
 PLINK 1.9 VCF to test against) and (4) a facet field for how PLINK codes were read (a schema bump, a store migration and a
 facet-guard entry for two edge cases). Until one shows up, this item is the record that they are known and why they wait.
 
+## RM410 — The held-out folds rest on KING's within-family form, where the library computes the other one
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM397's outside review found it (2026-12-30). Size: half a day, plus about
+an hour of runs.
+
+`scripts/ancestry_lite_held_out.py`'s `king_kinship` computes `(N_AaAa - 2 N_AAaa) / (N_Aa^i + N_Aa^j)`, Manichaikul
+et al. 2010's within-family estimator, as just-dna-lite did; the library's own `relatedness.king_robust` computes the
+between-family form, `1/2 - (H_a + H_b) / (4 H_min) + (H_ab - 2 O) / (2 H_min)`, which is what the 0.0884 cut belongs
+to. The two part company where the two people are of unlike ancestry: for a person heterozygous at ten of ten shared
+sites against one heterozygous at two, the script gives 0.167 and the library's form refuses the pair. The script's
+is never the smaller, so it can only propose more pairs than the library would, which is the safe direction for a
+fold — a pair wrongly joined costs balance, a pair wrongly split lets a relative train on the person being scored —
+but it means the run's 42 pairs are not the library's answer, and the 42-against-35 difference with lite is left
+with one explanation nobody has excluded.
+
+Recompute the pairs with `relatedness.king_robust` over the same 51,802 sites, say how many of the 42 survive and
+whether any new pair appears, and rerun the folds and the five vote folds if the components change. Report the
+fine-vote table under both, or say that it did not move. If the library's form finds pairs the within-family one
+missed, that is a finding about the fold rule, not only about this script.
+
+## RM411 — The European held-out figures use a prior chosen on people they score
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; RM397's outside review found it (2026-12-30). Size: half a day, plus about
+an hour of runs.
+
+`stage_europe` scores the five folds at a hardcoded `EUROPE_PRIOR = 100.0`. RM396 picked 100 from a grid of eleven by
+the loss it gave on its held-out people, and those people are among the 667 this run scores, so the prior is not held
+out of the reading the way the temperature is. The run also takes the constant rather than reading the prior the
+panel states, so a panel fitted to a different number would still be scored at 100.
+
+Fit the prior inside each fold's training people, as the temperature already is, and report top-1, the loss and the
+calibration error beside today's 0.897, 0.365 and 0.020. docs/ANCESTRY_PANELS.md records that top-1 did not move with
+the prior on either panel (RM396), so the expected movement is in the loss and the calibration; measure it rather
+than assume it. Read the panel's own `fitted` prior where it states one, instead of the constant, whatever the fit
+shows.
+
 ## RM409 — The counted vote's smoothing is this script's, and its calibration was read as the library's
 **State:** unattended · **Owner:** lead
 

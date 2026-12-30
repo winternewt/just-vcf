@@ -1514,7 +1514,7 @@ figures are its `restore` column in `docs/ancestry/gnomad_admixture.md` (measure
 So the port gives just-dna-lite's answer: the largest difference over both genomes and all eight groups is 0.017,
 against its own two readings of one genome (`restore` and `truncated`) differing by up to 0.10, and against
 bootstrap intervals about ±0.10 wide for a large share. `tests/test_ancestry_lite_mixture.py` allows 0.03, a limit chosen after
-the measurement; the test itself ran at 0.1, and the shares recorded here are within 0.03.
+the measurement; it passes at that limit on both genomes (2026-12-30, RM403's branch).
 
 **Where the two differ, and why ours stands** (D24: matching just-dna-lite checks the port, it is not the goal):
 

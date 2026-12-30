@@ -114,7 +114,7 @@ From RM395 (2026-12-28), for the gates: the ancient mixture's fit distance does 
 populations, who still gets shares; `heterozygosity_excess` in its result shows it, so a gate reads that field too.
 
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
-**State:** after RM396 · **Owner:** lead
+**State:** after RM393 · **Owner:** lead
 
 Severity: medium · Status: not started; D21's done-when (2026-12-27). Size: half a day.
 

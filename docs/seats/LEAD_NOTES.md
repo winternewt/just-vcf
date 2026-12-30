@@ -36,7 +36,13 @@ This section is the present; everything below it is older and read only when an 
 - **RM408** (a "fits none" cut for each broad group) is unattended and still open; the new run's per-fold `distance_0.0` arrays are
   what it should read. Its second half (how many it catches when a population is left out) needs panels built without that
   population, which this run does not give.
-- **Two of just-dna-lite's model files are published nowhere** (`ancient_panel.parquet`, `european_population.npz`): asked its pm for them.
+- **Two of just-dna-lite's model files are published nowhere** (`ancient_panel.parquet`, `european_population.npz`). Its
+  correspondence seat answered on 2026-12-30 (zulip 656670063): no copy of either is on october. It is rebuilding
+  `ancient_panel.parquet` from the public AADR v62.0 packages and gives us the path if the hash comes out as the
+  registered fd1c98bb4c7a; `european_population.npz` starts from raw genotypes, about an hour of 8 cores, and nobody is
+  building it for us. **Nothing of ours waits on the second**: our European comparison runs on our own
+  `hgdp_1kgp_europe` with the Ukrainian class absent, which docs/ANCESTRY_PANELS.md already records as a difference
+  with its reason. The ancient-mixture rows stay the one comparison resting on a panel we rebuilt.
 - **Traps met:** a commit message goes through `-F FILE`, given before `--only -- PATHS`; an empty main `.venv` fails a landing's tests
   (`uv sync --all-extras`); several items close as one commit, never one `plan-state.sh` landing each; `land.sh` wants `Seat:` on merge
   commits too.

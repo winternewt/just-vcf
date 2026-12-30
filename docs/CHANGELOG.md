@@ -4,6 +4,14 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **`f4_ratio` refuses a file that lacks many of the person's reference sites, where it answered** (RM406). Its check for a
+  variants-only file (RM404) predicted the reference sites from the mean of the four groups, three of which are archaic people
+  and a chimpanzee: AADR's living people read whole gave 1.56 times the prediction and more, so a file lacking half still
+  passed. It now predicts from the baseline group alone. On two public genomes written as gVCFs with a quarter and with half of
+  their reference sites, both are refused, where the ratio had moved by 0.007 to 0.016; whole files and files lacking sites
+  whatever the genotype answer as before. The other side of it: a complete gVCF with a few silent sites, of a person with a
+  large share of the source's ancestry, can be refused too, and the detail says so. Patch.
+
 - **A VCF whose header declares `INFO/END` or `INFO/SVTYPE` as a list loads, and a record writing several values there has
   them left out** (RM407). Under `Number=.` polars-bio gives such a key as a list, and `load` ended in polars' own
   `InvalidOperationError` for END. A list of one is now read as its value, as `Number=1` would give it, for each INFO key

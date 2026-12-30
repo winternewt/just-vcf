@@ -756,8 +756,24 @@ On these panels no complete file fell under 0.85 at a number of sites its method
 - **Where a caller lowers the floor.** Of the draws of 1,000 sites, 201 of 60,020 on the European panel fall under 0.85 and none under 0.75; of
   5,000 sites, 1.
 
-People of Oceania are not among the 3,001. For the f4 ratio the check says little: its groups are archaic people and a chimpanzee, and AADR's people read whole give 1.56
-and more on 45,381 of its sites. No real gVCF of this partial shape has been met.
+People of Oceania are not among the 3,001. 
+
+**The f4 ratio predicts from its baseline group alone** (RM406, 2026-12-30). Its other three groups are archaic people and a
+chimpanzee, and the mean of the four predicts far fewer reference sites than a living person has. `aadr_archaic`, complete
+readings:
+
+| People | Sites | From the baseline: lowest, median | From the mean of four: lowest, median |
+|---|---|---|---|
+| 1,000 living people of AADR | 45,381 | 0.937, 1.127 | 1.557, 1.871 |
+| 3,001 of HGDP and 1000 Genomes | 8,727 | 0.833, 0.933 (2 people under 0.85) | 0.934, 1.045 |
+
+The method answers from 90,000 sites on, which neither set reaches; at the full 185,856 the public genomes 18370498 and
+19487816 answer. Written as gVCFs with 25 % and 50 % of their reference sites they are now refused (their share had moved by
+0.016 and 0.010, 0.013 and 0.007), with 60 % and 75 % answered (moved by 0.007 at most), and with half of all sites whatever the genotype answered (0.002 at
+most). A person with much of the source's own ancestry has fewer reference sites than the baseline predicts and can be refused from a
+complete file with silent sites (`just_vcf.ancestry.f4`, "Whom it answers for").
+
+No real gVCF of this partial shape has been met.
 
 `scripts/ancestry_carriers_only.py` re-derives these tables (`people`, `files`, `close`, `gvcf`, `cuts`, `complete`, `small`); it prints shares and counts alone.
 

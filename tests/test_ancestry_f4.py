@@ -14,9 +14,9 @@ import pytest
 pytest.importorskip("numpy")
 pytest.importorskip("threadpoolctl")
 
-from ancestry_drift import ASSEMBLY, MADE_UP, counts_panel, drift, facet, group, made_sites  # noqa: E402
+from ancestry_drift import ASSEMBLY, MADE_UP, counts_panel, drift, facet, group, made_sites, write_gvcf  # noqa: E402
 
-from just_vcf import Loaded  # noqa: E402
+from just_vcf import Loaded, load  # noqa: E402
 from just_vcf.ancestry import (  # noqa: E402
     F4_RATIO_REASONS,
     F4Ratio,
@@ -25,7 +25,8 @@ from just_vcf.ancestry import (  # noqa: E402
     f4_ratio,
     write_panel,
 )
-from just_vcf.ancestry._counts_reading import MIN_BLOCKS, genome_blocks  # noqa: E402
+from just_vcf.ancestry import f4  # noqa: E402
+from just_vcf.ancestry._counts_reading import MIN_BLOCKS, genome_blocks, read_counts_panel  # noqa: E402
 from just_vcf.ancestry.f4 import ratio_fit  # noqa: E402
 
 N_SITES = 40_000
@@ -189,6 +190,63 @@ def test_assemblies_bare_frequencies_and_a_list_of_variants(world: World, tenth:
         sources=[MADE_UP], group_data=GroupData.FREQUENCIES, groups=[group(i, t) for i, t in enumerate(world.counts, start=1)],
     )
     _nothing(f4_ratio(tenth, bare, **ROLES, min_sites=FLOOR), "frequencies_only")
+
+
+@pytest.fixture(scope="module")
+def rare(tmp_path_factory: pytest.TempPathFactory) -> World:
+    """The same line of descent where the living seldom carry `alt` and the archaic people and the chimpanzee mostly do,
+    as at the sites such a panel is chosen for: the four groups' mean predicts far fewer reference sites than anyone has."""
+    world = World.__new__(World)
+    world.rng = np.random.default_rng(406)
+    draw, two = world.rng.binomial, np.full(N_SITES, 2)
+    world.africa = drift(world.rng, np.full(N_SITES, 0.12), 0.10)
+    archaic = drift(world.rng, np.full(N_SITES, 0.75), 0.20)
+    world.altai, world.vindija = drift(world.rng, archaic, 0.05), drift(world.rng, archaic, 0.05)
+    world.sites = made_sites(N_SITES, 10_000)
+    world.counts = {
+        "altai": (draw(2, world.altai), two),
+        "vindija": (draw(2, world.vindija), two),
+        "chimp": (draw(1, 0.6, N_SITES), np.ones(N_SITES, dtype=np.int64)),
+        "africa": (draw(2 * AFRICANS, world.africa), np.full(N_SITES, 2 * AFRICANS)),
+    }
+    world.panel = counts_panel(tmp_path_factory.mktemp("rare"), world.sites, world.counts)
+    return world
+
+
+@pytest.mark.parametrize(("written", "answered"), [(1.0, True), (0.5, False), (0.25, False)])
+def test_a_gvcf_lacking_many_of_the_reference_sites_gets_no_ratio(
+    rare: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: float, answered: bool
+) -> None:
+    """RM406: predicted from the mean of the four groups, such a file passed however many of its reference sites it lacked."""
+    rng = np.random.default_rng(1)
+    copies = rng.binomial(2, 0.98 * rare.africa + 0.02 * rare.vindija)
+    # One silent site in the complete file too: with none the check has nothing to look at.
+    keep = (copies > 0) | (rng.random(N_SITES) < written)
+    altai, chimp = (np.divide(*rare.counts[g]) for g in ("altai", "chimp"))
+    usable = np.flatnonzero((copies == 0) & (altai != chimp))
+    keep[usable[0]] = False
+    loaded = load(write_gvcf(tmp_path / "part.g.vcf", ASSEMBLY, rare.sites, copies, keep))
+    answer = f4_ratio(loaded, rare.panel, **ROLES, min_sites=FLOOR)
+    assert (bool(answer), answer.reason) == ((True, None) if answered else (False, "carriers_only")), answer.detail
+
+    def from_all_four(*args: object, resembled: str | None = None, **given: object) -> object:
+        return read_counts_panel(*args, **given)
+
+    monkeypatch.setattr(f4, "read_counts_panel", from_all_four)
+    assert f4_ratio(loaded, rare.panel, **ROLES, min_sites=FLOOR), "the control: the mean of the four lets each of these files pass"
+
+
+def test_a_person_far_from_the_baseline_is_told_both_causes(rare: World, tmp_path: Path) -> None:
+    """The price of predicting from the baseline: a complete file with one silent site is refused where the person has much of
+    the source's ancestry. With every site written the check has nothing to ask about and the share is given."""
+    copies = np.random.default_rng(2).binomial(2, 0.7 * rare.africa + 0.3 * rare.vindija)
+    altai, chimp = (np.divide(*rare.counts[g]) for g in ("altai", "chimp"))
+    keep = np.ones(N_SITES, dtype=bool)
+    whole = f4_ratio(load(write_gvcf(tmp_path / "whole.g.vcf", ASSEMBLY, rare.sites, copies, keep)), rare.panel, **ROLES, min_sites=FLOOR)
+    assert abs(whole.share - 0.3) < 3 * whole.error
+    keep[np.flatnonzero((copies == 0) & (altai != chimp))[0]] = False
+    answer = f4_ratio(load(write_gvcf(tmp_path / "one.g.vcf", ASSEMBLY, rare.sites, copies, keep)), rare.panel, **ROLES, min_sites=FLOOR)
+    assert _nothing(answer, "carriers_only").detail.endswith("or the person is far from africa")
 
 
 def test_regions_left_out_leave_the_ratio(world: World, tenth: Loaded, tmp_path: Path) -> None:

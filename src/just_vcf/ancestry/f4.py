@@ -12,6 +12,13 @@ chimpanzee, and African people with next to no Neanderthal ancestry (Prüfer et 
 The error is a delete-one jackknife over 5 Mb stretches of the genome, each weighted by its sites
 (`just_vcf.jackknife`). It is one person's: two people whose intervals overlap are not told apart by this number.
 
+**Whom it answers for.** People about as near the baseline as the living are. Where some sites have no row and the file does
+not say why, the reference sites read are counted against those the baseline's frequencies predict (`carriers_only`). A
+person with a large share of the source's ancestry has fewer of them, so a complete file of theirs can get
+`carriers_only` too, on a made-up panel of sites rare among the living from a share of about 0.12 on. Predicting from the share
+found would answer them, and would also answer files that lack half of the reference sites, with 0.10 where 0.02 is true.
+A file that writes every site, or whose silence reads as reference, is never refused so.
+
 **What the number rests on.** The baseline is set to 0 and is not quite 0, so a share is a little low; a person with
 ancestry from a relative of the source and the sister (a Denisovan's, for a Neanderthal ratio) scores too high; and
 the choice of sites moves the number, so it compares only with others from the same panel. A share says how much of the
@@ -129,7 +136,9 @@ def f4_ratio(
     # Where sister and outgroup agree a site adds nothing to either sum, and would only be counted.
     differ = pl.col(f"ac_{sister}").cast(pl.Int64) * pl.col(f"an_{outgroup}") != pl.col(f"ac_{outgroup}").cast(pl.Int64) * pl.col(f"an_{sister}")
     least = {source: 1, sister: 1, outgroup: 1, baseline: least_baseline}
-    reading = read_counts_panel(loaded, panel, least, min_sites=floor, keep=differ, facet_id=facet_id, exclude_regions=exclude_regions)
+    reading = read_counts_panel(
+        loaded, panel, least, min_sites=floor, keep=differ, resembled=baseline, facet_id=facet_id, exclude_regions=exclude_regions
+    )
     if reading.stopped:
         return F4Ratio(**reading.measured, **roles)
     fit = ratio_fit(reading.copies, *(reading.ac / reading.an).T, reading.block)

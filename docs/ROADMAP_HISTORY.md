@@ -2956,3 +2956,18 @@ read passes the gate itself with no word to the caller. Check whether an ancestr
 not, add one (an added field or warning reason naming the filtered facet), the reading itself unchanged. Test on a
 synthetic `snv_only` facet.
 
+
+## RM402 — Counts panels built from the real sources, HGDP+1kGP and AADR
+**Ended:** 2026-12-29 · done in 2c596d6, residuals: none
+**State:** building; built on worktree-agent-ae0cb06427c6e4d68, merges with RM396 and RM404 (one full suite on both majors) · **Owner:** lead
+
+Severity: medium · Status: not started; RM393's residual (2026-12-28). Size: a day and a half.
+
+RM393 brought the layout, its writer and `build_counts_panel`, tried on synthetic people only; RM394 and RM395 need real
+panels to check themselves on. (1) HGDP+1kGP (on /cache, 13.2 GB `.pgen`): a reader that takes many people's genotypes at a
+panel's sites at once. One person at a time costs about 1,257 CPU-seconds, so 3,330 people would take some 48 CPU-days.
+(2) AADR (v66.p1 on Krypton, read by `aadr.py`): choose the source groups and mark the pseudo-haploid people, ported from
+just-dna-lite (D22, a PROVENANCE row); its published numbers rest on v62, so comparing with them needs that release.
+Outputs go to /cache or the root disk, never to /data, and no panel is committed or shipped: the sources' licences are
+unreviewed.
+

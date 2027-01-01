@@ -51,8 +51,20 @@ unconfirmed, under 20 % never `wes`, and 20 to 50 % is null with the share in th
 are chosen, not measured: 17 exomes from few laboratories do not fix them, and the last row turns today's `wgs` answer into
 null for a file like the trial's 732,000-variant one, so widen the file set before it lands. With no build known, or on a build
 with no exon table, the spread answers alone and is marked unconfirmed; a floor on sites for small files is unmeasured.
-The exon table must be one we may ship (NCBI RefSeq, its terms read first), for GRCh37 and GRCh38, versioned and hashed, and
-the facet guard gets the new reason. What an exome's silence may mean (the proposal's section 2) waits on this: only a
+The exon table must be one we may ship, for GRCh37 and GRCh38, versioned and hashed, and
+the facet guard gets the new reason. **Its terms are read (2027-01-01), and the source is NCBI, not UCSC.** NCBI's policies
+page says of the molecular databases that "NCBI itself places no restrictions on the use or distribution of the data contained
+therein" and that it does not accept data whose submitter asked for reuse or redistribution restrictions; it names no licence,
+and it says plainly that submitters "may claim patent, copyright, or other intellectual property rights", that NCBI "is not in
+a position to assess the validity of such claims" and "cannot provide comment or unrestricted permission concerning the use,
+copying, or distribution". Neither FTP readme (genomes, refseq/release) states any terms at all. The residual risk is therefore
+stated, not resolved: no warranty of third-party rights comes with the data, and what we would ship is exon coordinates from
+NCBI's own human annotation pipeline rather than submitted sequence. UCSC's `refGene` is the easier route and the worse one:
+its licence page is free for commercial use but adds a citation request for the Genome Browser, points at per-assembly
+provider restrictions, and makes liftOver chains non-commercial — conditions NCBI's pages do not carry. Ship with NCBI named
+in the table's metadata, and record release, file and hash in docs/PROVENANCE.md. Size is estimated, not measured: merged
+exon intervals for one build are a few hundred thousand rows of (contig, start, end), which should sit well under the 5 MB
+rule as parquet; measure it before assuming it may be committed rather than fetched. What an exome's silence may mean (the proposal's section 2) waits on this: only a
 confirmed `wes` could ever have coding silence read as graded reference evidence, and the two kits measured differ by a factor
 of two, so no one figure serves.
 

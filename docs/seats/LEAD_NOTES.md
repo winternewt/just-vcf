@@ -30,9 +30,10 @@ This section is the present; everything below it is older and read only when an 
   clear until the ancestry comparison is finished or the person names a model on desk #1542.
 - **RM408's own build** is on `rm408-group-cuts` (worktree locked, `1b84f52`, `62119b0`, `e02b966`, cut from `24a7ff0`): a distance cut
   per broad group in a panel's `fitted`, read by the vote through `group_settings`, with `regroup` restating a panel's vote numbers.
-  Its targeted tests pass and seven deliberate mutations each failed the intended test. **Its double full suite runs from
-  2027-01-01 03:02 CET**, lock then polars 1.44.2, logs in `/cache/just-dna-cache/rm408b/suite/` (`run.log` carries both exit
-  codes); read the `passed` line, never the exit code alone. It lands after the first landing, never before it.
+  Its targeted tests pass and seven deliberate mutations each failed the intended test. **Its double full suite is green**
+  (ran 2027-01-01 03:02 to 04:51 CET, each with its own `--basetemp` after `uv sync --all-extras`; logs in
+  `/cache/just-dna-cache/rm408b/suite/`): 4604 passed, 119 skipped, 8 xfailed on the lock in 1:30:38, and 4605 passed,
+  118 skipped, 8 xfailed on polars 1.44.2 in 0:18:25. The branch is ready; it lands after the first landing, never before it.
 - **Two of just-dna-lite's model files are published nowhere** (`ancient_panel.parquet`, `european_population.npz`). Its
   correspondence seat answered on 2026-12-30 (zulip 656670063): no copy of either is on october. It is rebuilding
   `ancient_panel.parquet` from the public AADR v62.0 packages and gives us the path if the hash comes out as the

@@ -598,7 +598,11 @@ is mitigated here but still owed upstream, which legitimately appears in two.
   computes the next id again; it pushes no commit and nothing stays in this clone. Checked 2027-01-01: no
   `Dn` here has ever been claimed, which is why two helpers can take one.
 - **`docs/CHANGELOG.md` records what shipped**, newest first — including cross-repo integration
-  changes, so agents in sibling repos are not surprised.
+  changes, so agents in sibling repos are not surprised. **A branch never edits it.** Its entry goes to
+  `docs/changelog.d/<ITEM>.md`, one file per change, and `uv run python scripts/changelog_fold.py fold`
+  inserts the fragments under `## Unreleased` on `main` after a landing, in a commit of its own.
+  `docs/changelog.d/README.md` carries the convention and the measurement behind it: 79 of the 156
+  merges in the three weeks to 2027-01-01 had both sides editing that one file.
 - **`docs/PROVENANCE.md` records every borrowed piece**: source repo, path and commit, what was cut,
   what was changed. Update it in the same commit as the port.
 - **Consumer → producer intake.** When something belongs in a repo we consume but do not own

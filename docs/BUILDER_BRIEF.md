@@ -101,6 +101,9 @@ This file repeats nothing it does not mean to bind a helper to. The full set of 
 - **Each commit ends `Seat: just-vcf/<seat>`** beside any co-author line, and a commit groups one intertwined
   block — a behaviour with its test, doc and changelog line — never a split by category. No conventional-commit
   prefixes.
+- **The changelog entry is a file of its own**, `docs/changelog.d/<ITEM>.md` (`RM412.md`), never an edit to
+  `docs/CHANGELOG.md`: every branch inserting at the top of `## Unreleased` made a conflict of half the
+  merges here. Write the bullet as it will read, with no heading; the lead folds the fragments in on `main`.
 - **Never edit or commit a sibling repo** (`../just-prs`, `../just-dna-lite`, …) beyond appending to its
   `docs/FEEDBACK.md`.
 

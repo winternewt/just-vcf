@@ -60,9 +60,14 @@ This file repeats nothing it does not mean to bind a helper to. The full set of 
   **Checked by `scripts/rule_guard.py`.**
 - **Never kill by pattern at all**, and **never stop, restart or kill a process or job you did not start**
   without the person's word: it may be their manual test, and its live state their evidence.
-- **A long run that must survive the session starts detached**, `setsid nohup` to a log file, with a watcher
-  that waits on its exit rather than polling. A run that writes shared state never runs under a client's
-  timeout.
+- **A long run that must survive the session goes through the kit's runner**, which wakes the seat when the
+  run ends: `sh "${BLUEPRINTS_KIT:?}/bin/kit-run.sh" bin/run.py --seat just-vcf/<seat> --name <word> --log FILE
+  -- CMD ARG...`. It prints `run: run ID` on stderr; `bin/run-wait.py ID --timeout MINUTES` waits on the verdict
+  (0 pass, 1 fail, 3 the run died with none, 4 still going). Its arguments go into the run record, so keep
+  secrets out of them. A bare `setsid nohup` survives the session just as well but its end reaches nobody:
+  RM412's corpus run was started that way on 2027-01-01 and would have sat finished for hours unnoticed.
+- **A run that writes shared state never runs under a client's timeout**, and is never polled in a sleep loop:
+  wait on its exit.
 - **Pace memory-heavy runs.** Parallel runs must fit in RAM together; six 9.5 GB shards once drove the machine
   to 74 GB of swap with the kernel at 25 % CPU. Each test worker's thread pools are capped at physical cores /
   workers / 2.

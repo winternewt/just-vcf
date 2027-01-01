@@ -17,8 +17,10 @@ This section is the present; everything below it is older and read only when an 
   not allowed for: GRCh38's RS_2026_11 carries 1.1M Gnomon model-predicted exon rows that GRCh37's RS_2024_09 has none of,
   which inflates GRCh38's exonic bases by 57 % and would move every share computed on one build against the other;
   excluding Gnomon brings the builds within 1.7 %. Third figure: the 500 bp window covers 9.7 % of the genome, so D26's
-  "under 20 % is never `wes`" is only about twice a random file's share. **The build itself has not started** — RM412 is
-  ordered after the module reader, which is not an item yet (asked of the pm, zulip 657850195, still unanswered).
+  "under 20 % is never `wes`" is only about twice a random file's share. **The build itself has not started**, and nothing now orders it:
+  the pm answered on 2027-01-01 (zulip 657880239) that "after the module reader" in RM412 and RM413 was its ranking and
+  never a dependency. That wording is out of both, and the module reader is **RM414**, filed as 0.4.0's first item,
+  `after RM397`, sized at four days by estimate. RM412 stays `unattended`, RM413 `after RM412`.
 
 - **The scaffolding half of desk #1508 is built and half-installed** (`b7ea5c9`, pushed). `docs/BUILDER_BRIEF.md` is the one
   briefing file every helper brief now cites instead of retyping the rule block; `scripts/rule_guard.py` is the check for the

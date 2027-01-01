@@ -35,12 +35,54 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
+## RM414 — Reading and writing a just-dna-compiler ancestry module
+**State:** after RM397 · **Owner:** lead
+
+Severity: medium · Status: not started; 0.4.0's first item (the pm, 2026-12-30, who sizes scopes here; filed as an item of
+its own 2027-01-01, when the pm said the "after the module reader" line in RM412 and RM413 had been its ranking and never a
+dependency). Scope: docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md, "The module shape" and its PCA half. Size: four days,
+estimated and not measured.
+
+A module is just-dna-compiler's published form of an ancestry panel: one row per site with each group's counts in a list,
+a second table saying what each list position means, and, from section 5 of their PROPOSAL_0_16, axes, loadings and
+published reference people (the person allowed those, their D43 on desk #1402). Read it into our layout and write ours back
+out. Their groups table's column names are the ones ours takes (`population_index`, `population`, `source_label`,
+`ancestry`), so the converter only splits lists into columns; an empty `ancestry` means the group folds onto none, and the
+keyword rule in `continental_of` is for a panel with no groups table at all, never for an empty cell in one that has it.
+Sites are sorted by chromosome, position, `ref`, `alt` before blocks are drawn, since a module's signature ignores row order
+and the file's order carries no meaning. A fitted number belongs to a panel and a method together and is stored with the
+method's name; `DEFAULT_DISTANCE_CUT` is of that kind, and so are the floors on sites read, some of them chosen rather than
+measured.
+
+**The one open call is this item's to make**: their `ref` and `alt` are plain bases that differ, so insertions and deletions
+spelled in bases are legal and a position may carry two rows, where our layout version 1 is narrower — one base each
+(`allele_not_a_base`) and one row per position (`duplicate_site`). A module may therefore hold a panel our reader cannot
+store, Privé's reference among them. Either the layout widens or the reader refuses such a panel by name; it never drops the
+sites silently.
+
+Two changes to our layout before version 1 freezes, both read against version 0 and the two real panels on 2026-12-29:
+`source_group` on each group, optional, the source's own broader label verbatim, set on every group of a panel or on none
+(`hgdp_1kg`'s `MID`, 157 people in 4 populations, folds onto none of our five, and a version 1 loader refuses unknown keys,
+so adding the field later is a new version); and, where a panel carries reference people, each axis's loadings are of unit
+length over the panel's sites and the people's numbers over the people, the loader refusing a panel where they are not.
+Measured: the sum of squares is 1 within 4e-15 on all 40 axes of `1000g` and `hgdp_1kg`, loadings and people alike; the
+proposed tolerance of 1e-6 is chosen, not measured. A panel without people (Privé's method) is not held to it. `correction`
+multiplies the placed genome's coordinate on that axis, never a centroid or a reference person's position, as
+`prive._solve` does; its further division by 2 is no part of the correction, our dosages counting two alleles and the
+centroids' frequencies one.
+
+**Nothing outside this repository holds it.** just-dna-compiler agreed to our layout version 0 unchanged on 2026-12-28, on
+the one condition that 0.4.0's scope take the reader before they cut 0.16; it did, and 0.16.0 was cut on 2027-01-01 at
+701589e0 on their `main` with both panel tables in (their docs/INTEGRATION_0_16.md). It is not on PyPI yet, and reading the
+tables needs no package of theirs. Our own panel builders write the two tables from the same run as the local file.
+Publishing a module is not part of this item, and a panel derived from gnomAD or the PGS Catalog is published by nobody
+before its source's terms are read.
+
 ## RM412 — An exome told by its exon share, the spread detector only confirming
 **State:** unattended · **Owner:** lead
 
 Severity: medium · Status: not started; D26 (2026-12-30), the pm's trial in
-[proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md](proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md) section 1. For 0.4.0, after the
-module reader. Size: two days.
+[proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md](proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md) section 1. For 0.4.0. Size: two days.
 
 `callset.classify` reads an exome from how its sites spread, and the trial showed that the falser of the two readings: genomes
 thinned at random to 20,000 and 100,000 sites read as `wes` in 4 of 4 cases, and an exome cut to its indels or to one
@@ -94,7 +136,7 @@ of two, so no one figure serves.
 ## RM413 — A population-frequency fill for arrays: an expected dose, never a genotype
 **State:** after RM412 · **Owner:** lead
 
-Severity: medium · Status: not started; D25 (2026-12-30), the proposal's section 3. For 0.4.0, after the module reader.
+Severity: medium · Status: not started; D25 (2026-12-30), the proposal's section 3. For 0.4.0.
 Size: three days.
 
 For a site an array did not read, an expected dose from allele frequencies weighted by the person's own ancestry proportions:

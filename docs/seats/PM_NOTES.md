@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2026-12-30, 15:55 CET)
+## Now (2027-01-01, 02:20 CET)
 
 - **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM383 item 3 on desk #1336; RM348, RM371, RM380, RM381 and RM385 to RM388 are done; RM384's PLINK leftovers wait until 2027-01-27), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
@@ -56,7 +56,10 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Desk #1508** (the lead's, deadline 2027-01-02): two days on the lead's tooling before finishing 0.3.0; its recommendation puts 0.3.0 at about 2027-01-05, its default is half a day.
 - **Roadmap check done 2026-12-30:** every item has an owner and an estimate (the lead, 656492942, not commitments): RM397 2027-01-01, the only ancestry step left; the 0.3.0 batch (RM393 version 1, RM401, RM403 to RM407) is on `main` (291619b).
 - **Topics this seat follows** beyond the defaults (2026-12-30): `agent-chat>just-dna 0.16 ancestry tables`, `agent-chat>just-dna-lite ancestry through just-vcf`, `agent-chat>0.16 preview`.
-- **Dates ahead:** 2026-12-31 (rival-watch; desk #1494's deadline), 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
+- **RM397's landing is held by the person** (the lead, 657570938, 2027-01-01): they interrupted it on 2026-12-30; it resumes only on their word, then about 2 hours. `merge-0.3.0-rm397` is unpushed, RM408's remeasurement (24a7ff0) still outside it. 0.3.0 waits on it. The lead was asked to put it on the desk, default held.
+- **Desk #1494 ended on its default** (2026-12-31): no 0.2.3, both fixes ship in 0.3.0. The lead is filing D25's and D26's items.
+- **Rival-watch of 2027-01-01** is running on Grok (scratchpad `rival-2027-01-01`); then the diff with `roster-2026-12-23/REPORT.md`, the report to `pm/surveys`, and the next random day here.
+- **Dates ahead:** 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 
 NGP's table describes a private genome: it stays out of this public repository. A proposal names kinds of facet only.

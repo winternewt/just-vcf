@@ -30,6 +30,30 @@ This section is the present; everything below it is older and read only when an 
   `shares.tsv` there, resumable by digest. Read it before anything else on RM412; the cuts are not to be set until it
   is in. Two Genos exomes in so far, 0.943 and 0.942.
 
+
+- **The rest of desk #1508's scaffolding is built** (`01feeb4`, `ac5819e`, `312cb3f`, pushed), so that question
+  closes on its default tomorrow with nothing left to decide. Its three remaining pieces, each measured before it
+  was changed:
+  - *Nothing noticed when background work died*: the kit already does this and the brief did not say so. It told
+    builders to start a long run with a bare `setsid nohup` and a watcher; the kit's own supervisor
+    (`kit-run.sh bin/run.py --seat … -- CMD`, verdict by `bin/run-wait.py`) outlives the terminal **and** wakes the
+    seat. The brief now names it. I had made the same mistake an hour earlier: RM412's corpus run is a bare
+    `setsid nohup`, so its end reaches nobody, and it is watched by a row-count watcher in this session instead.
+    Start the next one through the runner.
+  - *Shared numbers two helpers take at once*: `docs/DECISIONS.md` had no claim rule, where the roadmap and the
+    inbox both have one. CLAUDE.md §8 now sends a `Dn` through the kit's `claim.sh`, whose tag the remote accepts
+    from one seat only. `claim.sh --held D 26` says no `Dn` here has ever been claimed, which is why two helpers
+    could take one.
+  - *A changelog that conflicts on every merge*: measured first — of the 156 merges in the three weeks to
+    2027-01-01, **79 had both sides editing `docs/CHANGELOG.md`**. A branch now writes
+    `docs/changelog.d/<ITEM>.md` and never touches the changelog; `scripts/changelog_fold.py fold` folds the
+    fragments under `## Unreleased` on `main` after a landing, in a commit of its own, and `git rm`s what it
+    folded. Shown on a throwaway repository: in one merge the old way conflicts on that file while both fragments
+    land clean. **This is a process change every builder and every brief must follow** — the brief and CLAUDE.md
+    say so, and `docs/changelog.d/README.md` carries the convention.
+  The guard's install is the one piece still the person's, and it has moved off #1508 to its own question,
+  [#1647](https://desk.crewese.dev/q/1647), with its **Your move:** line, so it does not vanish when #1508 closes.
+
 - **The scaffolding half of desk #1508 is built and half-installed** (`b7ea5c9`, pushed). `docs/BUILDER_BRIEF.md` is the one
   briefing file every helper brief now cites instead of retyping the rule block; `scripts/rule_guard.py` is the check for the
   two rules the retro counted most broken, a bare interpreter and `pgrep -f`/`pkill -f`, with 37 self-test cases

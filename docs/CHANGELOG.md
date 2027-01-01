@@ -4,6 +4,13 @@ What shipped, newest first. Cross-repo integration changes made on our side are 
 
 ## Unreleased
 
+- **The changelog is assembled from fragments, so branches never edit it** (the lead's scaffolding work).
+  A change's entry goes to `docs/changelog.d/<ITEM>.md`, and `scripts/changelog_fold.py fold` inserts every
+  fragment at the top of `## Unreleased` on `main` and removes the fragments it folded. Measured before the
+  change: of the 156 merges in the three weeks to 2027-01-01, 79 had both sides editing `docs/CHANGELOG.md`.
+  Shown on a throwaway repository: two branches that each add an entry the old way conflict on that one file,
+  while the same two branches' fragments merge clean. Repository machinery only; nothing in the package changes.
+
 - **just-dna-lite's ancestry answers for the two public genomes, beside ours** (RM397, first part). `scripts/ancestry_lite_comparison.py`
   runs every method on one genome; docs/ANCESTRY_PANELS.md has the table, each difference with its reason, and which of our
   functions replaces which of just-dna-lite's. The leading group agrees everywhere but one: our European panel has no

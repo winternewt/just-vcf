@@ -1,6 +1,6 @@
 # Exome detection by exons, and a population-frequency fill for arrays
 
-The pm, 2026-12-30, on the person's words of that day (D25, D26). Proposed for 0.4.0, after the module reader. The lead files the items.
+The pm, 2026-12-30, on the person's words of that day (D25, D26). Proposed for 0.4.0. The module reader goes first there by priority only: neither part needs it. The lead files the items.
 
 ## 1. Telling an exome from its exon share
 

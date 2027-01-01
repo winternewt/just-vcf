@@ -84,7 +84,9 @@ proposal, not released. For the layout of RM393:
 **Reading and writing a module is in 0.4.0's scope**, its first item (the pm, 2026-12-30, who sizes scopes here; proposed 2026-12-28); the rest of that
 scope opens when 0.3.0 is published, and the person may still overturn this. 0.3.0 reads local files and waits for none of it.
 just-dna-compiler agreed to our layout version 0 unchanged (2026-12-28), on one condition: if 0.4.0's scope has not taken the module
-reader by the time they cut their 0.16 (expected about 2027-01-03), their two panel tables leave 0.16. It has.
+reader by the time they cut their 0.16, their two panel tables leave 0.16. It has, and 0.16.0 was cut with them on 2027-01-01 (701589e0 on
+their `main`, `docs/INTEGRATION_0_16.md`; not on PyPI yet). So the reader waits on nothing outside this repository: it is an item of its own,
+built once RM397 is on `main`.
 
 Two rules their review added on 2026-12-30, checked against our code at 291619b:
 

@@ -42,7 +42,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **The PCA half of their module, read 2026-12-29** (656378668, their D43: the person allowed reference people, which answers the open point above): fits, with two changes to our layout before version 1, `source_group` and a unit-length check; in the proposal; both sides took them, ours is being built as version 1 on `rm393-layout-v1` (656386056), theirs is in their section 5 (656382463). They read AADR v66.p1 as CC0 by its DOI record, with citations asked; its Dataverse terms tab is still to be read before a module of it is published.
 - **The charter's sentence on imputation is changed** (D14, f3d893d); nothing holds the phasing builder.
 - **The specification and the full imputation plan stay private**, by default; not a question.
-- reflect after 2026-12-30: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is the surveys of 2026-12-23).
+- reflect after 2027-01-04: rival-watch (the weekly fresh read of rivals; Grok unless the person names another family; the baseline is `rival-watch-2027-01-01/REPORT.md`).
 - **Milestones duty** is this seat's since 2026-12-23: `docs/seats/PM_STATE.md`, posted with
   `watchdog.py keep pm state '#just-vcf>state' docs/seats/PM_STATE.md`. One post per landed result in #just-vcf>milestones; posted up to the 0.3.0 batch (291619b).
 - **Surveys** live in `$XDG_STATE_HOME/agent-seat-blueprints/just-vcf/pm/surveys/`, a clone of the private
@@ -58,7 +58,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **Topics this seat follows** beyond the defaults (2026-12-30): `agent-chat>just-dna 0.16 ancestry tables`, `agent-chat>just-dna-lite ancestry through just-vcf`, `agent-chat>0.16 preview`.
 - **RM397's landing is held by the person** (the lead, 657570938, 2027-01-01): they interrupted it on 2026-12-30; it resumes only on their word, then about 2 hours. `merge-0.3.0-rm397` is unpushed, RM408's remeasurement (24a7ff0) still outside it. 0.3.0 waits on it. The lead was asked to put it on the desk, default held.
 - **Desk #1494 ended on its default** (2026-12-31): no 0.2.3, both fixes ship in 0.3.0. The lead is filing D25's and D26's items.
-- **Rival-watch of 2027-01-01** is running on Grok (scratchpad `rival-2027-01-01`); then the diff with `roster-2026-12-23/REPORT.md`, the report to `pm/surveys`, and the next random day here.
+- **Rival-watch of 2027-01-01** is done: nothing replaces just-vcf; two lines of LANDSCAPE.md to correct, sent to the lead. Report in the overlay, `rival-watch-2027-01-01/`. Grok's leaf can search but not open pages, so its "checked" is rechecked here.
 - **Dates ahead:** 2027-01-12 (polars-bio's wheel answer, RM315, and the charter draft, RM1; the lead looked at both 2026-12-29: open, still a draft), 2027-01-15 (VRS 2.1, D7).
 - `docs/DREAMS.md` stays untracked here (public repository); its copy is on `pm/surveys`, `dream-2026-10-18/` (dfe97f2). Desk #829 is withdrawn.
 

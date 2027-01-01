@@ -27,7 +27,7 @@ genome across facets, keyed by VRS and seqcol.
 | Ancestry for polygenic scores | **GenoPred** 278467b, read 2026-12-24 (GPL-3.0) | no code; one idea | Leaves a person who fits no group unassigned; ours always names one: `docs/proposals/PROPOSAL_ANCESTRY_NO_GROUP.md` |
 | Coordinate-only lifts (array rows) | **liftover** (MIT) or agct | dependency | Positions only. pyliftover (a dev dependency) is the test oracle for `just_vcf.liftover`'s and `lift_positions`' positions (`tests/pyliftover_oracle.py`, RM328, D8); the library reads chains itself, since pyliftover lifts one position per Python call and does not say which block it used |
 | SVs, phasing comparison | **truvari** 5.5 as mirrored, 5.6.0 out on 2026-12-21 (MIT), **whatshap compare** | design reference (truvari); subprocess (whatshap) | **Since 2026-10-26 (RM282) `concordance` matches SV calls in Polars by truvari's rules and defaults** (`refdist`, `pctsize`, `pctovl`, type, `--pick single`; docs/SCHEMA.md lists where it differs). Its breakend matching (`bnd_match`) since 2026-10-26 and its decomposition of a symbolic `<DEL>`/`<DUP>`/`<INV>` into breakends (`decompose`) since 2026-11-05, likewise. Not taken: its sequence similarity (no symbolic allele carries sequence), `truvari refine`. whatshap compare is for later facets |
-| Durable per-facet store | **VCF Zarr** via bio2zarr | option | polars-bio reads it natively. The spec has no gVCF reference blocks. just-vcf writes 0.4, the version polars-bio reads; 0.5 is reported out |
+| Durable per-facet store | **VCF Zarr** via bio2zarr | option | polars-bio reads it natively. The spec has no gVCF reference blocks. just-vcf writes 0.4, the version polars-bio reads; bio2zarr 0.2.1 writes 0.5 by its release note, and whether polars-bio 0.38.0 reads a 0.5 store is untried, so ours stays 0.4 until someone tries it |
 
 Design references, not dependencies:
 - **Hail VDS** for reference blocks plus local alleles (LA/LGT/LPL).
@@ -68,4 +68,6 @@ No longer absent elsewhere, checked 2026-12-23: gVCF reference blocks as tables 
 - **Wrong scope:** leviosam2 lifts alignments, not VCF. For us it is provenance metadata on a facet.
   anyvar is a multi-person registry service.
 - **Converters that drop I/D rows or leave REF provisional:** bcftools `--tsv2vcf`, PLINK 1.9
-  `--23file`. PLINK2 `--23file` is not implemented.
+  `--23file`. PLINK 2 takes `--23file` as well, and drops nothing silently: it says on load that a
+  file carries 23andMe indel calls and `--list-23-indels` writes those variants to a `.indel` file, which
+  names them rather than resolving them (its input page, read 2027-01-01).

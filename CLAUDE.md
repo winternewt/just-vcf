@@ -590,6 +590,13 @@ is mitigated here but still owed upstream, which legitimately appears in two.
   rationale. Nothing is deleted; it is relocated. Claim a new `RMn` with
   `ITEM_PREFIX=RM sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/item-next.py" --note "…"` (§8), never by grepping the
   highest id — two sessions reading the same number both write it.
+- **`docs/DECISIONS.md` records the person's calls**, one `## Dn — the call (date)` entry each: what was
+  decided, their words quoted, why, and the alternative it rejected. A later call that changes one names it
+  as amended; nothing is edited away. **Claim the `Dn` on the remote before writing it**, with the kit's
+  `claim.sh` (below), never by reading the highest heading. The claim is an annotated tag the remote accepts
+  from one seat only, so of two seats numbering a decision in the same minute one wins and the other
+  computes the next id again; it pushes no commit and nothing stays in this clone. Checked 2027-01-01: no
+  `Dn` here has ever been claimed, which is why two helpers can take one.
 - **`docs/CHANGELOG.md` records what shipped**, newest first — including cross-repo integration
   changes, so agents in sibling repos are not surprised.
 - **`docs/PROVENANCE.md` records every borrowed piece**: source repo, path and commit, what was cut,
@@ -622,6 +629,7 @@ sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-state.
 sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-state.py" --next      # next unclaimed id, over BOTH files
 sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/triage-archive.py" S1        # move an answered item, verifying the move
 ITEM_PREFIX=RM sh "${BLUEPRINTS_KIT:?}/bin/py.sh" "$BLUEPRINTS_KIT/classes/triage/item-next.py" --note "…"   # reserve the next RM<n>
+sh "${BLUEPRINTS_KIT:?}/bin/claim.sh" D -s lead -m "…"                                  # take the next D<n> on the remote, before writing it
 ```
 
 The `.py` scripts are Python. Run them through `bin/py.sh`, **never with `bash`**: under bash the

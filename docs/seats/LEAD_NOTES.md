@@ -21,6 +21,14 @@ This section is the present; everything below it is older and read only when an 
   the pm answered on 2027-01-01 (zulip 657880239) that "after the module reader" in RM412 and RM413 was its ranking and
   never a dependency. That wording is out of both, and the module reader is **RM414**, filed as 0.4.0's first item,
   `after RM397`, sized at four days by estimate. RM412 stays `unattended`, RM413 `after RM412`.
+  **RM412's build has started**, on the one thing the item says must come before its cuts land: widening the file set.
+  `scripts/exon_table.py` (`1ce9e9e`) builds the table, `scripts/exome_share.py` (`690df62`) measures a file's share;
+  both carry a control that bites, and the share's control is the load-bearing one — sites drawn at random read 0.0970
+  against the table's own 0.0974, where a Genos exome reads 0.9434. **A corpus run is going**, detached, over the 196
+  VCF-named PGP-HMS uploads (6 exomes from 3 laboratories, 25 self-labelled whole genomes, 23 arrays, 142 unlabelled,
+  about 80 GB over the Krypton share, so hours): `/cache/just-dna-cache/rm412-exons/corpus_run.log`, rows appended to
+  `shares.tsv` there, resumable by digest. Read it before anything else on RM412; the cuts are not to be set until it
+  is in. Two Genos exomes in so far, 0.943 and 0.942.
 
 - **The scaffolding half of desk #1508 is built and half-installed** (`b7ea5c9`, pushed). `docs/BUILDER_BRIEF.md` is the one
   briefing file every helper brief now cites instead of retyping the rule block; `scripts/rule_guard.py` is the check for the

@@ -62,9 +62,32 @@ stated, not resolved: no warranty of third-party rights comes with the data, and
 NCBI's own human annotation pipeline rather than submitted sequence. UCSC's `refGene` is the easier route and the worse one:
 its licence page is free for commercial use but adds a citation request for the Genome Browser, points at per-assembly
 provider restrictions, and makes liftOver chains non-commercial — conditions NCBI's pages do not carry. Ship with NCBI named
-in the table's metadata, and record release, file and hash in docs/PROVENANCE.md. Size is estimated, not measured: merged
-exon intervals for one build are a few hundred thousand rows of (contig, start, end), which should sit well under the 5 MB
-rule as parquet; measure it before assuming it may be committed rather than fetched. What an exome's silence may mean (the proposal's section 2) waits on this: only a
+in the table's metadata, and record release, file and hash in docs/PROVENANCE.md.
+
+**The table is measured (2027-01-01) and small enough to commit.** From NCBI RefSeq `GCF_000001405.40-RS_2026_11`
+(GRCh38.p14, annotated 2026-11-07, `_genomic.gff.gz` sha256 `90945e3f8d13`) and `GCF_000001405.25-RS_2024_09` (GRCh37.p13,
+2024-09-02, sha256 `5fcadac26be5`), `exon` features on the 25 primary contigs alone, merged: GRCh38 258,999 intervals over
+98,248,120 bases, GRCh37 255,640 over 96,612,973. As parquet (contig a string, start and end `Int32`, zstd level 22) that is
+1.84 MB and 1.82 MB, 2.08 and 2.05 MB under snappy, so both builds together are about 3.7 MB: under the 5 MB rule, and
+committed rather than fetched. Padded by 500 bp before merging, the same tables are 163,574 and 161,524 intervals, 1.22 and
+1.20 MB.
+
+**The two builds' annotations are not the same kind of table, and GRCh38's must be cut to the curated sources.** RS_2026_11
+carries 1,095,100 Gnomon (model-predicted) exon rows beside 1,029,211 BestRefSeq ones; RS_2024_09 carries no Gnomon row at
+all. Taken whole, GRCh38 gives 309,712 merged intervals over 151,424,548 bases against GRCh37's 96,612,973 — a 57 % gap in
+exonic bases that is annotation, not biology, and would move every share computed on one build against the other. Dropping
+Gnomon brings the two within 1.7 % (98.2 against 96.6 Mb), so what ships is BestRefSeq, Curated Genomic, RefSeq, tRNAscan-SE
+and cmsearch, with the exclusion named in the metadata.
+
+**The 500 bp window covers about a tenth of the genome**: 300,559,921 bases of GRCh38's 3,088,286,401 (9.73 %) and
+296,219,601 of GRCh37's 3,095,693,981 (9.57 %). D26's "under 20 % is never `wes`" therefore sits at about twice the share a
+file scattered at random would reach — a narrower margin than the 15-to-63 % gap suggests, and one the widened file set has
+to hold.
+
+The merge was checked on chr22 against a per-base bitmask built straight from the GFF, which shares no code with it: 20,545
+raw curated exon rows to 5,654 merged intervals, 2,075,984 bases either way, nothing left overlapping and no base added.
+Dropping one raw exon does not move the total, since transcripts cover each other, so the control takes out every raw exon
+under the longest merged interval instead; the bitmask then falls by exactly its 17,425 bases. What an exome's silence may mean (the proposal's section 2) waits on this: only a
 confirmed `wes` could ever have coding silence read as graded reference evidence, and the two kits measured differ by a factor
 of two, so no one figure serves.
 

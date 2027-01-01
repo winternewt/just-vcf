@@ -21,12 +21,18 @@ This section is the present; everything below it is older and read only when an 
   taken on its word: the mark sits at 2026-12-30T15:32:31.825Z in this session's transcript, the second the bosun named, after an
   hour of retried `api-request` entries with no human input before it and a queued seat wake 45 ms after it. The person has typed
   nothing in this session since the punch-in. **So no hold of the person's stands; what blocks the landing is the classifier alone.**
-  The desk's question review refused a question about it (2027-01-01) as a bare go-ahead, rightly: there is nothing for them to
-  decide, only a call to allow. The pm knows (zulip 657572726) and plans 0.4.0 on the held landing.
+  **Asked on the desk as [#1615](https://github.com/fogbank-isles/desk/issues/1615)**, with a Your move line: one line from the
+  person in this pane, or allowing the refused command there, is the only thing that releases it. An earlier attempt to file it as
+  a decision was refused by the question review as a bare go-ahead, rightly. agents-kit/tooling declines an AUTOMODE.md entry and
+  is right to: no rule separates a helper's Escape from a real stop, and the same entry would waive a real one (zulip 657582553);
+  the cause is kit #2387, being fixed. october/bosun: no further attempt at the merge and no route around it (zulip 657577755).
+  **The fresh-session route is out too** — the bosun's standing word of 2026-12-30 keeps this seat on the fallback model and off a
+  clear until the ancestry comparison is finished or the person names a model on desk #1542.
 - **RM408's own build** is on `rm408-group-cuts` (worktree locked, `1b84f52`, `62119b0`, `e02b966`, cut from `24a7ff0`): a distance cut
   per broad group in a panel's `fitted`, read by the vote through `group_settings`, with `regroup` restating a panel's vote numbers.
-  Its targeted tests pass and seven deliberate mutations each failed the intended test; it needs its own double full suite, and it
-  lands after the first landing, never before it.
+  Its targeted tests pass and seven deliberate mutations each failed the intended test. **Its double full suite runs from
+  2027-01-01 03:02 CET**, lock then polars 1.44.2, logs in `/cache/just-dna-cache/rm408b/suite/` (`run.log` carries both exit
+  codes); read the `passed` line, never the exit code alone. It lands after the first landing, never before it.
 - **Two of just-dna-lite's model files are published nowhere** (`ancient_panel.parquet`, `european_population.npz`). Its
   correspondence seat answered on 2026-12-30 (zulip 656670063): no copy of either is on october. It is rebuilding
   `ancient_panel.parquet` from the public AADR v62.0 packages and gives us the path if the hash comes out as the

@@ -5,9 +5,18 @@ each reset.
 
 Diary: LEAD_DIARY.md (one line a day, written by the retro).
 
-## Now (2027-01-01, 02:20 CET)
+## Now (2027-01-01, 12:00 CET)
 
 This section is the present; everything below it is older and read only when an item sends you there.
+
+- **The scaffolding half of desk #1508 is built and half-installed** (`b7ea5c9`, pushed). `docs/BUILDER_BRIEF.md` is the one
+  briefing file every helper brief now cites instead of retyping the rule block; `scripts/rule_guard.py` is the check for the
+  two rules the retro counted most broken, a bare interpreter and `pgrep -f`/`pkill -f`, with 37 self-test cases
+  (`uv run python scripts/rule_guard.py --selftest`) and three deliberate mutations that each failed the intended cases.
+  **It is not installed**: registering it as a PreToolUse hook in this clone's untracked `.claude/settings.local.json` is a
+  change to the session's own oversight machinery, and the auto-mode classifier refuses it to this seat (a fair call, unlike the
+  merge below). The person installs it, or allows the step; the install line is in the script's docstring. Until then the file
+  binds by being cited, and nothing checks it.
 
 - **0.3.0 is the ancestry work** (D20 to D24, docs/proposals/PROPOSAL_ANCESTRY_SUPERSET.md). Everything but the landing is done:
   RM397 whole, and RM409, RM410 and RM411 answered with figures, all measured and written into docs/ANCESTRY_PANELS.md.

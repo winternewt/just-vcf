@@ -35,6 +35,46 @@ never turns a place into reference. The spec's steps 2 to 7 on RM365's adapter, 
 99% and 99.9%, and 23andMe v4 as a third test chip from the learned probe set). Its cost is timed on one person at step 3
 before the full test starts; weeks on this machine go back to the person with the figure. Same builder rule as RM365.
 
+## RM412 — An exome told by its exon share, the spread detector only confirming
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started; D26 (2026-12-30), the pm's trial in
+[proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md](proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md) section 1. For 0.4.0, after the
+module reader. Size: two days.
+
+`callset.classify` reads an exome from how its sites spread, and the trial showed that the falser of the two readings: genomes
+thinned at random to 20,000 and 100,000 sites read as `wes` in 4 of 4 cases, and an exome cut to its indels or to one
+chromosome is missed. Counting calls near exons separates every plain file tried, with none between 15 and 63 % of variant
+sites within 500 bp of an exon. Build the share as the authority and the spread as confirmation, on D26's table: 50 % or more
+with the spread agreeing is `wes` confirmed, 50 % or more otherwise is `wes` or `panel` by the genome reached and marked
+unconfirmed, under 20 % never `wes`, and 20 to 50 % is null with the share in the reason. The two cuts sit in an empty gap and
+are chosen, not measured: 17 exomes from few laboratories do not fix them, and the last row turns today's `wgs` answer into
+null for a file like the trial's 732,000-variant one, so widen the file set before it lands. With no build known, or on a build
+with no exon table, the spread answers alone and is marked unconfirmed; a floor on sites for small files is unmeasured.
+The exon table must be one we may ship (NCBI RefSeq, its terms read first), for GRCh37 and GRCh38, versioned and hashed, and
+the facet guard gets the new reason. What an exome's silence may mean (the proposal's section 2) waits on this: only a
+confirmed `wes` could ever have coding silence read as graded reference evidence, and the two kits measured differ by a factor
+of two, so no one figure serves.
+
+## RM413 — A population-frequency fill for arrays: an expected dose, never a genotype
+**State:** after RM412 · **Owner:** lead
+
+Severity: medium · Status: not started; D25 (2026-12-30), the proposal's section 3. For 0.4.0, after the module reader.
+Size: three days.
+
+For a site an array did not read, an expected dose from allele frequencies weighted by the person's own ancestry proportions:
+`p` the sum over groups of proportion times frequency, the row carrying `gp` = `(1-p)^2, 2p(1-p), p^2`, no GT, in a derived
+facet of its own with the basis `population_prior`, linked to the array so the measured rows are untouched (charter 5, 6, 7).
+Arrays only: in a variants-only file silence often means reference, so a fill there would add alleles the person does not
+have, and exomes are out too. It refuses when the ancestry is unknown or fits no group unless the caller names one, never
+falling back to a world average; a group with no frequency at a site leaves it unfilled and counted; and the filled facet is
+refused as input by ancestry (circular), relatedness, `concordance`, `consensus` and `query`'s presence answers. The
+frequencies come from the caller, a local panel or, from 0.4.0, a module, and none is shipped: our built panels hold about
+250,000 sites where a score needs millions, so the denser table is the first open question. Ships only if, on held-out people
+of known ancestry with genotyped sites hidden, the weighted mix's squared error beats both a world average and one named
+group, mixed people counted apart; those same figures are the baseline RM366 must beat. just-prs has the simple form
+(`maf_fill`, twice the score file's frequency) and would take ours as an alternative, still counting what was filled.
+
 ## RM383 — After RM382: a gVCF's gaps on write, an end-to-end CLI refusal, and somalier over masked spans
 **State:** blocked: desk #1336 (item 3, somalier); items 1 and 2 on main as 5cbcd52 · **Owner:** lead
 

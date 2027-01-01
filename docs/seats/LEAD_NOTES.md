@@ -5,9 +5,20 @@ each reset.
 
 Diary: LEAD_DIARY.md (one line a day, written by the retro).
 
-## Now (2027-01-01, 12:00 CET)
+## Now (2027-01-01, 18:00 CET)
 
 This section is the present; everything below it is older and read only when an item sends you there.
+
+
+- **RM412's two unmeasured facts are closed** (`7d0c5fa`, `e0c8bd5`, pushed; working files in
+  `/cache/just-dna-cache/rm412-exons/`). The exon table's terms were read on both candidate sources, and NCBI is the one to
+  ship. Its size is now measured, not estimated: merged primary-contig exon intervals are 1.84 MB (GRCh38) and 1.82 MB
+  (GRCh37) as zstd parquet, so it is committed rather than fetched. The measurement also turned up something the item had
+  not allowed for: GRCh38's RS_2026_11 carries 1.1M Gnomon model-predicted exon rows that GRCh37's RS_2024_09 has none of,
+  which inflates GRCh38's exonic bases by 57 % and would move every share computed on one build against the other;
+  excluding Gnomon brings the builds within 1.7 %. Third figure: the 500 bp window covers 9.7 % of the genome, so D26's
+  "under 20 % is never `wes`" is only about twice a random file's share. **The build itself has not started** — RM412 is
+  ordered after the module reader, which is not an item yet (asked of the pm, zulip 657850195, still unanswered).
 
 - **The scaffolding half of desk #1508 is built and half-installed** (`b7ea5c9`, pushed). `docs/BUILDER_BRIEF.md` is the one
   briefing file every helper brief now cites instead of retyping the rule block; `scripts/rule_guard.py` is the check for the

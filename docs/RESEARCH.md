@@ -16,7 +16,8 @@ one person from two versions of one caller, once RM323 ships.
 ## Methylation, repeat counts and mixtures of cells as facets (2026-12-23)
 
 VCF 4.5 has fields for modified bases and repeat units; the schema assumes one germline genotype per person. **Reopens with**
-the first real file that carries them.
+the first real file that carries them. The dream of 2027-01-01 adds a sample's date and tissue on the facet, so that a change in the
+body is not read as a caller's error; it reopens with one person sampled twice.
 
 ## A chip's undocumented codes, learned from paired data (2026-12-23)
 
@@ -57,3 +58,26 @@ Decided for after phasing (D23). Three parts that belong together:
 
 **Reopens with** the phasing extra on `main` (RM365). **Settled by** held-out people: does the fallback give fewer wrong names than one fine label
 does, at how many broader answers.
+
+## The next best measurement (2027-01-01)
+
+For a person's facets and a question (a set of alleles and the confidence wanted), which further test, sample or analysis would settle
+the most of it, or that none would. The error atlas (RM279) and the posterior (RM280) hold what it needs. **Settled by** a trial on
+public people with several facets: hide one facet, predict what adding it would settle, then add it and compare.
+
+## Facets that share reads, weighed as such (2027-01-01)
+
+`consensus` refuses facets derived from one another and warns on a shared stated library (RM324), yet still weighs them as independent,
+so two callers on one alignment count as two witnesses. `docs/proposals/PROPOSAL_FACET_GRID.md` left the model for later. **Settled by**
+measuring, on a public sample with a truth set, how often two callers on the same reads are wrong together against callers on different
+reads: if the excess is small, the warning is enough.
+
+## Probabilities over pairs of haplotypes (2027-01-01)
+
+The posterior is per allele, so it cannot say whether two alleles sit on one copy, which star alleles and compound heterozygotes need.
+**Reopens with** the phasing extra on `main` (RM365).
+
+## A consumer states the certainty it needs (2027-01-01)
+
+A small file naming the alleles and the confidence a score or a report requires, answered or refused item by item. `just_vcf.query`
+(RM283) answers such questions one call at a time. **Reopens with** a sibling asking for it.

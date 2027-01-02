@@ -166,7 +166,17 @@ This section is the present; everything below it is older and read only when an 
   started twice shares its basetemp and fails with files missing, so a basetemp carries the script's pid (`$$`).
 - **Read every builder report as a claim**, and have a second agent read a merge before it lands.
 - **Privé's reference** is built in data/interim/prive of the main clone (git-ignored, from Krypton's prive/): use it, never a builder's copy.
-- **uv**: the default cache ~/.cache/uv. **Kit** pin v0.8.32. **/data loses writes silently**; /cache has 13 GB free.
+- **uv**: the default cache ~/.cache/uv. **/data loses writes silently**; /cache has 36 GB free (40% used) since the
+  sysadmin's move of the `rm*` folders to `~/data/just-vcf-rm/`, each left as a symlink with a `NAME.sha256` beside it.
+- **Kit pins, both of them.** This clone pins **v0.8.57**, and the machine's pin was moved from v0.8.53 to **v0.8.57** on
+  2027-01-02 (`move-to-tag.py --machine v0.8.57`, this seat's `pin-mover` duty; the machine's one watchdog followed it in
+  place, same pid, now running 0.8.57). v0.8.58 is out and **held for the daily Claude batch at 20:06 CET**; the batch's
+  line wakes this seat then. Two things to know: `$BLUEPRINTS_KIT` is exported once at session start and a reload does not
+  rewrite it, so after any move use the explicit `~/.claude/plugins/cache/agent-seat-blueprints/seats/<version>` path for
+  the rest of that session; and the machine move pulled the client's shared marketplace record back from v0.8.58 to
+  v0.8.57, which `move-to-tag.py`'s own step 0 says is refused (#517). Nothing broke here — the clone that declared
+  v0.8.58 carries its own project-scope entry, which is nearer, and the cache holds both copies — and it is filed as
+  [agent-seat-blueprints#2486](https://github.com/winternewt/agent-seat-blueprints/issues/2486).
 - **This seat was flagged by a Claude Code safeguard three times on 2026-12-30** (07:17, 07:24 and once before), the last minutes after
   a clear, and runs on the fallback `claude-opus-5`. october/bosun's word (zulip 656655886): do not clear again until the whole
   ancestry comparison, audits included, is finished or the person has named a model on desk #1542. Work on, the flagged step alone left

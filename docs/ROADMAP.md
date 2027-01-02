@@ -11,9 +11,10 @@ Active items only, newest decisions first. Shipped items move to
 
 ## RM415 — Warn as the cache grows, and name the per-source sweep as the batch pattern
 
-**State:** unattended · **Owner:** lead
+**State:** building · **Owner:** lead
 
-Severity: medium · Status: not started (filed 2027-01-02 from F47, measured the same night). Scope:
+Severity: medium · Status: built on `rm415-cache-headroom` (`7137266`, 2027-01-02), waiting for the next merge
+batch; the full suite on both majors runs at that merge. Filed 2027-01-02 from F47, measured the same night. Scope:
 `src/just_vcf/cache.py`, its docstrings, and one paragraph of docs wherever a batch caller is likely to read it.
 Size: half a day, estimated and not measured.
 

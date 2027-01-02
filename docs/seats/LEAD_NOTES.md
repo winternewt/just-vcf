@@ -53,6 +53,20 @@ This section is the present; everything below it is older and read only when an 
   variable, never the `~/.cache/just-vcf` symlink, which stays as it is. Confirmed after the restart: the new
   directory fills, `/cache/just-dna-cache/just-vcf` stays at 368K.
 
+  **RM415 is built** (2027-01-02, branch `rm415-cache-headroom`, `7137266`, pushed; not on `main` — it touches
+  `src/`, so it waits for a merge with the full suite on both majors). What it does: the steps that sweep read
+  the free space on the cache's filesystem against `JUST_VCF_CACHE_HEADROOM_BYTES` (8 GiB by default, `0` off)
+  and warn once per cache, grouped by kind; a write that fails with the disk full logs the same account before
+  the failure goes on up, the exception type unchanged because polars reports a full disk as a parquet
+  `ComputeError` and a caller catching that must go on catching it; and `clear_cache(source=path)` is written
+  down as the batch pattern in the README, in `clear_cache`'s docstring and in the module's. The threshold is
+  on **free space, not on the cache's own size** — the cache was at 8.31 GiB when the disk stopped the first
+  run, so a threshold on that figure would have fired at the failure, not before it. Touched tests green both
+  majors (59 on the lock, 100 across `test_cache.py` and `test_stats_cache.py` on polars 1.44.2), and all four
+  controls were run against broken code and watched to fail (warning suppressed; warning on every sweep; every
+  failure read as a full disk; the writer's exception type replaced). `docs/changelog.d/RM415.md` is written
+  and unfolded, beside `RM412_CACHE_SWEEP.md`.
+
   **The old `rmNNN` working folders** (the bosun gave no word to delete them; october's disk is
   october-mx/sysadmin's). Sent sysadmin the list they asked for: per folder, verdict, size, whether its item
   shipped and what cites it. **8.6 GB of it nobody needs** — `rm408b/suite/tmp-lock-336801` and

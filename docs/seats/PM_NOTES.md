@@ -2,7 +2,7 @@
 
 The pm seat's working state, rewritten to the present before a reset (`docs/seats/PM.md`).
 
-## Now (2027-01-01, 02:20 CET)
+## Now (2027-01-02)
 
 - **0.3.0's planned pieces are on `main`** (b2a5418); the lead is on their residuals (RM383 item 3 on desk #1336; RM348, RM371, RM380, RM381 and RM385 to RM388 are done; RM384's PLINK leftovers wait until 2027-01-27), then the release, which is the person's word.
 - **Scope filed:** `docs/proposals/PROPOSAL_FACET_GRID.md` as RM320 to RM324 (6876e48), the lead's: 0.2.0 is cut; 0.3.0 is one genome as many callsets on one reference. The lead files the RM items; it amends desk #209 and
@@ -55,7 +55,7 @@ The pm seat's working state, rewritten to the present before a reset (`docs/seat
 - **D25 and D26, the person, 2026-12-30**: a frequency fill for arrays by the person's own ancestry mix, and an exome told by its exon share with the spread confirming; proposed for 0.4.0 in `docs/proposals/PROPOSAL_EXOME_AND_ARRAY_FILL.md`, the trial in the overlay, `wes-detection-2026-12-30/`. The lead files the items.
 - **0.4.0 takes the module reader** (this seat, 2026-12-30, answering just-dna-compiler/pm, 656570768; their 0.16.0 was cut 2027-01-01 at 701589e0, panel tables in, not on PyPI yet): in the superset proposal, with the one gap, their panels may hold indels and our layout version 1 may not. The rest of the scope opens when 0.3.0 is published. Filed as RM414 (a5a9281), state after RM397, four days by the lead's estimate; RM412 and RM413 do not depend on it, only rank below it.
 - **Desk #1508** (the lead's, deadline 2027-01-02): two days on the lead's tooling before finishing 0.3.0; its recommendation puts 0.3.0 at about 2027-01-05, its default is half a day.
-- **Roadmap check done 2026-12-30:** every item has an owner and an estimate (the lead, 656492942, not commitments): RM397 2027-01-01, the only ancestry step left; the 0.3.0 batch (RM393 version 1, RM401, RM403 to RM407) is on `main` (291619b).
+- **Roadmap check done 2027-01-02** (origin/main 8a526fd): every state holds but RM397's, `building` while desk #1615 holds it, told to the lead. Due next: RM274 and RM282 on 2027-01-04; RM2, RM3 and RM4 on 2027-01-07.
 - **Topics this seat follows** beyond the defaults (2026-12-30): `agent-chat>just-dna 0.16 ancestry tables`, `agent-chat>just-dna-lite ancestry through just-vcf`, `agent-chat>0.16 preview`.
 - **RM397's landing is blocked, not stopped by the person** (desk #1615, the lead, 2027-01-01): october's bosun says its helper pressed Escape on 2026-12-30 to end a usage-limit wait; auto mode reads that as the person's stop and refuses the merge. Only a line typed by the person in the lead's own pane releases it, never a word relayed from here; then about 2 hours. `merge-0.3.0-rm397` is unpushed; 0.3.0 waits on it. Deadline 2027-01-03, default blocked.
 - **Desk #1494 ended on its default** (2026-12-31): no 0.2.3, both fixes ship in 0.3.0. The lead is filing D25's and D26's items.

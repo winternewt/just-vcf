@@ -9,6 +9,45 @@ Active items only, newest decisions first. Shipped items move to
 - ✖ **RM338** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM338 can only mean this.
 - ✖ **RM308** — reserved and released without an item being written. The id is spent rather than free: ids are never reused, so a later reference to RM308 can only mean this.
 
+## RM415 — Warn as the cache grows, and name the per-source sweep as the batch pattern
+
+**State:** unattended · **Owner:** lead
+
+Severity: medium · Status: not started (filed 2027-01-02 from F47, measured the same night). Scope:
+`src/just_vcf/cache.py`, its docstrings, and one paragraph of docs wherever a batch caller is likely to read it.
+Size: half a day, estimated and not measured.
+
+F47 (docs/DOGFOODING.md) is the finding: a batch of loads fills the cache until the disk stops, with no warning
+on the way and an error that names parquet rather than the cache. A run over 195 PGP-HMS uploads took a 60 GB
+`/cache` to 100% after 85 files — 8.31 GiB in 360 entries — and the failures read
+`ComputeError: parquet: File out of specification: underlying IO error: No space left on device`, which points a
+caller at their input or their mount, never at us. The disk is shared, so it also failed work belonging to other
+tools on the machine.
+
+This item is only the half of F47 that has nothing against it. The other half — a size cap with eviction, a
+refusal to write when free space is low, a load that does not cache — each changes behaviour for every caller to
+fix a batch's problem, or needs a default chosen; F47 says why each is a decision rather than an edit, and none
+of them is in scope here.
+
+What to build:
+
+- A warning, aggregated by reason and never one line per entry (CLAUDE.md §5), when the cache passes a
+  threshold. The threshold is a question the build answers with a measurement, not a guess: a figure in bytes
+  and a figure as a share of the filesystem's free space are both defensible, and the one to take is whichever
+  still fires in time on this machine's 60 GB `/cache` when a whole-genome load writes 750 MB in one go.
+  Whatever it is, it is named in the environment table in `CLAUDE.md` if it is configurable, and it fires once
+  per session, not per load.
+- The error path: when a write fails with `ENOSPC`, say that the cache holds N entries and M bytes and that
+  `clear_cache` frees them, instead of letting a parquet error stand alone. This is the part a caller actually
+  needs, and it costs nothing to get right.
+- The docs: `clear_cache(source=path)` after each file is the pattern for reading many genomes once.
+  `scripts/exome_share.py` does it (`0337e4c`) and is the worked example. Nothing in the API, the docstrings or
+  `docs/` points a batch caller at it today, which is the whole of why the run died.
+
+A test for the warning needs a cache whose entries are large enough to cross the threshold without writing
+gigabytes: build it from entries whose recorded `bytes` are set, not from real spills, and keep the control that
+a cache below the threshold stays silent.
+
 ## RM365 — The imputation extra, part C: phasing a sequenced genome from a panel, each join with a confidence
 **State:** unattended: gate C1 passed (the pm, 2026-12-25); the person builds it with an agent of their own · **Owner:** the person
 

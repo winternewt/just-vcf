@@ -306,3 +306,41 @@ passes could share one read was not traced.
 A reload of the same file (as `resolve_ref` in another process needs) costs about 42% of the first load's CPU
 by design (`loading._spill_files`: reuse by `facet_id` was rejected), so a grid that starts every step from the
 file pays it again each time; starting from the store does not.
+
+## F47 — A batch of loads fills the cache until the disk stops the machine, with no warning and an illegible error
+
+Severity: medium · Found 2027-01-02 measuring the exon share of 195 PGP-HMS uploads (RM412).
+
+Each `load` of a genome leaves a rewritten copy and its parquet spills in the cache, keyed by the source and
+kept for reuse. That is right for a session that comes back to a file. A batch reads each file once and never
+returns, so every entry is dead weight from the moment its answer is written, and nothing drops it or says it is
+there. The run over 195 uploads reached 100% of a 60 GB `/cache` after 85 files — 8.31 GiB in 360 entries, 6.04
+GiB of `frames_spill`, 2.27 GiB of `rewrite_copy` — and the last 35 files failed. `JUST_VCF_CACHE_GRACE_DAYS`
+does not cover this: it sweeps what an *older version* wrote, and every entry here was current.
+
+Two things beyond the growth itself:
+
+- **The error does not name the cause.** The 35 failures read
+  `ComputeError: parquet: File out of specification: underlying IO error: No space left on device` and
+  `OSError: [Errno 28]`. Nothing in them says that the library's own cache is what filled the disk, so a
+  caller's first guess is a corrupt input or a bad share mount.
+- **It takes out work that is not the caller's.** `/cache` is shared with every other tool and seat on this
+  machine, and at zero bytes free their writes failed too. A library filling a shared disk silently is worse
+  than one that is merely wasteful.
+
+The mitigation a caller can write today, and what this script now does (`scripts/exome_share.py`, `0337e4c`):
+call `clear_cache(source=path)` once each file's answer is taken. It keeps a batch's footprint flat, and it is
+two lines — but nothing in the API, the docstrings or docs/ points a batch caller at it.
+
+**Surfaced, not fixed here.** Three repairs suggest themselves and each is a decision rather than an edit:
+
+- *A size cap with eviction* (keep the cache under N GB, drop least-recently-used). It is the real answer, and
+  it is a design decision with a default to choose and a failure mode of its own — evicting an entry another
+  process is about to reuse. Not something to slip into a script's commit.
+- *Refusing to write when free space is low.* It would turn this failure into a clear one, but it makes every
+  load depend on the filesystem's free space, which changes behaviour for every caller to fix a batch's problem.
+- *A load option that does not cache at all.* Narrow and safe, but it only helps a caller who already knows
+  the growth is there, which is the part that was missing.
+
+What is cheap and has no case against it, and so is an item rather than a question: a warning when the cache
+passes a threshold, and a line in the docs naming the per-source sweep as the batch pattern.

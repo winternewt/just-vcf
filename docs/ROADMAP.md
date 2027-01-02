@@ -296,9 +296,13 @@ a half, 15 Middle Easterners in all), so a cut for a group may be too rough to s
 reads the leading population's group's; else keep one cut and say in the result's text what it misses.
 
 ## RM397 — just-dna-lite gives the same ancestry answers through ours
-**State:** building · **Owner:** lead
+**State:** blocked: desk #1615 · **Owner:** lead
 
-Severity: medium · Status: not started; D21's done-when (2026-12-27). Size: half a day.
+Severity: medium · Status: built and merged on `merge-0.3.0-rm397` (`9797c8a`, 19 commits over `main`), together with
+RM409, RM410 and RM411; the landing itself is held on the person's word, asked on desk #1615. What is left at that
+word, and nothing before it: merge `24a7ff0` in, merge the newer trunk, run the full suite on both polars majors
+(`uv sync --all-extras` first, a `--basetemp` each), push `main`, post the counts on #1615. D21's done-when
+(2026-12-27). Size: half a day, of which the build is done; two hours of machine work remain.
 
 Every estimator of RM394 to RM396 is checked against lite's published results on the two public genomes; where ours
 answers otherwise (D24: the distance-weighted vote names the group, a distance cut says "fits none", the frequency

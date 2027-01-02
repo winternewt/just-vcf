@@ -5,6 +5,7 @@ the session's, `session_cache`; never a real one. Sizes
 are measured from the files on disk at runtime.
 """
 
+import errno
 import hashlib
 import json
 import logging
@@ -527,3 +528,158 @@ def test_a_bit_flipped_in_a_cached_part_is_refused_and_written_again(tmp_path: P
     assert any("do not match the size and sha256" in r.getMessage() and "calls-00000.parquet" in r.getMessage() for r in caplog.records), caplog.text
     (rebuilt,) = sorted(cache.cache_dir().glob("frames/*/*/calls-*.parquet"))
     assert rebuilt.read_bytes() == before, "written again, to the same bytes"
+
+
+# RM415: what the cache holds against what is free, the warning, and the message on a full disk.
+
+
+def recorded_bytes() -> dict[str, int]:
+    """Bytes per kind as the manifests on disk record them, read back at runtime rather than assumed."""
+    by_kind: dict[str, int] = {}
+    for name, manifest in manifests().items():
+        by_kind[manifest.kind] = by_kind.get(manifest.kind, 0) + (manifest.size_bytes or 0)
+    return by_kind
+
+
+def test_pressure_reads_the_manifests_and_the_filesystem(tmp_path: Path) -> None:
+    write_entry("vcf", "a" * 32, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+    write_entry("frames", f"{'b' * 32}-{SCHEMA_VERSION}", cache.FRAMES_SPILL, {"SCHEMA_VERSION": SCHEMA_VERSION})
+    unindexed = legacy_entry("frames", f"{'c' * 32}-0.0.1")
+
+    read = cache.pressure()
+
+    expected = recorded_bytes()
+    assert expected and all(size > 0 for size in expected.values())
+    assert read.entries == len(expected) + 1  # the entry with no manifest is counted, at no bytes
+    assert read.by_kind == {**expected, "unindexed": 0}
+    assert read.bytes == sum(expected.values())
+    # The entry with no manifest really does hold bytes: they are unrecorded, not absent.
+    assert size_on_disk(unindexed) > 0
+    assert read.free_bytes is not None and read.total_bytes is not None
+    assert 0 < read.free_bytes <= read.total_bytes
+
+
+def test_pressure_reads_the_filesystem_above_a_cache_dir_not_made_yet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JUST_VCF_CACHE_DIR", str(tmp_path / "not" / "made" / "yet"))
+    read = cache.pressure()
+    assert read.entries == 0 and read.bytes == 0
+    assert read.free_bytes is not None and read.free_bytes > 0
+
+
+def test_the_warning_fires_once_per_cache_when_the_disk_is_tighter_than_the_headroom(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    write_entry("vcf", "a" * 32, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+    free = cache.pressure().free_bytes
+    assert free is not None
+    monkeypatch.setenv("JUST_VCF_CACHE_HEADROOM_BYTES", str(free + 1))
+    assert cache.pressure().tight is True
+
+    with caplog.at_level(logging.WARNING, logger="just_vcf.cache"):
+        cache.sweep_stale(cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+        first = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        cache.sweep_stale(cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+        second = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+
+    assert len(first) == 1 and second == first, "the warning is once per cache, not once per load"
+    said = first[0]
+    assert "clear_cache" in said and cache.REWRITE_COPY in said
+    assert "JUST_VCF_CACHE_HEADROOM_BYTES" in said
+
+
+def test_a_cache_with_room_stays_silent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """The control for the warning: the same cache, under a headroom the disk meets, says nothing."""
+    write_entry("vcf", "a" * 32, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+    monkeypatch.setenv("JUST_VCF_CACHE_HEADROOM_BYTES", "1")
+    assert cache.pressure().tight is False
+
+    with caplog.at_level(logging.WARNING, logger="just_vcf.cache"):
+        cache.sweep_stale(cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == []
+
+
+def test_the_warning_turned_off_is_unknown_not_a_clean_bill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JUST_VCF_CACHE_HEADROOM_BYTES", "0")
+    assert cache.pressure().tight is None
+
+
+@pytest.mark.parametrize(("setting", "expected"), [("", cache.HEADROOM_BYTES), ("0", 0), ("1024", 1024)])
+def test_the_headroom_is_read_from_the_environment(setting: str, expected: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JUST_VCF_CACHE_HEADROOM_BYTES", setting)
+    assert cache.headroom() == expected
+
+
+@pytest.mark.parametrize("setting", ["eight", "-1", "8GiB", "1.5"])
+def test_a_headroom_that_is_not_a_count_of_bytes_is_refused(setting: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JUST_VCF_CACHE_HEADROOM_BYTES", setting)
+    with pytest.raises(ValueError, match="JUST_VCF_CACHE_HEADROOM_BYTES"):
+        cache.headroom()
+
+
+PARQUET_ENOSPC = "parquet: File out of specification: underlying IO error: No space left on device"
+"""What polars says when the disk fills under a sink, verbatim from the run that found F47."""
+
+
+def out_of_space_chained() -> Exception:
+    """A full disk as a caller meets it: an `OSError` the writer wrapped in something else."""
+    wrapper = RuntimeError("writing the spill failed")
+    wrapper.__cause__ = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), "calls-00000.parquet")
+    return wrapper
+
+
+@pytest.mark.parametrize(
+    ("error", "full"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), True),
+        (RuntimeError(PARQUET_ENOSPC), True),
+        (out_of_space_chained(), True),
+        (OSError(errno.EACCES, "Permission denied"), False),
+        (RuntimeError("parquet: File out of specification: unexpected magic"), False),
+    ],
+)
+def test_a_full_disk_is_told_apart_from_every_other_failure(error: Exception, full: bool) -> None:
+    assert cache._out_of_space(error) is full
+
+
+def test_a_full_disk_names_the_cache_and_leaves_the_error_as_it_was(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    write_entry("vcf", "a" * 32, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION})
+    entry = cache.cache_dir() / "vcf" / ("d" * 32)
+
+    with caplog.at_level(logging.ERROR, logger="just_vcf.cache"):
+        with pytest.raises(RuntimeError, match="No space left on device") as raised:
+            with cache.writing(entry, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION}, Origin(source_sha256="1" * 64, source_path=None)) as path:
+                path.mkdir(parents=True, exist_ok=True)
+                raise RuntimeError(PARQUET_ENOSPC)
+
+    assert type(raised.value) is RuntimeError, "the writer's own exception type is what callers catch"
+    said = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(said) == 1
+    assert "clear_cache" in said[0] and str(cache.cache_dir()) in said[0]
+    assert cache.REWRITE_COPY in said[0]
+
+
+def test_any_other_failure_in_a_write_says_nothing_about_the_cache(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """The control for the message above: the same write, failing for another reason, is not explained away."""
+    entry = cache.cache_dir() / "vcf" / ("e" * 32)
+
+    with caplog.at_level(logging.ERROR, logger="just_vcf.cache"):
+        with pytest.raises(ValueError):
+            with cache.writing(entry, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION}, Origin(source_sha256="2" * 64, source_path=None)) as path:
+                path.mkdir(parents=True, exist_ok=True)
+                raise ValueError("the rows cannot be VCF")
+
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR] == []
+
+
+def test_a_writer_that_hit_a_full_disk_still_releases_its_lock(tmp_path: Path) -> None:
+    """The message must not cost the lock: the entry is writable again right after."""
+    entry = cache.cache_dir() / "vcf" / ("f" * 32)
+    with pytest.raises(RuntimeError):
+        with cache.writing(entry, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION}, Origin(source_sha256="3" * 64, source_path=None)) as path:
+            path.mkdir(parents=True, exist_ok=True)
+            raise RuntimeError(PARQUET_ENOSPC)
+
+    with cache.writing(entry, cache.REWRITE_COPY, {"REWRITE_VERSION": REWRITE_VERSION}, Origin(source_sha256="3" * 64, source_path=None)) as path:
+        (path / "calls.parquet").write_bytes(b"z" * 10)
+    assert (entry / "calls.parquet").exists()

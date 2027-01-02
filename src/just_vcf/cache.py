@@ -42,6 +42,12 @@ copy), not a write that went wrong on its way to the disk. A file is read once p
 (`mismatched`), unless its size, inode or times change. The rewritten copies under `vcf/`, the working copies and
 `stats/` results carry no digest of their own.
 
+Reading many genomes in one run: sweep each file's entries as its answer is taken,
+`clear_cache(source=path)` (RM415; the pattern is spelled out under `clear_cache`). Nothing else drops them,
+and a batch that keeps them all fills the disk (F47). `pressure` reads what the cache holds against what is
+free on its filesystem, and the steps that sweep warn once per cache when the free space falls under
+`JUST_VCF_CACHE_HEADROOM_BYTES`.
+
 Each entry has two files beside it: `<name>.json`, its manifest (`CacheEntry`: kind, version keys,
 the root source's sha256, the facet it holds and the facet it came from, size, created and last
 used), and `<name>.lock`, an OS file lock its writer holds for as long as it writes. Nothing else
@@ -69,6 +75,7 @@ removes anything a frame reads: it reuses the generation an earlier run committe
 content, or commits another beside it, and never rewrites or removes a complete one.
 """
 
+import errno
 import hashlib
 import json
 import logging
@@ -126,6 +133,26 @@ _LEGACY_STEP_KEY = {"ref": ("RESOLVE_VERSION", RESOLVE_SPILL), "vrs": ("MINT_VER
 GRACE_DAYS = 7
 """How long an older version's entry is kept after its last use when `JUST_VCF_CACHE_GRACE_DAYS` is unset."""
 
+_WARNED: set[str] = set()
+"""Cache dirs this process has already warned about, so the warning fires once per cache, not per load.
+Keyed by directory rather than by a flag, so a process that moves `JUST_VCF_CACHE_DIR` is told about the
+new one too, and so two tests pointing at different `tmp_path`s do not silence each other."""
+
+_CHAIN_DEPTH = 32
+"""How far `_out_of_space` follows an exception's causes; `__context__` can loop."""
+
+HEADROOM_BYTES = 8 * 1024**3
+"""How much free space the cache's filesystem should have when `JUST_VCF_CACHE_HEADROOM_BYTES` is unset.
+
+Measured, not guessed (F47, RM415). One load writes about twice its compressed input: reading a 2.13 GB
+gzipped VCF left 4.1 GiB behind in three entries (a 2,964 MiB `rewrite_copy`, a 1,238 MiB `frames_spill` and a
+`scan_stats`, 2027-01-02). Two of those is the headroom at which a warning still arrives while there is room
+for one more genome. A figure for the cache's own size was the other candidate and is the wrong one: the cache
+had grown to 8.31 GiB when the disk stopped the run, so any threshold on that number would have fired at the
+failure rather than before it. What runs out is the filesystem, which the cache shares with everything else on
+it, so that is what is measured.
+"""
+
 
 def cache_dir() -> Path:
     """Where rewritten inputs and spills are kept: `JUST_VCF_CACHE_DIR`, else the platform's user cache."""
@@ -150,6 +177,26 @@ def grace_period() -> timedelta:
     if not math.isfinite(days) or days < 0:
         raise ValueError(f"JUST_VCF_CACHE_GRACE_DAYS must be a non-negative number of days, got {raw!r}")
     return timedelta(days=days)
+
+
+def headroom() -> int:
+    """How much free space the cache's filesystem should have before a warning is due:
+    `JUST_VCF_CACHE_HEADROOM_BYTES`, else `HEADROOM_BYTES`. `0` turns the warning off.
+
+    Read at every check. A value that is not a non-negative whole number of bytes is refused with
+    `ValueError`, never replaced by the default, as `grace_period` refuses its own: a mistyped setting must
+    not quietly change when a caller is told their disk is filling.
+    """
+    raw = os.environ.get("JUST_VCF_CACHE_HEADROOM_BYTES", "").strip()
+    if not raw:
+        return HEADROOM_BYTES
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"JUST_VCF_CACHE_HEADROOM_BYTES must be a whole number of bytes, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"JUST_VCF_CACHE_HEADROOM_BYTES must be a non-negative number of bytes, got {raw!r}")
+    return value
 
 
 class CacheEntry(BaseModel):
@@ -254,6 +301,39 @@ class CacheClearReport(BaseModel):
         return sum(entry.bytes for entry in self.removed)
 
 
+class CachePressure(BaseModel):
+    """What the cache holds and what is left on its filesystem, as `pressure` reads it (RM415).
+
+    `bytes` is what the entries' manifests recorded when they were written, not a walk of the disk: a
+    figure for every entry costs nothing, and an entry still being written has none yet. `free_bytes` and
+    `total_bytes` are the filesystem's, which the cache shares with everything else on it.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    entries: int
+    bytes: int
+    """The cache's own, summed from the manifests; entries without a recorded size count as 0."""
+    by_kind: dict[str, int]
+    """Bytes per kind, for a warning that groups by reason rather than naming every entry."""
+    free_bytes: int | None
+    """Null when the filesystem could not be read: unknown, never 0."""
+    total_bytes: int | None
+    headroom_bytes: int
+    """What `headroom()` said when this was read; `0` means the warning is off."""
+
+    @property
+    def tight(self) -> bool | None:
+        """Whether the filesystem is below the headroom, so one more genome may not fit.
+
+        `None` when the free space could not be read, or the warning is off: a check that could not run
+        is not a check that passed (CLAUDE.md §5).
+        """
+        if self.headroom_bytes <= 0 or self.free_bytes is None:
+            return None
+        return self.free_bytes < self.headroom_bytes
+
+
 class _Entry:
     """An entry on disk: its directory, manifest and lock paths, and the manifest if there is one."""
 
@@ -309,6 +389,12 @@ def writing(entry: Path, kind: str, versions: dict[str, object], origin: Origin)
     taken (so an entry whose writer died can still be traced to its source, with no size) and again
     when the block finishes, with the size and the time. `created` is kept from an earlier manifest of
     the same kind and versions.
+
+    When the write fails because the disk is full, the cache's own state is logged as an error before the
+    failure goes on up: how many entries it holds and how many bytes, by kind, and that `clear_cache` frees
+    them (RM415). The exception itself is raised unchanged, type and all — polars reports a full disk as a
+    parquet `ComputeError` (F47), and a caller catching that must go on catching it. What was missing was
+    never the exception; it was any word that the library's own cache is what filled the disk.
     """
     if kind not in CACHE_KINDS:
         raise ValueError(f"unknown cache entry kind {kind!r}; known: {sorted(CACHE_KINDS)}")
@@ -330,6 +416,23 @@ def writing(entry: Path, kind: str, versions: dict[str, object], origin: Origin)
         _write_manifest(manifest_path, manifest)
         yield entry
         _write_manifest(manifest_path, manifest.model_copy(update={"size_bytes": _size(entry), "last_used": _now()}))
+    except Exception as error:
+        if _out_of_space(error):
+            read = pressure()
+            logger.error(
+                "cache: the disk holding %s is full, so %s could not be written. just-vcf's own cache there "
+                "holds %d entr%s, %s (%s), and %s is free. just_vcf.clear_cache() frees them; "
+                "clear_cache(source=path) frees one genome's, which is the pattern for reading many files once. "
+                "The error below comes from the writer, not from the input.",
+                cache_dir(),
+                kind,
+                read.entries,
+                "y" if read.entries == 1 else "ies",
+                _human(read.bytes),
+                ", ".join(f"{name} {_human(size)}" for name, size in sorted(read.by_kind.items())) or "nothing recorded",
+                _human(read.free_bytes),
+            )
+        raise
     finally:
         _release(handle)
 
@@ -576,7 +679,9 @@ def sweep_stale(kind: str, current: dict[str, object], *, digests: frozenset[str
         used = entry.last_used()
         return _stale(entry, kind, stamped, digests) and (used is None or used < cutoff)
 
-    chosen = [entry for entry in _entries(cache_dir()) if _stale(entry, kind, stamped, digests)]
+    found = _entries(cache_dir())
+    _warn_if_tight(found)
+    chosen = [entry for entry in found if _stale(entry, kind, stamped, digests)]
     report = _remove(chosen, dry_run=False, unknown=[], still=removable)
     if report.removed:
         by_kind = Counter(info.kind or "unindexed" for info in report.removed)
@@ -625,6 +730,15 @@ def clear_cache(
 
     Removing an entry that a live `Loaded` reads breaks that frame's next `collect`: that is the
     caller's call. Reload afterwards.
+
+    **Reading many genomes in one run:** call `clear_cache(source=path)` once each file's answer is taken.
+    A batch reads every file once and never comes back, so each genome's rewritten copy and spills are dead
+    weight the moment its result is written, and nothing else drops them —
+    `JUST_VCF_CACHE_GRACE_DAYS` sweeps only what an *older version* wrote. Swept per file, a batch's
+    footprint stays flat at one genome's; unswept, it is the sum of them, which filled a 60 GB disk after 85
+    files (F47). Flat is not small: one load can write about twice its compressed input, 4.1 GiB for a 2.13
+    GB VCF, so a disk with a few GB free has room for one genome however faithfully it is swept.
+    `scripts/exome_share.py` in this repository is the worked example.
     """
     if older_than is not None and older_than < timedelta(0):
         raise ValueError("older_than must not be negative")
@@ -652,6 +766,103 @@ def clear_cache(
         len(report.unknown_origin),
     )
     return report
+
+
+def pressure(entries: "list[_Entry] | None" = None) -> CachePressure:
+    """What the cache holds and what is free on its filesystem (RM415).
+
+    `entries` is the scan a caller already made (`sweep_stale` has one); without it the cache is scanned
+    here. Sizes come from the manifests, so this costs no walk of the entries' files; an entry written by
+    a version that recorded none, or one still being written, counts as 0 bytes and is still counted as an
+    entry. The filesystem is read at the nearest existing directory at or above the cache dir, since the
+    cache dir itself may not be made yet; when none can be read, the two figures are `None` and `tight` is
+    `None`, not `False`.
+    """
+    root = cache_dir()
+    found = _entries(root) if entries is None else entries
+    by_kind: Counter[str] = Counter()
+    for entry in found:
+        manifest = entry.manifest
+        by_kind[manifest.kind if manifest is not None else "unindexed"] += (manifest.size_bytes or 0) if manifest is not None else 0
+    usage = _disk_usage(root)
+    return CachePressure(
+        entries=len(found),
+        bytes=sum(by_kind.values()),
+        by_kind=dict(by_kind),
+        free_bytes=usage.free if usage is not None else None,
+        total_bytes=usage.total if usage is not None else None,
+        headroom_bytes=headroom(),
+    )
+
+
+def _disk_usage(root: Path) -> "shutil._ntuple_diskusage | None":
+    """The filesystem's usage at `root`, or the nearest existing directory above it; None if none reads."""
+    for candidate in [root, *root.parents]:
+        found = _stat(candidate)
+        if found is None:
+            continue
+        return shutil.disk_usage(candidate)
+    return None
+
+
+def _warn_if_tight(entries: "list[_Entry]") -> CachePressure:
+    """Say once per process that the cache's filesystem is running out, and what the cache holds.
+
+    Once, not once per load: a batch reading hundreds of genomes would otherwise repeat it hundreds of
+    times, and the caller acts on it the first time or not at all. Grouped by kind with bytes, never a line
+    per entry (CLAUDE.md §5). What it reports is the cache's own share of the disk, which is the part
+    `clear_cache` can give back; the rest of the disk is somebody else's and is named only as free space.
+    """
+    read = pressure(entries)
+    root = str(cache_dir())
+    if root in _WARNED or read.tight is not True:
+        return read
+    _WARNED.add(root)
+    logger.warning(
+        "cache: %s free on the filesystem holding %s, under the %s this build wants (JUST_VCF_CACHE_HEADROOM_BYTES); "
+        "just-vcf's own cache there holds %d entr%s, %s (%s). just_vcf.clear_cache() frees them; "
+        "clear_cache(source=path) frees one genome's, which is the pattern for reading many files once.",
+        _human(read.free_bytes),
+        cache_dir(),
+        _human(read.headroom_bytes),
+        read.entries,
+        "y" if read.entries == 1 else "ies",
+        _human(read.bytes),
+        ", ".join(f"{name} {_human(size)}" for name, size in sorted(read.by_kind.items())) or "nothing recorded",
+    )
+    return read
+
+
+def _human(count: int | None) -> str:
+    """Bytes as a short decimal figure in binary units, for a message a person reads."""
+    if count is None:
+        return "an unknown number of bytes"
+    size = float(count)
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if size < 1024 or unit == "GiB":
+            return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} B"
+        size /= 1024
+    raise AssertionError("unreachable")
+
+
+def _out_of_space(error: BaseException) -> bool:
+    """Whether `error`, or anything it came from, is the disk being full.
+
+    Read through the chain, because the error a caller sees is rarely the one the kernel raised: polars
+    reports `ComputeError: parquet: File out of specification: underlying IO error: No space left on
+    device` with no `OSError` of its own (F47). So both are looked for: an `errno` of `ENOSPC`, and that
+    sentence in the text. The chain is followed a bounded number of steps, since `__context__` can loop.
+    """
+    seen: BaseException | None = error
+    for _ in range(_CHAIN_DEPTH):
+        if seen is None:
+            return False
+        if isinstance(seen, OSError) and seen.errno == errno.ENOSPC:
+            return True
+        if "No space left on device" in str(seen):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
 
 
 def _source_matcher(source: Path | str):

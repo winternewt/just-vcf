@@ -144,10 +144,33 @@ whole genome's no-call blocks that `convert` without `--gvcf` would leave out (`
 |---|---|---|
 | `JUST_VCF_CACHE_DIR` | the platform's user cache | rewritten inputs, spills and counts the lazy frames read; `just_vcf.clear_cache` removes them |
 | `JUST_VCF_CACHE_GRACE_DAYS` | `7` | days an entry written by an older just-vcf version is kept after its last use, since another install sharing the cache may still read it; `0` removes such entries at once |
+| `JUST_VCF_CACHE_HEADROOM_BYTES` | `8589934592` (8 GiB) | how much free space the cache's filesystem should have; under it, a warning names what the cache holds and how to free it, once per cache per session. `0` turns the warning off |
 | `JUST_VCF_REFERENCE_DIR` | `reference/` under the cache | the refget store REF is read from |
 | `JUST_VCF_MANIFESTS_DIR` | unset | Illumina manifest zips, used to resolve an array's `I`/`D` indel codes; unset, those rows stay unread, with a warning |
 
 The command line also reads them from a `.env` file in the working directory or the nearest one above it.
+
+### Reading many genomes in one run
+
+Every `load` leaves a rewritten copy of the input and its parquet spills in the cache, so that coming back to
+the same file is cheap. A batch does not come back: it reads each genome once, and every entry is dead weight
+from the moment that genome's answer is written. Nothing else drops them — `JUST_VCF_CACHE_GRACE_DAYS` sweeps
+only what an *older* version wrote — so the footprint is the sum of every file read, and a run over 195 genomes
+filled a 60 GB disk after 85 of them. Sweep each file as you finish with it:
+
+```python
+import just_vcf
+
+for path in genomes:
+    answer = measure(just_vcf.load(path))
+    record(answer)
+    just_vcf.clear_cache(source=path)   # this genome's copy and spills, nothing else
+```
+
+That keeps the footprint flat at one genome's. Flat is not small: one load can write about twice its compressed
+input — 4.1 GiB for a 2.13 GB VCF — so a disk with a few GB free has room for one genome, whatever you sweep.
+When the filesystem drops under `JUST_VCF_CACHE_HEADROOM_BYTES`, just-vcf says so once, with what the cache is
+holding.
 
 ## License
 

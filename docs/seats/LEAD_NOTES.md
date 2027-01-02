@@ -28,7 +28,27 @@ This section is the present; everything below it is older and read only when an 
   VCF-named PGP-HMS uploads (6 exomes from 3 laboratories, 25 self-labelled whole genomes, 23 arrays, 142 unlabelled,
   about 80 GB over the Krypton share, so hours): `/cache/just-dna-cache/rm412-exons/corpus_run.log`, rows appended to
   `shares.tsv` there, resumable by digest. Read it before anything else on RM412; the cuts are not to be set until it
-  is in. Two Genos exomes in so far, 0.943 and 0.942.
+  is in.
+
+  **The first run died and the second is going** (2027-01-02). The first filled `/cache` — 100%, zero bytes
+  free — after 85 of 195 files, and its last 35 files failed with "No space left on device"; the disk is shared,
+  so it failed other tools' work on this machine too. Cause: each `load` leaves a rewritten copy and parquet
+  spills behind and the run never returns to a file, so nothing dropped them (8.31 GiB in 360 entries). Done
+  about it: swept just-vcf's own cache through `clear_cache` (8.3 GiB back, nothing locked), made the corpus
+  loop sweep each file's entries once its row is written (`0337e4c`, controlled — measuring leaves entries, the
+  sweep removes them, and the check fails loudly if measuring ever leaves none), stripped the 35 disk-full rows
+  from `shares.tsv` so the resume measures them again (backup: `shares.tsv.before-enospc-strip`; the two genuine
+  "no exon table for build ''" rows were kept), and filed the library side as **F47** and **RM415**. The second
+  run is `run-1798848665-4105597-9b7f0b`, started through the kit's runner so its end wakes the seat, log
+  `corpus_run2.log`, resumed at 51 rows. Told october/bosun about the disk: about 30 GB under
+  `/cache/just-dna-cache` is old per-item working folders of ours, which I did not sweep unasked because other
+  seats' notes may cite those measurements.
+
+  Early shape, not yet written into the item and not to be until the run is in: the Genos exomes read 0.943,
+  0.942, 0.943; a 23andMe exome pilot file reads 0.675; whole genomes and arrays read 0.078 to 0.104 against a
+  random draw's 0.097. Two uploads their participants labelled "exome" (Helix Exome, Mayo GeneGuide / Helix
+  Exome+) carry 13 million sites and read 0.078 — whole-genome shaped, whatever the label says, which is the
+  point of measuring rather than believing the label.
 
 
 - **The rest of desk #1508's scaffolding is built** (`01feeb4`, `ac5819e`, `312cb3f`, pushed), so that question

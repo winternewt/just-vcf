@@ -142,6 +142,21 @@ def one(
         log.info("  %-14s %s", key, value)
 
 
+def sweep(target: Path) -> int:
+    """Drop `target`'s own cache entries, returning how many went; -1 if the sweep itself failed.
+
+    A corpus run measures every file once and never returns to it, so each genome's rewritten copy and
+    its parquet spills are dead weight the moment its row is written. Kept, they fill the disk: the
+    first run died after 85 of 195 files with "No space left on device" on a 60 GB cache (2027-01-02).
+    A cache that cannot be swept is reported and is not a reason to stop measuring.
+    """
+    try:
+        return len(just_vcf.clear_cache(source=target).removed)
+    except Exception as error:
+        log.warning("could not sweep the cache after %s: %s", target.name, error)
+        return -1
+
+
 @app.command()
 def corpus(
     listing: Annotated[Path, typer.Argument(help="TSV: participant, label, kind, size, path")],
@@ -180,6 +195,7 @@ def corpus(
             )
         log.info("%s %-9s share=%s sites=%s %s", participant, label,
                  row.get("share"), row.get("sites"), row.get("why") or "")
+        log.info("  swept %d cache entr(ies) of %s", sweep(target), key)
 
 
 @app.command()

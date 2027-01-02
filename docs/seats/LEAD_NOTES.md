@@ -30,6 +30,27 @@ This section is the present; everything below it is older and read only when an 
   `shares.tsv` there, resumable by digest. Read it before anything else on RM412; the cuts are not to be set until it
   is in.
 
+  **What the shares say at 116 of 196 files, provisional, not to go into RM412 until the run is in.**
+  `scripts/exome_cuts.py` (`d25fa92`) reads `shares.tsv`. Read it with the run's own warning in mind: these are
+  partial figures and the item's cuts are still not to be set from them.
+  - **D26's cuts make no false exome so far.** 23 self-reported whole genomes run 0.057 to 0.104 near an exon;
+    none reaches 0.20, let alone 0.50. The best cut measured on the partial corpus is 0.675 with two errors,
+    against a shuffled-label floor of three over 200 shufflings, so the separation is real and not the fit of a
+    reading to the rows it was judged on.
+  - **Both errors are one laboratory.** `Helix Exome` (hu6ABACE, 0.0799) and `Mayo GeneGuide / Helix Exome+`
+    (hu832966, 0.0776) are self-reported exomes that read like genomes. Helix's Exome+ carries a genome-wide
+    backbone beside the exome, so by site distribution they are not exomes. D26's table sends them to null,
+    never `wes`, which is the share's own logic working correctly and against their uploader's word. **This is
+    the fork for the person**, once the run is in: is a backbone-carrying exome an exome? Do not decide it here.
+  - **The proposal's arrays are not the whole of arrays.** `PROPOSAL_EXOME_AND_ARRAY_FILL.md` measured two array
+    exports at 6 to 15%. Of 23 here: 4 genuine array exports at 0.567 (Genes for Good, an exome-enriched chip),
+    4 imputed at 0.10, and 15 at 0.94 with about 111,000 sites, which `classify` already answers `wes`. A cut
+    consulted on them would read 19 of 23 as exome. Nothing is broken by that, because format detection classes
+    an array before the share is read, but the proposal reads as though arrays sit low, and it should say
+    instead that the share is never asked of them. Fix the proposal's wording when RM412 lands.
+  - **My own first framing was wrong and the control caught it**: scoring the share against arrays as negatives
+    failed the shuffle control (6 errors against a floor of 4). Arrays are neither side of D26's question.
+
   **The first run died and the second is going** (2027-01-02). The first filled `/cache` — 100%, zero bytes
   free — after 85 of 195 files, and its last 35 files failed with "No space left on device"; the disk is shared,
   so it failed other tools' work on this machine too. Cause: each `load` leaves a rewritten copy and parquet

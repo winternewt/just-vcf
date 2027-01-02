@@ -59,9 +59,16 @@ Since 2026-12-15 this seat holds what the tooling seat held, which retired that 
 `automode-rules` (the kit's `classes/plumber/PLUMBER.md`, "Duty:"), as the lead does in the sibling repositories. The
 person, to the kit's seat-builder: "Yes, thank it for the work and pioneering the new shape".
 
-- **The kit's pin in this clone.** This seat alone moves it (the kit's `bin/move-to-tag.py`), never back; the other
-  seats' watchdogs start the reloader. It moves when a release carries a fix a seat here waits on, or when the kit's
-  announcement says a release needs it.
+- **The kit's pin, in this clone and on this machine.** This seat alone moves the clone's pin (the kit's
+  `bin/move-to-tag.py`), never back; the other seats' watchdogs start the reloader. It moves when a release carries a
+  fix a seat here waits on, or when the kit's announcement says a release needs it. The `pin-mover` duty also covers
+  **this machine's own pin**, the client's user-scope install record that the one watchdog every seat on the machine
+  reports to follows: `bin/move-to-tag.py --machine vX.Y.Z`, run from any clone's root (the kit's auto-mode rule 3,
+  from kit #1057, 2026-12-09: a machine left behind its clones keeps that watchdog on the old release, and a
+  downstream seat's move of it was refused). It is behind whenever a watcher line here opens `machine: N releases
+  behind`; the daily Claude batch gates it exactly as it gates a clone's move, and the machine's watchdog then follows
+  in place, same pid. The two pins are separate and this seat reads both: `bin/move-to-tag.py --copy` prints the copy
+  in force. Moved for the first time on 2027-01-02, v0.8.53 to v0.8.57.
 - **The watcher tables in `.blueprints.toml`** (`[seat.<name>.watch.<label>]`): their commands and skip patterns.
   Which seats exist and who may wake them is the seat-builder's.
 - **The leak gate's install**: the kit's `bin/leak-gate install` shims in `.git/hooks/`, which run the gate of the kit

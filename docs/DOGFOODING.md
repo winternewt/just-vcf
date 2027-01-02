@@ -332,6 +332,13 @@ The mitigation a caller can write today, and what this script now does (`scripts
 call `clear_cache(source=path)` once each file's answer is taken. It keeps a batch's footprint flat, and it is
 two lines — but nothing in the API, the docstrings or docs/ points a batch caller at it.
 
+**Flat is not small.** With the sweep in, the run holds one file's entries at a time, as intended — and that
+one file can be most of a disk's headroom. Measured on the restarted run (2027-01-02): reading hu2BA77F, a
+2.13 GB gzipped VCF, left **4.1 GiB** in three entries, a 2,964 MiB `rewrite_copy`, a 1,238 MiB `frames_spill`
+and a `scan_stats`. A load can write about twice its compressed input, so a caller with a few GB free has room
+for one genome, not for a batch, whatever they sweep. That is the figure RM415's threshold is built on, and it
+is also why this run was moved off the shared `/cache` onto a disk with room.
+
 **Surfaced, not fixed here.** Three repairs suggest themselves and each is a decision rather than an edit:
 
 - *A size cap with eviction* (keep the cache under N GB, drop least-recently-used). It is the real answer, and

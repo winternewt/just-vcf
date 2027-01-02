@@ -34,7 +34,10 @@ What to build:
 - A warning, aggregated by reason and never one line per entry (CLAUDE.md §5), when the cache passes a
   threshold. The threshold is a question the build answers with a measurement, not a guess: a figure in bytes
   and a figure as a share of the filesystem's free space are both defensible, and the one to take is whichever
-  still fires in time on this machine's 60 GB `/cache` when a whole-genome load writes 750 MB in one go.
+  still fires in time on this machine's 60 GB `/cache` when one load writes what a load really writes: measured
+  2027-01-02, reading hu2BA77F, a 2.13 GB gzipped VCF, left **4.1 GiB** behind in three entries — a 2,964 MiB
+  `rewrite_copy`, a 1,238 MiB `frames_spill` and a `scan_stats`. A single load can write twice its input, so a
+  threshold set from a few hundred megabytes fires far too late.
   Whatever it is, it is named in the environment table in `CLAUDE.md` if it is configurable, and it fires once
   per session, not per load.
 - The error path: when a write fails with `ENOSPC`, say that the cache holds N entries and M bytes and that

@@ -39,10 +39,29 @@ This section is the present; everything below it is older and read only when an 
   sweep removes them, and the check fails loudly if measuring ever leaves none), stripped the 35 disk-full rows
   from `shares.tsv` so the resume measures them again (backup: `shares.tsv.before-enospc-strip`; the two genuine
   "no exon table for build ''" rows were kept), and filed the library side as **F47** and **RM415**. The second
-  run is `run-1798848665-4105597-9b7f0b`, started through the kit's runner so its end wakes the seat, log
-  `corpus_run2.log`, resumed at 51 rows. Told october/bosun about the disk: about 30 GB under
-  `/cache/just-dna-cache` is old per-item working folders of ours, which I did not sweep unasked because other
-  seats' notes may cite those measurements.
+  run was `run-1798848665-4105597-9b7f0b`, started through the kit's runner so its end wakes the seat, log
+  `corpus_run2.log`, resumed at 51 rows.
+
+  **The sweep works and was still not enough; the run's cache now lives on the root disk** (2027-01-02 03:20
+  CET). The second run held exactly one file's entries at a time, as designed — but one file's entries are
+  large: measuring hu2BA77F, a 2.13 GB gzipped VCF, wrote **4.1 GiB** (a 2,964 MiB `rewrite_copy`, a 1,238 MiB
+  `frames_spill`, a `scan_stats`), against 4.5 GB free on a `/cache` other seats share. That is the number
+  RM415's threshold should be built on: one ordinary load can write twice its input. So the run no longer
+  writes to `/cache` at all. Stopped it (`kill -TERM` on the supervisor in its run record), swept its 4.1 GiB
+  with `clear_cache(source=...)`, and restarted it as **`run-1798856058-933790-424818`**, log `corpus_run3.log`,
+  resumed at 54 rows, with `JUST_VCF_CACHE_DIR=/home/mau/data/just-vcf-rm412-cache` passed through `env` — the
+  variable, never the `~/.cache/just-vcf` symlink, which stays as it is. Confirmed after the restart: the new
+  directory fills, `/cache/just-dna-cache/just-vcf` stays at 368K.
+
+  **The old `rmNNN` working folders** (the bosun gave no word to delete them; october's disk is
+  october-mx/sysadmin's). Sent sysadmin the list they asked for: per folder, verdict, size, whether its item
+  shipped and what cites it. **8.6 GB of it nobody needs** — `rm408b/suite/tmp-lock-336801` and
+  `tmp-p1-336801` (2.8G, two pytest basetemps), `rm375/cache` (3.9G), `rm371/jvcache` (974M), `rm363/jvc_w3`
+  (909M), all just-vcf caches. The rest moves to the root disk with a link left at the old path, which matters
+  most for `rm381` and `rm367`: an opt-in test's directory variable can point at them. `rm408b`'s own evidence
+  (`report.json`, `round_*.parquet`) is 100K and stays, RM408 being open. `/cache/just-dna-repro/lanes-1225` is
+  not ours: its logs publish to `just-dna-seq/clinvar`, `strchive` and `clinvar_gkm`, which is
+  just-dna-registry's work.
 
   Early shape, not yet written into the item and not to be until the run is in: the Genos exomes read 0.943,
   0.942, 0.943; a 23andMe exome pilot file reads 0.675; whole genomes and arrays read 0.078 to 0.104 against a
